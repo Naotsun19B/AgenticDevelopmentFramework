@@ -194,7 +194,8 @@ def _plan_files(
             continue
 
         recorded_hash = owned_record.file_hashes.get((root_key, relative_path))
-        if recorded_hash is None:
+        is_unconfirmed = (root_key, relative_path) in owned_record.unconfirmed_files
+        if recorded_hash is None or (is_unconfirmed and current_hash != recorded_hash):
             conflicts.append(f"{file_path}: exists with other content and was not written by this tool")
             continue
 
@@ -209,6 +210,11 @@ def _plan_files(
             continue
 
         if content_hash(file_path.read_bytes()) != recorded_hash:
+            if (root_key, relative_path) in owned_record.unconfirmed_files:
+                # Only an unfinished deploy claims this path, and the file is not what that
+                # deploy would have written: someone else put it there.
+                continue
+
             warnings.append(f"{file_path}: was edited after the last deploy; the edit is kept for one rollback")
 
         file_operations.append(FileOperation(ACTION_REMOVE, root_key, relative_path))

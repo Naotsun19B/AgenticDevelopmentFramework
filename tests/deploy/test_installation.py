@@ -18,7 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 from unittest import mock
 
 # Repository root, two levels above this file's directory.
@@ -49,7 +49,14 @@ from locations import (  # noqa: E402
 )
 from packs import load_repository  # noqa: E402
 from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan  # noqa: E402
-from records import EMPTY_RECORD, load_record, merged_record, record_of, save_record  # noqa: E402
+from records import (  # noqa: E402
+    EMPTY_RECORD,
+    RecordError,
+    load_record,
+    merged_record,
+    record_of,
+    save_record,
+)
 from registrars import Registrar  # noqa: E402
 from selections import Selection, problems_of, selected_repository  # noqa: E402
 
@@ -395,15 +402,91 @@ class RollbackTests(InstallationTestCase):
 
     def test_interrupted_deploy_still_owns_what_it_wrote(self) -> None:
         """Files written by a deploy that stopped half-way are owned, so the next one can replace them."""
-        desired_state = self.desired()
-        save_record(record_of(desired_state), self.locations.adf_path(PENDING_RECORD_PATH))
+        interrupted_state = self.desired()
+        save_record(record_of(interrupted_state), self.locations.adf_path(PENDING_RECORD_PATH))
         agent_path = self.sandbox / "home/.codex/agents/review-checker.toml"
         agent_path.parent.mkdir(parents=True)
-        agent_path.write_text("half written\n", encoding="utf-8")
+        agent_path.write_bytes(interrupted_state.files[("codex", "agents/review-checker.toml")])
+
+        role_path = self.sandbox / "repository/plugins/review/roles/checker.md"
+        role_path.write_text(role_path.read_text(encoding="utf-8") + "\nMore.\n", encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+        desired_state = self.desired()
         plan = self.deploy(desired_state)
         self.assertEqual(plan.conflicts, ())
+        self.assertNotEqual(desired_state.files, interrupted_state.files)
         self.assertEqual(agent_path.read_bytes(), desired_state.files[("codex", "agents/review-checker.toml")])
         self.assertFalse(self.locations.adf_path(PENDING_RECORD_PATH).exists())
+
+    def test_interrupted_deploy_does_not_own_what_it_never_wrote(self) -> None:
+        """A file someone else put where an unfinished deploy was going to write stays theirs."""
+        save_record(record_of(self.desired()), self.locations.adf_path(PENDING_RECORD_PATH))
+        agent_path = self.sandbox / "home/.codex/agents/review-checker.toml"
+        agent_path.parent.mkdir(parents=True)
+        agent_path.write_text("written by someone else\n", encoding="utf-8")
+
+        self.assertEqual(len(self.plan(self.desired()).conflicts), 1)
+        removal_plan = self.plan(EMPTY_STATE)
+        self.assertEqual(removal_plan.file_operations, ())
+        self.assertEqual(removal_plan.conflicts, ())
+
+    def test_interrupted_update_leaves_one_entry_per_registration(self) -> None:
+        """A registration both records hold with another version is owned once, so it is removed once."""
+        committed_record = record_of(self.desired())
+        skill_path = self.sandbox / "repository/plugins/review/skills/inspect/SKILL.md"
+        skill_path.write_text(skill_path.read_text(encoding="utf-8") + "\nMore.\n", encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+        pending_record = record_of(self.desired())
+        self.assertNotEqual(committed_record.registrations, pending_record.registrations)
+
+        united_record = merged_record(committed_record, pending_record)
+        self.assertEqual(united_record.registrations, committed_record.registrations)
+        self.assertEqual(united_record.json_keys, committed_record.json_keys)
+        self.assertEqual(united_record.json_list_items, committed_record.json_list_items)
+
+
+class RecordTests(InstallationTestCase):
+    """What the tool accepts as its record of ownership."""
+
+    def _stored_record(self) -> tuple[Path, dict[str, Any]]:
+        """Deploy once and return the path of the record with its parsed content."""
+        self.deploy(self.desired())
+        record_path = self.locations.adf_path(RECORD_PATH)
+        return record_path, json.loads(record_path.read_text(encoding="utf-8"))
+
+    def _assert_refused(self, record_path: Path, content: dict[str, Any]) -> None:
+        """Store a changed record and check that it is not read."""
+        record_path.write_text(json.dumps(content), encoding="utf-8")
+        with self.assertRaises(RecordError):
+            load_record(record_path)
+
+    def test_stored_record_is_read_back_as_it_was(self) -> None:
+        """What a deploy stores is what the next deploy reads."""
+        record_path, _ = self._stored_record()
+        self.assertEqual(load_record(record_path), record_of(self.desired()))
+
+    def test_unknown_format_is_refused(self) -> None:
+        """A record of another format version is not interpreted."""
+        record_path, content = self._stored_record()
+        self._assert_refused(record_path, {**content, "schema": content["schema"] + 1})
+
+    def test_unknown_root_is_refused(self) -> None:
+        """A record may only name the roots the tool knows."""
+        record_path, content = self._stored_record()
+        self._assert_refused(record_path, {**content, "files": {"elsewhere": {"file.txt": "0"}}})
+
+    def test_path_outside_a_root_is_refused(self) -> None:
+        """A record cannot make the tool own a file outside its roots."""
+        record_path, content = self._stored_record()
+        for escaping_path in ("../outside.txt", "skills/../../outside.txt", "/outside.txt", "C:/outside.txt"):
+            with self.subTest(escaping_path=escaping_path):
+                self._assert_refused(record_path, {**content, "files": {"claude": {escaping_path: "0"}}})
+
+    def test_key_path_that_is_not_a_list_is_refused(self) -> None:
+        """A string in place of the list of keys is not split into characters."""
+        record_path, content = self._stored_record()
+        broken_key = {**content["jsonKeys"][0], "path": "enabledPlugins"}
+        self._assert_refused(record_path, {**content, "jsonKeys": [broken_key]})
 
 
 class JsonDocumentTests(unittest.TestCase):

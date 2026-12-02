@@ -10,14 +10,17 @@ byte for byte the same.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
 from desired_states import DesiredState, JsonKey, JsonListItem, Registration
+from locations import ROOT_KEYS
 
 # Version of the record format.
 _SCHEMA_VERSION: Final = 1
@@ -46,6 +49,11 @@ class InstallRecord:
     # Registrations that were made.
     registrations: tuple[Registration, ...]
 
+    # Files that only an unfinished deploy claims. Such a deploy records what it is about to write
+    # before it writes, so one of these files is owned only while its content is the recorded one.
+    # Derived when records are merged; never stored.
+    unconfirmed_files: frozenset[tuple[str, str]] = frozenset()
+
 
 # Record of a machine the tool has written nothing to.
 EMPTY_RECORD: Final = InstallRecord(file_hashes={}, json_keys=(), json_list_items=(), registrations=())
@@ -71,43 +79,89 @@ def merged_record(committed_record: InstallRecord, pending_record: InstallRecord
 
     A deploy that stopped half-way leaves its intended record behind as
     pending. Whatever it managed to write must still count as owned, or the
-    next deploy would refuse to touch its own leftovers.
+    next deploy would refuse to touch its own leftovers. The pending record
+    is written before the deploy writes anything, though, so the files only
+    it claims are marked as unconfirmed.
+
+    An entry both records hold under the same identity is kept once, as the
+    committed record has it. Two entries for one registration would make the
+    next deploy remove that registration twice.
     """
     return InstallRecord(
         file_hashes={**pending_record.file_hashes, **committed_record.file_hashes},
-        json_keys=_united(committed_record.json_keys, pending_record.json_keys),
-        json_list_items=_united(committed_record.json_list_items, pending_record.json_list_items),
-        registrations=_united(committed_record.registrations, pending_record.registrations),
+        json_keys=_united(committed_record.json_keys, pending_record.json_keys, _json_key_identity),
+        json_list_items=_united(committed_record.json_list_items, pending_record.json_list_items, _whole_entry),
+        registrations=_united(committed_record.registrations, pending_record.registrations, _registration_identity),
+        unconfirmed_files=frozenset(set(pending_record.file_hashes) - set(committed_record.file_hashes)),
     )
 
 
 def load_record(path: Path) -> InstallRecord:
-    """Load a record. A missing file is the empty record."""
-    if not path.is_file():
+    """Load a record. A missing file is the empty record.
+
+    The record decides what the tool may change and remove, so anything in
+    it that this version does not understand, or that points outside the
+    roots, makes the whole record unreadable instead of being guessed at.
+    """
+    if not path.exists():
         return EMPTY_RECORD
 
     try:
         content = json.loads(path.read_text(encoding="utf-8"))
+        if content["schema"] != _SCHEMA_VERSION:
+            raise ValueError(f"format {content['schema']!r} is not the format {_SCHEMA_VERSION} this tool reads")
+
         return InstallRecord(
             file_hashes={
-                (root_key, relative_path): file_hash
+                _checked_location(root_key, relative_path): file_hash
                 for root_key, root_files in content["files"].items()
                 for relative_path, file_hash in root_files.items()
             },
             json_keys=tuple(
-                JsonKey(entry["root"], entry["file"], tuple(entry["path"]), entry["value"])
+                JsonKey(
+                    *_checked_location(entry["root"], entry["file"]),
+                    _checked_keys(entry["path"]),
+                    entry["value"],
+                )
                 for entry in content["jsonKeys"]
             ),
             json_list_items=tuple(
-                JsonListItem(entry["root"], entry["file"], tuple(entry["path"]), entry["item"])
+                JsonListItem(
+                    *_checked_location(entry["root"], entry["file"]),
+                    _checked_keys(entry["path"]),
+                    entry["item"],
+                )
                 for entry in content["jsonListItems"]
             ),
             registrations=tuple(
                 Registration(entry["kind"], entry["name"], entry["detail"]) for entry in content["registrations"]
             ),
         )
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, AttributeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise RecordError(f"{path}: the install record cannot be read: {error!r}") from error
+
+
+def _checked_location(root_key: object, relative_path: object) -> tuple[str, str]:
+    """Return a root key and a path below that root, refusing whatever could point elsewhere."""
+    if root_key not in ROOT_KEYS:
+        raise ValueError(f"unknown root {root_key!r}")
+
+    if not isinstance(relative_path, str) or relative_path == "":
+        raise ValueError(f"{relative_path!r} is not a path")
+
+    path_parts = PurePosixPath(relative_path.replace("\\", "/")).parts
+    if relative_path.startswith(("/", "\\")) or ".." in path_parts or ":" in path_parts[0]:
+        raise ValueError(f"{relative_path!r} is not a path below a root")
+
+    return (str(root_key), relative_path)
+
+
+def _checked_keys(key_path: object) -> tuple[str, ...]:
+    """Return the keys that lead to a place in a JSON file, refusing anything but a list of strings."""
+    if not isinstance(key_path, list) or not all(isinstance(key, str) for key in key_path):
+        raise ValueError(f"{key_path!r} is not a list of keys")
+
+    return tuple(key_path)
 
 
 def save_record(record: InstallRecord, path: Path) -> None:
@@ -148,8 +202,29 @@ def save_record(record: InstallRecord, path: Path) -> None:
     os.replace(temporary_path, path)
 
 
-def _united(first_entries: tuple[Any, ...], second_entries: tuple[Any, ...]) -> tuple[Any, ...]:
-    """Return the entries of both tuples without repeating equal ones, keeping their order."""
-    united_entries = list(first_entries)
-    united_entries.extend(entry for entry in second_entries if entry not in first_entries)
-    return tuple(united_entries)
+def _united(
+    first_entries: tuple[Any, ...],
+    second_entries: tuple[Any, ...],
+    identity_of: Callable[[Any], Hashable],
+) -> tuple[Any, ...]:
+    """Return the entries of both tuples, keeping one entry per identity and the order they come in."""
+    united_entries: dict[Hashable, Any] = {}
+    for entry in (*first_entries, *second_entries):
+        united_entries.setdefault(identity_of(entry), entry)
+
+    return tuple(united_entries.values())
+
+
+def _json_key_identity(json_key: JsonKey) -> Hashable:
+    """Return what identifies an owned key apart from its value."""
+    return (json_key.root_key, json_key.file_path, json_key.key_path)
+
+
+def _registration_identity(registration: Registration) -> Hashable:
+    """Return what identifies a registration apart from the detail that makes it current."""
+    return (registration.kind, registration.name)
+
+
+def _whole_entry(entry: Any) -> Hashable:
+    """Return an identity for an entry that has no part to tell it apart by: its serialized content."""
+    return json.dumps(dataclasses.asdict(entry), sort_keys=True, ensure_ascii=False)
