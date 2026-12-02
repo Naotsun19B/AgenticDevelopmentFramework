@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "code-review",
-  "version": "1.2.0",
-  "description": "設計書・コードの多観点並列レビュースキル群（design-critic と、反証役 adversarial-critic による第二意見）",
+  "version": "1.3.0",
+  "description": "設計書・コードの多観点並列レビュースキル群（design-critic と第二意見。第二意見は設定に応じて外部のレビュアーか、反証役 adversarial-critic）",
   "license": "MIT",
   "keywords": [
     "review"

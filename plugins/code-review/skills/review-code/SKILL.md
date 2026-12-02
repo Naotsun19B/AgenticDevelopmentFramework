@@ -1,7 +1,7 @@
 ---
 name: review-code
 description: |
-  既存コードをレビューする。バグ・セキュリティ・性能・設計整合性の観点で design-critic と第二意見（反証役の adversarial-critic）を並列実行し、重要度分類付きで指摘する。
+  既存コードをレビューする。バグ・セキュリティ・性能・設計整合性の観点で design-critic と第二意見（設定に応じて外部のレビュアーか、反証役の adversarial-critic）を並列実行し、重要度分類付きで指摘する。
   トリガー: "コードレビュー", "review-code", "このコードを見て", "実装レビュー"
 ---
 
@@ -27,15 +27,35 @@ description: |
 
 ## Step 3: 第二意見（Step 2 と並列）
 
-第二意見は、規模に関わらず 1 つだけ起動する。design-critic と並列に `{{adf:role code-review:adversarial-critic}}` を起動する。
+第二意見は、規模に関わらず 1 つだけ起動する。誰が担うかは利用者の設定で決まるので、design-critic を起動する**前に**判定する:
+
+```bash
+{{adf:run code-review:scripts/second_opinion.py}} provider --host {{adf:harness}}
+```
+
+出力が `external <名前>` なら**外部のレビュアー**（別のエージェントを別プロセスで動かす）、それ以外（`role (...)`・コマンドの失敗）なら **adversarial-critic** が担う。
+
+**外部のレビュアー** — design-critic の起動と並行して、次のコマンドをバックグラウンドで実行し、完了を待つ:
+
+```bash
+{{adf:run code-review:scripts/second_opinion.py}} run --host {{adf:harness}} --project-root "<PROJECT_ROOT>" << 'REVIEW_PROMPT'
+以下のコードをレビューし、問題点を重要度（critical / major / minor）付きで指摘してください。
+観点: バグ・正当性、セキュリティ、性能、設計整合性。
+ファイルの編集は不要です。指摘のみを出力してください。
+
+対象ファイル: <パス一覧>
+REVIEW_PROMPT
+```
+
+**adversarial-critic** — design-critic と並列に `{{adf:role code-review:adversarial-critic}}` を起動する。
 
 - prompt には「対象ファイルパス（絶対パス）・種別 `コード`・コンテキスト」だけを渡す。**design-critic への依頼内容や観点の割り振りは渡さない**（独立性を保つため）
 
-第二意見が失敗・タイムアウト・打ち切られた場合はスキップし、報告にその旨を1行添える。
+どちらの経路でも、第二意見が失敗・タイムアウト・打ち切られた場合はスキップし、報告にその旨を1行添える（外部のレビュアーが失敗しても adversarial-critic で代替はしない）。
 
 ## Step 4: 統合
 
-- 全レビュアーの指摘をマージし、同内容は1つに統合。**第二意見のみの指摘には `[第二意見]` タグ**。
+- 全レビュアーの指摘をマージし、同内容は1つに統合。**第二意見のみの指摘には、外部のレビュアーなら `[<名前>]`（例: `[codex]`）、adversarial-critic なら `[第二意見]` タグ**。
 - 各指摘には該当ファイル・行（分かる場合）を含める。
 - 矛盾する指摘は両論併記し、自分の判断を添える。
 
