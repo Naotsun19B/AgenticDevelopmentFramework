@@ -1,0 +1,312 @@
+"""Tests of the deploy tool. They need no harness and no network.
+
+Run from the repository root:
+
+    python -m unittest discover -s tests/deploy
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Final
+
+# Repository root, two levels above this file's directory.
+REPOSITORY_ROOT: Final = Path(__file__).resolve().parent.parent.parent
+
+# The deploy modules import each other as top-level modules, as they do when run as a script.
+sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
+
+from frontmatters import FrontmatterError, parse_document, render_document  # noqa: E402
+from generators import build_artifacts, compare_with_directory, write_artifacts  # noqa: E402
+from packs import load_repository  # noqa: E402
+from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, expand_placeholders  # noqa: E402
+from validators import has_errors, validate_repository  # noqa: E402
+
+# Manifest of the pack the temporary repositories contain.
+_MANIFEST: Final = {
+    "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+    "name": "sample",
+    "version": "1.0.0",
+    "extensions": {"local.adf": {"roles": ["checker"]}},
+}
+
+# A valid neutral skill that uses every placeholder kind.
+_SKILL_TEXT: Final = (
+    "---\n"
+    "name: inspect\n"
+    "description: Inspect a target.\n"
+    "---\n"
+    "\n"
+    "Read {{adf:arguments}}, launch `{{adf:role sample:checker}}`, then suggest `{{adf:skill sample:inspect}}`.\n"
+)
+
+# A valid neutral role.
+_ROLE_TEXT: Final = (
+    "---\n"
+    "name: checker\n"
+    "description: Checks a target.\n"
+    "access: read-only\n"
+    "model-tier: high\n"
+    "max-turns: 20\n"
+    "---\n"
+    "\n"
+    'Check the target. Never write """ three quotes """ or a back\\slash wrongly.\n'
+)
+
+
+def _write_repository(root: Path, skill_text: str = _SKILL_TEXT, role_text: str = _ROLE_TEXT) -> None:
+    """Create a minimal repository with one pack, one skill and one role."""
+    pack_directory = root / "plugins" / "sample"
+    (pack_directory / "skills" / "inspect").mkdir(parents=True)
+    (pack_directory / "roles").mkdir()
+    (pack_directory / "plugin.json").write_text(json.dumps(_MANIFEST), encoding="utf-8")
+    (pack_directory / "skills" / "inspect" / "SKILL.md").write_text(skill_text, encoding="utf-8")
+    (pack_directory / "roles" / "checker.md").write_text(role_text, encoding="utf-8")
+
+
+def _hook_entry(script: str) -> dict[str, str]:
+    """Return a neutral before-tool hook for shell commands that runs the given script."""
+    return {"name": "guard", "event": "before-tool", "tool": "shell", "runtime": "python", "script": script}
+
+
+class FrontmatterTests(unittest.TestCase):
+    """Parsing and rendering of the supported frontmatter subset."""
+
+    def test_round_trip_keeps_the_text(self) -> None:
+        """Parsing and rendering a canonical frontmatter yields the same text."""
+        text = (
+            "---\n"
+            "name: sample\n"
+            "description: |\n"
+            "  First line.\n"
+            '  Trigger: "review"\n'
+            "metadata:\n"
+            "  source: sample/one\n"
+            "---\n"
+            "\n"
+            "# Body\n"
+        )
+        parsed_document = parse_document(text)
+        self.assertEqual(parsed_document.fields["description"], 'First line.\nTrigger: "review"\n')
+        self.assertEqual(parsed_document.fields["metadata"], {"source": "sample/one"})
+        self.assertEqual(render_document(parsed_document.fields, parsed_document.body), text)
+
+    def test_quoted_scalars_are_unquoted(self) -> None:
+        """Double-quoted and single-quoted scalars lose their quotes."""
+        parsed_document = parse_document("---\nhint: \"[a: b]\"\nother: 'it''s'\n---\n")
+        self.assertEqual(parsed_document.fields, {"hint": "[a: b]", "other": "it's"})
+
+    def test_unsafe_scalars_are_quoted_when_rendered(self) -> None:
+        """A scalar that YAML could misread is written in quotes."""
+        rendered_text = render_document({"hint": "[a: b]"}, "")
+        self.assertEqual(parse_document(rendered_text).fields, {"hint": "[a: b]"})
+        self.assertIn('"[a: b]"', rendered_text)
+
+    def test_sequences_are_rejected(self) -> None:
+        """Block and inline sequences raise instead of being misread."""
+        with self.assertRaises(FrontmatterError):
+            parse_document("---\ntools:\n  - Read\n---\n")
+
+        with self.assertRaises(FrontmatterError):
+            parse_document("---\ntools: [Read, Grep]\n---\n")
+
+    def test_text_without_frontmatter_is_all_body(self) -> None:
+        """A text that has no frontmatter block is returned as body."""
+        parsed_document = parse_document("# Title\n")
+        self.assertEqual(parsed_document.fields, {})
+        self.assertEqual(parsed_document.body, "# Title\n")
+
+
+class PlaceholderTests(unittest.TestCase):
+    """Expansion of neutral placeholders per harness."""
+
+    def test_each_harness_gets_its_own_notation(self) -> None:
+        """Every placeholder kind expands to the notation of the harness."""
+        text = "{{adf:arguments}} {{adf:role sample:checker}} {{adf:skill sample:inspect}} {{adf:skill lone}}"
+        self.assertEqual(
+            expand_placeholders(text, CLAUDE_DIALECT),
+            "$ARGUMENTS sample:checker /sample:inspect /lone",
+        )
+        self.assertEqual(
+            expand_placeholders(text, CODEX_DIALECT),
+            f"{CODEX_DIALECT.arguments_text} sample-checker $sample-inspect $lone",
+        )
+
+
+class ValidationTests(unittest.TestCase):
+    """Checks that block generation."""
+
+    def _messages(self, skill_text: str = _SKILL_TEXT, role_text: str = _ROLE_TEXT) -> list[str]:
+        """Validate a temporary repository and return the finding messages."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            _write_repository(root, skill_text, role_text)
+            return [finding.message for finding in validate_repository(load_repository(root))]
+
+    def test_this_repository_is_valid(self) -> None:
+        """The sources of this repository pass every check."""
+        findings = validate_repository(load_repository(REPOSITORY_ROOT))
+        self.assertEqual(findings, [])
+
+    def test_minimal_repository_is_valid(self) -> None:
+        """The sample repository used by these tests has no finding."""
+        self.assertEqual(self._messages(), [])
+
+    def test_harness_frontmatter_field_is_rejected(self) -> None:
+        """A frontmatter field outside the Agent Skills standard is an error."""
+        skill_text = _SKILL_TEXT.replace("name: inspect\n", 'name: inspect\nargument-hint: "[path]"\n')
+        self.assertTrue(any("argument-hint" in message for message in self._messages(skill_text=skill_text)))
+
+    def test_name_must_match_the_folder(self) -> None:
+        """A skill whose declared name differs from its folder is an error."""
+        skill_text = _SKILL_TEXT.replace("name: inspect", "name: other")
+        self.assertTrue(any("must equal 'inspect'" in message for message in self._messages(skill_text=skill_text)))
+
+    def test_missing_name_is_rejected(self) -> None:
+        """A skill that declares no name is an error."""
+        skill_text = _SKILL_TEXT.replace("name: inspect\n", "")
+        self.assertTrue(any("must declare 'name'" in message for message in self._messages(skill_text=skill_text)))
+
+    def test_harness_specific_word_is_rejected(self) -> None:
+        """A harness-specific tool name in a common source is an error."""
+        skill_text = _SKILL_TEXT + "Ask with AskUserQuestion.\n"
+        self.assertTrue(any("AskUserQuestion" in message for message in self._messages(skill_text=skill_text)))
+
+    def test_user_path_is_rejected(self) -> None:
+        """A path inside a home directory in a common source is an error."""
+        skill_text = _SKILL_TEXT + "See C:\\Users\\someone\\notes.md.\n"
+        self.assertTrue(any("home directory" in message for message in self._messages(skill_text=skill_text)))
+
+    def test_reference_to_a_missing_role_is_rejected(self) -> None:
+        """A role placeholder must point at an existing role."""
+        skill_text = _SKILL_TEXT.replace("sample:checker", "sample:absent")
+        messages = self._messages(skill_text=skill_text)
+        self.assertTrue(any("'sample:absent' does not exist" in message for message in messages))
+
+    def test_role_access_is_required(self) -> None:
+        """A role that does not declare its access is an error."""
+        role_text = _ROLE_TEXT.replace("access: read-only\n", "")
+        messages = self._messages(role_text=role_text)
+        self.assertTrue(any("'access' must be one of" in message for message in messages))
+
+
+class GenerationTests(unittest.TestCase):
+    """Generation, comparison and writing of artifacts."""
+
+    def setUp(self) -> None:
+        """Create a sample repository and an empty output location."""
+        # Temporary directory that holds the sample repository and the output.
+        self._temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temporary_directory.cleanup)
+
+        # Root of the sample repository.
+        self._root = Path(self._temporary_directory.name) / "repository"
+
+        # Directory the artifacts are written to.
+        self._output = Path(self._temporary_directory.name) / "output" / "claude"
+
+        _write_repository(self._root)
+
+    def test_generation_is_deterministic(self) -> None:
+        """Generating twice from the same sources yields identical artifacts."""
+        first_result = build_artifacts(load_repository(self._root), "claude")
+        second_result = build_artifacts(load_repository(self._root), "claude")
+        self.assertEqual(first_result.artifacts, second_result.artifacts)
+
+    def test_claude_layout_and_role_mapping(self) -> None:
+        """Claude Code gets a marketplace, and neutral role attributes are mapped."""
+        artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        self.assertIn("marketplace/.claude-plugin/marketplace.json", artifacts)
+        self.assertIn("marketplace/plugins/sample/skills/inspect/SKILL.md", artifacts)
+        role_fields = parse_document(artifacts["marketplace/plugins/sample/agents/checker.md"].decode("utf-8")).fields
+        self.assertEqual(role_fields["tools"], "Read, Grep, Glob")
+        self.assertEqual(role_fields["model"], "opus")
+        self.assertEqual(role_fields["maxTurns"], "20")
+
+    def test_codex_layout_uses_flat_names(self) -> None:
+        """Codex gets pack-prefixed names, a TOML agent, and notes on dropped fields."""
+        generation_result = build_artifacts(load_repository(self._root), "codex")
+        skill_path = "marketplace/plugins/sample/skills/sample-inspect/SKILL.md"
+        skill_text = generation_result.artifacts[skill_path].decode("utf-8")
+        self.assertEqual(parse_document(skill_text).fields["name"], "sample-inspect")
+        self.assertIn("`sample-checker`", skill_text)
+        role_text = generation_result.artifacts["agents/sample-checker.toml"].decode("utf-8")
+        self.assertIn('sandbox_mode = "read-only"', role_text)
+        self.assertIn('""\\" three quotes ""\\"', role_text)
+        self.assertIn("back\\\\slash", role_text)
+        self.assertTrue(any("max-turns" in note for note in generation_result.notes))
+
+    def test_hooks_and_scripts_are_generated(self) -> None:
+        """A neutral hook becomes a harness hook file, and the pack's scripts are shipped with it."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "scripts").mkdir()
+        (pack_directory / "scripts" / "guard.py").write_text("print('guard')\n", encoding="utf-8")
+        (pack_directory / "hooks").mkdir()
+        hooks_file_text = json.dumps({"hooks": [_hook_entry("scripts/guard.py")]})
+        (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
+        manifest = json.loads(json.dumps(_MANIFEST))
+        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        repository = load_repository(self._root)
+        self.assertEqual(validate_repository(repository), [])
+        for harness in ("claude", "codex"):
+            artifacts = build_artifacts(repository, harness).artifacts
+            self.assertIn("marketplace/plugins/sample/scripts/guard.py", artifacts)
+            hooks_file = json.loads(artifacts["marketplace/plugins/sample/hooks/hooks.json"])
+            hook_group = hooks_file["hooks"]["PreToolUse"][0]
+            self.assertEqual(hook_group["matcher"], "Bash")
+            self.assertEqual(hook_group["hooks"][0]["command"], 'python "${CLAUDE_PLUGIN_ROOT}/scripts/guard.py"')
+
+    def test_hook_script_must_exist(self) -> None:
+        """A hook that points at a missing script is an error."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "hooks").mkdir()
+        hooks_file_text = json.dumps({"hooks": [_hook_entry("scripts/absent.py")]})
+        (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
+        messages = [finding.message for finding in validate_repository(load_repository(self._root))]
+        self.assertTrue(any("must be an existing file" in message for message in messages))
+        self.assertTrue(any("must be 'hooks/hooks.json'" in message for message in messages))
+
+    def test_version_follows_the_content(self) -> None:
+        """The generated version changes whenever the pack content changes."""
+        manifest_path = "marketplace/plugins/sample/.claude-plugin/plugin.json"
+        first_manifest = json.loads(build_artifacts(load_repository(self._root), "claude").artifacts[manifest_path])
+        skill_path = self._root / "plugins" / "sample" / "skills" / "inspect" / "SKILL.md"
+        skill_path.write_text(_SKILL_TEXT + "One more line.\n", encoding="utf-8")
+        second_manifest = json.loads(build_artifacts(load_repository(self._root), "claude").artifacts[manifest_path])
+        self.assertTrue(first_manifest["version"].startswith("1.0.0+adf."))
+        self.assertNotEqual(first_manifest["version"], second_manifest["version"])
+
+    def test_write_keeps_one_previous_generation(self) -> None:
+        """Writing swaps the new generation in and keeps the one before it."""
+        artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        difference = compare_with_directory(artifacts, self._output)
+        self.assertEqual(len(difference.added), len(artifacts))
+
+        write_artifacts(artifacts, self._output)
+        unchanged_difference = compare_with_directory(artifacts, self._output)
+        self.assertEqual(unchanged_difference.added, ())
+        self.assertEqual(unchanged_difference.changed, ())
+        self.assertEqual(unchanged_difference.removed, ())
+
+        changed_artifacts = dict(artifacts)
+        changed_artifacts["extra.txt"] = b"extra"
+        del changed_artifacts["marketplace/.claude-plugin/marketplace.json"]
+        changed_difference = compare_with_directory(changed_artifacts, self._output)
+        self.assertEqual(changed_difference.added, ("extra.txt",))
+        self.assertEqual(changed_difference.removed, ("marketplace/.claude-plugin/marketplace.json",))
+
+        write_artifacts(changed_artifacts, self._output)
+        previous_directory = self._output.with_name("claude.previous")
+        self.assertTrue((previous_directory / "marketplace" / ".claude-plugin" / "marketplace.json").is_file())
+        self.assertTrue((self._output / "extra.txt").is_file())
+        self.assertFalse((self._output / "marketplace" / ".claude-plugin" / "marketplace.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,413 @@
+"""Check the neutral sources before anything is generated from them.
+
+Generation only runs when no error is found, so that a broken source never
+reaches a harness. The checks cover the published formats (Agent Skills
+frontmatter, Agent Plugins manifest), this framework's own conventions (roles,
+overlays, placeholders) and the dependency boundary: common packs must not
+mention a specific harness or a path on somebody's machine.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from packs import (
+    EXTENSION_NAMESPACE,
+    HOOKS_FILE_PATH,
+    MANIFEST_FILE_NAME,
+    PACKS_DIRECTORY,
+    SCRIPTS_DIRECTORY,
+    SKILL_FILE_NAME,
+    STANDALONE_OVERLAY_NAME,
+    STANDALONE_SKILLS_DIRECTORY,
+    Pack,
+    Repository,
+    Role,
+    Skill,
+)
+from placeholders import KIND_ARGUMENTS, KIND_ROLE, KIND_SKILL, KNOWN_KINDS, find_placeholders, split_reference
+
+# Severity of a finding that blocks generation.
+SEVERITY_ERROR: Final = "error"
+
+# Severity of a finding that is reported without blocking generation.
+SEVERITY_WARNING: Final = "warning"
+
+# Frontmatter fields the Agent Skills standard defines. Nothing else may appear in a neutral skill.
+STANDARD_SKILL_FIELDS: Final = ("name", "description", "license", "compatibility", "metadata", "allowed-tools")
+
+# Top-level fields the Agent Plugins 1.0.0 manifest allows (a closed schema).
+MANIFEST_FIELDS: Final = (
+    "$schema",
+    "name",
+    "version",
+    "description",
+    "author",
+    "homepage",
+    "repository",
+    "license",
+    "keywords",
+    "extensions",
+)
+
+# Frontmatter fields of a neutral role definition.
+ROLE_FIELDS: Final = ("name", "description", "access", "model-tier", "max-turns")
+
+# Values of a role's "access" field.
+ROLE_ACCESS_VALUES: Final = ("read-only", "read-write")
+
+# Values of a role's "model-tier" field.
+ROLE_MODEL_TIERS: Final = ("high", "standard", "fast")
+
+# Neutral hook events the tool can generate for.
+HOOK_EVENTS: Final = ("before-tool",)
+
+# Neutral kinds of tool a hook can be limited to. The empty string means every tool.
+HOOK_TOOLS: Final = ("", "shell")
+
+# Programs that can run a hook script.
+HOOK_RUNTIMES: Final = ("python", "node")
+
+# Longest skill description the Agent Skills standard allows.
+_MAXIMUM_DESCRIPTION_LENGTH: Final = 1024
+
+# Skill and role names: lowercase words joined by single hyphens.
+_SKILL_NAME_PATTERN: Final = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+# Pack names: lowercase letters, digits, hyphens and periods, alphanumeric at both ends.
+_PACK_NAME_PATTERN: Final = re.compile(r"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
+
+# Longest skill, role or pack name.
+_MAXIMUM_NAME_LENGTH: Final = 64
+
+# Words that tie a text to one harness. Common packs must not contain them.
+_HARNESS_SPECIFIC_TOKENS: Final = (
+    "AskUserQuestion",
+    "request_user_input",
+    "CLAUDE_PLUGIN_ROOT",
+    "$ARGUMENTS",
+    "~/.claude",
+    ".claude-plugin",
+    "~/.codex",
+    "CODEX_HOME",
+    "run_in_background",
+    "mcp__",
+)
+
+# A path inside a user's home directory, on Windows, macOS or Linux.
+_USER_PATH_PATTERN: Final = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]|/Users/[A-Za-z0-9]|/home/[A-Za-z0-9]")
+
+# File types scanned by the boundary check.
+_TEXT_SUFFIXES: Final = (".md", ".json", ".py", ".js", ".ts", ".sh", ".ps1", ".txt", ".toml", ".yaml", ".yml")
+
+# Frontmatter fields an overlay may not set, because the neutral source owns them.
+_OVERLAY_PROTECTED_FIELDS: Final = ("name", "description")
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One problem found in the sources."""
+
+    # SEVERITY_ERROR or SEVERITY_WARNING.
+    severity: str
+
+    # Path of the file the finding is about, relative to the repository root.
+    location: str
+
+    # What is wrong, in one sentence.
+    message: str
+
+
+def validate_repository(repository: Repository) -> list[Finding]:
+    """Run every check and return the findings in a stable order."""
+    findings: list[Finding] = []
+    for pack in repository.packs:
+        findings.extend(_validate_manifest(repository, pack))
+        for skill in pack.skills:
+            findings.extend(_validate_skill(repository, skill))
+
+        for role in pack.roles:
+            findings.extend(_validate_role(repository, role))
+
+        findings.extend(_validate_hooks(repository, pack))
+
+    for skill in repository.standalone_skills:
+        findings.extend(_validate_skill(repository, skill))
+
+    findings.extend(_validate_overlays(repository))
+    findings.extend(_validate_boundary(repository))
+    return sorted(findings, key=lambda finding: (finding.location, finding.message))
+
+
+def has_errors(findings: list[Finding]) -> bool:
+    """Return whether any finding blocks generation."""
+    return any(finding.severity == SEVERITY_ERROR for finding in findings)
+
+
+def _relative(repository: Repository, path: Path) -> str:
+    """Return a path relative to the repository root, with forward slashes."""
+    return path.relative_to(repository.root).as_posix()
+
+
+def _error(location: str, message: str) -> Finding:
+    """Build an error finding."""
+    return Finding(severity=SEVERITY_ERROR, location=location, message=message)
+
+
+def _validate_name(location: str, kind: str, declared_name: object, folder_name: str) -> list[Finding]:
+    """Check a skill or role name against the naming rule and its folder or file name."""
+    if not isinstance(declared_name, str) or not declared_name:
+        return [_error(location, f"the {kind} must declare 'name'")]
+
+    findings: list[Finding] = []
+    if len(declared_name) > _MAXIMUM_NAME_LENGTH or not _SKILL_NAME_PATTERN.match(declared_name):
+        findings.append(_error(location, f"'{declared_name}' is not a valid {kind} name"))
+
+    if declared_name != folder_name:
+        findings.append(_error(location, f"the {kind} name '{declared_name}' must equal '{folder_name}'"))
+
+    return findings
+
+
+def _validate_manifest(repository: Repository, pack: Pack) -> list[Finding]:
+    """Check a pack's Agent Plugins manifest and its framework extension."""
+    location = _relative(repository, pack.directory / MANIFEST_FILE_NAME)
+    if not pack.manifest:
+        return [_error(location, "the pack has no manifest")]
+
+    findings = [
+        _error(location, f"'{field_name}' is not a field of the Agent Plugins manifest")
+        for field_name in pack.manifest
+        if field_name not in MANIFEST_FIELDS
+    ]
+    if not isinstance(pack.manifest.get("$schema"), str):
+        findings.append(_error(location, "the manifest must declare '$schema'"))
+
+    manifest_name = pack.manifest.get("name")
+    if (
+        not isinstance(manifest_name, str) or
+        len(manifest_name) > _MAXIMUM_NAME_LENGTH or
+        not _PACK_NAME_PATTERN.match(manifest_name) or
+        "--" in manifest_name or
+        ".." in manifest_name
+    ):
+        findings.append(_error(location, "the manifest must declare a valid 'name'"))
+    elif manifest_name != pack.name:
+        message = f"the manifest name '{manifest_name}' must equal the folder name '{pack.name}'"
+        findings.append(_error(location, message))
+
+    findings.extend(_validate_extension(location, pack))
+    return findings
+
+
+def _validate_extension(location: str, pack: Pack) -> list[Finding]:
+    """Check that the roles listed in the manifest match the role files."""
+    extensions = pack.manifest.get("extensions", {})
+    if not isinstance(extensions, dict) or not all(isinstance(value, dict) for value in extensions.values()):
+        return [_error(location, "'extensions' must map namespaces to objects")]
+
+    listed_roles = extensions.get(EXTENSION_NAMESPACE, {}).get("roles", [])
+    if not isinstance(listed_roles, list):
+        return [_error(location, f"'extensions.{EXTENSION_NAMESPACE}.roles' must be a list")]
+
+    actual_roles = [role.name for role in pack.roles]
+    if sorted(listed_roles) != sorted(actual_roles):
+        message = f"listed roles {sorted(listed_roles)} do not match the role files {sorted(actual_roles)}"
+        return [_error(location, message)]
+
+    return []
+
+
+def _validate_skill(repository: Repository, skill: Skill) -> list[Finding]:
+    """Check one skill against the Agent Skills standard and the placeholder rules."""
+    location = _relative(repository, skill.directory / SKILL_FILE_NAME)
+    fields = skill.skill_document.fields
+    findings = [
+        _error(location, f"'{field_name}' is not an Agent Skills frontmatter field; move it to a harness overlay")
+        for field_name in fields
+        if field_name not in STANDARD_SKILL_FIELDS
+    ]
+    findings.extend(_validate_name(location, "skill", fields.get("name"), skill.name))
+
+    description = fields.get("description")
+    if not isinstance(description, str) or not description.strip():
+        findings.append(_error(location, "the skill must declare 'description'"))
+    elif len(description) > _MAXIMUM_DESCRIPTION_LENGTH:
+        findings.append(_error(location, f"the description exceeds {_MAXIMUM_DESCRIPTION_LENGTH} characters"))
+
+    findings.extend(_validate_placeholders(repository, location, skill.skill_document.body))
+    return findings
+
+
+def _validate_role(repository: Repository, role: Role) -> list[Finding]:
+    """Check one neutral role definition."""
+    location = _relative(repository, role.path)
+    fields = role.role_document.fields
+    findings = [
+        _error(location, f"'{field_name}' is not a field of a neutral role definition")
+        for field_name in fields
+        if field_name not in ROLE_FIELDS
+    ]
+    findings.extend(_validate_name(location, "role", fields.get("name"), role.name))
+    if not isinstance(fields.get("description"), str) or not str(fields.get("description")).strip():
+        findings.append(_error(location, "the role must declare 'description'"))
+
+    if fields.get("access") not in ROLE_ACCESS_VALUES:
+        findings.append(_error(location, f"'access' must be one of {list(ROLE_ACCESS_VALUES)}"))
+
+    if "model-tier" in fields and fields["model-tier"] not in ROLE_MODEL_TIERS:
+        findings.append(_error(location, f"'model-tier' must be one of {list(ROLE_MODEL_TIERS)}"))
+
+    if "max-turns" in fields and not str(fields["max-turns"]).isdigit():
+        findings.append(_error(location, "'max-turns' must be a positive integer"))
+
+    findings.extend(_validate_placeholders(repository, location, role.role_document.body))
+    return findings
+
+
+def _validate_hooks(repository: Repository, pack: Pack) -> list[Finding]:
+    """Check the neutral hook definitions of a pack."""
+    location = _relative(repository, pack.directory / HOOKS_FILE_PATH)
+    listed_path = pack.manifest.get("extensions", {}).get(EXTENSION_NAMESPACE, {}).get("hooks")
+    if not pack.hooks:
+        if listed_path is None:
+            return []
+
+        return [_error(location, "the manifest lists hooks, but the pack defines none")]
+
+    findings: list[Finding] = []
+    if listed_path != HOOKS_FILE_PATH:
+        manifest_location = _relative(repository, pack.directory / MANIFEST_FILE_NAME)
+        message = f"'extensions.{EXTENSION_NAMESPACE}.hooks' must be '{HOOKS_FILE_PATH}'"
+        findings.append(_error(manifest_location, message))
+
+    hook_names = [hook.name for hook in pack.hooks]
+    for hook in pack.hooks:
+        hook_label = (hook.name or "(unnamed)")
+        if not _SKILL_NAME_PATTERN.match(hook.name) or hook_names.count(hook.name) > 1:
+            findings.append(_error(location, f"hook '{hook_label}': 'name' must be a unique lowercase name"))
+
+        if hook.event not in HOOK_EVENTS:
+            findings.append(_error(location, f"hook '{hook_label}': 'event' must be one of {list(HOOK_EVENTS)}"))
+
+        if hook.tool not in HOOK_TOOLS:
+            findings.append(_error(location, f"hook '{hook_label}': 'tool' must be one of {list(HOOK_TOOLS)}"))
+
+        if hook.runtime not in HOOK_RUNTIMES:
+            findings.append(_error(location, f"hook '{hook_label}': 'runtime' must be one of {list(HOOK_RUNTIMES)}"))
+
+        script_path = pack.directory / hook.script
+        if (
+            not hook.script.startswith(f"{SCRIPTS_DIRECTORY}/") or
+            ".." in Path(hook.script).parts or
+            not script_path.is_file()
+        ):
+            message = f"hook '{hook_label}': 'script' must be an existing file under '{SCRIPTS_DIRECTORY}/'"
+            findings.append(_error(location, message))
+
+    return findings
+
+
+def _validate_placeholders(repository: Repository, location: str, text: str) -> list[Finding]:
+    """Check that every placeholder is known and refers to something that exists."""
+    pack_skills = {(pack.name, skill.name) for pack in repository.packs for skill in pack.skills}
+    pack_roles = {(pack.name, role.name) for pack in repository.packs for role in pack.roles}
+    standalone_skills = {skill.name for skill in repository.standalone_skills}
+
+    findings: list[Finding] = []
+    for placeholder in find_placeholders(text):
+        pack_name, member_name = split_reference(placeholder.argument)
+        if placeholder.kind not in KNOWN_KINDS:
+            findings.append(_error(location, f"unknown placeholder kind '{placeholder.kind}'"))
+        elif placeholder.kind == KIND_ARGUMENTS and placeholder.argument:
+            findings.append(_error(location, "the 'arguments' placeholder takes no argument"))
+        elif placeholder.kind == KIND_ROLE and (pack_name, member_name) not in pack_roles:
+            findings.append(_error(location, f"the role '{placeholder.argument}' does not exist"))
+        elif (
+            placeholder.kind == KIND_SKILL and
+            (pack_name, member_name) not in pack_skills and
+            not (pack_name == "" and member_name in standalone_skills)
+        ):
+            findings.append(_error(location, f"the skill '{placeholder.argument}' does not exist"))
+
+    return findings
+
+
+def _validate_overlays(repository: Repository) -> list[Finding]:
+    """Check that overlays point at existing skills and roles and leave neutral fields alone."""
+    skills_by_owner = {pack.name: {skill.name for skill in pack.skills} for pack in repository.packs}
+    skills_by_owner[STANDALONE_OVERLAY_NAME] = {skill.name for skill in repository.standalone_skills}
+    roles_by_owner = {pack.name: {role.name for role in pack.roles} for pack in repository.packs}
+
+    findings: list[Finding] = []
+    for harness_name, harness_overlays in repository.overlays.items():
+        for owner_name, overlay in harness_overlays.items():
+            location = f"harnesses/{harness_name}/overlays/{owner_name}.json"
+            if owner_name not in skills_by_owner:
+                findings.append(_error(location, f"no pack is named '{owner_name}'"))
+                continue
+
+            findings.extend(_validate_overlay_section(location, "skills", overlay, skills_by_owner[owner_name]))
+            known_roles = roles_by_owner.get(owner_name, set())
+            findings.extend(_validate_overlay_section(location, "roles", overlay, known_roles))
+
+    return findings
+
+
+def _validate_overlay_section(
+    location: str,
+    section_name: str,
+    overlay: dict[str, Any],
+    known_names: set[str],
+) -> list[Finding]:
+    """Check the "skills" or "roles" section of one overlay."""
+    section = overlay.get(section_name, {})
+    if not isinstance(section, dict):
+        return [_error(location, f"'{section_name}' must be an object")]
+
+    findings: list[Finding] = []
+    for member_name, member_overlay in section.items():
+        if member_name not in known_names:
+            findings.append(_error(location, f"'{section_name}.{member_name}' does not exist in the neutral sources"))
+            continue
+
+        frontmatter = (member_overlay.get("frontmatter", {}) if isinstance(member_overlay, dict) else None)
+        if not isinstance(frontmatter, dict):
+            findings.append(_error(location, f"'{section_name}.{member_name}.frontmatter' must be an object"))
+            continue
+
+        member_label = f"{section_name}.{member_name}"
+        for field_name, field_value in frontmatter.items():
+            if field_name in _OVERLAY_PROTECTED_FIELDS:
+                findings.append(_error(location, f"an overlay may not set '{field_name}' ({member_label})"))
+            elif not isinstance(field_value, str):
+                findings.append(_error(location, f"'{member_label}.frontmatter.{field_name}' must be a string"))
+
+    return findings
+
+
+def _validate_boundary(repository: Repository) -> list[Finding]:
+    """Scan the common sources for harness-specific words and machine-specific paths."""
+    findings: list[Finding] = []
+    for directory_name in (PACKS_DIRECTORY, STANDALONE_SKILLS_DIRECTORY):
+        scanned_root = repository.root / directory_name
+        if not scanned_root.is_dir():
+            continue
+
+        for file_path in sorted(scanned_root.rglob("*")):
+            if not file_path.is_file() or file_path.suffix not in _TEXT_SUFFIXES or "__pycache__" in file_path.parts:
+                continue
+
+            location = _relative(repository, file_path)
+            text = file_path.read_text(encoding="utf-8", errors="replace")
+            for token in _HARNESS_SPECIFIC_TOKENS:
+                if token in text:
+                    findings.append(_error(location, f"harness-specific word '{token}' in a common source"))
+
+            if _USER_PATH_PATTERN.search(text):
+                findings.append(_error(location, "a path inside a user's home directory in a common source"))
+
+    return findings

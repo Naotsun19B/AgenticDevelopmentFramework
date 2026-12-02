@@ -1,0 +1,402 @@
+"""Generate the artifacts each harness reads from the neutral sources.
+
+Generation is a pure function of the sources: the result is a mapping from
+relative path to file content, built in memory. Writing it, or comparing it
+with what is already on disk, is a separate step, so a dry run never touches
+the file system and the same input always yields the same output.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from frontmatters import FrontmatterValue, render_document
+from packs import (
+    EXTENSION_NAMESPACE,
+    HOOKS_FILE_PATH,
+    SCRIPTS_DIRECTORY,
+    SKILL_FILE_NAME,
+    STANDALONE_OVERLAY_NAME,
+    Pack,
+    Repository,
+    Role,
+    Skill,
+)
+from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS, Dialect, expand_placeholders
+
+# Name of the generated marketplace, in every harness.
+MARKETPLACE_NAME: Final = "adf"
+
+# Description of the generated marketplace.
+_MARKETPLACE_DESCRIPTION: Final = "Feature packs generated from the Agentic Development Framework sources."
+
+# Harnesses the tool can generate for.
+SUPPORTED_HARNESSES: Final = tuple(DIALECTS)
+
+# Claude Code model for each neutral model tier.
+_CLAUDE_MODELS: Final = {"high": "opus", "standard": "sonnet", "fast": "haiku"}
+
+# Claude Code tools granted to a role whose access is read-only.
+_CLAUDE_READ_ONLY_TOOLS: Final = "Read, Grep, Glob"
+
+# Harness event name for each neutral hook event (the same in Claude Code and Codex).
+_HOOK_EVENTS: Final = {"before-tool": "PreToolUse"}
+
+# Harness tool matcher for each neutral kind of tool (the same in Claude Code and Codex).
+_HOOK_TOOL_MATCHERS: Final = {"shell": "Bash"}
+
+# Variable both harnesses expand to the installed plugin's root in a hook command.
+_PLUGIN_ROOT_VARIABLE: Final = "${CLAUDE_PLUGIN_ROOT}"
+
+# Manifest fields copied as they are into a harness manifest.
+_COPIED_MANIFEST_FIELDS: Final = ("description", "author", "homepage", "repository", "license", "keywords")
+
+# Suffix of the directory a new generation is written to before it replaces the old one.
+_STAGING_SUFFIX: Final = ".staging"
+
+# Suffix of the directory that keeps the previous generation.
+_PREVIOUS_SUFFIX: Final = ".previous"
+
+# Length of the content hash appended to a pack version.
+_HASH_LENGTH: Final = 12
+
+
+@dataclass(frozen=True)
+class GenerationResult:
+    """The artifacts for one harness and what was lost on the way."""
+
+    # File contents keyed by path relative to the harness output directory, with forward slashes.
+    artifacts: dict[str, bytes]
+
+    # Neutral attributes the harness has no counterpart for, one sentence each.
+    notes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Difference:
+    """How generated artifacts differ from a directory on disk."""
+
+    # Paths that exist only in the generated artifacts.
+    added: tuple[str, ...]
+
+    # Paths whose content differs.
+    changed: tuple[str, ...]
+
+    # Paths that exist only on disk.
+    removed: tuple[str, ...]
+
+
+def build_artifacts(repository: Repository, harness: str) -> GenerationResult:
+    """Generate every artifact for one harness in memory."""
+    if harness == CLAUDE_DIALECT.harness:
+        return _build_claude(repository)
+
+    if harness == CODEX_DIALECT.harness:
+        return _build_codex(repository)
+
+    raise ValueError(f"unsupported harness: {harness}")
+
+
+def compare_with_directory(artifacts: dict[str, bytes], directory: Path) -> Difference:
+    """Compare generated artifacts with the files under a directory."""
+    existing_paths: set[str] = set()
+    if directory.is_dir():
+        existing_paths = {
+            file_path.relative_to(directory).as_posix()
+            for file_path in directory.rglob("*")
+            if file_path.is_file()
+        }
+
+    changed_paths = tuple(
+        sorted(
+            relative_path
+            for relative_path in existing_paths & set(artifacts)
+            if (directory / relative_path).read_bytes() != artifacts[relative_path]
+        )
+    )
+    return Difference(
+        added=tuple(sorted(set(artifacts) - existing_paths)),
+        changed=changed_paths,
+        removed=tuple(sorted(existing_paths - set(artifacts))),
+    )
+
+
+def write_artifacts(artifacts: dict[str, bytes], directory: Path) -> None:
+    """Replace a directory with the generated artifacts, keeping one previous generation.
+
+    The new generation is written beside the target first and swapped in only
+    when it is complete, so a failure while writing leaves the current one intact.
+    """
+    staging_directory = directory.with_name(directory.name + _STAGING_SUFFIX)
+    previous_directory = directory.with_name(directory.name + _PREVIOUS_SUFFIX)
+    if staging_directory.exists():
+        shutil.rmtree(staging_directory)
+
+    for relative_path, content in artifacts.items():
+        file_path = staging_directory / relative_path
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_bytes(content)
+
+    staging_directory.mkdir(parents=True, exist_ok=True)
+    if directory.exists():
+        if previous_directory.exists():
+            shutil.rmtree(previous_directory)
+
+        directory.rename(previous_directory)
+
+    staging_directory.rename(directory)
+
+
+def _encode_text(text: str) -> bytes:
+    """Encode generated text as UTF-8 with LF line endings."""
+    return text.replace("\r\n", "\n").encode("utf-8")
+
+
+def _encode_json(content: dict[str, Any]) -> bytes:
+    """Encode a generated JSON document."""
+    return _encode_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n")
+
+
+def _hashed_version(pack: Pack, pack_artifacts: dict[str, bytes]) -> str:
+    """Return the pack version with a hash of the generated content appended.
+
+    Harnesses cache a plugin by its version, so the version must change
+    whenever the content does, without anyone having to remember to raise it.
+    """
+    content_hash = hashlib.sha256()
+    for relative_path in sorted(pack_artifacts):
+        content_hash.update(relative_path.encode("utf-8"))
+        content_hash.update(b"\0")
+        content_hash.update(pack_artifacts[relative_path])
+        content_hash.update(b"\0")
+
+    base_version = str(pack.manifest.get("version", "0.0.0"))
+    return f"{base_version}+{MARKETPLACE_NAME}.{content_hash.hexdigest()[:_HASH_LENGTH]}"
+
+
+def _overlay_frontmatter(
+    repository: Repository,
+    harness: str,
+    owner_name: str,
+    section_name: str,
+    member_name: str,
+) -> dict[str, str]:
+    """Return the frontmatter fields a harness overlay adds to a skill or role."""
+    overlay = repository.overlays.get(harness, {}).get(owner_name, {})
+    return dict(overlay.get(section_name, {}).get(member_name, {}).get("frontmatter", {}))
+
+
+def _skill_files(
+    skill: Skill,
+    dialect: Dialect,
+    frontmatter: dict[str, FrontmatterValue],
+    output_prefix: str,
+) -> dict[str, bytes]:
+    """Generate the files of one skill under an output prefix.
+
+    SKILL.md gets the given frontmatter. Placeholders are expanded in every
+    Markdown file; all other files are copied byte for byte.
+    """
+    skill_files: dict[str, bytes] = {}
+    for file_path in sorted(skill.directory.rglob("*")):
+        if not file_path.is_file() or "__pycache__" in file_path.parts:
+            continue
+
+        relative_path = file_path.relative_to(skill.directory).as_posix()
+        output_path = f"{output_prefix}/{relative_path}"
+        if relative_path == SKILL_FILE_NAME:
+            expanded_body = expand_placeholders(skill.skill_document.body, dialect)
+            skill_files[output_path] = _encode_text(render_document(frontmatter, expanded_body))
+        elif file_path.suffix == ".md":
+            skill_files[output_path] = _encode_text(expand_placeholders(file_path.read_text(encoding="utf-8"), dialect))
+        else:
+            skill_files[output_path] = file_path.read_bytes()
+
+    return skill_files
+
+
+def _support_files(pack: Pack) -> dict[str, bytes]:
+    """Generate the files a pack ships besides skills and roles: its scripts and its hook definitions.
+
+    Claude Code and Codex read the same hook file format and both expand the
+    plugin root variable in a hook command, so one form serves both.
+    """
+    support_files: dict[str, bytes] = {}
+    scripts_directory = pack.directory / SCRIPTS_DIRECTORY
+    if scripts_directory.is_dir():
+        for file_path in sorted(scripts_directory.rglob("*")):
+            if file_path.is_file() and "__pycache__" not in file_path.parts:
+                support_files[file_path.relative_to(pack.directory).as_posix()] = file_path.read_bytes()
+
+    if not pack.hooks:
+        return support_files
+
+    hook_groups: dict[str, list[dict[str, Any]]] = {}
+    for hook in pack.hooks:
+        handler = {
+            "type": "command",
+            "command": f'{hook.runtime} "{_PLUGIN_ROOT_VARIABLE}/{hook.script}"',
+        }
+        hook_group: dict[str, Any] = {"hooks": [handler]}
+        if hook.tool:
+            hook_group = {"matcher": _HOOK_TOOL_MATCHERS[hook.tool], "hooks": [handler]}
+
+        hook_groups.setdefault(_HOOK_EVENTS[hook.event], []).append(hook_group)
+
+    support_files[HOOKS_FILE_PATH] = _encode_json({"hooks": hook_groups})
+    return support_files
+
+
+def _harness_manifest(pack: Pack, version: str) -> dict[str, Any]:
+    """Return the manifest fields shared by every harness-specific manifest."""
+    manifest: dict[str, Any] = {"name": pack.name, "version": version}
+    for field_name in _COPIED_MANIFEST_FIELDS:
+        if field_name in pack.manifest:
+            manifest[field_name] = pack.manifest[field_name]
+
+    return manifest
+
+
+def _build_claude(repository: Repository) -> GenerationResult:
+    """Generate a Claude Code marketplace and the standalone skills."""
+    harness = CLAUDE_DIALECT.harness
+    artifacts: dict[str, bytes] = {}
+    for pack in repository.packs:
+        pack_artifacts: dict[str, bytes] = {}
+        for skill in pack.skills:
+            frontmatter = dict(skill.skill_document.fields)
+            frontmatter.update(_overlay_frontmatter(repository, harness, pack.name, "skills", skill.name))
+            pack_artifacts.update(_skill_files(skill, CLAUDE_DIALECT, frontmatter, f"skills/{skill.name}"))
+
+        for role in pack.roles:
+            pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role)
+
+        pack_artifacts.update(_support_files(pack))
+        version = _hashed_version(pack, pack_artifacts)
+        pack_artifacts[".claude-plugin/plugin.json"] = _encode_json(_harness_manifest(pack, version))
+        for relative_path, content in pack_artifacts.items():
+            artifacts[f"marketplace/plugins/{pack.name}/{relative_path}"] = content
+
+    artifacts["marketplace/.claude-plugin/marketplace.json"] = _encode_json(
+        {
+            "name": MARKETPLACE_NAME,
+            "description": _MARKETPLACE_DESCRIPTION,
+            "owner": {"name": MARKETPLACE_NAME},
+            "plugins": [{"name": pack.name, "source": f"./plugins/{pack.name}"} for pack in repository.packs],
+        }
+    )
+    for skill in repository.standalone_skills:
+        frontmatter = dict(skill.skill_document.fields)
+        frontmatter.update(_overlay_frontmatter(repository, harness, STANDALONE_OVERLAY_NAME, "skills", skill.name))
+        artifacts.update(_skill_files(skill, CLAUDE_DIALECT, frontmatter, f"skills/{skill.name}"))
+
+    return GenerationResult(artifacts=artifacts, notes=())
+
+
+def _claude_role(repository: Repository, pack: Pack, role: Role) -> bytes:
+    """Generate a Claude Code subagent definition from a neutral role."""
+    role_fields = role.role_document.fields
+    frontmatter: dict[str, FrontmatterValue] = {
+        "name": role.name,
+        "description": role_fields.get("description", ""),
+    }
+    if role_fields.get("access") == "read-only":
+        frontmatter["tools"] = _CLAUDE_READ_ONLY_TOOLS
+
+    model_tier = role_fields.get("model-tier")
+    if isinstance(model_tier, str) and model_tier in _CLAUDE_MODELS:
+        frontmatter["model"] = _CLAUDE_MODELS[model_tier]
+
+    if "max-turns" in role_fields:
+        frontmatter["maxTurns"] = role_fields["max-turns"]
+
+    frontmatter.update(_overlay_frontmatter(repository, CLAUDE_DIALECT.harness, pack.name, "roles", role.name))
+    expanded_body = expand_placeholders(role.role_document.body, CLAUDE_DIALECT)
+    return _encode_text(render_document(frontmatter, expanded_body))
+
+
+def _build_codex(repository: Repository) -> GenerationResult:
+    """Generate a Codex marketplace, the custom agents and the standalone skills."""
+    artifacts: dict[str, bytes] = {}
+    notes: list[str] = []
+    for pack in repository.packs:
+        pack_artifacts: dict[str, bytes] = {}
+        for skill in pack.skills:
+            # Codex lists skills in one flat namespace, so the pack name becomes a prefix.
+            flat_name = f"{pack.name}-{skill.name}"
+            frontmatter = dict(skill.skill_document.fields)
+            frontmatter["name"] = flat_name
+            pack_artifacts.update(_skill_files(skill, CODEX_DIALECT, frontmatter, f"skills/{flat_name}"))
+
+        for role in pack.roles:
+            artifacts[f"agents/{pack.name}-{role.name}.toml"] = _codex_role(pack, role)
+            dropped_fields = [
+                field_name
+                for field_name in ("model-tier", "max-turns")
+                if field_name in role.role_document.fields
+            ]
+            if dropped_fields:
+                role_label = f"{pack.name}/{role.name}"
+                notes.append(f"codex: role {role_label}: {dropped_fields} have no counterpart and were dropped")
+
+        pack_artifacts.update(_support_files(pack))
+        version = _hashed_version(pack, pack_artifacts)
+        manifest = _harness_manifest(pack, version)
+        if pack.skills:
+            manifest["skills"] = "./skills/"
+
+        if pack.hooks:
+            notes.append(f"codex: pack {pack.name}: each hook must be trusted by hand before it runs")
+
+        pack_artifacts[".codex-plugin/plugin.json"] = _encode_json(manifest)
+        for relative_path, content in pack_artifacts.items():
+            artifacts[f"marketplace/plugins/{pack.name}/{relative_path}"] = content
+
+        if pack.manifest.get("extensions", {}).get(EXTENSION_NAMESPACE, {}).get("roles"):
+            notes.append(f"codex: pack {pack.name}: roles are installed as custom agents outside the plugin")
+
+    artifacts["marketplace/.agents/plugins/marketplace.json"] = _encode_json(
+        {
+            "name": MARKETPLACE_NAME,
+            "interface": {"displayName": MARKETPLACE_NAME},
+            "plugins": [
+                {
+                    "name": pack.name,
+                    "source": {"source": "local", "path": f"./plugins/{pack.name}"},
+                    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+                    "category": "Developer Tools",
+                }
+                for pack in repository.packs
+            ],
+        }
+    )
+    for skill in repository.standalone_skills:
+        frontmatter = dict(skill.skill_document.fields)
+        artifacts.update(_skill_files(skill, CODEX_DIALECT, frontmatter, f"skills/{skill.name}"))
+
+    return GenerationResult(artifacts=artifacts, notes=tuple(notes))
+
+
+def _codex_role(pack: Pack, role: Role) -> bytes:
+    """Generate a Codex custom agent definition (TOML) from a neutral role."""
+    role_fields = role.role_document.fields
+    expanded_body = expand_placeholders(role.role_document.body, CODEX_DIALECT).strip("\n")
+
+    # A TOML basic string accepts the same escapes as a JSON string.
+    lines = [
+        f"# Generated by the ADF deploy tool from plugins/{pack.name}/roles/{role.name}.md. Do not edit.",
+        f"name = {json.dumps(f'{pack.name}-{role.name}', ensure_ascii=False)}",
+        f"description = {json.dumps(str(role_fields.get('description', '')), ensure_ascii=False)}",
+    ]
+    if role_fields.get("access") == "read-only":
+        lines.append('sandbox_mode = "read-only"')
+
+    # In a multi-line basic string only backslashes and runs of three quotes need escaping.
+    escaped_body = expanded_body.replace("\\", "\\\\").replace('"""', '""\\"')
+    lines.append(f'developer_instructions = """\n{escaped_body}\n"""')
+    return _encode_text("\n".join(lines) + "\n")

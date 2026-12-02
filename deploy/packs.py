@@ -1,0 +1,260 @@
+"""Load the harness-neutral sources of this repository into memory.
+
+The loader only reads and parses. Whether the loaded content is acceptable is
+decided by the validators, so that every problem is reported in one pass.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from frontmatters import Document, FrontmatterError, parse_document
+
+# Directory of feature packs, relative to the repository root.
+PACKS_DIRECTORY: Final = "plugins"
+
+# Directory of standalone skills, relative to the repository root.
+STANDALONE_SKILLS_DIRECTORY: Final = "skills"
+
+# Directory of harness-specific layers, relative to the repository root.
+HARNESSES_DIRECTORY: Final = "harnesses"
+
+# File that defines a skill inside its directory.
+SKILL_FILE_NAME: Final = "SKILL.md"
+
+# Agent Plugins manifest at the root of a pack.
+MANIFEST_FILE_NAME: Final = "plugin.json"
+
+# Neutral hook definitions of a pack, relative to the pack root.
+HOOKS_FILE_PATH: Final = "hooks/hooks.json"
+
+# Directory of the scripts a pack ships, relative to the pack root.
+SCRIPTS_DIRECTORY: Final = "scripts"
+
+# Namespace of this framework's entries in the manifest's "extensions".
+EXTENSION_NAMESPACE: Final = "local.adf"
+
+# Overlay file that carries harness-specific data for the standalone skills.
+STANDALONE_OVERLAY_NAME: Final = "standalone-skills"
+
+
+class RepositoryError(Exception):
+    """Raised when a source file cannot be read or parsed at all."""
+
+
+@dataclass(frozen=True)
+class Skill:
+    """One skill: a directory with SKILL.md and the files it ships."""
+
+    # Folder name of the skill. The declared name must match it.
+    name: str
+
+    # Directory that holds SKILL.md.
+    directory: Path
+
+    # Parsed SKILL.md.
+    skill_document: Document
+
+
+@dataclass(frozen=True)
+class Role:
+    """One subagent role in the neutral form."""
+
+    # File name of the role definition without the extension.
+    name: str
+
+    # Path of the role definition.
+    path: Path
+
+    # Parsed role definition: neutral attributes and the instructions.
+    role_document: Document
+
+
+@dataclass(frozen=True)
+class HookDefinition:
+    """One hook in the neutral form."""
+
+    # Name of the hook, unique in its pack.
+    name: str
+
+    # Neutral event name, such as "before-tool".
+    event: str
+
+    # Neutral kind of tool the hook applies to, such as "shell". Empty for every tool.
+    tool: str
+
+    # Program that runs the script, such as "python".
+    runtime: str
+
+    # Path of the script relative to the pack root.
+    script: str
+
+
+@dataclass(frozen=True)
+class Pack:
+    """One feature pack."""
+
+    # Folder name of the pack. The manifest name must match it.
+    name: str
+
+    # Root directory of the pack.
+    directory: Path
+
+    # Parsed Agent Plugins manifest.
+    manifest: dict[str, Any]
+
+    # Skills of the pack, sorted by name.
+    skills: tuple[Skill, ...]
+
+    # Roles of the pack, sorted by name.
+    roles: tuple[Role, ...]
+
+    # Hooks of the pack, in file order.
+    hooks: tuple[HookDefinition, ...]
+
+
+@dataclass(frozen=True)
+class Repository:
+    """Everything the deploy tool reads from the repository."""
+
+    # Repository root.
+    root: Path
+
+    # Feature packs, sorted by name.
+    packs: tuple[Pack, ...]
+
+    # Skills that do not belong to a pack, sorted by name.
+    standalone_skills: tuple[Skill, ...]
+
+    # Overlays keyed by harness name, then by pack name (or the standalone overlay name).
+    overlays: dict[str, dict[str, dict[str, Any]]]
+
+
+def load_repository(root: Path) -> Repository:
+    """Load packs, standalone skills and harness overlays from a repository root."""
+    packs_root = root / PACKS_DIRECTORY
+    packs = tuple(
+        _load_pack(pack_directory)
+        for pack_directory in _sorted_directories(packs_root)
+    )
+    standalone_skills = _load_skills(root / STANDALONE_SKILLS_DIRECTORY)
+    overlays = _load_overlays(root / HARNESSES_DIRECTORY)
+    return Repository(root=root, packs=packs, standalone_skills=standalone_skills, overlays=overlays)
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    """Read a JSON file whose top level must be an object."""
+    try:
+        parsed_content = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise RepositoryError(f"{path}: {error}") from error
+
+    if not isinstance(parsed_content, dict):
+        raise RepositoryError(f"{path}: the top level must be a JSON object")
+
+    return parsed_content
+
+
+def _sorted_directories(parent: Path) -> list[Path]:
+    """Return the child directories of a directory in name order (empty if it is missing)."""
+    if not parent.is_dir():
+        return []
+
+    return sorted(child for child in parent.iterdir() if child.is_dir())
+
+
+def _read_document(path: Path) -> Document:
+    """Read and parse one Markdown file with frontmatter."""
+    try:
+        return parse_document(path.read_text(encoding="utf-8"))
+    except (OSError, FrontmatterError) as error:
+        raise RepositoryError(f"{path}: {error}") from error
+
+
+def _load_pack(pack_directory: Path) -> Pack:
+    """Load one pack directory."""
+    manifest_path = pack_directory / MANIFEST_FILE_NAME
+    manifest = (read_json(manifest_path) if manifest_path.is_file() else {})
+    roles_directory = pack_directory / "roles"
+    role_paths = (sorted(roles_directory.glob("*.md")) if roles_directory.is_dir() else [])
+    roles = tuple(
+        Role(name=role_path.stem, path=role_path, role_document=_read_document(role_path))
+        for role_path in role_paths
+    )
+    return Pack(
+        name=pack_directory.name,
+        directory=pack_directory,
+        manifest=manifest,
+        skills=_load_skills(pack_directory / "skills"),
+        roles=roles,
+        hooks=_load_hooks(pack_directory / HOOKS_FILE_PATH),
+    )
+
+
+def _load_hooks(hooks_path: Path) -> tuple[HookDefinition, ...]:
+    """Load the neutral hook definitions of a pack (empty when it has none).
+
+    Missing or mistyped fields become empty strings here and are reported by
+    the validators, so that every problem of a file is listed at once.
+    """
+    if not hooks_path.is_file():
+        return ()
+
+    hook_entries = read_json(hooks_path).get("hooks", [])
+    if not isinstance(hook_entries, list):
+        raise RepositoryError(f"{hooks_path}: 'hooks' must be a list")
+
+    return tuple(
+        HookDefinition(
+            name=_text_field(hook_entry, "name"),
+            event=_text_field(hook_entry, "event"),
+            tool=_text_field(hook_entry, "tool"),
+            runtime=_text_field(hook_entry, "runtime"),
+            script=_text_field(hook_entry, "script"),
+        )
+        for hook_entry in hook_entries
+    )
+
+
+def _text_field(entry: object, field_name: str) -> str:
+    """Return a string field of a JSON object, or an empty string when it is absent or not a string."""
+    field_value = (entry.get(field_name) if isinstance(entry, dict) else None)
+    return (field_value if isinstance(field_value, str) else "")
+
+
+def _load_skills(skills_root: Path) -> tuple[Skill, ...]:
+    """Load every directory under a skills root that holds SKILL.md."""
+    skills: list[Skill] = []
+    for skill_directory in _sorted_directories(skills_root):
+        skill_path = skill_directory / SKILL_FILE_NAME
+        if not skill_path.is_file():
+            continue
+
+        skills.append(
+            Skill(
+                name=skill_directory.name,
+                directory=skill_directory,
+                skill_document=_read_document(skill_path),
+            )
+        )
+
+    return tuple(skills)
+
+
+def _load_overlays(harnesses_root: Path) -> dict[str, dict[str, dict[str, Any]]]:
+    """Load ``harnesses/<harness>/overlays/<pack>.json`` for every harness."""
+    overlays: dict[str, dict[str, dict[str, Any]]] = {}
+    for harness_directory in _sorted_directories(harnesses_root):
+        overlays_directory = harness_directory / "overlays"
+        if not overlays_directory.is_dir():
+            continue
+
+        overlays[harness_directory.name] = {
+            overlay_path.stem: read_json(overlay_path)
+            for overlay_path in sorted(overlays_directory.glob("*.json"))
+        }
+
+    return overlays

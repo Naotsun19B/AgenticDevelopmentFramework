@@ -1,0 +1,138 @@
+"""Expand the neutral placeholders of skill and role texts for one harness.
+
+Neutral sources never name a harness-specific tool, variable or invocation
+syntax. They write ``{{adf:<kind> <argument>}}`` instead, and the deploy tool
+replaces it with the form the target harness uses. Only differences of
+notation are handled here; a difference of capability must be written out in
+the text itself.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Final
+
+# Placeholder kind: the arguments the user passed when starting the skill.
+KIND_ARGUMENTS: Final = "arguments"
+
+# Placeholder kind: a reference to another skill ("pack:skill", or "skill" for a standalone one).
+KIND_SKILL: Final = "skill"
+
+# Placeholder kind: a reference to a subagent role ("pack:role").
+KIND_ROLE: Final = "role"
+
+# Every placeholder kind the deploy tool understands.
+KNOWN_KINDS: Final = (KIND_ARGUMENTS, KIND_SKILL, KIND_ROLE)
+
+# "{{adf:kind}}" or "{{adf:kind argument}}".
+_PLACEHOLDER_PATTERN: Final = re.compile(r"\{\{adf:([a-z-]+)(?: +([^{}]+?))?\}\}")
+
+
+class PlaceholderError(ValueError):
+    """Raised when a placeholder cannot be expanded."""
+
+
+@dataclass(frozen=True)
+class Placeholder:
+    """One placeholder found in a text."""
+
+    # Kind of the placeholder, such as "skill".
+    kind: str
+
+    # Text after the kind, or an empty string when there is none.
+    argument: str
+
+
+@dataclass(frozen=True)
+class Dialect:
+    """How one harness writes the things a neutral text refers to."""
+
+    # Harness name, which is also the directory name under "harnesses".
+    harness: str
+
+    # Text that stands for the arguments passed to the skill.
+    arguments_text: str
+
+    # Format of a reference to a pack skill. Receives "pack" and "skill".
+    pack_skill_format: str
+
+    # Format of a reference to a standalone skill. Receives "skill".
+    standalone_skill_format: str
+
+    # Format of the name a role is launched by. Receives "pack" and "role".
+    role_format: str
+
+
+# Claude Code: skills are namespaced by plugin and receive their arguments through a variable.
+CLAUDE_DIALECT: Final = Dialect(
+    harness="claude",
+    arguments_text="$ARGUMENTS",
+    pack_skill_format="/{pack}:{skill}",
+    standalone_skill_format="/{skill}",
+    role_format="{pack}:{role}",
+)
+
+# Codex: skills and custom agents share one flat namespace, so the pack name is a prefix.
+CODEX_DIALECT: Final = Dialect(
+    harness="codex",
+    arguments_text="スキル起動時に渡された引数",
+    pack_skill_format="${pack}-{skill}",
+    standalone_skill_format="${skill}",
+    role_format="{pack}-{role}",
+)
+
+# Dialects by harness name.
+DIALECTS: Final = {
+    CLAUDE_DIALECT.harness: CLAUDE_DIALECT,
+    CODEX_DIALECT.harness: CODEX_DIALECT,
+}
+
+
+def find_placeholders(text: str) -> list[Placeholder]:
+    """Return every placeholder in a text, in order of appearance."""
+    return [
+        Placeholder(kind=placeholder_match.group(1), argument=(placeholder_match.group(2) or "").strip())
+        for placeholder_match in _PLACEHOLDER_PATTERN.finditer(text)
+    ]
+
+
+def split_reference(argument: str) -> tuple[str, str]:
+    """Split "pack:name" into its parts. A bare "name" yields an empty pack."""
+    pack_name, separator, member_name = argument.partition(":")
+    if not separator:
+        return ("", pack_name)
+
+    return (pack_name, member_name)
+
+
+def expand_placeholders(text: str, dialect: Dialect) -> str:
+    """Replace every placeholder in a text with the form the harness uses."""
+
+    def replace(placeholder_match: re.Match[str]) -> str:
+        """Expand the placeholder one match stands for."""
+        placeholder = Placeholder(
+            kind=placeholder_match.group(1),
+            argument=(placeholder_match.group(2) or "").strip(),
+        )
+        return _expand(placeholder, dialect)
+
+    return _PLACEHOLDER_PATTERN.sub(replace, text)
+
+
+def _expand(placeholder: Placeholder, dialect: Dialect) -> str:
+    """Expand one placeholder."""
+    if placeholder.kind == KIND_ARGUMENTS:
+        return dialect.arguments_text
+
+    pack_name, member_name = split_reference(placeholder.argument)
+    if placeholder.kind == KIND_SKILL:
+        if pack_name:
+            return dialect.pack_skill_format.format(pack=pack_name, skill=member_name)
+
+        return dialect.standalone_skill_format.format(skill=member_name)
+
+    if placeholder.kind == KIND_ROLE:
+        return dialect.role_format.format(pack=pack_name, role=member_name)
+
+    raise PlaceholderError(f"unknown placeholder kind: {placeholder.kind}")
