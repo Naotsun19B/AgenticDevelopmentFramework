@@ -141,7 +141,8 @@ harnesses/<harness>/overlays/<pack>.json # "manifest": そのハーネス向け�
 ```
 
 - `extensions/<pack>/` の中身は、パックのルートからの相対パスを保って複製される。中立の表記は展開されない（そのハーネスの書き方で書く）。
-- 正本から生成される場所（`skills/`、`agents/`、`scripts/`、マニフェストのフォルダ、パックがフックを定義している場合の `hooks/hooks.json`）には置けない。
+- 正本から生成される場所（`skills/`、`agents/`、`scripts/`、マニフェストのフォルダ）には置けない。
+- パックがフックを定義している場合、`hooks/hooks.json` は正本から生成される。フックの定義をプラグインに同梱するハーネス（Claude Code）に限り、拡張の `hooks/hooks.json` を置ける。その場合は生成されたファイルと合成され、拡張の側は `hooks` 以外のキー（そのハーネスが読み込むモジュールの一覧など）だけを足せる。
 - `manifest` で、正本のマニフェストが持つキー（`name`、`version`、`description` など）は変えられない。
 - 拡張は、パックの `scripts/` を呼んでよい（依存の向きは 固有層 → パック）。パックの側は、拡張が無いハーネスでも成立するように書く。
 - 拡張のテストは `extensions/<pack>/tests/` に置き、そのハーネスのテスト機構で走らせる。ハーネスの API に触れない純粋な部分は、Node 標準のランナーでも走る（§7）。
@@ -180,14 +181,19 @@ harnesses/<harness>/overlays/<pack>.json # "manifest": そのハーネス向け�
 
 | キー | 値 |
 |---|---|
-| `event` | `before-tool`（ツール実行の前） |
-| `tool` | `shell`（シェルコマンド）。空にするとすべてのツール |
+| `event` | `before-tool`（ツール実行の前）/ `after-tool`（ツール実行の後） |
+| `tool` | `shell`（シェルコマンド）/ `edit`（ファイルの編集）/ `mcp`（MCP サーバーのツール）。空にするとすべてのツール |
+| `server` | `tool` が `mcp` のときだけ書く。対象にする MCP サーバーの名前の先頭部分 |
 | `runtime` | `python` / `node` |
 | `script` | `scripts/` 配下のスクリプト |
 
+どのハーネスでも、フックはランチャー経由でスクリプトを実行する（§6 の環境変数が渡る）。スクリプトから同じパックの別のスクリプトを呼ぶときは、自分のファイルの隣を見ればよい。
+
+`tool` が指すツールの名前はハーネスごとに違い、生成時にそのハーネスの名前へ置き換わる（`edit` は、あるハーネスでは編集系の複数のツール、別のハーネスではパッチ適用のツール 1 つ）。スクリプトは、入力の `tool_name` の具体的な値に依存しないように書く。
+
 ### 5.1 スクリプトの契約（シェルコマンドの実行前）
 
-- 入力は標準入力の JSON。コマンドは `tool_input.command` にある。
+- 入力は標準入力の JSON。コマンドは `tool_input.command` に、セッションの識別子は `session_id` に、作業ディレクトリは `cwd` にある。
 - 許可するときは、何も出力せず終了コード 0 で終わる。
 - 拒否するときは、終了コード 0 で、標準出力に次の JSON を 1 つ出す。理由はエージェントへ返る。
 
@@ -214,14 +220,16 @@ harnesses/<harness>/overlays/<pack>.json # "manifest": そのハーネス向け�
    {
      "session": {
        "processNames": ["<エージェントの実行ファイル名>"],
-       "shellPidVariable": "<シェルツールのプロセスへ PID を伝える環境変数の名前>"
+       "shellPidVariable": "<シェルツールのプロセスへ PID を伝える環境変数の名前>",
+       "shellSessionIdVariable": "<起動したプロセスへセッションの識別子を伝える環境変数の名前>",
+       "recordsDirectory": "<稼働中のセッションごとの JSON 記録を置くフォルダ（ハーネスのディレクトリからの相対パス）>"
      }
    }
    ```
 
-2. スクリプトは、ランチャーが設定する環境変数（`ADF_SESSION_PROCESS_NAMES`、`ADF_SESSION_PID_VARIABLES`）から読む。変数が無いときは「分からない」として扱い、推測で埋めない。
+2. スクリプトは、ランチャーが設定する環境変数（`ADF_SESSION_PROCESS_NAMES`、`ADF_SESSION_PID_VARIABLES`、`ADF_SESSION_ID_VARIABLES`、`ADF_SESSION_RECORD_DIRECTORIES`）から読む。変数が無いときは「分からない」として扱い、推測で埋めない。
 
-使えるキーは上の 3 つだけ。新しい種類の事実が要るときは、キーと環境変数を `deploy/` に足してから使う。
+使えるキーは上のものだけ。新しい種類の事実が要るときは、キーと環境変数を `deploy/` に足してから使う。
 
 ## 7. テスト
 

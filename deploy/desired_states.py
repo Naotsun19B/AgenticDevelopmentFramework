@@ -18,7 +18,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Final
 
-from generators import HOOK_EVENTS, HOOK_TOOL_MATCHERS, MARKETPLACE_NAME, build_artifacts, build_runtime_artifacts
+from generators import HOOK_EVENTS, MARKETPLACE_NAME, build_artifacts, build_runtime_artifacts, hook_group_of
 from locations import (
     DIST_DIRECTORY,
     HARNESS_FACTS_PATH,
@@ -29,7 +29,7 @@ from locations import (
     RUNTIME_PACKS_DIRECTORY,
     Locations,
 )
-from packs import HookDefinition, Pack, Repository
+from packs import FACTS_RECORDS_DIRECTORY, FACTS_SESSION, HookDefinition, Pack, Repository
 from placeholders import CLAUDE_DIALECT, CODEX_DIALECT
 
 # Registration of the generated marketplace with Claude Code.
@@ -153,7 +153,7 @@ def build_desired_state(
     for relative_path, content in build_runtime_artifacts(repository).items():
         files[(ROOT_ADF, f"{RUNTIME_PACKS_DIRECTORY}/{relative_path}")] = content
 
-    files[(ROOT_ADF, HARNESS_FACTS_PATH)] = _harness_facts_file(repository, harnesses)
+    files[(ROOT_ADF, HARNESS_FACTS_PATH)] = _harness_facts_file(repository, harnesses, locations)
 
     json_keys: list[JsonKey] = []
     json_list_items: list[JsonListItem] = []
@@ -197,13 +197,26 @@ def build_desired_state(
     )
 
 
-def _harness_facts_file(repository: Repository, harnesses: tuple[str, ...]) -> bytes:
-    """Return the file through which the launcher learns the facts about the installed harnesses."""
-    installed_facts = {
-        harness: repository.harness_facts[harness]
-        for harness in sorted(harnesses)
-        if harness in repository.harness_facts
-    }
+def _harness_facts_file(repository: Repository, harnesses: tuple[str, ...], locations: Locations) -> bytes:
+    """Return the file through which the launcher learns the facts about the installed harnesses.
+
+    A directory that the sources name relative to the harness's own directory
+    is written as the absolute path it has on this machine: the launcher has
+    no knowledge of where a harness keeps its files.
+    """
+    installed_facts: dict[str, Any] = {}
+    for harness in sorted(harnesses):
+        if harness not in repository.harness_facts:
+            continue
+
+        harness_facts = json.loads(json.dumps(repository.harness_facts[harness]))
+        session_facts = harness_facts.get(FACTS_SESSION)
+        if isinstance(session_facts, dict) and session_facts.get(FACTS_RECORDS_DIRECTORY):
+            records_directory = locations.path_of(_HARNESS_ROOTS[harness], session_facts[FACTS_RECORDS_DIRECTORY])
+            session_facts[FACTS_RECORDS_DIRECTORY] = records_directory.as_posix()
+
+        installed_facts[harness] = harness_facts
+
     return (json.dumps({"harnesses": installed_facts}, indent=2) + "\n").encode("utf-8")
 
 
@@ -258,13 +271,9 @@ def _codex_hook_item(pack: Pack, hook: HookDefinition, locations: Locations) -> 
         "command": launcher_command(locations, pack.name, hook.script),
         "timeout": _CODEX_HOOK_TIMEOUT_SECONDS,
     }
-    hook_group: dict[str, Any] = {"hooks": [handler]}
-    if hook.tool:
-        hook_group = {"matcher": HOOK_TOOL_MATCHERS[hook.tool], "hooks": [handler]}
-
     return JsonListItem(
         root_key=ROOT_CODEX,
         file_path=_CODEX_HOOKS_FILE,
         list_path=("hooks", HOOK_EVENTS[hook.event]),
-        item=hook_group,
+        item=hook_group_of(CODEX_DIALECT.harness, hook, handler),
     )

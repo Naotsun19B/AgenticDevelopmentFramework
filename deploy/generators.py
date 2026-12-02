@@ -20,10 +20,12 @@ from frontmatters import FrontmatterValue, render_document
 from packs import (
     COPIED_MANIFEST_FIELDS,
     EXTENSION_NAMESPACE,
+    HOOK_TOOL_MCP,
     HOOKS_FILE_PATH,
     SCRIPTS_DIRECTORY,
     SKILL_FILE_NAME,
     STANDALONE_OVERLAY_NAME,
+    HookDefinition,
     Pack,
     Repository,
     Role,
@@ -57,13 +59,17 @@ _CLAUDE_MODELS: Final = {"high": "opus", "standard": "sonnet", "fast": "haiku"}
 _CLAUDE_READ_ONLY_TOOLS: Final = "Read, Grep, Glob"
 
 # Harness event name for each neutral hook event (the same in Claude Code and Codex).
-HOOK_EVENTS: Final = {"before-tool": "PreToolUse"}
+HOOK_EVENTS: Final = {"before-tool": "PreToolUse", "after-tool": "PostToolUse"}
 
-# Harness tool matcher for each neutral kind of tool (the same in Claude Code and Codex).
-HOOK_TOOL_MATCHERS: Final = {"shell": "Bash"}
+# Tool matcher of each harness for each neutral kind of tool that names fixed tools.
+HOOK_TOOL_MATCHERS: Final = {
+    CLAUDE_DIALECT.harness: {"shell": "Bash", "edit": "Edit|Write|NotebookEdit"},
+    CODEX_DIALECT.harness: {"shell": "Bash", "edit": "apply_patch"},
+}
 
-# Variable both harnesses expand to the installed plugin's root in a hook command.
-_PLUGIN_ROOT_VARIABLE: Final = "${CLAUDE_PLUGIN_ROOT}"
+# Tool matcher for the tools of the MCP servers whose names start with a given text (the same in
+# Claude Code and Codex).
+_MCP_TOOL_MATCHER: Final = "mcp__{server}.*"
 
 # Suffix of the directory a new generation is written to before it replaces the old one.
 _STAGING_SUFFIX: Final = ".staging"
@@ -128,7 +134,7 @@ def build_runtime_artifacts(repository: Repository) -> dict[str, bytes]:
     """
     runtime_artifacts: dict[str, bytes] = {}
     for pack in repository.packs:
-        for relative_path, content in _support_files(pack, has_bundled_hooks=False).items():
+        for relative_path, content in _support_files(pack, bundled_hooks_dialect=None).items():
             runtime_artifacts[f"{pack.name}/{relative_path}"] = content
 
     return runtime_artifacts
@@ -257,11 +263,30 @@ def _skill_files(
     return skill_files
 
 
-def _support_files(pack: Pack, has_bundled_hooks: bool) -> dict[str, bytes]:
+def hook_matcher(harness: str, hook: HookDefinition) -> str:
+    """Return the tool matcher of a harness for a neutral hook, or an empty string for every tool."""
+    if hook.tool == HOOK_TOOL_MCP:
+        return _MCP_TOOL_MATCHER.format(server=hook.server)
+
+    return (HOOK_TOOL_MATCHERS[harness][hook.tool] if hook.tool else "")
+
+
+def hook_group_of(harness: str, hook: HookDefinition, handler: dict[str, Any]) -> dict[str, Any]:
+    """Return the entry a harness lists under a hook event: the handler and, if any, its tool matcher."""
+    matcher = hook_matcher(harness, hook)
+    return ({"matcher": matcher, "hooks": [handler]} if matcher else {"hooks": [handler]})
+
+
+def _support_files(pack: Pack, bundled_hooks_dialect: Dialect | None) -> dict[str, bytes]:
     """Generate the files a pack ships besides skills and roles: its scripts and, if asked, its hooks.
 
     The hook definitions are bundled into the plugin only for a harness where
-    that is safe. The scripts are always shipped, because skills may run them.
+    that is safe; the dialect of that harness is then given. The scripts are
+    always shipped, because skills may run them.
+
+    A bundled hook runs its script through the launcher, like a hook that is
+    registered outside a plugin, so that the script is handed the same facts
+    about the harnesses whichever harness started it.
     """
     support_files: dict[str, bytes] = {}
     scripts_directory = pack.directory / SCRIPTS_DIRECTORY
@@ -270,23 +295,32 @@ def _support_files(pack: Pack, has_bundled_hooks: bool) -> dict[str, bytes]:
             if file_path.is_file() and "__pycache__" not in file_path.parts:
                 support_files[file_path.relative_to(pack.directory).as_posix()] = file_path.read_bytes()
 
-    if not pack.hooks or not has_bundled_hooks:
+    if not pack.hooks or bundled_hooks_dialect is None:
         return support_files
 
     hook_groups: dict[str, list[dict[str, Any]]] = {}
     for hook in pack.hooks:
         handler = {
             "type": "command",
-            "command": f'{hook.runtime} "{_PLUGIN_ROOT_VARIABLE}/{hook.script}"',
+            "command": f"{bundled_hooks_dialect.launcher_command} {pack.name} {hook.script}",
         }
-        hook_group: dict[str, Any] = {"hooks": [handler]}
-        if hook.tool:
-            hook_group = {"matcher": HOOK_TOOL_MATCHERS[hook.tool], "hooks": [handler]}
-
+        hook_group = hook_group_of(bundled_hooks_dialect.harness, hook, handler)
         hook_groups.setdefault(HOOK_EVENTS[hook.event], []).append(hook_group)
 
     support_files[HOOKS_FILE_PATH] = _encode_json({"hooks": hook_groups})
     return support_files
+
+
+def _merged_hooks_file(generated_content: bytes, extension_content: bytes) -> bytes:
+    """Return the bundled hook file with what a harness extension adds beside the hook definitions.
+
+    The hook definitions always come from the neutral sources. The extension's
+    file contributes its other top-level keys, which is how a harness loads
+    code of its own from the same file.
+    """
+    merged_document: dict[str, Any] = json.loads(extension_content)
+    merged_document["hooks"] = json.loads(generated_content)["hooks"]
+    return _encode_json(merged_document)
 
 
 def _harness_manifest(pack: Pack, version: str, added_manifest_fields: dict[str, Any]) -> dict[str, Any]:
@@ -314,8 +348,15 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
         for role in pack.roles:
             pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role, dialect)
 
-        pack_artifacts.update(_support_files(pack, has_bundled_hooks=True))
-        pack_artifacts.update(extension_files(repository, harness, pack.name))
+        pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=dialect))
+        harness_files = extension_files(repository, harness, pack.name)
+        if HOOKS_FILE_PATH in pack_artifacts and HOOKS_FILE_PATH in harness_files:
+            harness_files[HOOKS_FILE_PATH] = _merged_hooks_file(
+                pack_artifacts[HOOKS_FILE_PATH],
+                harness_files[HOOKS_FILE_PATH],
+            )
+
+        pack_artifacts.update(harness_files)
         added_manifest_fields = overlay_manifest(repository, harness, pack.name)
         version = _hashed_version(pack, pack_artifacts, added_manifest_fields)
         manifest = _harness_manifest(pack, version, added_manifest_fields)
@@ -392,7 +433,7 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
 
         # Codex ties the trust of a plugin's hooks to a hash of the whole plugin, so any change to
         # a skill would silently disable them. Hooks therefore have to be registered at user level.
-        pack_artifacts.update(_support_files(pack, has_bundled_hooks=False))
+        pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=None))
         pack_artifacts.update(extension_files(repository, dialect.harness, pack.name))
         added_manifest_fields = overlay_manifest(repository, dialect.harness, pack.name)
         version = _hashed_version(pack, pack_artifacts, added_manifest_fields)

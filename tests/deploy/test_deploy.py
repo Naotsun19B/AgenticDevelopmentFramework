@@ -22,7 +22,7 @@ REPOSITORY_ROOT: Final = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 
 from frontmatters import FrontmatterError, parse_document, render_document  # noqa: E402
-from generators import build_artifacts, compare_with_directory, write_artifacts  # noqa: E402
+from generators import build_artifacts, compare_with_directory, hook_matcher, write_artifacts  # noqa: E402
 from packs import load_repository  # noqa: E402
 from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, expand_document, expand_placeholders  # noqa: E402
 from validators import has_errors, validate_repository  # noqa: E402
@@ -189,7 +189,13 @@ class ValidationTests(unittest.TestCase):
             root = Path(temporary_directory)
             _write_repository(root)
             (root / "harnesses" / "claude").mkdir(parents=True)
-            facts = {"session": {"processNames": ["agent one"], "shellPidVariable": "A,B"}, "extra": 1}
+            session_facts = {
+                "processNames": ["agent one"],
+                "shellPidVariable": "A,B",
+                "shellSessionIdVariable": "C D",
+                "recordsDirectory": "../elsewhere",
+            }
+            facts = {"session": session_facts, "extra": 1}
             (root / "harnesses" / "claude" / "harness.json").write_text(json.dumps(facts), encoding="utf-8")
             messages = [finding.message for finding in validate_repository(load_repository(root))]
 
@@ -197,7 +203,9 @@ class ValidationTests(unittest.TestCase):
             messages,
             [
                 "'processNames' must be a list of names without commas or spaces",
+                "'recordsDirectory' must be a directory relative to the harness's own directory",
                 "'shellPidVariable' must be a name without commas or spaces",
+                "'shellSessionIdVariable' must be a name without commas or spaces",
                 "unknown keys ['extra']",
             ],
         )
@@ -361,13 +369,65 @@ class GenerationTests(unittest.TestCase):
         hooks_file = json.loads(claude_artifacts["marketplace/plugins/sample/hooks/hooks.json"])
         hook_group = hooks_file["hooks"]["PreToolUse"][0]
         self.assertEqual(hook_group["matcher"], "Bash")
-        self.assertEqual(hook_group["hooks"][0]["command"], 'python "${CLAUDE_PLUGIN_ROOT}/scripts/guard.py"')
+
+        # The script runs through the launcher, which hands it the facts about the harnesses.
+        self.assertEqual(
+            hook_group["hooks"][0]["command"],
+            'python "$HOME/.adf/bin/adf_launch.py" sample scripts/guard.py',
+        )
 
         # A Codex plugin's hooks lose their trust whenever the plugin content changes, so none is bundled.
         codex_result = build_artifacts(repository, "codex")
         self.assertIn("marketplace/plugins/sample/scripts/guard.py", codex_result.artifacts)
         self.assertNotIn("marketplace/plugins/sample/hooks/hooks.json", codex_result.artifacts)
         self.assertTrue(any("hooks ['guard'] are registered at user level" in note for note in codex_result.notes))
+
+    def test_hook_matchers_follow_the_harness(self) -> None:
+        """Each neutral kind of tool becomes the matcher of the harness the hook is generated for."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "scripts").mkdir()
+        (pack_directory / "scripts" / "guard.py").write_text("print('guard')\n", encoding="utf-8")
+        (pack_directory / "hooks").mkdir()
+        edit_hook = {**_hook_entry("scripts/guard.py"), "name": "edits", "event": "after-tool", "tool": "edit"}
+        server_hook = {**_hook_entry("scripts/guard.py"), "name": "server", "tool": "mcp", "server": "editor"}
+        every_tool_hook = {**_hook_entry("scripts/guard.py"), "name": "every", "tool": ""}
+        hooks_file_text = json.dumps({"hooks": [edit_hook, server_hook, every_tool_hook]})
+        (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
+        manifest = json.loads(json.dumps(_MANIFEST))
+        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        repository = load_repository(self._root)
+        self.assertEqual(validate_repository(repository), [])
+        claude_artifacts = build_artifacts(repository, "claude").artifacts
+        hook_groups = json.loads(claude_artifacts["marketplace/plugins/sample/hooks/hooks.json"])["hooks"]
+        self.assertEqual(hook_groups["PostToolUse"][0]["matcher"], "Edit|Write|NotebookEdit")
+        self.assertEqual(hook_groups["PreToolUse"][0]["matcher"], "mcp__editor.*")
+        self.assertNotIn("matcher", hook_groups["PreToolUse"][1])
+        self.assertEqual(hook_matcher("codex", repository.packs[0].hooks[0]), "apply_patch")
+        self.assertEqual(hook_matcher("codex", repository.packs[0].hooks[1]), "mcp__editor.*")
+
+    def test_hook_server_belongs_to_the_mcp_tool(self) -> None:
+        """A server is required for a hook on MCP tools and refused for any other hook."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "scripts").mkdir()
+        (pack_directory / "scripts" / "guard.py").write_text("print('guard')\n", encoding="utf-8")
+        (pack_directory / "hooks").mkdir()
+        unnamed_server_hook = {**_hook_entry("scripts/guard.py"), "name": "first", "tool": "mcp"}
+        misplaced_server_hook = {**_hook_entry("scripts/guard.py"), "name": "second", "server": "editor"}
+        hooks_file_text = json.dumps({"hooks": [unnamed_server_hook, misplaced_server_hook]})
+        (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
+        manifest = json.loads(json.dumps(_MANIFEST))
+        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        messages = [finding.message for finding in validate_repository(load_repository(self._root))]
+        self.assertEqual(
+            messages,
+            [
+                "hook 'first': 'server' must be the start of an MCP server name",
+                "hook 'second': 'server' is only for the tool 'mcp'",
+            ],
+        )
 
     def test_hook_script_must_exist(self) -> None:
         """A hook that points at a missing script is an error."""
@@ -493,6 +553,37 @@ class HarnessExtensionTests(unittest.TestCase):
         self.assertEqual(
             self._messages(),
             ["'skills/inspect/SKILL.md' is a place the deploy tool fills from the neutral sources"],
+        )
+
+    def _define_neutral_hook(self) -> None:
+        """Give the sample pack a hook of its own, so that its hook file is generated."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "scripts").mkdir()
+        (pack_directory / "scripts" / "guard.py").write_text("print('guard')\n", encoding="utf-8")
+        (pack_directory / "hooks").mkdir()
+        hooks_file_text = json.dumps({"hooks": [_hook_entry("scripts/guard.py")]})
+        (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
+        manifest = json.loads(json.dumps(_MANIFEST))
+        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    def test_extension_adds_to_the_generated_hook_file(self) -> None:
+        """Beside neutral hooks, an extension's hook file adds its other keys to the generated one."""
+        self._define_neutral_hook()
+        (self._extension_directory / "hooks" / "hooks.json").write_bytes(b'{"modules": ["./module.ts"]}')
+        self.assertEqual(self._messages(), [])
+        artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        hooks_file = json.loads(artifacts["marketplace/plugins/sample/hooks/hooks.json"])
+        self.assertEqual(hooks_file["modules"], ["./module.ts"])
+        self.assertEqual(hooks_file["hooks"]["PreToolUse"][0]["matcher"], "Bash")
+
+    def test_extension_cannot_define_hooks_beside_neutral_ones(self) -> None:
+        """An extension's hook file may not define hooks when the pack defines them in the neutral form."""
+        self._define_neutral_hook()
+        (self._extension_directory / "hooks" / "hooks.json").write_bytes(b'{"hooks": {}}')
+        self.assertEqual(
+            self._messages(),
+            ["'hooks/hooks.json' may not define 'hooks': the pack defines them in the neutral form"],
         )
 
     def test_extension_needs_its_pack(self) -> None:

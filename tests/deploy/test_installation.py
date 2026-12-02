@@ -71,7 +71,12 @@ _ECHO_SCRIPT: Final = "import sys\n\nprint('seen:' + sys.stdin.read())\nsys.exit
 
 # What the temporary repository states about the agent process of each harness.
 _SESSION_FACTS: Final = {
-    "claude": {"processNames": ["first-agent.exe", "first-agent"], "shellPidVariable": "FIRST_AGENT_PID"},
+    "claude": {
+        "processNames": ["first-agent.exe", "first-agent"],
+        "shellPidVariable": "FIRST_AGENT_PID",
+        "shellSessionIdVariable": "FIRST_AGENT_SESSION",
+        "recordsDirectory": "live",
+    },
     "codex": {"processNames": ["second-agent"]},
 }
 
@@ -629,6 +634,10 @@ class LauncherTests(InstallationTestCase):
             {
                 adf_launch.SESSION_PROCESS_NAMES_VARIABLE: "first-agent.exe,first-agent,second-agent",
                 adf_launch.SESSION_PID_VARIABLES_VARIABLE: "FIRST_AGENT_PID",
+                adf_launch.SESSION_ID_VARIABLES_VARIABLE: "FIRST_AGENT_SESSION",
+
+                # The directory is written as the place it has on this machine.
+                adf_launch.SESSION_RECORD_DIRECTORIES_VARIABLE: (self.sandbox / "home/.claude/live").as_posix(),
             },
         )
 
@@ -645,6 +654,8 @@ class LauncherTests(InstallationTestCase):
             {
                 adf_launch.SESSION_PROCESS_NAMES_VARIABLE: "second-agent",
                 adf_launch.SESSION_PID_VARIABLES_VARIABLE: "",
+                adf_launch.SESSION_ID_VARIABLES_VARIABLE: "",
+                adf_launch.SESSION_RECORD_DIRECTORIES_VARIABLE: "",
             },
         )
 

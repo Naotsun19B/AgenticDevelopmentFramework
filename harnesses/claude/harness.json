@@ -4,6 +4,8 @@
       "claude.exe",
       "claude"
     ],
-    "shellPidVariable": "CLAUDE_PID"
+    "shellPidVariable": "CLAUDE_PID",
+    "shellSessionIdVariable": "CLAUDE_CODE_SESSION_ID",
+    "recordsDirectory": "sessions"
   }
 }

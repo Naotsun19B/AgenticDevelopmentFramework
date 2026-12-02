@@ -53,6 +53,17 @@ FACTS_PROCESS_NAMES: Final = "processNames"
 # processes of its shell tool the PID of the agent process.
 FACTS_SHELL_PID_VARIABLE: Final = "shellPidVariable"
 
+# Key of the session facts that names the environment variable through which the harness tells the
+# processes of its shell tool and its hooks the identifier of the session.
+FACTS_SHELL_SESSION_ID_VARIABLE: Final = "shellSessionIdVariable"
+
+# Key of the session facts that names the directory, relative to the harness's own directory, in
+# which the harness keeps one JSON record per live session.
+FACTS_RECORDS_DIRECTORY: Final = "recordsDirectory"
+
+# Kind of tool of a hook that applies to the tools of MCP servers.
+HOOK_TOOL_MCP: Final = "mcp"
+
 # Directory of the files only one harness can use, below the harness directory, one folder per pack.
 HARNESS_EXTENSIONS_DIRECTORY: Final = "extensions"
 
@@ -110,6 +121,10 @@ class HookDefinition:
 
     # Neutral kind of tool the hook applies to, such as "shell". Empty for every tool.
     tool: str
+
+    # Start of the names of the MCP servers whose tools the hook applies to. Empty unless the tool is
+    # "mcp".
+    server: str
 
     # Program that runs the script, such as "python".
     runtime: str
@@ -251,6 +266,7 @@ def _load_hooks(hooks_path: Path) -> tuple[HookDefinition, ...]:
             name=_text_field(hook_entry, "name"),
             event=_text_field(hook_entry, "event"),
             tool=_text_field(hook_entry, "tool"),
+            server=_text_field(hook_entry, "server"),
             runtime=_text_field(hook_entry, "runtime"),
             script=_text_field(hook_entry, "script"),
         )

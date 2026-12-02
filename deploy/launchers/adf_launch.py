@@ -45,6 +45,14 @@ SESSION_PROCESS_NAMES_VARIABLE: Final = "ADF_SESSION_PROCESS_NAMES"
 # harnesses pass the PID of the agent process to the processes of their shell tool, separated by commas.
 SESSION_PID_VARIABLES_VARIABLE: Final = "ADF_SESSION_PID_VARIABLES"
 
+# Variable that tells a script the names of the environment variables through which the installed
+# harnesses pass the identifier of the session to the processes they start, separated by commas.
+SESSION_ID_VARIABLES_VARIABLE: Final = "ADF_SESSION_ID_VARIABLES"
+
+# Variable that tells a script the directories in which the installed harnesses keep one JSON record
+# per live session, separated like the entries of the executable search path.
+SESSION_RECORD_DIRECTORIES_VARIABLE: Final = "ADF_SESSION_RECORD_DIRECTORIES"
+
 # Variable that tells a script where this launcher is, so that it can run a script of another pack.
 LAUNCHER_VARIABLE: Final = "ADF_LAUNCHER"
 
@@ -90,16 +98,25 @@ def session_environment(facts_path: Path) -> dict[str, str]:
 
     process_names: list[str] = []
     pid_variables: list[str] = []
+    session_id_variables: list[str] = []
+    record_directories: list[str] = []
     for facts in harness_facts:
         session_facts = (facts.get("session", {}) if isinstance(facts, dict) else {})
         process_names.extend(session_facts.get("processNames", []))
-        shell_pid_variable = session_facts.get("shellPidVariable", "")
-        if shell_pid_variable:
-            pid_variables.append(shell_pid_variable)
+        for fact_key, collected_values in (
+            ("shellPidVariable", pid_variables),
+            ("shellSessionIdVariable", session_id_variables),
+            ("recordsDirectory", record_directories),
+        ):
+            fact_value = session_facts.get(fact_key, "")
+            if fact_value:
+                collected_values.append(fact_value)
 
     return {
         SESSION_PROCESS_NAMES_VARIABLE: ",".join(process_names),
         SESSION_PID_VARIABLES_VARIABLE: ",".join(pid_variables),
+        SESSION_ID_VARIABLES_VARIABLE: ",".join(session_id_variables),
+        SESSION_RECORD_DIRECTORIES_VARIABLE: os.pathsep.join(record_directories),
     }
 
 

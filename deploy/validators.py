@@ -18,10 +18,13 @@ from packs import (
     COPIED_MANIFEST_FIELDS,
     EXTENSION_NAMESPACE,
     FACTS_PROCESS_NAMES,
+    FACTS_RECORDS_DIRECTORY,
     FACTS_SESSION,
     FACTS_SHELL_PID_VARIABLE,
+    FACTS_SHELL_SESSION_ID_VARIABLE,
     HARNESS_EXTENSIONS_DIRECTORY,
     HARNESS_FACTS_FILE_NAME,
+    HOOK_TOOL_MCP,
     HOOKS_FILE_PATH,
     MANIFEST_FILE_NAME,
     OPTIONAL_PACKS_KEY,
@@ -33,10 +36,12 @@ from packs import (
     STANDALONE_SKILLS_DIRECTORY,
     Pack,
     Repository,
+    RepositoryError,
     Role,
     Skill,
     extension_files,
     optional_packs_of,
+    read_json,
 )
 from placeholders import (
     KIND_ARGUMENTS,
@@ -83,10 +88,24 @@ ROLE_ACCESS_VALUES: Final = ("read-only", "read-write")
 ROLE_MODEL_TIERS: Final = ("high", "standard", "fast")
 
 # Neutral hook events the tool can generate for.
-HOOK_EVENTS: Final = ("before-tool",)
+HOOK_EVENTS: Final = ("before-tool", "after-tool")
 
 # Neutral kinds of tool a hook can be limited to. The empty string means every tool.
-HOOK_TOOLS: Final = ("", "shell")
+HOOK_TOOLS: Final = ("", "shell", "edit", HOOK_TOOL_MCP)
+
+# What the start of an MCP server name in a hook may consist of.
+_MCP_SERVER_PATTERN: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+# Harnesses whose generated plugin carries the hook file, so that an extension can add to that file.
+_HOOK_BUNDLING_HARNESSES: Final = ("claude",)
+
+# Keys the session facts of a harness may have.
+_SESSION_FACT_KEYS: Final = (
+    FACTS_PROCESS_NAMES,
+    FACTS_SHELL_PID_VARIABLE,
+    FACTS_SHELL_SESSION_ID_VARIABLE,
+    FACTS_RECORDS_DIRECTORY,
+)
 
 # Programs that can run a hook script.
 HOOK_RUNTIMES: Final = ("python", "node")
@@ -340,6 +359,14 @@ def _validate_hooks(repository: Repository, pack: Pack) -> list[Finding]:
         if hook.tool not in HOOK_TOOLS:
             findings.append(_error(location, f"hook '{hook_label}': 'tool' must be one of {list(HOOK_TOOLS)}"))
 
+        if hook.tool == HOOK_TOOL_MCP and not _MCP_SERVER_PATTERN.match(hook.server):
+            message = f"hook '{hook_label}': 'server' must be the start of an MCP server name"
+            findings.append(_error(location, message))
+
+        if hook.tool != HOOK_TOOL_MCP and hook.server:
+            message = f"hook '{hook_label}': 'server' is only for the tool '{HOOK_TOOL_MCP}'"
+            findings.append(_error(location, message))
+
         if hook.runtime not in HOOK_RUNTIMES:
             findings.append(_error(location, f"hook '{hook_label}': 'runtime' must be one of {list(HOOK_RUNTIMES)}"))
 
@@ -458,18 +485,37 @@ def _validate_extensions(repository: Repository) -> list[Finding]:
                 findings.append(_error(location, f"no pack is named '{pack_name}'"))
                 continue
 
+            extension_directory = repository.extensions[harness_name][pack_name]
             for relative_path in extension_files(repository, harness_name, pack_name):
                 top_folder = relative_path.split("/")[0]
-                is_generated_path = (
-                    top_folder in _GENERATED_FOLDERS or
-                    top_folder.startswith(".") or
-                    (relative_path == HOOKS_FILE_PATH and bool(pack.hooks))
-                )
-                if is_generated_path:
+                is_shared_hooks_file = (relative_path == HOOKS_FILE_PATH and bool(pack.hooks))
+                if is_shared_hooks_file and harness_name in _HOOK_BUNDLING_HARNESSES:
+                    findings.extend(_validate_added_hooks_file(location, extension_directory / relative_path))
+                    continue
+
+                if top_folder in _GENERATED_FOLDERS or top_folder.startswith(".") or is_shared_hooks_file:
                     message = f"'{relative_path}' is a place the deploy tool fills from the neutral sources"
                     findings.append(_error(location, message))
 
     return findings
+
+
+def _validate_added_hooks_file(location: str, hooks_path: Path) -> list[Finding]:
+    """Check an extension's hook file for a pack whose hooks come from the neutral sources.
+
+    The two are merged: the extension may add other top-level keys, never the
+    hook definitions themselves.
+    """
+    try:
+        added_document = read_json(hooks_path)
+    except RepositoryError as error:
+        return [_error(location, str(error))]
+
+    if "hooks" in added_document:
+        message = f"'{HOOKS_FILE_PATH}' may not define 'hooks': the pack defines them in the neutral form"
+        return [_error(location, message)]
+
+    return []
 
 
 def _validate_harness_facts(repository: Repository) -> list[Finding]:
@@ -486,7 +532,7 @@ def _validate_harness_facts(repository: Repository) -> list[Finding]:
             findings.append(_error(location, f"'{FACTS_SESSION}' must be an object"))
             continue
 
-        unknown_session_keys = sorted(set(session_facts) - {FACTS_PROCESS_NAMES, FACTS_SHELL_PID_VARIABLE})
+        unknown_session_keys = sorted(set(session_facts) - set(_SESSION_FACT_KEYS))
         if unknown_session_keys:
             findings.append(_error(location, f"unknown keys {unknown_session_keys} in '{FACTS_SESSION}'"))
 
@@ -499,13 +545,26 @@ def _validate_harness_facts(repository: Repository) -> list[Finding]:
                 _error(location, f"'{FACTS_PROCESS_NAMES}' must be a list of names without commas or spaces")
             )
 
-        shell_pid_variable = session_facts.get(FACTS_SHELL_PID_VARIABLE, "")
-        if shell_pid_variable != "" and not _is_plain_word(shell_pid_variable):
-            findings.append(
-                _error(location, f"'{FACTS_SHELL_PID_VARIABLE}' must be a name without commas or spaces")
-            )
+        for variable_key in (FACTS_SHELL_PID_VARIABLE, FACTS_SHELL_SESSION_ID_VARIABLE):
+            variable_name = session_facts.get(variable_key, "")
+            if variable_name != "" and not _is_plain_word(variable_name):
+                findings.append(_error(location, f"'{variable_key}' must be a name without commas or spaces"))
+
+        records_directory = session_facts.get(FACTS_RECORDS_DIRECTORY, "")
+        if records_directory != "" and not _is_relative_directory(records_directory):
+            message = f"'{FACTS_RECORDS_DIRECTORY}' must be a directory relative to the harness's own directory"
+            findings.append(_error(location, message))
 
     return findings
+
+
+def _is_relative_directory(value: object) -> bool:
+    """Return whether a value names a directory below another one, without leaving it."""
+    if not isinstance(value, str) or value == "" or "\\" in value or ":" in value:
+        return False
+
+    path_parts = value.split("/")
+    return all(path_part not in ("", ".", "..") for path_part in path_parts)
 
 
 def _is_plain_word(value: object) -> bool:
