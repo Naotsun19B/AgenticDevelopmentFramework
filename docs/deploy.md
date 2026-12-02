@@ -74,6 +74,8 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 | Codex | `dist/codex/marketplace/`、`~/.codex/agents/<pack>-<role>.toml` | マーケットプレイスの登録とプラグインのインストール（Codex のコマンド。Codex は自分のキャッシュへ複製するので、版が変わるたびに入れ直す）。フックは `~/.codex/hooks.json` の末尾へ 1 件ずつ足す |
 | 単体スキル | 各ハーネスの `skills/<skill>/` | なし |
 
+各ハーネス向けのプラグインは、正本（スキル、役割、スクリプト、フック）から生成したものに、そのハーネスの層にある拡張（`harnesses/<harness>/extensions/<pack>/` のファイルと、overlay の `manifest` のキー）を足して作る。拡張があるパックは、そのハーネスでだけ追加の機能を持つ（`conventions.md` §3.3）。
+
 ### 4.1 所有と衝突
 
 **このツールが変更・削除するのは、インストール記録に載っているものだけ。** 名前がそれらしくても、記録に無いものには触れない。
