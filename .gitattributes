@@ -1,0 +1,8 @@
+# Keep LF in the working tree on every platform. The deploy tool hashes file
+# contents to version the generated artifacts, so line endings that differ per
+# machine would give the same sources different versions.
+* text=auto eol=lf
+
+# Windows command scripts need CRLF to run reliably.
+*.cmd text eol=crlf
+*.bat text eol=crlf
