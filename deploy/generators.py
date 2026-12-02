@@ -8,6 +8,7 @@ the file system and the same input always yields the same output.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import shutil
@@ -27,7 +28,14 @@ from packs import (
     Role,
     Skill,
 )
-from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS, Dialect, expand_placeholders
+from placeholders import (
+    CLAUDE_DIALECT,
+    CODEX_DIALECT,
+    DEFAULT_LAUNCHER_COMMAND,
+    DIALECTS,
+    Dialect,
+    expand_placeholders,
+)
 
 # Name of the generated marketplace, in every harness.
 MARKETPLACE_NAME: Final = "adf"
@@ -91,13 +99,21 @@ class Difference:
     removed: tuple[str, ...]
 
 
-def build_artifacts(repository: Repository, harness: str) -> GenerationResult:
-    """Generate every artifact for one harness in memory."""
+def build_artifacts(
+    repository: Repository,
+    harness: str,
+    launcher_command: str = DEFAULT_LAUNCHER_COMMAND,
+) -> GenerationResult:
+    """Generate every artifact for one harness in memory.
+
+    The launcher command is what texts use to run a pack script. It only
+    differs from the default when the user data area is not at its usual place.
+    """
     if harness == CLAUDE_DIALECT.harness:
-        return _build_claude(repository)
+        return _build_claude(repository, dataclasses.replace(CLAUDE_DIALECT, launcher_command=launcher_command))
 
     if harness == CODEX_DIALECT.harness:
-        return _build_codex(repository)
+        return _build_codex(repository, dataclasses.replace(CODEX_DIALECT, launcher_command=launcher_command))
 
     raise ValueError(f"unsupported harness: {harness}")
 
@@ -277,19 +293,19 @@ def _harness_manifest(pack: Pack, version: str) -> dict[str, Any]:
     return manifest
 
 
-def _build_claude(repository: Repository) -> GenerationResult:
+def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
     """Generate a Claude Code marketplace and the standalone skills."""
-    harness = CLAUDE_DIALECT.harness
+    harness = dialect.harness
     artifacts: dict[str, bytes] = {}
     for pack in repository.packs:
         pack_artifacts: dict[str, bytes] = {}
         for skill in pack.skills:
             frontmatter = dict(skill.skill_document.fields)
             frontmatter.update(_overlay_frontmatter(repository, harness, pack.name, "skills", skill.name))
-            pack_artifacts.update(_skill_files(skill, CLAUDE_DIALECT, frontmatter, f"skills/{skill.name}"))
+            pack_artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
 
         for role in pack.roles:
-            pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role)
+            pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role, dialect)
 
         pack_artifacts.update(_support_files(pack, has_bundled_hooks=True))
         version = _hashed_version(pack, pack_artifacts)
@@ -308,12 +324,12 @@ def _build_claude(repository: Repository) -> GenerationResult:
     for skill in repository.standalone_skills:
         frontmatter = dict(skill.skill_document.fields)
         frontmatter.update(_overlay_frontmatter(repository, harness, STANDALONE_OVERLAY_NAME, "skills", skill.name))
-        artifacts.update(_skill_files(skill, CLAUDE_DIALECT, frontmatter, f"skills/{skill.name}"))
+        artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
 
     return GenerationResult(artifacts=artifacts, notes=())
 
 
-def _claude_role(repository: Repository, pack: Pack, role: Role) -> bytes:
+def _claude_role(repository: Repository, pack: Pack, role: Role, dialect: Dialect) -> bytes:
     """Generate a Claude Code subagent definition from a neutral role."""
     role_fields = role.role_document.fields
     frontmatter: dict[str, FrontmatterValue] = {
@@ -330,12 +346,12 @@ def _claude_role(repository: Repository, pack: Pack, role: Role) -> bytes:
     if "max-turns" in role_fields:
         frontmatter["maxTurns"] = role_fields["max-turns"]
 
-    frontmatter.update(_overlay_frontmatter(repository, CLAUDE_DIALECT.harness, pack.name, "roles", role.name))
-    expanded_body = expand_placeholders(role.role_document.body, CLAUDE_DIALECT)
+    frontmatter.update(_overlay_frontmatter(repository, dialect.harness, pack.name, "roles", role.name))
+    expanded_body = expand_placeholders(role.role_document.body, dialect)
     return _encode_text(render_document(frontmatter, expanded_body))
 
 
-def _build_codex(repository: Repository) -> GenerationResult:
+def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
     """Generate a Codex marketplace, the custom agents and the standalone skills."""
     artifacts: dict[str, bytes] = {}
     notes: list[str] = []
@@ -344,10 +360,10 @@ def _build_codex(repository: Repository) -> GenerationResult:
         for skill in pack.skills:
             # Codex namespaces a plugin's skills as "<plugin>:<skill>" by itself, so the name stays as it is.
             frontmatter = dict(skill.skill_document.fields)
-            pack_artifacts.update(_skill_files(skill, CODEX_DIALECT, frontmatter, f"skills/{skill.name}"))
+            pack_artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
 
         for role in pack.roles:
-            artifacts[f"agents/{pack.name}-{role.name}.toml"] = _codex_role(pack, role)
+            artifacts[f"agents/{pack.name}-{role.name}.toml"] = _codex_role(pack, role, dialect)
             dropped_fields = [
                 field_name
                 for field_name in ("model-tier", "max-turns")
@@ -403,15 +419,15 @@ def _build_codex(repository: Repository) -> GenerationResult:
     )
     for skill in repository.standalone_skills:
         frontmatter = dict(skill.skill_document.fields)
-        artifacts.update(_skill_files(skill, CODEX_DIALECT, frontmatter, f"skills/{skill.name}"))
+        artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
 
     return GenerationResult(artifacts=artifacts, notes=tuple(notes))
 
 
-def _codex_role(pack: Pack, role: Role) -> bytes:
+def _codex_role(pack: Pack, role: Role, dialect: Dialect) -> bytes:
     """Generate a Codex custom agent definition (TOML) from a neutral role."""
     role_fields = role.role_document.fields
-    expanded_body = expand_placeholders(role.role_document.body, CODEX_DIALECT).strip("\n")
+    expanded_body = expand_placeholders(role.role_document.body, dialect).strip("\n")
 
     # A TOML basic string accepts the same escapes as a JSON string.
     lines = [

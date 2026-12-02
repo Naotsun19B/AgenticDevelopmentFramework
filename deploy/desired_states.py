@@ -157,7 +157,7 @@ def build_desired_state(
     registrations: list[Registration] = []
     notes: list[str] = []
     for harness in harnesses:
-        generation_result = build_artifacts(repository, harness)
+        generation_result = build_artifacts(repository, harness, launcher_prefix(locations))
         notes.extend(generation_result.notes)
         root_key = _HARNESS_ROOTS[harness]
         for relative_path, content in generation_result.artifacts.items():
@@ -208,13 +208,18 @@ def launcher_command(locations: Locations, pack_name: str, script_path: str) -> 
     expand that variable; neither expands a tilde or the Windows-style
     percent variables reliably.
     """
+    return f"{launcher_prefix(locations)} {pack_name} {script_path}"
+
+
+def launcher_prefix(locations: Locations) -> str:
+    """Return the start of every launcher command line: the interpreter and the launcher."""
     launcher_path = locations.adf_path(LAUNCHER_PATH)
     if locations.user_home in launcher_path.parents:
         portable_path = "$HOME/" + launcher_path.relative_to(locations.user_home).as_posix()
     else:
         portable_path = launcher_path.as_posix()
 
-    return f'{_LAUNCHER_INTERPRETER} "{portable_path}" {pack_name} {script_path}'
+    return f'{_LAUNCHER_INTERPRETER} "{portable_path}"'
 
 
 def _claude_plugin_key(pack: Pack) -> JsonKey:

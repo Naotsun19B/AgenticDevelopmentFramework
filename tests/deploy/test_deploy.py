@@ -7,6 +7,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 import tempfile
@@ -136,6 +137,19 @@ class PlaceholderTests(unittest.TestCase):
             f"{CODEX_DIALECT.arguments_text} sample-checker $sample:inspect $lone",
         )
 
+    def test_script_runs_through_the_launcher_in_every_harness(self) -> None:
+        """A pack script is run by the same launcher command everywhere; only the harness name differs."""
+        text = "{{adf:run sample:scripts/tool.py}} --host {{adf:harness}}"
+        self.assertEqual(
+            expand_placeholders(text, CLAUDE_DIALECT),
+            'python "$HOME/.adf/bin/adf_launch.py" sample scripts/tool.py --host claude',
+        )
+        moved_dialect = dataclasses.replace(CODEX_DIALECT, launcher_command='python "/data/bin/adf_launch.py"')
+        self.assertEqual(
+            expand_placeholders(text, moved_dialect),
+            'python "/data/bin/adf_launch.py" sample scripts/tool.py --host codex',
+        )
+
 
 class ValidationTests(unittest.TestCase):
     """Checks that block generation."""
@@ -186,6 +200,18 @@ class ValidationTests(unittest.TestCase):
         skill_text = _SKILL_TEXT.replace("sample:checker", "sample:absent")
         messages = self._messages(skill_text=skill_text)
         self.assertTrue(any("'sample:absent' does not exist" in message for message in messages))
+
+    def test_reference_to_a_missing_script_is_rejected(self) -> None:
+        """A run placeholder must point at a script the pack ships."""
+        skill_text = _SKILL_TEXT + "Run {{adf:run sample:scripts/absent.py}}.\n"
+        messages = self._messages(skill_text=skill_text)
+        self.assertTrue(any("'sample:scripts/absent.py' does not exist" in message for message in messages))
+
+    def test_harness_placeholder_takes_no_argument(self) -> None:
+        """The harness placeholder stands alone."""
+        skill_text = _SKILL_TEXT + "Host {{adf:harness now}}.\n"
+        messages = self._messages(skill_text=skill_text)
+        self.assertTrue(any("'harness' placeholder takes no argument" in message for message in messages))
 
     def test_role_access_is_required(self) -> None:
         """A role that does not declare its access is an error."""

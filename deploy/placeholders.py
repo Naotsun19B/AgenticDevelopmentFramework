@@ -22,8 +22,18 @@ KIND_SKILL: Final = "skill"
 # Placeholder kind: a reference to a subagent role ("pack:role").
 KIND_ROLE: Final = "role"
 
+# Placeholder kind: the name of the harness the text is generated for.
+KIND_HARNESS: Final = "harness"
+
+# Placeholder kind: the command line that runs a script of a pack ("pack:path/of/script").
+KIND_RUN: Final = "run"
+
 # Every placeholder kind the deploy tool understands.
-KNOWN_KINDS: Final = (KIND_ARGUMENTS, KIND_SKILL, KIND_ROLE)
+KNOWN_KINDS: Final = (KIND_ARGUMENTS, KIND_SKILL, KIND_ROLE, KIND_HARNESS, KIND_RUN)
+
+# Start of the command line that runs a pack script through the launcher, when the user data
+# area is at its default place. The home variable is expanded by every shell the harnesses use.
+DEFAULT_LAUNCHER_COMMAND: Final = 'python "$HOME/.adf/bin/adf_launch.py"'
 
 # "{{adf:kind}}" or "{{adf:kind argument}}".
 _PLACEHOLDER_PATTERN: Final = re.compile(r"\{\{adf:([a-z-]+)(?: +([^{}]+?))?\}\}")
@@ -62,6 +72,9 @@ class Dialect:
 
     # Format of the name a role is launched by. Receives "pack" and "role".
     role_format: str
+
+    # Start of the command line that runs a pack script: the interpreter and the launcher.
+    launcher_command: str = DEFAULT_LAUNCHER_COMMAND
 
 
 # Claude Code: skills are namespaced by plugin and receive their arguments through a variable.
@@ -126,7 +139,13 @@ def _expand(placeholder: Placeholder, dialect: Dialect) -> str:
     if placeholder.kind == KIND_ARGUMENTS:
         return dialect.arguments_text
 
+    if placeholder.kind == KIND_HARNESS:
+        return dialect.harness
+
     pack_name, member_name = split_reference(placeholder.argument)
+    if placeholder.kind == KIND_RUN:
+        return f"{dialect.launcher_command} {pack_name} {member_name}"
+
     if placeholder.kind == KIND_SKILL:
         if pack_name:
             return dialect.pack_skill_format.format(pack=pack_name, skill=member_name)

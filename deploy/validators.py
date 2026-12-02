@@ -28,7 +28,16 @@ from packs import (
     Role,
     Skill,
 )
-from placeholders import KIND_ARGUMENTS, KIND_ROLE, KIND_SKILL, KNOWN_KINDS, find_placeholders, split_reference
+from placeholders import (
+    KIND_ARGUMENTS,
+    KIND_HARNESS,
+    KIND_ROLE,
+    KIND_RUN,
+    KIND_SKILL,
+    KNOWN_KINDS,
+    find_placeholders,
+    split_reference,
+)
 
 # Severity of a finding that blocks generation.
 SEVERITY_ERROR: Final = "error"
@@ -316,14 +325,22 @@ def _validate_placeholders(repository: Repository, location: str, text: str) -> 
     pack_skills = {(pack.name, skill.name) for pack in repository.packs for skill in pack.skills}
     pack_roles = {(pack.name, role.name) for pack in repository.packs for role in pack.roles}
     standalone_skills = {skill.name for skill in repository.standalone_skills}
+    pack_scripts = {
+        (pack.name, script_path.relative_to(pack.directory).as_posix())
+        for pack in repository.packs
+        for script_path in (pack.directory / SCRIPTS_DIRECTORY).rglob("*")
+        if script_path.is_file()
+    }
 
     findings: list[Finding] = []
     for placeholder in find_placeholders(text):
         pack_name, member_name = split_reference(placeholder.argument)
         if placeholder.kind not in KNOWN_KINDS:
             findings.append(_error(location, f"unknown placeholder kind '{placeholder.kind}'"))
-        elif placeholder.kind == KIND_ARGUMENTS and placeholder.argument:
-            findings.append(_error(location, "the 'arguments' placeholder takes no argument"))
+        elif placeholder.kind in (KIND_ARGUMENTS, KIND_HARNESS) and placeholder.argument:
+            findings.append(_error(location, f"the '{placeholder.kind}' placeholder takes no argument"))
+        elif placeholder.kind == KIND_RUN and (pack_name, member_name) not in pack_scripts:
+            findings.append(_error(location, f"the script '{placeholder.argument}' does not exist"))
         elif placeholder.kind == KIND_ROLE and (pack_name, member_name) not in pack_roles:
             findings.append(_error(location, f"the role '{placeholder.argument}' does not exist"))
         elif (
