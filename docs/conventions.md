@@ -1,0 +1,167 @@
+# パックとスキルの規約
+
+ADF の正本（`plugins/` と `skills/`）の書き方。ここに書いた決まりは `deploy/adf_deploy.py validate` が検査し、違反があるとデプロイは何も書かずに止まる。
+
+## 1. 層と依存の向き
+
+| 場所 | 置くもの | 依存してよい先 |
+|---|---|---|
+| `plugins/<pack>/` | 機能パック。ハーネスにも開発環境にも依存しない | なし |
+| `skills/<skill>/` | パックにしない単体スキル（例外） | なし |
+| `harnesses/<harness>/` | そのハーネスでしか意味を持たないもの（overlay、固有の拡張） | `plugins/`、`skills/` |
+| `environments/<environment>/` | 開発環境（ADE / IDE）固有の表示と接続 | `plugins/`、`skills/` |
+| `deploy/` | 検証・生成・適用 | すべて（読むだけ） |
+
+`plugins/` と `skills/` には、特定のハーネスの名前が付いたもの（ツール名、環境変数、設定ディレクトリのパス、変数の記法）を書かない。利用者のホームディレクトリ配下の絶対パスも書かない。検査対象の語は `deploy/validators.py` にある。
+
+## 2. パック
+
+```text
+plugins/<pack>/
+├── plugin.json          # マニフェスト（必須）
+├── skills/<skill>/      # スキル
+├── roles/<role>.md      # サブエージェントの役割
+├── hooks/hooks.json     # フックの定義
+├── scripts/             # パック内で共有するスクリプト
+├── core/                # 表示側へ埋め込むモジュール
+└── tests/               # ハーネスなしで走るテスト
+```
+
+### 2.1 マニフェスト
+
+`plugin.json` は Agent Plugins の形式で書く。使えるキーは `$schema`、`name`、`version`、`description`、`author`、`homepage`、`repository`、`license`、`keywords`、`extensions` だけ。
+
+- `name` はフォルダ名と同じにする。
+- `version` は人が決める版。生成物の版には、内容から計算したハッシュが自動で付く（`1.2.0+adf.<12 桁>`）。内容を変えただけなら `version` を上げなくてよい。
+- 標準に無い要素（役割とフック）の所在は `extensions` の `local.adf` に書く。
+
+```json
+{
+  "name": "code-review",
+  "version": "1.2.0",
+  "description": "...",
+  "extensions": {
+    "local.adf": {
+      "roles": ["design-critic", "adversarial-critic"],
+      "hooks": "hooks/hooks.json"
+    }
+  }
+}
+```
+
+`roles` の一覧は `roles/` のファイルと一致させる。
+
+## 3. スキル
+
+- `SKILL.md` の frontmatter は Agent Skills 標準の `name`、`description`、`license`、`compatibility`、`metadata`、`allowed-tools` だけ。
+- `name` はフォルダ名と同じにする。パック名を前に付けない（各ハーネスがパック名を付けて区別する）。
+- `description` は必須で、1024 文字まで。
+- frontmatter に書けるのは、単純な値、`|` や `>` のブロック、1 段の入れ子まで。リストとインラインの `{}` は使えない。
+- スキルが持つスクリプトや参考資料は、スキルのフォルダからの相対パスで参照する。
+
+### 3.1 中立の表記
+
+ハーネスごとに書き方が違うものは、次の表記で書く。生成時に各ハーネスの書き方へ置き換わる。
+
+| 書くこと | 表記 |
+|---|---|
+| 起動時に渡された引数 | `{{adf:arguments}}` |
+| パックのスキルの名前 | `{{adf:skill <pack>:<skill>}}` |
+| 単体スキルの名前 | `{{adf:skill <skill>}}` |
+| 役割の名前 | `{{adf:role <pack>:<role>}}` |
+
+参照先のスキルと役割は実在しなければならない。
+
+### 3.2 ハーネス固有の frontmatter
+
+あるハーネスだけが解釈する frontmatter は、正本に書かず overlay に書く。
+
+```text
+harnesses/<harness>/overlays/<pack>.json            # パックのスキルと役割
+harnesses/<harness>/overlays/standalone-skills.json # 単体スキル
+```
+
+```json
+{
+  "skills": {
+    "review-code": { "frontmatter": { "argument-hint": "[対象]" } }
+  },
+  "roles": {
+    "design-critic": { "frontmatter": {} }
+  }
+}
+```
+
+overlay で `name` と `description` は変えられない。
+
+## 4. 役割
+
+`roles/<role>.md` に、frontmatter と指示文を書く。
+
+| キー | 値 | 意味 |
+|---|---|---|
+| `name` | ファイル名と同じ | 役割の名前 |
+| `description` | 文字列 | いつ使う役割か |
+| `access` | `read-only` / `read-write` | 書き込みを許すか（必須） |
+| `model-tier` | `high` / `standard` / `fast` | モデルの段階（任意） |
+| `max-turns` | 正の整数 | ターン数の上限（任意） |
+
+ハーネスに対応するものが無い属性は生成時に落ち、何が落ちたかが実行結果に出る。`access: read-only` は、ハーネスによっては強制されない（親セッションの権限を引き継ぐ場合がある）。読み取り専用を前提にするなら、指示文にも「書き込まない」と書く。
+
+## 5. フック
+
+`hooks/hooks.json` に中立の形で定義し、スクリプト本体を `scripts/` に置く。
+
+```json
+{
+  "hooks": [
+    {
+      "name": "wait-loop-guard",
+      "event": "before-tool",
+      "tool": "shell",
+      "runtime": "python",
+      "script": "scripts/wait_loop_guard.py"
+    }
+  ]
+}
+```
+
+| キー | 値 |
+|---|---|
+| `event` | `before-tool`（ツール実行の前） |
+| `tool` | `shell`（シェルコマンド）。空にするとすべてのツール |
+| `runtime` | `python` / `node` |
+| `script` | `scripts/` 配下のスクリプト |
+
+### 5.1 スクリプトの契約（シェルコマンドの実行前）
+
+- 入力は標準入力の JSON。コマンドは `tool_input.command` にある。
+- 許可するときは、何も出力せず終了コード 0 で終わる。
+- 拒否するときは、終了コード 0 で、標準出力に次の JSON を 1 つ出す。理由はエージェントへ返る。
+
+  ```json
+  {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "<理由>"
+    }
+  }
+  ```
+
+- **終了コードで判定を伝えない。** フックをシェル経由で起動し、0 以外の終了コードを区別しないハーネスがある。
+- 読めない入力や内部の失敗では拒否しない。壊れたガードが作業を止めないようにする。
+
+## 6. テスト
+
+- パックのテストは `plugins/<pack>/tests/` に置き、ハーネスも開発環境も起動せずに走るようにする。
+- Python は `unittest`、TypeScript は Node 標準のテストランナー（`node:test` と `node:assert`）を使う。
+
+```bash
+python -m unittest discover -s tests/deploy
+python -m unittest discover -s tests/repository
+python -m unittest discover -s plugins/<pack>/tests
+node --test plugins/<pack>/tests/<name>.test.ts
+```
+
+`tests/repository` は、正本全体が検証を通ることと、追跡対象のファイルに個人や PC を特定する情報（ホームディレクトリのパス、メールアドレス、個人の禁止語）が無いことを確かめる。禁止語は `~/.adf/config/publication-denylist.txt` に 1 行 1 語で書く（個人のファイルなのでリポジトリには置かない）。
