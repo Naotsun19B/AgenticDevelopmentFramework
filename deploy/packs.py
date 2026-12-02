@@ -37,6 +37,19 @@ SCRIPTS_DIRECTORY: Final = "scripts"
 # Namespace of this framework's entries in the manifest's "extensions".
 EXTENSION_NAMESPACE: Final = "local.adf"
 
+# File that states the facts about one harness that scripts need at run time, below the harness directory.
+HARNESS_FACTS_FILE_NAME: Final = "harness.json"
+
+# Key of the harness facts that describes how to recognise the agent process of a session.
+FACTS_SESSION: Final = "session"
+
+# Key of the session facts that lists the executable names of the agent process.
+FACTS_PROCESS_NAMES: Final = "processNames"
+
+# Key of the session facts that names the environment variable through which the harness tells the
+# processes of its shell tool the PID of the agent process.
+FACTS_SHELL_PID_VARIABLE: Final = "shellPidVariable"
+
 # Overlay file that carries harness-specific data for the standalone skills.
 STANDALONE_OVERLAY_NAME: Final = "standalone-skills"
 
@@ -132,6 +145,9 @@ class Repository:
     # Overlays keyed by harness name, then by pack name (or the standalone overlay name).
     overlays: dict[str, dict[str, dict[str, Any]]]
 
+    # Facts about each harness that scripts need at run time, keyed by harness name.
+    harness_facts: dict[str, dict[str, Any]]
+
 
 def load_repository(root: Path) -> Repository:
     """Load packs, standalone skills and harness overlays from a repository root."""
@@ -142,7 +158,14 @@ def load_repository(root: Path) -> Repository:
     )
     standalone_skills = _load_skills(root / STANDALONE_SKILLS_DIRECTORY)
     overlays = _load_overlays(root / HARNESSES_DIRECTORY)
-    return Repository(root=root, packs=packs, standalone_skills=standalone_skills, overlays=overlays)
+    harness_facts = _load_harness_facts(root / HARNESSES_DIRECTORY)
+    return Repository(
+        root=root,
+        packs=packs,
+        standalone_skills=standalone_skills,
+        overlays=overlays,
+        harness_facts=harness_facts,
+    )
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -258,3 +281,12 @@ def _load_overlays(harnesses_root: Path) -> dict[str, dict[str, dict[str, Any]]]
         }
 
     return overlays
+
+
+def _load_harness_facts(harnesses_root: Path) -> dict[str, dict[str, Any]]:
+    """Load ``harnesses/<harness>/harness.json`` for every harness that has one."""
+    return {
+        harness_directory.name: read_json(harness_directory / HARNESS_FACTS_FILE_NAME)
+        for harness_directory in _sorted_directories(harnesses_root)
+        if (harness_directory / HARNESS_FACTS_FILE_NAME).is_file()
+    }

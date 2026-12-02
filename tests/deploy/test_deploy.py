@@ -170,6 +170,25 @@ class ValidationTests(unittest.TestCase):
         """The sample repository used by these tests has no finding."""
         self.assertEqual(self._messages(), [])
 
+    def test_malformed_harness_facts_are_rejected(self) -> None:
+        """Harness facts must have the known keys and names that can sit in a comma-separated list."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            _write_repository(root)
+            (root / "harnesses" / "claude").mkdir(parents=True)
+            facts = {"session": {"processNames": ["agent one"], "shellPidVariable": "A,B"}, "extra": 1}
+            (root / "harnesses" / "claude" / "harness.json").write_text(json.dumps(facts), encoding="utf-8")
+            messages = [finding.message for finding in validate_repository(load_repository(root))]
+
+        self.assertEqual(
+            messages,
+            [
+                "'processNames' must be a list of names without commas or spaces",
+                "'shellPidVariable' must be a name without commas or spaces",
+                "unknown keys ['extra']",
+            ],
+        )
+
     def test_harness_frontmatter_field_is_rejected(self) -> None:
         """A frontmatter field outside the Agent Skills standard is an error."""
         skill_text = _SKILL_TEXT.replace("name: inspect\n", 'name: inspect\nargument-hint: "[path]"\n')

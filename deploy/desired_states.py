@@ -21,6 +21,7 @@ from typing import Any, Final
 from generators import HOOK_EVENTS, HOOK_TOOL_MATCHERS, MARKETPLACE_NAME, build_artifacts, build_runtime_artifacts
 from locations import (
     DIST_DIRECTORY,
+    HARNESS_FACTS_PATH,
     LAUNCHER_PATH,
     ROOT_ADF,
     ROOT_CLAUDE,
@@ -152,6 +153,8 @@ def build_desired_state(
     for relative_path, content in build_runtime_artifacts(repository).items():
         files[(ROOT_ADF, f"{RUNTIME_PACKS_DIRECTORY}/{relative_path}")] = content
 
+    files[(ROOT_ADF, HARNESS_FACTS_PATH)] = _harness_facts_file(repository, harnesses)
+
     json_keys: list[JsonKey] = []
     json_list_items: list[JsonListItem] = []
     registrations: list[Registration] = []
@@ -192,6 +195,16 @@ def build_desired_state(
         registrations=tuple(registrations),
         notes=tuple(notes),
     )
+
+
+def _harness_facts_file(repository: Repository, harnesses: tuple[str, ...]) -> bytes:
+    """Return the file through which the launcher learns the facts about the installed harnesses."""
+    installed_facts = {
+        harness: repository.harness_facts[harness]
+        for harness in sorted(harnesses)
+        if harness in repository.harness_facts
+    }
+    return (json.dumps({"harnesses": installed_facts}, indent=2) + "\n").encode("utf-8")
 
 
 def plugin_selector(pack_name: str) -> str:

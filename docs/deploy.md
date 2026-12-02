@@ -35,7 +35,8 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 ├── dist/
 │   ├── claude/marketplace/            # Claude Code 向けのマーケットプレイス
 │   ├── codex/marketplace/             # Codex 向けのマーケットプレイス
-│   └── packs/<pack>/scripts/          # ランチャーが実行するスクリプト
+│   ├── packs/<pack>/scripts/          # ランチャーが実行するスクリプト
+│   └── harnesses.json                 # 導入したハーネスの事実（ランチャーが読む）
 └── state/deploy/
     ├── install-record.json            # インストール記録
     └── previous/                      # 直前の変更で置き換えたもの（1 世代）
@@ -110,6 +111,20 @@ python "$HOME/.adf/bin/adf_launch.py" <pack> <パック内のスクリプトの�
 - 呼ぶ側が持つコマンド文字列が、パックを更新しても変わらない。Codex はフックのコマンド文字列が変わるたびに利用者の承認を求めるので、これで再承認が要らなくなる。
 - 標準入力・標準出力・終了コードは、呼ばれたスクリプトのものがそのまま通る。
 - スクリプトが見つからないときは、標準エラーに理由を出して終了コード 1 で終わる。どのハーネスも 1 を「拒否」とは扱わないので、導入が壊れていても作業は止まらない。
+
+### 5.1 スクリプトへ渡す「ハーネスの事実」
+
+パックのスクリプトはハーネスの名前を知らない。ハーネスについて知る必要があることは、ランチャーが環境変数で渡す。値は `harnesses/<harness>/harness.json` に書いたもので、導入したハーネスの分だけが `dist/harnesses.json` にまとめられる。
+
+| 環境変数 | 内容 | 元になる項目 |
+|---|---|---|
+| `ADF_SESSION_PROCESS_NAMES` | エージェントのプロセスの実行ファイル名（カンマ区切り） | `session.processNames` |
+| `ADF_SESSION_PID_VARIABLES` | エージェントが、シェルツールから起動したプロセスへ自分の PID を伝える環境変数の名前（カンマ区切り） | `session.shellPidVariable` |
+
+- 呼ぶ側がすでに設定している変数は上書きしない（テストや利用者が値を固定できる）。
+- `dist/harnesses.json` が無い・読めないときは、変数を設定せずにスクリプトを実行する。
+
+MCP サーバーの設定からパックのスクリプトを起動する場合も、ランチャー経由にする（`<ユーザーデータ領域>/bin/adf_launch.py` を引数の先頭に置く）。
 
 ## 6. Codex のフックについて
 

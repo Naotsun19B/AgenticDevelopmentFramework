@@ -16,6 +16,10 @@ from typing import Any, Final
 
 from packs import (
     EXTENSION_NAMESPACE,
+    FACTS_PROCESS_NAMES,
+    FACTS_SESSION,
+    FACTS_SHELL_PID_VARIABLE,
+    HARNESS_FACTS_FILE_NAME,
     HOOKS_FILE_PATH,
     MANIFEST_FILE_NAME,
     PACKS_DIRECTORY,
@@ -147,6 +151,7 @@ def validate_repository(repository: Repository) -> list[Finding]:
         findings.extend(_validate_skill(repository, skill))
 
     findings.extend(_validate_overlays(repository))
+    findings.extend(_validate_harness_facts(repository))
     findings.extend(_validate_boundary(repository))
     return sorted(findings, key=lambda finding: (finding.location, finding.message))
 
@@ -372,6 +377,47 @@ def _validate_overlays(repository: Repository) -> list[Finding]:
             findings.extend(_validate_overlay_section(location, "roles", overlay, known_roles))
 
     return findings
+
+
+def _validate_harness_facts(repository: Repository) -> list[Finding]:
+    """Check the shape of every ``harnesses/<harness>/harness.json``."""
+    findings: list[Finding] = []
+    for harness_name, facts in repository.harness_facts.items():
+        location = f"harnesses/{harness_name}/{HARNESS_FACTS_FILE_NAME}"
+        unknown_keys = sorted(set(facts) - {FACTS_SESSION})
+        if unknown_keys:
+            findings.append(_error(location, f"unknown keys {unknown_keys}"))
+
+        session_facts = facts.get(FACTS_SESSION, {})
+        if not isinstance(session_facts, dict):
+            findings.append(_error(location, f"'{FACTS_SESSION}' must be an object"))
+            continue
+
+        unknown_session_keys = sorted(set(session_facts) - {FACTS_PROCESS_NAMES, FACTS_SHELL_PID_VARIABLE})
+        if unknown_session_keys:
+            findings.append(_error(location, f"unknown keys {unknown_session_keys} in '{FACTS_SESSION}'"))
+
+        process_names = session_facts.get(FACTS_PROCESS_NAMES, [])
+        if (
+            not isinstance(process_names, list) or
+            not all(_is_plain_word(process_name) for process_name in process_names)
+        ):
+            findings.append(
+                _error(location, f"'{FACTS_PROCESS_NAMES}' must be a list of names without commas or spaces")
+            )
+
+        shell_pid_variable = session_facts.get(FACTS_SHELL_PID_VARIABLE, "")
+        if shell_pid_variable != "" and not _is_plain_word(shell_pid_variable):
+            findings.append(
+                _error(location, f"'{FACTS_SHELL_PID_VARIABLE}' must be a name without commas or spaces")
+            )
+
+    return findings
+
+
+def _is_plain_word(value: object) -> bool:
+    """Return whether a value is a non-empty string that can sit in a comma-separated list."""
+    return isinstance(value, str) and value != "" and not any(character in value for character in ", \t\n")
 
 
 def _validate_overlay_section(

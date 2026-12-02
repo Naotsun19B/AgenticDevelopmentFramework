@@ -40,6 +40,9 @@ DIST_DIRECTORY: Final = "dist"
 # Scripts of the installed packs that are run through the launcher, relative to the framework root.
 RUNTIME_PACKS_DIRECTORY: Final = "dist/packs"
 
+# Facts about the installed harnesses that the launcher hands to the scripts, relative to the framework root.
+HARNESS_FACTS_PATH: Final = "dist/harnesses.json"
+
 # The launcher, relative to the framework root. Hook definitions point at this fixed path.
 LAUNCHER_PATH: Final = "bin/adf_launch.py"
 

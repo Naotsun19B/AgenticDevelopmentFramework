@@ -39,7 +39,14 @@ from desired_states import (  # noqa: E402
 )
 from duplicates import find_duplicates  # noqa: E402
 from json_documents import JsonDocumentError, load_json_document  # noqa: E402
-from locations import LAUNCHER_PATH, PENDING_RECORD_PATH, RECORD_PATH, Locations, resolve_locations  # noqa: E402
+from locations import (  # noqa: E402
+    HARNESS_FACTS_PATH,
+    LAUNCHER_PATH,
+    PENDING_RECORD_PATH,
+    RECORD_PATH,
+    Locations,
+    resolve_locations,
+)
 from packs import load_repository  # noqa: E402
 from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan  # noqa: E402
 from records import EMPTY_RECORD, load_record, merged_record, record_of, save_record  # noqa: E402
@@ -54,6 +61,12 @@ _BOTH_HARNESSES: Final = ("claude", "codex")
 
 # A hook script that echoes its standard input and exits with a code of its own.
 _ECHO_SCRIPT: Final = "import sys\n\nprint('seen:' + sys.stdin.read())\nsys.exit(7)\n"
+
+# What the temporary repository states about the agent process of each harness.
+_SESSION_FACTS: Final = {
+    "claude": {"processNames": ["first-agent.exe", "first-agent"], "shellPidVariable": "FIRST_AGENT_PID"},
+    "codex": {"processNames": ["second-agent"]},
+}
 
 
 def _write_repository(root: Path) -> None:
@@ -80,6 +93,13 @@ def _write_repository(root: Path) -> None:
     (guard_directory / "plugin.json").write_text(json.dumps(guard_manifest), encoding="utf-8")
     (guard_directory / "hooks" / "hooks.json").write_text(json.dumps({"hooks": [hook]}), encoding="utf-8")
     (guard_directory / "scripts" / "echo.py").write_text(_ECHO_SCRIPT, encoding="utf-8")
+
+    for harness, session_facts in _SESSION_FACTS.items():
+        (root / "harnesses" / harness).mkdir(parents=True)
+        (root / "harnesses" / harness / "harness.json").write_text(
+            json.dumps({"session": session_facts}),
+            encoding="utf-8",
+        )
 
 
 class FakeRegistrar:
@@ -516,6 +536,41 @@ class LauncherTests(InstallationTestCase):
             check=False,
         )
         self.assertEqual((completed_process.returncode, completed_process.stdout.strip()), (7, "seen:payload"))
+
+    def test_scripts_learn_the_agent_processes_of_the_installed_harnesses_only(self) -> None:
+        """The launcher turns the deployed harness facts into the variables a script reads."""
+        facts_path = self.locations.adf_path(HARNESS_FACTS_PATH)
+        self.deploy(self.desired())
+        self.assertEqual(
+            adf_launch.session_environment(facts_path),
+            {
+                adf_launch.SESSION_PROCESS_NAMES_VARIABLE: "first-agent.exe,first-agent,second-agent",
+                adf_launch.SESSION_PID_VARIABLES_VARIABLE: "FIRST_AGENT_PID",
+            },
+        )
+
+        selection = Selection(harnesses=("codex",), pack_names=("guard",), skill_names=(), commands={})
+        codex_only_state = build_desired_state(
+            selected_repository(self.repository, selection),
+            selection.harnesses,
+            self.locations,
+            _LAUNCHER_SOURCE,
+        )
+        self.deploy(codex_only_state)
+        self.assertEqual(
+            adf_launch.session_environment(facts_path),
+            {
+                adf_launch.SESSION_PROCESS_NAMES_VARIABLE: "second-agent",
+                adf_launch.SESSION_PID_VARIABLES_VARIABLE: "",
+            },
+        )
+
+    def test_unreadable_harness_facts_yield_no_variables(self) -> None:
+        """A missing or broken facts file does not stop the launcher; the script just learns nothing."""
+        broken_path = self.sandbox / "broken.json"
+        broken_path.write_text("[not an object", encoding="utf-8")
+        self.assertEqual(adf_launch.session_environment(self.sandbox / "absent.json"), {})
+        self.assertEqual(adf_launch.session_environment(broken_path), {})
 
     def test_missing_or_escaping_script_fails_without_blocking(self) -> None:
         """A script that is absent, or outside the packs directory, is refused with a non-blocking exit code."""
