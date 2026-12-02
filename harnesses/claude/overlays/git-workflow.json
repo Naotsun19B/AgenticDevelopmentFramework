@@ -1,0 +1,37 @@
+{
+  "skills": {
+    "commit": {
+      "frontmatter": {
+        "argument-hint": "[リポジトリパス]"
+      }
+    },
+    "init": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, AskUserQuestion",
+        "argument-hint": "[--commit-lang en|ja] [--lfs] [--lfs-art] [--lfs-pattern GLOB]... [--lockable] [リポジトリパス]"
+      }
+    },
+    "issue-reply": {
+      "frontmatter": {
+        "argument-hint": "<issue番号> [owner/repo | リポジトリパス]"
+      }
+    },
+    "review-pr": {
+      "frontmatter": {
+        "argument-hint": "<PR番号> [owner/repo | リポジトリパス]"
+      }
+    },
+    "triage-issue": {
+      "frontmatter": {
+        "argument-hint": "<issue番号> [owner/repo | リポジトリパス]"
+      }
+    }
+  },
+  "roles": {
+    "committer": {
+      "frontmatter": {
+        "tools": "Bash, Read"
+      }
+    }
+  }
+}

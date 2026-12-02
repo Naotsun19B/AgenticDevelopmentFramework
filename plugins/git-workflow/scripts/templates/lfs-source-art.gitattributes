@@ -1,0 +1,12 @@
+# Source art / DCC files. Optional (`init --lfs-art`): whether they belong in the
+# repository at all is a per-project decision. Small textures such as PNG are
+# deliberately absent - LFS for every small file only adds round-trips.
+*.fbx
+*.blend
+*.psd
+*.exr
+*.hdr
+*.tif
+*.tiff
+*.wav
+*.spp

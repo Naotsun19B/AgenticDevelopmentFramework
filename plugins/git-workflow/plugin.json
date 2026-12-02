@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "git-workflow",
+  "version": "2.4.0",
+  "description": "Git の作業フロー一式（staged 内容だけを正確にコミット・リポジトリ初期化とコミット言語の設定・Git LFS のオプトイン設定）と、GitHub 専用の共同作業操作（issue 返答・issue の台帳への起票・PR レビューとマージ）",
+  "license": "MIT",
+  "keywords": [
+    "git",
+    "github"
+  ],
+  "extensions": {
+    "local.adf": {
+      "roles": [
+        "committer"
+      ],
+      "optionalPacks": [
+        "code-review",
+        "code-style",
+        "session-coordination",
+        "workflow"
+      ]
+    }
+  }
+}

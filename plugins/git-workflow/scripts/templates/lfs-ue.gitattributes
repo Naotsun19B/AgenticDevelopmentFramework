@@ -1,0 +1,4 @@
+# Unreal Engine assets: binary, large, and not mergeable. The minimum LFS set
+# for a UE project; used by `init --lfs` when a *.uproject is present.
+*.uasset
+*.umap
