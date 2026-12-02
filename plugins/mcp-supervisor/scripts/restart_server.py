@@ -57,8 +57,10 @@ def main() -> int:
         _print_json({
             "ok": False,
             "error": (
-                "No agent session process was found above this script. The names of the agent processes come "
-                f"from the variable {session_process.SESSION_PROCESS_NAMES_VARIABLE}, which the launcher sets."
+                "No agent session process was found for this script: no variable listed in "
+                f"{session_process.SESSION_PID_VARIABLES_VARIABLE} holds the PID of a running process, and no "
+                f"ancestor process has a name listed in {session_process.SESSION_PROCESS_NAMES_VARIABLE}. The "
+                "launcher sets both variables."
             ),
         })
         return 2
