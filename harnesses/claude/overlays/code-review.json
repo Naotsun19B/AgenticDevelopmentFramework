@@ -1,0 +1,16 @@
+{
+  "skills": {
+    "review-code": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Agent",
+        "argument-hint": "[レビュー対象のファイル/ディレクトリパス]"
+      }
+    },
+    "review-design": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Agent",
+        "argument-hint": "[設計書のファイルパス（省略時: 会話中の設計内容）]"
+      }
+    }
+  }
+}
