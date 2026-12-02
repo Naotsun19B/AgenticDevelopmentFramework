@@ -4,61 +4,158 @@ Commands:
 
     validate    Check the neutral sources and print the findings.
     generate    Validate, then generate the artifacts of one or all harnesses
-                into an output directory. With --dry-run, print what would
-                change and write nothing.
+                into an output directory, for inspection. With --dry-run,
+                print what would change and write nothing.
+    init        Write the install selection for this machine if there is none.
+    apply       Validate, then make the machine match the selection: write the
+                generated files, merge the settings entries and register with
+                the harnesses. With --dry-run, print the plan and stop.
+    uninstall   Remove everything the tool installed. The selection is kept.
+    rollback    Return to the state the last apply, uninstall or rollback replaced.
+    status      Show where things are and whether the machine is up to date.
 
-The tool only writes below the output directory it is given. Registering the
-generated artifacts with a harness is not part of this minimal version.
+The tool changes only what its install record says it owns. Anything else that
+is in the way is reported as a conflict, and a plan with conflicts is not applied.
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import os
 import sys
 from pathlib import Path
 from typing import Final
 
+from appliers import ApplyError, apply_plan, previous_state
+from desired_states import EMPTY_STATE, DesiredState, build_desired_state
+from duplicates import find_duplicates
 from generators import SUPPORTED_HARNESSES, build_artifacts, compare_with_directory, write_artifacts
+from json_documents import JsonDocumentError
+from locations import PENDING_RECORD_PATH, RECORD_PATH, ROOT_KEYS, SELECTION_PATH, Locations, resolve_locations
 from packs import Repository, RepositoryError, load_repository
+from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan
+from records import RecordError, load_record, merged_record
+from registrars import Registrar, RegistrationError
+from selections import (
+    Selection,
+    SelectionError,
+    default_selection,
+    load_selection,
+    problems_of,
+    render_selection,
+    selected_repository,
+)
 from validators import Finding, has_errors, validate_repository
 
 # Exit code when everything succeeded.
 EXIT_SUCCESS: Final = 0
 
-# Exit code when the sources have errors, so nothing was generated.
+# Exit code when the sources have errors or the plan has conflicts, so nothing was written.
 EXIT_INVALID: Final = 1
 
-# Exit code when the tool itself could not run (unreadable file, bad argument).
+# Exit code when the tool itself could not run (unreadable file, bad argument, failed harness command).
 EXIT_FAILURE: Final = 2
 
 # Value of --target that selects every supported harness.
 _ALL_TARGETS: Final = "all"
 
+# The launcher that is copied into the user data area, relative to this file's directory.
+_LAUNCHER_SOURCE: Final = "launchers/adf_launch.py"
+
+# Label of each file action in a printed plan.
+_FILE_LABELS: Final = {ACTION_ADD: "add", ACTION_UPDATE: "update", ACTION_REMOVE: "remove"}
+
+# Label of each key action in a printed plan.
+_KEY_LABELS: Final = {ACTION_ADD: "set", ACTION_REMOVE: "unset"}
+
+# Label of each list action in a printed plan.
+_LIST_LABELS: Final = {ACTION_ADD: "append", ACTION_REMOVE: "drop"}
+
+# Label of each registration action in a printed plan.
+_REGISTRATION_LABELS: Final = {ACTION_ADD: "register", ACTION_REMOVE: "unregister"}
+
 
 def main(arguments: list[str] | None = None) -> int:
     """Run the command line and return the process exit code."""
-    parser = _build_parser()
-    parsed_arguments = parser.parse_args(arguments)
+    parsed_arguments = _build_parser().parse_args(arguments)
     repository_root = Path(parsed_arguments.repository).resolve()
+    locations = resolve_locations(os.environ, Path.home())
     try:
         repository = load_repository(repository_root)
-    except RepositoryError as error:
+        findings = validate_repository(repository)
+        _print_findings(findings)
+        if has_errors(findings):
+            print("Validation failed. Nothing was written.")
+            return EXIT_INVALID
+
+        if parsed_arguments.command == "validate":
+            print(_summary(repository))
+            return EXIT_SUCCESS
+
+        if parsed_arguments.command == "generate":
+            return _run_generate(repository, parsed_arguments)
+
+        if parsed_arguments.command == "init":
+            return _run_init(repository, locations)
+
+        if parsed_arguments.command == "status":
+            return _run_status(repository, locations)
+
+        return _run_planned_command(repository, locations, parsed_arguments.command, parsed_arguments.dry_run)
+    except (
+        RepositoryError,
+        SelectionError,
+        RecordError,
+        JsonDocumentError,
+        RegistrationError,
+        ApplyError,
+        OSError,
+    ) as error:
         print(f"error: {error}", file=sys.stderr)
         return EXIT_FAILURE
 
-    findings = validate_repository(repository)
-    _print_findings(findings)
-    if has_errors(findings):
-        print("Validation failed. Nothing was generated.")
-        return EXIT_INVALID
 
-    if parsed_arguments.command == "validate":
-        print(_summary(repository))
-        return EXIT_SUCCESS
+def _build_parser() -> argparse.ArgumentParser:
+    """Build the argument parser."""
+    parser = argparse.ArgumentParser(
+        prog="adf_deploy",
+        description="Validate the ADF sources, generate harness artifacts and deploy them.",
+    )
+    parser.add_argument(
+        "--repository",
+        default=str(Path(__file__).resolve().parent.parent),
+        help="repository root (default: the repository this script belongs to)",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("validate", help="check the neutral sources")
+    generate_parser = commands.add_parser("generate", help="generate harness artifacts into a directory")
+    generate_parser.add_argument("--target", choices=(*SUPPORTED_HARNESSES, _ALL_TARGETS), default=_ALL_TARGETS)
+    generate_parser.add_argument(
+        "--output",
+        required=True,
+        help="directory that receives one sub-directory per harness",
+    )
+    generate_parser.add_argument("--dry-run", action="store_true", help="print the differences and write nothing")
+    commands.add_parser("init", help="write the install selection if there is none")
+    commands.add_parser("status", help="show the locations and whether the machine is up to date")
+    planned_helps = (
+        ("apply", "make the machine match the install selection"),
+        ("uninstall", "remove everything the tool installed"),
+        ("rollback", "return to the state the last change replaced"),
+    )
+    for command_name, command_help in planned_helps:
+        planned_parser = commands.add_parser(command_name, help=command_help)
+        planned_parser.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
 
+    return parser
+
+
+def _run_generate(repository: Repository, parsed_arguments: argparse.Namespace) -> int:
+    """Generate the artifacts of the requested harnesses into the output directory."""
     harnesses = (SUPPORTED_HARNESSES if parsed_arguments.target == _ALL_TARGETS else (parsed_arguments.target,))
     output_root = Path(parsed_arguments.output).resolve()
-    if _is_inside(output_root, repository_root):
+    if _is_inside(output_root, repository.root):
         print("error: the output directory must be outside the repository", file=sys.stderr)
         return EXIT_FAILURE
 
@@ -68,28 +165,155 @@ def main(arguments: list[str] | None = None) -> int:
     return EXIT_SUCCESS
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    """Build the argument parser."""
-    parser = argparse.ArgumentParser(
-        prog="adf_deploy",
-        description="Validate the ADF sources and generate harness artifacts.",
+def _run_init(repository: Repository, locations: Locations) -> int:
+    """Write the install selection for this machine, unless one exists."""
+    selection_path = locations.adf_path(SELECTION_PATH)
+    if selection_path.exists():
+        print(f"The selection already exists and was left as it is: {selection_path}")
+        return EXIT_SUCCESS
+
+    selection_text = render_selection(default_selection(repository, locations))
+    selection_path.parent.mkdir(parents=True, exist_ok=True)
+    selection_path.write_text(selection_text, encoding="utf-8", newline="\n")
+    print(f"Wrote {selection_path}:")
+    print(selection_text, end="")
+    print("Edit it to choose what is deployed, then run 'apply --dry-run'.")
+    return EXIT_SUCCESS
+
+
+def _run_status(repository: Repository, locations: Locations) -> int:
+    """Show the locations, what is installed and whether the selection is fully applied."""
+    for root_key in ROOT_KEYS:
+        print(f"{root_key:<8}{locations.roots[root_key]}")
+
+    committed_record = load_record(locations.adf_path(RECORD_PATH))
+    print(
+        f"installed: {len(committed_record.file_hashes)} file(s), {len(committed_record.json_keys)} settings key(s), "
+        f"{len(committed_record.json_list_items)} list item(s), {len(committed_record.registrations)} registration(s)"
     )
-    parser.add_argument(
-        "--repository",
-        default=str(Path(__file__).resolve().parent.parent),
-        help="repository root (default: the repository this script belongs to)",
+    if locations.adf_path(PENDING_RECORD_PATH).is_file():
+        print("A deploy did not finish. Run 'apply' to complete it or 'rollback' to go back.")
+
+    selection_path = locations.adf_path(SELECTION_PATH)
+    if not selection_path.is_file():
+        print(f"No selection yet ({selection_path}). Run 'init'.")
+        return EXIT_SUCCESS
+
+    selection = load_selection(selection_path)
+    selection_problems = problems_of(selection, repository)
+    if selection_problems:
+        _print_lines("error", selection_problems)
+        return EXIT_INVALID
+
+    desired_state = _desired_state_of(repository, selection, locations)
+    plan = _plan(desired_state, locations, Registrar(locations, selection.commands))
+    if plan.change_count == 0 and not plan.conflicts:
+        print("up to date")
+    else:
+        print(f"{plan.change_count} change(s) and {len(plan.conflicts)} conflict(s) pending; see 'apply --dry-run'")
+
+    return EXIT_SUCCESS
+
+
+def _run_planned_command(repository: Repository, locations: Locations, command: str, is_dry_run: bool) -> int:
+    """Plan one of the commands that change the machine and, unless it is a dry run, apply the plan."""
+    selection_path = locations.adf_path(SELECTION_PATH)
+    if command == "apply" and not selection_path.is_file():
+        print(f"error: no selection yet ({selection_path}); run 'init' first", file=sys.stderr)
+        return EXIT_FAILURE
+
+    selection = (
+        load_selection(selection_path)
+        if selection_path.is_file()
+        else default_selection(repository, locations)
     )
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("validate", help="check the neutral sources")
-    generate_parser = commands.add_parser("generate", help="generate harness artifacts")
-    generate_parser.add_argument("--target", choices=(*SUPPORTED_HARNESSES, _ALL_TARGETS), default=_ALL_TARGETS)
-    generate_parser.add_argument(
-        "--output",
-        required=True,
-        help="directory that receives one sub-directory per harness",
+    desired_state: DesiredState | None = EMPTY_STATE
+    if command == "apply":
+        selection_problems = problems_of(selection, repository)
+        if selection_problems:
+            _print_lines("error", selection_problems)
+            return EXIT_INVALID
+
+        desired_state = _desired_state_of(repository, selection, locations)
+    elif command == "rollback":
+        desired_state = previous_state(locations)
+
+    if desired_state is None:
+        print("Nothing was kept to roll back to.")
+        return EXIT_SUCCESS
+
+    registrar = Registrar(locations, selection.commands)
+    plan = _plan(desired_state, locations, registrar)
+    _print_plan(plan, desired_state, locations)
+    if plan.conflicts:
+        print(f"{len(plan.conflicts)} conflict(s). Nothing was written.")
+        return EXIT_INVALID
+
+    if is_dry_run:
+        print(f"dry run: {plan.change_count} change(s) would be made")
+        return EXIT_SUCCESS
+
+    apply_plan(plan, desired_state, load_record(locations.adf_path(RECORD_PATH)), locations, registrar)
+    if plan.change_count == 0:
+        print("up to date")
+    else:
+        print(f"applied {plan.change_count} change(s); sessions that are already running pick them up when restarted")
+
+    return EXIT_SUCCESS
+
+
+def _desired_state_of(repository: Repository, selection: Selection, locations: Locations) -> DesiredState:
+    """Build the desired state for a selection."""
+    launcher_source = (Path(__file__).resolve().parent / _LAUNCHER_SOURCE).read_bytes().replace(b"\r\n", b"\n")
+    return build_desired_state(
+        selected_repository(repository, selection),
+        selection.harnesses,
+        locations,
+        launcher_source,
     )
-    generate_parser.add_argument("--dry-run", action="store_true", help="print the differences and write nothing")
-    return parser
+
+
+def _plan(desired_state: DesiredState, locations: Locations, registrar: Registrar) -> Plan:
+    """Plan the changes towards a desired state, counting duplicates as conflicts."""
+    owned_record = merged_record(
+        load_record(locations.adf_path(RECORD_PATH)),
+        load_record(locations.adf_path(PENDING_RECORD_PATH)),
+    )
+    plan = build_plan(desired_state, owned_record, locations, registrar)
+    duplicate_conflicts = tuple(find_duplicates(desired_state, locations))
+    return dataclasses.replace(plan, conflicts=plan.conflicts + duplicate_conflicts)
+
+
+def _print_plan(plan: Plan, desired_state: DesiredState, locations: Locations) -> None:
+    """Print every change of a plan, then what stands in its way and what the user should know."""
+    for file_operation in plan.file_operations:
+        file_path = locations.path_of(file_operation.root_key, file_operation.relative_path)
+        print(f"  {_FILE_LABELS[file_operation.action]:<11}{file_path}")
+
+    for key_operation in plan.json_key_operations:
+        json_key = key_operation.json_key
+        file_path = locations.path_of(json_key.root_key, json_key.file_path)
+        print(f"  {_KEY_LABELS[key_operation.action]:<11}{file_path}: {'.'.join(json_key.key_path)}")
+
+    for list_operation in plan.json_list_operations:
+        list_item = list_operation.list_item
+        file_path = locations.path_of(list_item.root_key, list_item.file_path)
+        print(f"  {_LIST_LABELS[list_operation.action]:<11}{file_path}: {'.'.join(list_item.list_path)}")
+
+    for registration_operation in plan.registration_operations:
+        registration = registration_operation.registration
+        label = _REGISTRATION_LABELS[registration_operation.action]
+        print(f"  {label:<11}{registration.kind} {registration.name} ({registration.detail})")
+
+    _print_lines("conflict", plan.conflicts)
+    _print_lines("warning", plan.warnings)
+    _print_lines("note", desired_state.notes)
+
+
+def _print_lines(label: str, lines: tuple[str, ...] | list[str]) -> None:
+    """Print labelled lines, one per entry."""
+    for line in lines:
+        print(f"  {label:<11}{line}")
 
 
 def _is_inside(path: Path, parent: Path) -> bool:

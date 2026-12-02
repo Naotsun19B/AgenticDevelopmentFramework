@@ -1,0 +1,85 @@
+"""Resolve the directories the deploy tool writes into.
+
+Every managed path is expressed as a root key plus a path relative to that
+root, so that an install record stays valid when a root moves and so that the
+same code can target a real home or a throw-away one in a test.
+
+Each root can be redirected with the environment variable the owning product
+itself honours, which keeps the tool and the product looking at the same place.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+# Root key of the framework's own user data area.
+ROOT_ADF: Final = "adf"
+
+# Root key of the Claude Code configuration directory.
+ROOT_CLAUDE: Final = "claude"
+
+# Root key of the Codex home directory.
+ROOT_CODEX: Final = "codex"
+
+# Every root key, in the order they are reported.
+ROOT_KEYS: Final = (ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX)
+
+# Environment variable that redirects each root, and the directory under the user home it defaults to.
+_ROOT_SOURCES: Final = {
+    ROOT_ADF: ("ADF_HOME", ".adf"),
+    ROOT_CLAUDE: ("CLAUDE_CONFIG_DIR", ".claude"),
+    ROOT_CODEX: ("CODEX_HOME", ".codex"),
+}
+
+# Generated artifacts, relative to the framework root.
+DIST_DIRECTORY: Final = "dist"
+
+# Scripts of the installed packs that are run through the launcher, relative to the framework root.
+RUNTIME_PACKS_DIRECTORY: Final = "dist/packs"
+
+# The launcher, relative to the framework root. Hook definitions point at this fixed path.
+LAUNCHER_PATH: Final = "bin/adf_launch.py"
+
+# Install selection, relative to the framework root.
+SELECTION_PATH: Final = "config/deploy.json"
+
+# Record of what the last deploy wrote, relative to the framework root.
+RECORD_PATH: Final = "state/deploy/install-record.json"
+
+# Record of a deploy that has started but not finished, relative to the framework root.
+PENDING_RECORD_PATH: Final = "state/deploy/install-record.pending.json"
+
+# What the last deploy replaced, kept for one rollback, relative to the framework root.
+PREVIOUS_DIRECTORY: Final = "state/deploy/previous"
+
+
+@dataclass(frozen=True)
+class Locations:
+    """The resolved root directories."""
+
+    # Absolute directory of each root, keyed by root key.
+    roots: dict[str, Path]
+
+    # Home directory of the user, used to write portable paths into hook commands.
+    user_home: Path
+
+    def path_of(self, root_key: str, relative_path: str) -> Path:
+        """Return the absolute path of a managed path."""
+        return self.roots[root_key] / relative_path
+
+    def adf_path(self, relative_path: str) -> Path:
+        """Return the absolute path of a path below the framework root."""
+        return self.path_of(ROOT_ADF, relative_path)
+
+
+def resolve_locations(environment: Mapping[str, str], user_home: Path) -> Locations:
+    """Resolve every root from the environment, falling back to the user home."""
+    roots: dict[str, Path] = {}
+    for root_key, (variable_name, default_directory) in _ROOT_SOURCES.items():
+        configured_directory = environment.get(variable_name, "")
+        roots[root_key] = (Path(configured_directory) if configured_directory else user_home / default_directory)
+
+    return Locations(roots=roots, user_home=user_home)

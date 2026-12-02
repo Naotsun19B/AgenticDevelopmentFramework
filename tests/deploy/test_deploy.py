@@ -266,7 +266,7 @@ class GenerationTests(unittest.TestCase):
         codex_result = build_artifacts(repository, "codex")
         self.assertIn("marketplace/plugins/sample/scripts/guard.py", codex_result.artifacts)
         self.assertNotIn("marketplace/plugins/sample/hooks/hooks.json", codex_result.artifacts)
-        self.assertTrue(any("hooks ['guard'] are not generated yet" in note for note in codex_result.notes))
+        self.assertTrue(any("hooks ['guard'] are registered at user level" in note for note in codex_result.notes))
 
     def test_hook_script_must_exist(self) -> None:
         """A hook that points at a missing script is an error."""

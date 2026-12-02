@@ -1,0 +1,533 @@
+"""Tests of planning, applying and rolling back a deploy. They need no harness.
+
+Every test works on throw-away directories that stand in for the user data
+area and the harness homes, and on a registrar that only remembers what it
+was asked to do.
+
+Run from the repository root:
+
+    python -m unittest discover -s tests/deploy
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Final
+from unittest import mock
+
+# Repository root, two levels above this file's directory.
+REPOSITORY_ROOT: Final = Path(__file__).resolve().parent.parent.parent
+
+# The deploy modules import each other as top-level modules, as they do when run as a script.
+sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
+sys.path.insert(0, str(REPOSITORY_ROOT / "deploy" / "launchers"))
+
+import adf_launch  # noqa: E402
+from appliers import ApplyError, apply_plan, previous_state  # noqa: E402
+from desired_states import (  # noqa: E402
+    EMPTY_STATE,
+    DesiredState,
+    Registration,
+    build_desired_state,
+    launcher_command,
+)
+from duplicates import find_duplicates  # noqa: E402
+from json_documents import JsonDocumentError, load_json_document  # noqa: E402
+from locations import LAUNCHER_PATH, PENDING_RECORD_PATH, RECORD_PATH, Locations, resolve_locations  # noqa: E402
+from packs import load_repository  # noqa: E402
+from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan  # noqa: E402
+from records import EMPTY_RECORD, load_record, merged_record, record_of, save_record  # noqa: E402
+from registrars import Registrar  # noqa: E402
+from selections import Selection, problems_of, selected_repository  # noqa: E402
+
+# Stand-in for the launcher source. The tests that run the real launcher import it instead.
+_LAUNCHER_SOURCE: Final = b"# launcher\n"
+
+# Every harness the temporary repositories are deployed to.
+_BOTH_HARNESSES: Final = ("claude", "codex")
+
+# A hook script that echoes its standard input and exits with a code of its own.
+_ECHO_SCRIPT: Final = "import sys\n\nprint('seen:' + sys.stdin.read())\nsys.exit(7)\n"
+
+
+def _write_repository(root: Path) -> None:
+    """Create a repository with a pack of one skill and one role, and a pack of one hook."""
+    review_directory = root / "plugins" / "review"
+    (review_directory / "skills" / "inspect").mkdir(parents=True)
+    (review_directory / "roles").mkdir()
+    review_manifest = {"name": "review", "version": "1.0.0", "extensions": {"local.adf": {"roles": ["checker"]}}}
+    (review_directory / "plugin.json").write_text(json.dumps(review_manifest), encoding="utf-8")
+    (review_directory / "skills" / "inspect" / "SKILL.md").write_text(
+        "---\nname: inspect\ndescription: Inspect a target.\n---\n\nInspect it.\n",
+        encoding="utf-8",
+    )
+    (review_directory / "roles" / "checker.md").write_text(
+        "---\nname: checker\ndescription: Checks a target.\naccess: read-only\n---\n\nCheck it.\n",
+        encoding="utf-8",
+    )
+
+    guard_directory = root / "plugins" / "guard"
+    (guard_directory / "hooks").mkdir(parents=True)
+    (guard_directory / "scripts").mkdir()
+    guard_manifest = {"name": "guard", "version": "0.1.0", "extensions": {"local.adf": {"hooks": "hooks/hooks.json"}}}
+    hook = {"name": "echo", "event": "before-tool", "tool": "shell", "runtime": "python", "script": "scripts/echo.py"}
+    (guard_directory / "plugin.json").write_text(json.dumps(guard_manifest), encoding="utf-8")
+    (guard_directory / "hooks" / "hooks.json").write_text(json.dumps({"hooks": [hook]}), encoding="utf-8")
+    (guard_directory / "scripts" / "echo.py").write_text(_ECHO_SCRIPT, encoding="utf-8")
+
+
+class FakeRegistrar:
+    """A registrar that keeps registrations in memory instead of calling a harness."""
+
+    def __init__(self) -> None:
+        # Detail of every current registration, keyed by kind and name.
+        self.registered: dict[tuple[str, str], str] = {}
+
+        # Every call that changed something, in order, as "add <name>" or "remove <name>".
+        self.calls: list[str] = []
+
+    def is_current(self, registration: Registration) -> bool:
+        """Return whether the registration exists exactly as described."""
+        return self.registered.get((registration.kind, registration.name)) == registration.detail
+
+    def is_present(self, registration: Registration) -> bool:
+        """Return whether something is registered under the registration's name."""
+        return (registration.kind, registration.name) in self.registered
+
+    def add(self, registration: Registration) -> None:
+        """Remember a registration."""
+        self.registered[(registration.kind, registration.name)] = registration.detail
+        self.calls.append(f"add {registration.name}")
+
+    def remove(self, registration: Registration) -> None:
+        """Forget a registration."""
+        del self.registered[(registration.kind, registration.name)]
+        self.calls.append(f"remove {registration.name}")
+
+
+class InstallationTestCase(unittest.TestCase):
+    """Base class that provides a temporary repository, temporary homes and a fake registrar."""
+
+    def setUp(self) -> None:
+        """Create the repository and the directories a deploy writes into."""
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+
+        # Directory that holds everything a test creates.
+        self.sandbox = Path(temporary_directory.name).resolve()
+
+        _write_repository(self.sandbox / "repository")
+
+        # The loaded temporary repository.
+        self.repository = load_repository(self.sandbox / "repository")
+
+        # Roots below a temporary user home, so that nothing real is touched.
+        self.locations: Locations = resolve_locations({}, self.sandbox / "home")
+
+        # Registrar that only remembers what it was asked to do.
+        self.registrar = FakeRegistrar()
+
+    def desired(self, pack_names: tuple[str, ...] = ("guard", "review")) -> DesiredState:
+        """Return the desired state for the given packs on both harnesses."""
+        selection = Selection(harnesses=_BOTH_HARNESSES, pack_names=pack_names, skill_names=(), commands={})
+        return build_desired_state(
+            selected_repository(self.repository, selection),
+            selection.harnesses,
+            self.locations,
+            _LAUNCHER_SOURCE,
+        )
+
+    def plan(self, desired_state: DesiredState) -> Plan:
+        """Plan towards a desired state from what the records say is owned."""
+        owned_record = merged_record(
+            load_record(self.locations.adf_path(RECORD_PATH)),
+            load_record(self.locations.adf_path(PENDING_RECORD_PATH)),
+        )
+        return build_plan(desired_state, owned_record, self.locations, self.registrar)
+
+    def deploy(self, desired_state: DesiredState) -> Plan:
+        """Plan and apply a desired state, and return the plan that was applied."""
+        plan = self.plan(desired_state)
+        committed_record = load_record(self.locations.adf_path(RECORD_PATH))
+        apply_plan(plan, desired_state, committed_record, self.locations, self.registrar)
+        return plan
+
+    def managed_files(self) -> set[str]:
+        """Return every file below the temporary home except the deploy state, as POSIX paths."""
+        home_directory = self.sandbox / "home"
+        return {
+            file_path.relative_to(home_directory).as_posix()
+            for file_path in home_directory.rglob("*")
+            if file_path.is_file() and "/state/" not in file_path.as_posix()
+        }
+
+    def managed_content(self) -> dict[str, object]:
+        """Return the content of every managed file, with JSON files parsed.
+
+        A settings key that is removed and set again may end up in another
+        position of its object, which changes the bytes but not the meaning.
+        """
+        managed_content: dict[str, object] = {}
+        for file_path in self.managed_files():
+            content = (self.sandbox / "home" / file_path).read_bytes()
+            managed_content[file_path] = (json.loads(content) if file_path.endswith(".json") else content)
+
+        return managed_content
+
+
+class DeployTests(InstallationTestCase):
+    """Applying a desired state, and applying it again."""
+
+    def test_first_deploy_writes_everything(self) -> None:
+        """Files, settings keys, hook entries and registrations all arrive, in a safe order."""
+        self.deploy(self.desired())
+        managed_files = self.managed_files()
+        self.assertIn(".adf/bin/adf_launch.py", managed_files)
+        self.assertIn(".adf/dist/packs/guard/scripts/echo.py", managed_files)
+        self.assertIn(".adf/dist/claude/marketplace/plugins/review/skills/inspect/SKILL.md", managed_files)
+        self.assertIn(".adf/dist/codex/marketplace/plugins/review/.codex-plugin/plugin.json", managed_files)
+        self.assertIn(".codex/agents/review-checker.toml", managed_files)
+
+        claude_settings = json.loads((self.sandbox / "home/.claude/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(claude_settings["enabledPlugins"], {"guard@adf": True, "review@adf": True})
+
+        codex_hooks = json.loads((self.sandbox / "home/.codex/hooks.json").read_text(encoding="utf-8"))
+        hook_group = codex_hooks["hooks"]["PreToolUse"][0]
+        self.assertEqual(hook_group["matcher"], "Bash")
+        self.assertEqual(
+            hook_group["hooks"][0]["command"],
+            'python "$HOME/.adf/bin/adf_launch.py" guard scripts/echo.py',
+        )
+
+        # A plugin can only be installed from a marketplace that is already registered.
+        self.assertEqual(self.registrar.calls, ["add adf", "add adf", "add guard@adf", "add review@adf"])
+
+    def test_second_deploy_changes_nothing(self) -> None:
+        """Deploying the same sources twice plans no change and leaves the record byte for byte the same."""
+        self.deploy(self.desired())
+        record_path = self.locations.adf_path(RECORD_PATH)
+        first_record_bytes = record_path.read_bytes()
+        second_plan = self.deploy(self.desired())
+        self.assertEqual(second_plan.change_count, 0)
+        self.assertEqual(record_path.read_bytes(), first_record_bytes)
+
+    def test_changed_source_updates_only_the_changed_files(self) -> None:
+        """Editing one skill updates that skill and the manifests that carry its content hash."""
+        self.deploy(self.desired())
+        skill_path = self.sandbox / "repository/plugins/review/skills/inspect/SKILL.md"
+        skill_path.write_text(skill_path.read_text(encoding="utf-8") + "\nMore.\n", encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+        plan = self.deploy(self.desired())
+        self.assertTrue(all(operation.action == ACTION_UPDATE for operation in plan.file_operations))
+        updated_paths = {operation.relative_path for operation in plan.file_operations}
+        self.assertIn("dist/claude/marketplace/plugins/review/skills/inspect/SKILL.md", updated_paths)
+        self.assertNotIn("dist/packs/guard/scripts/echo.py", updated_paths)
+
+        # The Codex copy is refreshed because its version changed; Claude Code reads the files in place.
+        self.assertEqual(self.registrar.calls[-1], "add review@adf")
+
+    def test_deselected_pack_is_removed_and_nothing_else(self) -> None:
+        """Dropping a pack removes its files and entries, and leaves the user's own untouched."""
+        self.deploy(self.desired())
+        settings_path = self.sandbox / "home/.claude/settings.json"
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        settings["model"] = "kept"
+        settings_path.write_text(json.dumps(settings, indent=4), encoding="utf-8")
+        own_agent_path = self.sandbox / "home/.codex/agents/mine.toml"
+        own_agent_path.write_text('name = "mine"\n', encoding="utf-8")
+
+        self.deploy(self.desired(pack_names=("review",)))
+        managed_files = self.managed_files()
+        self.assertFalse(any("/guard/" in file_path for file_path in managed_files))
+        self.assertIn(".adf/dist/claude/marketplace/plugins/review/skills/inspect/SKILL.md", managed_files)
+        self.assertTrue(own_agent_path.is_file())
+
+        settings_text = settings_path.read_text(encoding="utf-8")
+        self.assertEqual(json.loads(settings_text), {"enabledPlugins": {"review@adf": True}, "model": "kept"})
+        self.assertIn('\n    "model"', settings_text, "the indentation of the user's file is kept")
+        self.assertEqual(json.loads((self.sandbox / "home/.codex/hooks.json").read_text(encoding="utf-8")), {})
+        self.assertEqual(self.registrar.calls[-1], "remove guard@adf")
+
+    def test_empty_state_removes_everything_the_tool_wrote(self) -> None:
+        """Applying the empty state leaves no file, entry or registration of the tool behind."""
+        self.deploy(self.desired())
+        self.deploy(EMPTY_STATE)
+        self.assertEqual(self.managed_files(), {".claude/settings.json", ".codex/hooks.json"})
+        self.assertEqual(json.loads((self.sandbox / "home/.claude/settings.json").read_text(encoding="utf-8")), {})
+        self.assertEqual(self.registrar.registered, {})
+
+        # The marketplace goes after the plugins that came from it.
+        expected_calls = ["remove review@adf", "remove guard@adf", "remove adf", "remove adf"]
+        self.assertEqual(self.registrar.calls[-4:], expected_calls)
+        self.assertEqual(load_record(self.locations.adf_path(RECORD_PATH)), EMPTY_RECORD)
+
+
+class ConflictTests(InstallationTestCase):
+    """Things in the way that the tool did not write."""
+
+    def test_unowned_file_blocks_the_deploy(self) -> None:
+        """A file with other content at a managed path is a conflict, and nothing is written."""
+        agent_path = self.sandbox / "home/.codex/agents/review-checker.toml"
+        agent_path.parent.mkdir(parents=True)
+        agent_path.write_text('name = "mine"\n', encoding="utf-8")
+        desired_state = self.desired()
+        plan = self.plan(desired_state)
+        self.assertEqual(len(plan.conflicts), 1)
+        self.assertIn("was not written by this tool", plan.conflicts[0])
+        with self.assertRaises(ApplyError):
+            apply_plan(plan, desired_state, EMPTY_RECORD, self.locations, self.registrar)
+
+        self.assertEqual(self.managed_files(), {".codex/agents/review-checker.toml"})
+        self.assertEqual(self.registrar.calls, [])
+
+    def test_identical_unowned_file_is_adopted(self) -> None:
+        """A file that already has the desired content is taken over without a change."""
+        desired_state = self.desired()
+        agent_path = self.sandbox / "home/.codex/agents/review-checker.toml"
+        agent_path.parent.mkdir(parents=True)
+        agent_path.write_bytes(desired_state.files[("codex", "agents/review-checker.toml")])
+        plan = self.deploy(desired_state)
+        self.assertNotIn("agents/review-checker.toml", {operation.relative_path for operation in plan.file_operations})
+        new_record = load_record(self.locations.adf_path(RECORD_PATH))
+        self.assertIn(("codex", "agents/review-checker.toml"), new_record.file_hashes)
+
+    def test_unowned_settings_value_blocks_the_deploy(self) -> None:
+        """A key the user set to another value is a conflict, not something to overwrite."""
+        settings_path = self.sandbox / "home/.claude/settings.json"
+        settings_path.parent.mkdir(parents=True)
+        settings_path.write_text(json.dumps({"enabledPlugins": {"review@adf": False}}), encoding="utf-8")
+        plan = self.plan(self.desired())
+        self.assertTrue(any("enabledPlugins.review@adf is set to False" in conflict for conflict in plan.conflicts))
+
+    def test_broken_settings_file_blocks_the_deploy(self) -> None:
+        """A settings file that is not valid JSON is reported and left untouched."""
+        settings_path = self.sandbox / "home/.claude/settings.json"
+        settings_path.parent.mkdir(parents=True)
+        settings_path.write_text("{ broken", encoding="utf-8")
+        plan = self.plan(self.desired())
+        self.assertTrue(any("cannot be read as JSON" in conflict for conflict in plan.conflicts))
+        self.assertEqual(settings_path.read_text(encoding="utf-8"), "{ broken")
+
+    def test_plugin_enabled_from_another_marketplace_is_a_duplicate(self) -> None:
+        """The same plugin name enabled from two marketplaces is reported for both harnesses."""
+        settings_path = self.sandbox / "home/.claude/settings.json"
+        settings_path.parent.mkdir(parents=True)
+        settings_path.write_text(
+            json.dumps({"enabledPlugins": {"review@old": True, "guard@old": False, "other@old": True}}),
+            encoding="utf-8",
+        )
+        config_path = self.sandbox / "home/.codex/config.toml"
+        config_path.parent.mkdir(parents=True)
+        config_path.write_text('[plugins."guard@old"]\nenabled = true\n', encoding="utf-8")
+        duplicates = find_duplicates(self.desired(), self.locations)
+        self.assertEqual(len(duplicates), 2)
+        self.assertIn("Claude Code already has plugin review@old enabled", duplicates[0])
+        self.assertIn("Codex already has plugin guard@old enabled", duplicates[1])
+
+    def test_edited_owned_file_is_overwritten_with_a_warning(self) -> None:
+        """An owned file that was edited by hand is replaced, and the plan says so."""
+        desired_state = self.desired()
+        self.deploy(desired_state)
+        agent_path = self.sandbox / "home/.codex/agents/review-checker.toml"
+        agent_path.write_text("edited by hand\n", encoding="utf-8")
+        plan = self.deploy(desired_state)
+        self.assertTrue(any("was edited after the last deploy" in warning for warning in plan.warnings))
+        self.assertEqual(agent_path.read_bytes(), desired_state.files[("codex", "agents/review-checker.toml")])
+
+
+class RollbackTests(InstallationTestCase):
+    """Going back to what the last deploy replaced."""
+
+    def test_rollback_restores_the_replaced_state(self) -> None:
+        """After a rollback the files, entries and registrations are those of the deploy before."""
+        self.deploy(self.desired())
+        files_before = self.managed_content()
+        registrations_before = dict(self.registrar.registered)
+        self.deploy(self.desired(pack_names=("review",)))
+
+        restored_state = previous_state(self.locations)
+        self.assertIsNotNone(restored_state)
+        assert restored_state is not None
+        self.assertEqual(restored_state.notes, ())
+        self.deploy(restored_state)
+        files_after = self.managed_content()
+        self.assertEqual(files_after, files_before)
+        self.assertEqual(self.registrar.registered, registrations_before)
+
+    def test_rollback_of_the_first_deploy_removes_it(self) -> None:
+        """The state before the first deploy is the empty one."""
+        self.deploy(self.desired())
+        restored_state = previous_state(self.locations)
+        assert restored_state is not None
+        self.deploy(restored_state)
+        self.assertEqual(self.registrar.registered, {})
+        self.assertFalse(any(file_path.startswith(".adf/dist/") for file_path in self.managed_files()))
+
+    def test_nothing_to_roll_back_before_any_deploy(self) -> None:
+        """Without a kept generation there is no previous state."""
+        self.assertIsNone(previous_state(self.locations))
+
+    def test_interrupted_deploy_still_owns_what_it_wrote(self) -> None:
+        """Files written by a deploy that stopped half-way are owned, so the next one can replace them."""
+        desired_state = self.desired()
+        save_record(record_of(desired_state), self.locations.adf_path(PENDING_RECORD_PATH))
+        agent_path = self.sandbox / "home/.codex/agents/review-checker.toml"
+        agent_path.parent.mkdir(parents=True)
+        agent_path.write_text("half written\n", encoding="utf-8")
+        plan = self.deploy(desired_state)
+        self.assertEqual(plan.conflicts, ())
+        self.assertEqual(agent_path.read_bytes(), desired_state.files[("codex", "agents/review-checker.toml")])
+        self.assertFalse(self.locations.adf_path(PENDING_RECORD_PATH).exists())
+
+
+class JsonDocumentTests(unittest.TestCase):
+    """Key-level changes to JSON files."""
+
+    def setUp(self) -> None:
+        """Create a directory for the JSON files."""
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+
+        # Directory that holds the JSON files of a test.
+        self.directory = Path(temporary_directory.name)
+
+    def test_removing_the_last_key_prunes_empty_parents(self) -> None:
+        """Objects that held only the removed key go with it; others stay."""
+        document_path = self.directory / "settings.json"
+        document_path.write_text(json.dumps({"keep": 1, "outer": {"inner": {"key": True}}}), encoding="utf-8")
+        document = load_json_document(document_path)
+        document.remove_value(("outer", "inner", "key"))
+        document.save()
+        self.assertEqual(json.loads(document_path.read_text(encoding="utf-8")), {"keep": 1})
+
+    def test_items_are_appended_at_the_end(self) -> None:
+        """A new list item never moves the items that are already there."""
+        document_path = self.directory / "hooks.json"
+        document_path.write_text(json.dumps({"hooks": {"Stop": ["first"]}}), encoding="utf-8")
+        document = load_json_document(document_path)
+        document.append_item(("hooks", "Stop"), "second")
+        document.append_item(("hooks", "Start"), "only")
+        document.save()
+        saved_content = json.loads(document_path.read_text(encoding="utf-8"))
+        self.assertEqual(saved_content, {"hooks": {"Stop": ["first", "second"], "Start": ["only"]}})
+
+    def test_non_object_document_is_refused(self) -> None:
+        """A JSON file whose top level is not an object is not a settings file."""
+        document_path = self.directory / "list.json"
+        document_path.write_text("[]", encoding="utf-8")
+        with self.assertRaises(JsonDocumentError):
+            load_json_document(document_path)
+
+
+class RegistrarTests(InstallationTestCase):
+    """Reading registration state from the files the harnesses maintain."""
+
+    def test_marketplace_paths_compare_whatever_their_spelling(self) -> None:
+        """A marketplace is current when the stored path names the same directory."""
+        marketplace_directory = self.locations.adf_path("dist/codex/marketplace")
+        config_path = self.sandbox / "home/.codex/config.toml"
+        config_path.parent.mkdir(parents=True)
+        config_lines = (
+            "[marketplaces.adf]",
+            f"source = '\\\\?\\{marketplace_directory}'",
+            "",
+            '[plugins."review@adf"]',
+            "enabled = true",
+        )
+        config_path.write_text("\n".join(config_lines) + "\n", encoding="utf-8")
+        registrar = Registrar(self.locations, {})
+        marketplace = Registration("codex-marketplace", "adf", marketplace_directory.as_posix())
+        self.assertTrue(registrar.is_current(marketplace))
+        self.assertFalse(registrar.is_current(Registration("codex-marketplace", "adf", str(self.sandbox))))
+
+        # A plugin is current only when the copy of that exact version exists.
+        plugin = Registration("codex-plugin", "review@adf", "1.0.0+adf.abc")
+        self.assertTrue(registrar.is_present(plugin))
+        self.assertFalse(registrar.is_current(plugin))
+        (self.sandbox / "home/.codex/plugins/cache/adf/review/1.0.0+adf.abc").mkdir(parents=True)
+        self.assertTrue(registrar.is_current(plugin))
+
+    def test_commands_come_from_the_selection(self) -> None:
+        """The configured command line is used as the prefix of every harness command."""
+        command_lines: list[list[str]] = []
+
+        def record_command(command_line: list[str]) -> tuple[int, str]:
+            """Remember the command line and report failure, so that no state check follows."""
+            command_lines.append(command_line)
+            return (3, "refused")
+
+        registrar = Registrar(self.locations, {"codex": ("node", "codex.js")}, record_command)
+        with self.assertRaisesRegex(Exception, "failed with exit code 3"):
+            registrar.add(Registration("codex-plugin", "review@adf", "1.0.0"))
+
+        self.assertEqual(command_lines, [["node", "codex.js", "plugin", "add", "review@adf"]])
+
+
+class SelectionTests(InstallationTestCase):
+    """Checking a selection against the repository."""
+
+    def test_unknown_names_are_reported(self) -> None:
+        """A selection that names something the repository does not have is an error."""
+        selection = Selection(harnesses=("claude", "other"), pack_names=("review", "gone"), skill_names=(), commands={})
+        self.assertEqual(
+            problems_of(selection, self.repository),
+            ["the selection names an unknown harness: other", "the selection names an unknown pack: gone"],
+        )
+
+
+class LauncherTests(InstallationTestCase):
+    """The launcher that hook definitions and other tools call."""
+
+    def test_command_uses_the_home_variable_below_the_user_home(self) -> None:
+        """Below the user home the command is portable; elsewhere it is absolute."""
+        self.assertEqual(
+            launcher_command(self.locations, "guard", "scripts/echo.py"),
+            'python "$HOME/.adf/bin/adf_launch.py" guard scripts/echo.py',
+        )
+        elsewhere = resolve_locations({"ADF_HOME": str(self.sandbox / "elsewhere")}, self.sandbox / "home")
+        expected_path = (self.sandbox / "elsewhere" / LAUNCHER_PATH).as_posix()
+        self.assertEqual(
+            launcher_command(elsewhere, "guard", "scripts/echo.py"),
+            f'python "{expected_path}" guard scripts/echo.py',
+        )
+
+    def test_installed_launcher_runs_the_script_with_its_input_and_exit_code(self) -> None:
+        """Standard input reaches the script, and its output and exit code come back."""
+        launcher_source = (REPOSITORY_ROOT / "deploy/launchers/adf_launch.py").read_bytes()
+        selection = Selection(harnesses=("codex",), pack_names=("guard",), skill_names=(), commands={})
+        desired_state = build_desired_state(
+            selected_repository(self.repository, selection),
+            selection.harnesses,
+            self.locations,
+            launcher_source,
+        )
+        self.deploy(desired_state)
+        completed_process = subprocess.run(
+            [sys.executable, str(self.locations.adf_path(LAUNCHER_PATH)), "guard", "scripts/echo.py"],
+            input="payload",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual((completed_process.returncode, completed_process.stdout.strip()), (7, "seen:payload"))
+
+    def test_missing_or_escaping_script_fails_without_blocking(self) -> None:
+        """A script that is absent, or outside the packs directory, is refused with a non-blocking exit code."""
+        packs_directory = self.sandbox / "packs"
+        (packs_directory / "guard").mkdir(parents=True)
+        (self.sandbox / "outside.py").write_text("", encoding="utf-8")
+        self.assertIsNone(adf_launch.resolve_script(packs_directory, "guard", "scripts/absent.py"))
+        self.assertIsNone(adf_launch.resolve_script(packs_directory, "guard", "../../outside.py"))
+        with mock.patch.object(sys, "stderr", io.StringIO()):
+            self.assertEqual(adf_launch.main(["guard"]), adf_launch.EXIT_LAUNCH_FAILURE)
+            self.assertEqual(adf_launch.main(["guard", "scripts/absent.py"]), adf_launch.EXIT_LAUNCH_FAILURE)
+
+
+if __name__ == "__main__":
+    unittest.main()

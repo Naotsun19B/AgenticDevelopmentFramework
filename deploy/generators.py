@@ -45,10 +45,10 @@ _CLAUDE_MODELS: Final = {"high": "opus", "standard": "sonnet", "fast": "haiku"}
 _CLAUDE_READ_ONLY_TOOLS: Final = "Read, Grep, Glob"
 
 # Harness event name for each neutral hook event (the same in Claude Code and Codex).
-_HOOK_EVENTS: Final = {"before-tool": "PreToolUse"}
+HOOK_EVENTS: Final = {"before-tool": "PreToolUse"}
 
 # Harness tool matcher for each neutral kind of tool (the same in Claude Code and Codex).
-_HOOK_TOOL_MATCHERS: Final = {"shell": "Bash"}
+HOOK_TOOL_MATCHERS: Final = {"shell": "Bash"}
 
 # Variable both harnesses expand to the installed plugin's root in a hook command.
 _PLUGIN_ROOT_VARIABLE: Final = "${CLAUDE_PLUGIN_ROOT}"
@@ -100,6 +100,21 @@ def build_artifacts(repository: Repository, harness: str) -> GenerationResult:
         return _build_codex(repository)
 
     raise ValueError(f"unsupported harness: {harness}")
+
+
+def build_runtime_artifacts(repository: Repository) -> dict[str, bytes]:
+    """Generate the harness-independent copy of every pack's scripts, keyed by "<pack>/<path>".
+
+    This copy is what the launcher runs. It belongs to no harness, so a hook
+    registered outside a plugin keeps working whatever a harness does with its
+    own copy of the plugin.
+    """
+    runtime_artifacts: dict[str, bytes] = {}
+    for pack in repository.packs:
+        for relative_path, content in _support_files(pack, has_bundled_hooks=False).items():
+            runtime_artifacts[f"{pack.name}/{relative_path}"] = content
+
+    return runtime_artifacts
 
 
 def compare_with_directory(artifacts: dict[str, bytes], directory: Path) -> Difference:
@@ -244,9 +259,9 @@ def _support_files(pack: Pack, has_bundled_hooks: bool) -> dict[str, bytes]:
         }
         hook_group: dict[str, Any] = {"hooks": [handler]}
         if hook.tool:
-            hook_group = {"matcher": _HOOK_TOOL_MATCHERS[hook.tool], "hooks": [handler]}
+            hook_group = {"matcher": HOOK_TOOL_MATCHERS[hook.tool], "hooks": [handler]}
 
-        hook_groups.setdefault(_HOOK_EVENTS[hook.event], []).append(hook_group)
+        hook_groups.setdefault(HOOK_EVENTS[hook.event], []).append(hook_group)
 
     support_files[HOOKS_FILE_PATH] = _encode_json({"hooks": hook_groups})
     return support_files
@@ -359,7 +374,10 @@ def _build_codex(repository: Repository) -> GenerationResult:
 
         if pack.hooks:
             hook_names = [hook.name for hook in pack.hooks]
-            notes.append(f"codex: pack {pack.name}: hooks {hook_names} are not generated yet (user-level registration)")
+            notes.append(
+                f"codex: pack {pack.name}: hooks {hook_names} are registered at user level, not bundled; "
+                "Codex asks to trust each of them once"
+            )
 
         pack_artifacts[".codex-plugin/plugin.json"] = _encode_json(manifest)
         for relative_path, content in pack_artifacts.items():

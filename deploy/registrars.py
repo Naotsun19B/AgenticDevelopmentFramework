@@ -1,0 +1,202 @@
+"""Register generated marketplaces and plugins with the harnesses.
+
+Registration goes through each harness's own command line, because that is
+the door the product documents and keeps consistent. Whether something is
+registered is read from the files those commands maintain; that is faster
+than asking the command, and reading cannot disturb a running session.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tomllib
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Final
+
+from desired_states import (
+    REGISTRATION_CLAUDE_MARKETPLACE,
+    REGISTRATION_CODEX_MARKETPLACE,
+    REGISTRATION_CODEX_PLUGIN,
+    Registration,
+)
+from locations import ROOT_CLAUDE, ROOT_CODEX, Locations
+from placeholders import CLAUDE_DIALECT, CODEX_DIALECT
+
+# Marketplaces Claude Code knows, relative to its configuration directory.
+_CLAUDE_KNOWN_MARKETPLACES_FILE: Final = "plugins/known_marketplaces.json"
+
+# Codex configuration, relative to its home directory.
+_CODEX_CONFIG_FILE: Final = "config.toml"
+
+# Plugin copies Codex keeps, relative to its home directory.
+_CODEX_PLUGIN_CACHE_DIRECTORY: Final = "plugins/cache"
+
+# Prefix Windows puts in front of a path to lift its length limit. Codex stores marketplace paths with it.
+_EXTENDED_PATH_PREFIX: Final = "\\\\?\\"
+
+# Harness whose command line makes each kind of registration.
+_HARNESS_OF_KIND: Final = {
+    REGISTRATION_CLAUDE_MARKETPLACE: CLAUDE_DIALECT.harness,
+    REGISTRATION_CODEX_MARKETPLACE: CODEX_DIALECT.harness,
+    REGISTRATION_CODEX_PLUGIN: CODEX_DIALECT.harness,
+}
+
+# Runs a command line and returns its exit code and combined output.
+CommandRunner = Callable[[list[str]], tuple[int, str]]
+
+
+class RegistrationError(Exception):
+    """Raised when a harness refuses a registration or cannot be reached."""
+
+
+def run_command(command_line: list[str]) -> tuple[int, str]:
+    """Run a command line and return its exit code and combined output."""
+    try:
+        completed_process = subprocess.run(
+            command_line,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+        )
+    except OSError as error:
+        return (1, str(error))
+
+    return (completed_process.returncode, completed_process.stdout + completed_process.stderr)
+
+
+class Registrar:
+    """Inspects and changes registrations with Claude Code and Codex."""
+
+    def __init__(
+        self,
+        locations: Locations,
+        commands: dict[str, tuple[str, ...]],
+        command_runner: CommandRunner = run_command,
+    ) -> None:
+        # Where the harness directories are.
+        self._locations = locations
+
+        # Command line that starts each harness's CLI, for the harnesses the user configured one for.
+        self._commands = commands
+
+        # Runs a command line. Replaced in tests.
+        self._command_runner = command_runner
+
+    def is_current(self, registration: Registration) -> bool:
+        """Return whether the registration exists exactly as described."""
+        if registration.kind == REGISTRATION_CLAUDE_MARKETPLACE:
+            marketplace = self._claude_marketplaces().get(registration.name, {})
+            return _is_same_path(marketplace.get("installLocation", ""), registration.detail)
+
+        if registration.kind == REGISTRATION_CODEX_MARKETPLACE:
+            marketplace = self._codex_config().get("marketplaces", {}).get(registration.name, {})
+            return _is_same_path(marketplace.get("source", ""), registration.detail)
+
+        plugin_name, _separator, marketplace_name = registration.name.partition("@")
+        cache_directory = self._locations.path_of(
+            ROOT_CODEX,
+            f"{_CODEX_PLUGIN_CACHE_DIRECTORY}/{marketplace_name}/{plugin_name}/{registration.detail}",
+        )
+        return self.is_present(registration) and cache_directory.is_dir()
+
+    def is_present(self, registration: Registration) -> bool:
+        """Return whether something is registered under the registration's name."""
+        if registration.kind == REGISTRATION_CLAUDE_MARKETPLACE:
+            return registration.name in self._claude_marketplaces()
+
+        if registration.kind == REGISTRATION_CODEX_MARKETPLACE:
+            return registration.name in self._codex_config().get("marketplaces", {})
+
+        plugin = self._codex_config().get("plugins", {}).get(registration.name, {})
+        return bool(plugin.get("enabled", False))
+
+    def add(self, registration: Registration) -> None:
+        """Make or refresh a registration, and check that it took effect."""
+        if registration.kind == REGISTRATION_CODEX_PLUGIN:
+            self._run(registration, ["plugin", "add", registration.name])
+        else:
+            # A marketplace registered under the same name from another place has to go first.
+            if self.is_present(registration):
+                self._run(registration, ["plugin", "marketplace", "remove", registration.name])
+
+            self._run(registration, ["plugin", "marketplace", "add", registration.detail])
+
+        if not self.is_current(registration):
+            raise RegistrationError(f"{registration.kind} {registration.name}: the command succeeded but had no effect")
+
+    def remove(self, registration: Registration) -> None:
+        """Undo a registration."""
+        if registration.kind == REGISTRATION_CODEX_PLUGIN:
+            self._run(registration, ["plugin", "remove", registration.name])
+        else:
+            self._run(registration, ["plugin", "marketplace", "remove", registration.name])
+
+    def _run(self, registration: Registration, harness_arguments: list[str]) -> None:
+        """Run a harness command and raise when it fails."""
+        harness = _HARNESS_OF_KIND[registration.kind]
+        command = self._commands.get(harness)
+        if command is None:
+            executable_path = shutil.which(harness)
+            if executable_path is None:
+                raise RegistrationError(
+                    f"the '{harness}' command was not found; set commands.{harness} in the selection file"
+                )
+
+            command = (executable_path,)
+
+        command_line = [*command, *harness_arguments]
+        exit_code, output = self._command_runner(command_line)
+        if exit_code != 0:
+            raise RegistrationError(f"{' '.join(command_line)} failed with exit code {exit_code}:\n{output.strip()}")
+
+    def _claude_marketplaces(self) -> dict[str, Any]:
+        """Return the marketplaces Claude Code knows, keyed by name."""
+        marketplaces_path = self._locations.path_of(ROOT_CLAUDE, _CLAUDE_KNOWN_MARKETPLACES_FILE)
+        try:
+            marketplaces = json.loads(marketplaces_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            # Nothing readable means nothing registered; the harness command reports real damage itself.
+            return {}
+
+        return (marketplaces if isinstance(marketplaces, dict) else {})
+
+    def _codex_config(self) -> dict[str, Any]:
+        """Return the Codex configuration."""
+        config_path = self._locations.path_of(ROOT_CODEX, _CODEX_CONFIG_FILE)
+        try:
+            return tomllib.loads(config_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            # Nothing readable means nothing registered; the harness command reports real damage itself.
+            return {}
+
+
+def codex_enabled_plugins(locations: Locations) -> list[str]:
+    """Return the "<plugin>@<marketplace>" names Codex has enabled."""
+    config_path = locations.path_of(ROOT_CODEX, _CODEX_CONFIG_FILE)
+    try:
+        plugins = tomllib.loads(config_path.read_text(encoding="utf-8")).get("plugins", {})
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return []
+
+    return [selector for selector, plugin in plugins.items() if isinstance(plugin, dict) and plugin.get("enabled")]
+
+
+def _is_same_path(first_path: str, second_path: str) -> bool:
+    """Return whether two path strings name the same location, whatever their spelling."""
+    if not first_path or not second_path:
+        return False
+
+    return _normalised(first_path) == _normalised(second_path)
+
+
+def _normalised(path: str) -> str:
+    """Return a path in a form that compares equal for every spelling of the same location."""
+    plain_path = path.removeprefix(_EXTENDED_PATH_PREFIX)
+    return os.path.normcase(os.path.normpath(str(Path(plain_path))))
