@@ -73,11 +73,12 @@ CLAUDE_DIALECT: Final = Dialect(
     role_format="{pack}:{role}",
 )
 
-# Codex: skills and custom agents share one flat namespace, so the pack name is a prefix.
+# Codex: a plugin's skill is listed and started as "<plugin>:<skill>". Custom agents live in one
+# flat directory outside the plugin, so a role carries the pack name as a prefix.
 CODEX_DIALECT: Final = Dialect(
     harness="codex",
     arguments_text="スキル起動時に渡された引数",
-    pack_skill_format="${pack}-{skill}",
+    pack_skill_format="${pack}:{skill}",
     standalone_skill_format="${skill}",
     role_format="{pack}-{role}",
 )

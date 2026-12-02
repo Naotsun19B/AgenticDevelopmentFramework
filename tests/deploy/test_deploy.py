@@ -133,7 +133,7 @@ class PlaceholderTests(unittest.TestCase):
         )
         self.assertEqual(
             expand_placeholders(text, CODEX_DIALECT),
-            f"{CODEX_DIALECT.arguments_text} sample-checker $sample-inspect $lone",
+            f"{CODEX_DIALECT.arguments_text} sample-checker $sample:inspect $lone",
         )
 
 
@@ -227,13 +227,14 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(role_fields["model"], "opus")
         self.assertEqual(role_fields["maxTurns"], "20")
 
-    def test_codex_layout_uses_flat_names(self) -> None:
-        """Codex gets pack-prefixed names, a TOML agent, and notes on dropped fields."""
+    def test_codex_layout_and_role_mapping(self) -> None:
+        """Codex keeps skill names, refers to skills as plugin:skill, and gets a TOML agent with notes."""
         generation_result = build_artifacts(load_repository(self._root), "codex")
-        skill_path = "marketplace/plugins/sample/skills/sample-inspect/SKILL.md"
+        skill_path = "marketplace/plugins/sample/skills/inspect/SKILL.md"
         skill_text = generation_result.artifacts[skill_path].decode("utf-8")
-        self.assertEqual(parse_document(skill_text).fields["name"], "sample-inspect")
+        self.assertEqual(parse_document(skill_text).fields["name"], "inspect")
         self.assertIn("`sample-checker`", skill_text)
+        self.assertIn("`$sample:inspect`", skill_text)
         role_text = generation_result.artifacts["agents/sample-checker.toml"].decode("utf-8")
         self.assertIn('sandbox_mode = "read-only"', role_text)
         self.assertIn('""\\" three quotes ""\\"', role_text)
@@ -241,7 +242,7 @@ class GenerationTests(unittest.TestCase):
         self.assertTrue(any("max-turns" in note for note in generation_result.notes))
 
     def test_hooks_and_scripts_are_generated(self) -> None:
-        """A neutral hook becomes a harness hook file, and the pack's scripts are shipped with it."""
+        """Claude Code gets the hook file in the plugin; Codex gets the scripts and a note instead."""
         pack_directory = self._root / "plugins" / "sample"
         (pack_directory / "scripts").mkdir()
         (pack_directory / "scripts" / "guard.py").write_text("print('guard')\n", encoding="utf-8")
@@ -254,13 +255,18 @@ class GenerationTests(unittest.TestCase):
 
         repository = load_repository(self._root)
         self.assertEqual(validate_repository(repository), [])
-        for harness in ("claude", "codex"):
-            artifacts = build_artifacts(repository, harness).artifacts
-            self.assertIn("marketplace/plugins/sample/scripts/guard.py", artifacts)
-            hooks_file = json.loads(artifacts["marketplace/plugins/sample/hooks/hooks.json"])
-            hook_group = hooks_file["hooks"]["PreToolUse"][0]
-            self.assertEqual(hook_group["matcher"], "Bash")
-            self.assertEqual(hook_group["hooks"][0]["command"], 'python "${CLAUDE_PLUGIN_ROOT}/scripts/guard.py"')
+        claude_artifacts = build_artifacts(repository, "claude").artifacts
+        self.assertIn("marketplace/plugins/sample/scripts/guard.py", claude_artifacts)
+        hooks_file = json.loads(claude_artifacts["marketplace/plugins/sample/hooks/hooks.json"])
+        hook_group = hooks_file["hooks"]["PreToolUse"][0]
+        self.assertEqual(hook_group["matcher"], "Bash")
+        self.assertEqual(hook_group["hooks"][0]["command"], 'python "${CLAUDE_PLUGIN_ROOT}/scripts/guard.py"')
+
+        # A Codex plugin's hooks lose their trust whenever the plugin content changes, so none is bundled.
+        codex_result = build_artifacts(repository, "codex")
+        self.assertIn("marketplace/plugins/sample/scripts/guard.py", codex_result.artifacts)
+        self.assertNotIn("marketplace/plugins/sample/hooks/hooks.json", codex_result.artifacts)
+        self.assertTrue(any("hooks ['guard'] are not generated yet" in note for note in codex_result.notes))
 
     def test_hook_script_must_exist(self) -> None:
         """A hook that points at a missing script is an error."""

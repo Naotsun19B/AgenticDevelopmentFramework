@@ -220,11 +220,11 @@ def _skill_files(
     return skill_files
 
 
-def _support_files(pack: Pack) -> dict[str, bytes]:
-    """Generate the files a pack ships besides skills and roles: its scripts and its hook definitions.
+def _support_files(pack: Pack, has_bundled_hooks: bool) -> dict[str, bytes]:
+    """Generate the files a pack ships besides skills and roles: its scripts and, if asked, its hooks.
 
-    Claude Code and Codex read the same hook file format and both expand the
-    plugin root variable in a hook command, so one form serves both.
+    The hook definitions are bundled into the plugin only for a harness where
+    that is safe. The scripts are always shipped, because skills may run them.
     """
     support_files: dict[str, bytes] = {}
     scripts_directory = pack.directory / SCRIPTS_DIRECTORY
@@ -233,7 +233,7 @@ def _support_files(pack: Pack) -> dict[str, bytes]:
             if file_path.is_file() and "__pycache__" not in file_path.parts:
                 support_files[file_path.relative_to(pack.directory).as_posix()] = file_path.read_bytes()
 
-    if not pack.hooks:
+    if not pack.hooks or not has_bundled_hooks:
         return support_files
 
     hook_groups: dict[str, list[dict[str, Any]]] = {}
@@ -276,7 +276,7 @@ def _build_claude(repository: Repository) -> GenerationResult:
         for role in pack.roles:
             pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role)
 
-        pack_artifacts.update(_support_files(pack))
+        pack_artifacts.update(_support_files(pack, has_bundled_hooks=True))
         version = _hashed_version(pack, pack_artifacts)
         pack_artifacts[".claude-plugin/plugin.json"] = _encode_json(_harness_manifest(pack, version))
         for relative_path, content in pack_artifacts.items():
@@ -327,11 +327,9 @@ def _build_codex(repository: Repository) -> GenerationResult:
     for pack in repository.packs:
         pack_artifacts: dict[str, bytes] = {}
         for skill in pack.skills:
-            # Codex lists skills in one flat namespace, so the pack name becomes a prefix.
-            flat_name = f"{pack.name}-{skill.name}"
+            # Codex namespaces a plugin's skills as "<plugin>:<skill>" by itself, so the name stays as it is.
             frontmatter = dict(skill.skill_document.fields)
-            frontmatter["name"] = flat_name
-            pack_artifacts.update(_skill_files(skill, CODEX_DIALECT, frontmatter, f"skills/{flat_name}"))
+            pack_artifacts.update(_skill_files(skill, CODEX_DIALECT, frontmatter, f"skills/{skill.name}"))
 
         for role in pack.roles:
             artifacts[f"agents/{pack.name}-{role.name}.toml"] = _codex_role(pack, role)
@@ -344,14 +342,17 @@ def _build_codex(repository: Repository) -> GenerationResult:
                 role_label = f"{pack.name}/{role.name}"
                 notes.append(f"codex: role {role_label}: {dropped_fields} have no counterpart and were dropped")
 
-        pack_artifacts.update(_support_files(pack))
+        # Codex ties the trust of a plugin's hooks to a hash of the whole plugin, so any change to
+        # a skill would silently disable them. Hooks therefore have to be registered at user level.
+        pack_artifacts.update(_support_files(pack, has_bundled_hooks=False))
         version = _hashed_version(pack, pack_artifacts)
         manifest = _harness_manifest(pack, version)
         if pack.skills:
             manifest["skills"] = "./skills/"
 
         if pack.hooks:
-            notes.append(f"codex: pack {pack.name}: each hook must be trusted by hand before it runs")
+            hook_names = [hook.name for hook in pack.hooks]
+            notes.append(f"codex: pack {pack.name}: hooks {hook_names} are not generated yet (user-level registration)")
 
         pack_artifacts[".codex-plugin/plugin.json"] = _encode_json(manifest)
         for relative_path, content in pack_artifacts.items():
