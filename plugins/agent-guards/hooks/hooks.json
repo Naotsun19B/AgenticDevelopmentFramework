@@ -1,0 +1,11 @@
+{
+  "hooks": [
+    {
+      "name": "wait-loop-guard",
+      "event": "before-tool",
+      "tool": "shell",
+      "runtime": "python",
+      "script": "scripts/wait_loop_guard.py"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-guards",
+  "version": "0.1.0",
+  "description": "エージェントの既知の失敗（推測したパスへの待機など）を、ツール実行前に確定的に止めるガード群",
+  "license": "MIT",
+  "keywords": [
+    "guards",
+    "hooks"
+  ],
+  "extensions": {
+    "local.adf": {
+      "hooks": "hooks/hooks.json"
+    }
+  }
+}
