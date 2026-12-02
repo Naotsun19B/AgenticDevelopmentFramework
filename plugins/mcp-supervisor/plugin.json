@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mcp-supervisor",
+  "version": "0.2.0",
+  "description": "stdio の MCP サーバーを無加工で中継する監視役。実装を変えたサーバーを、エージェントが自分のセッションの中から再起動して反映できるようにする（開発環境専用）",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "development"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "skills": {
+    "restart-server": {
+      "frontmatter": {
+        "allowed-tools": "Bash"
+      }
+    }
+  }
+}
