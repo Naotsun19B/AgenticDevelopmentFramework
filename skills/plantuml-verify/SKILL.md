@@ -32,7 +32,7 @@ plantuml MCP サーバーの `generate_plantuml_diagram` ツールを呼び出�
 
 **方法B: フォールバック（同梱スクリプトでエンコード）**
 
-このスキルのディレクトリにある `scripts/encode_plantuml.js` を Node.js で実行してURLを生成する。
+このスキルのディレクトリ（この `SKILL.md` が置かれているフォルダ）にある `scripts/encode_plantuml.js` を Node.js で実行してURLを生成する。
 
 ```bash
 # PlantUMLコードがファイルにある場合
