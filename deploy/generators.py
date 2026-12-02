@@ -18,6 +18,7 @@ from typing import Any, Final
 
 from frontmatters import FrontmatterValue, render_document
 from packs import (
+    COPIED_MANIFEST_FIELDS,
     EXTENSION_NAMESPACE,
     HOOKS_FILE_PATH,
     SCRIPTS_DIRECTORY,
@@ -27,6 +28,8 @@ from packs import (
     Repository,
     Role,
     Skill,
+    extension_files,
+    overlay_manifest,
 )
 from placeholders import (
     CLAUDE_DIALECT,
@@ -61,9 +64,6 @@ HOOK_TOOL_MATCHERS: Final = {"shell": "Bash"}
 
 # Variable both harnesses expand to the installed plugin's root in a hook command.
 _PLUGIN_ROOT_VARIABLE: Final = "${CLAUDE_PLUGIN_ROOT}"
-
-# Manifest fields copied as they are into a harness manifest.
-_COPIED_MANIFEST_FIELDS: Final = ("description", "author", "homepage", "repository", "license", "keywords")
 
 # Suffix of the directory a new generation is written to before it replaces the old one.
 _STAGING_SUFFIX: Final = ".staging"
@@ -194,11 +194,12 @@ def _encode_json(content: dict[str, Any]) -> bytes:
     return _encode_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n")
 
 
-def _hashed_version(pack: Pack, pack_artifacts: dict[str, bytes]) -> str:
+def _hashed_version(pack: Pack, pack_artifacts: dict[str, bytes], added_manifest_fields: dict[str, Any]) -> str:
     """Return the pack version with a hash of the generated content appended.
 
     Harnesses cache a plugin by its version, so the version must change
     whenever the content does, without anyone having to remember to raise it.
+    The manifest fields an overlay adds are content too.
     """
     content_hash = hashlib.sha256()
     for relative_path in sorted(pack_artifacts):
@@ -206,6 +207,10 @@ def _hashed_version(pack: Pack, pack_artifacts: dict[str, bytes]) -> str:
         content_hash.update(b"\0")
         content_hash.update(pack_artifacts[relative_path])
         content_hash.update(b"\0")
+
+    # Hashed only when present, so a pack without such fields keeps the version it had.
+    if added_manifest_fields:
+        content_hash.update(json.dumps(added_manifest_fields, ensure_ascii=False, sort_keys=True).encode("utf-8"))
 
     base_version = str(pack.manifest.get("version", "0.0.0"))
     return f"{base_version}+{MARKETPLACE_NAME}.{content_hash.hexdigest()[:_HASH_LENGTH]}"
@@ -284,13 +289,14 @@ def _support_files(pack: Pack, has_bundled_hooks: bool) -> dict[str, bytes]:
     return support_files
 
 
-def _harness_manifest(pack: Pack, version: str) -> dict[str, Any]:
-    """Return the manifest fields shared by every harness-specific manifest."""
+def _harness_manifest(pack: Pack, version: str, added_manifest_fields: dict[str, Any]) -> dict[str, Any]:
+    """Return the manifest of a pack for one harness: the shared fields, then what its overlay adds."""
     manifest: dict[str, Any] = {"name": pack.name, "version": version}
-    for field_name in _COPIED_MANIFEST_FIELDS:
+    for field_name in COPIED_MANIFEST_FIELDS:
         if field_name in pack.manifest:
             manifest[field_name] = pack.manifest[field_name]
 
+    manifest.update(added_manifest_fields)
     return manifest
 
 
@@ -309,8 +315,11 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
             pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role, dialect)
 
         pack_artifacts.update(_support_files(pack, has_bundled_hooks=True))
-        version = _hashed_version(pack, pack_artifacts)
-        pack_artifacts[".claude-plugin/plugin.json"] = _encode_json(_harness_manifest(pack, version))
+        pack_artifacts.update(extension_files(repository, harness, pack.name))
+        added_manifest_fields = overlay_manifest(repository, harness, pack.name)
+        version = _hashed_version(pack, pack_artifacts, added_manifest_fields)
+        manifest = _harness_manifest(pack, version, added_manifest_fields)
+        pack_artifacts[".claude-plugin/plugin.json"] = _encode_json(manifest)
         for relative_path, content in pack_artifacts.items():
             artifacts[f"marketplace/plugins/{pack.name}/{relative_path}"] = content
 
@@ -384,8 +393,10 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
         # Codex ties the trust of a plugin's hooks to a hash of the whole plugin, so any change to
         # a skill would silently disable them. Hooks therefore have to be registered at user level.
         pack_artifacts.update(_support_files(pack, has_bundled_hooks=False))
-        version = _hashed_version(pack, pack_artifacts)
-        manifest = _harness_manifest(pack, version)
+        pack_artifacts.update(extension_files(repository, dialect.harness, pack.name))
+        added_manifest_fields = overlay_manifest(repository, dialect.harness, pack.name)
+        version = _hashed_version(pack, pack_artifacts, added_manifest_fields)
+        manifest = _harness_manifest(pack, version, added_manifest_fields)
         if pack.skills:
             manifest["skills"] = "./skills/"
 

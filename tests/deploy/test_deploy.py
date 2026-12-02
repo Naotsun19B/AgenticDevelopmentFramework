@@ -415,5 +415,91 @@ class GenerationTests(unittest.TestCase):
         self.assertFalse((self._output / "marketplace" / ".claude-plugin" / "marketplace.json").exists())
 
 
+class HarnessExtensionTests(unittest.TestCase):
+    """Files and manifest fields that only one harness gets."""
+
+    def setUp(self) -> None:
+        """Create a sample repository whose pack has an extension for Claude Code."""
+        # Temporary directory that holds the sample repository.
+        self._temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temporary_directory.cleanup)
+
+        # Root of the sample repository.
+        self._root = Path(self._temporary_directory.name)
+
+        # Directory of the files only Claude Code gets for the sample pack.
+        self._extension_directory = self._root / "harnesses" / "claude" / "extensions" / "sample"
+
+        # Overlay of the sample pack for Claude Code.
+        self._overlay_path = self._root / "harnesses" / "claude" / "overlays" / "sample.json"
+
+        _write_repository(self._root)
+        (self._extension_directory / "hooks").mkdir(parents=True)
+        (self._extension_directory / "hooks" / "module.ts").write_bytes(b"export const value = 1;\n")
+        self._overlay_path.parent.mkdir(parents=True)
+
+    def _write_overlay(self, overlay: dict[str, object]) -> None:
+        """Write the overlay of the sample pack."""
+        self._overlay_path.write_text(json.dumps(overlay), encoding="utf-8")
+
+    def _messages(self) -> list[str]:
+        """Validate the sample repository and return the finding messages."""
+        return [finding.message for finding in validate_repository(load_repository(self._root))]
+
+    def _manifest(self, harness: str, manifest_directory: str) -> dict[str, object]:
+        """Return the generated manifest of the sample pack for one harness."""
+        artifacts = build_artifacts(load_repository(self._root), harness).artifacts
+        return json.loads(artifacts[f"marketplace/plugins/sample/{manifest_directory}/plugin.json"])
+
+    def test_extension_files_reach_only_their_harness(self) -> None:
+        """An extension file is copied into the plugin of its harness and into no other."""
+        self.assertEqual(self._messages(), [])
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        codex_artifacts = build_artifacts(load_repository(self._root), "codex").artifacts
+        self.assertEqual(
+            claude_artifacts["marketplace/plugins/sample/hooks/module.ts"],
+            b"export const value = 1;\n",
+        )
+        self.assertNotIn("marketplace/plugins/sample/hooks/module.ts", codex_artifacts)
+
+    def test_extension_changes_the_version(self) -> None:
+        """Changing an extension file changes the version of the generated plugin."""
+        first_version = self._manifest("claude", ".claude-plugin")["version"]
+        (self._extension_directory / "hooks" / "module.ts").write_bytes(b"export const value = 2;\n")
+        self.assertNotEqual(self._manifest("claude", ".claude-plugin")["version"], first_version)
+
+    def test_overlay_adds_manifest_fields(self) -> None:
+        """Manifest fields of an overlay reach the manifest of that harness and change the version."""
+        first_version = self._manifest("claude", ".claude-plugin")["version"]
+        self._write_overlay({"manifest": {"userConfig": {"check": {"type": "boolean"}}}})
+        self.assertEqual(self._messages(), [])
+        claude_manifest = self._manifest("claude", ".claude-plugin")
+        self.assertEqual(claude_manifest["userConfig"], {"check": {"type": "boolean"}})
+        self.assertNotEqual(claude_manifest["version"], first_version)
+        self.assertNotIn("userConfig", self._manifest("codex", ".codex-plugin"))
+
+    def test_overlay_cannot_replace_neutral_manifest_fields(self) -> None:
+        """An overlay may add manifest fields, but not the ones the neutral manifest owns."""
+        self._write_overlay({"manifest": {"version": "9.9.9", "userConfig": {}}, "extra": {}})
+        self.assertEqual(
+            self._messages(),
+            ["an overlay may not set the manifest field 'version'", "unknown keys ['extra']"],
+        )
+
+    def test_extension_cannot_shadow_neutral_files(self) -> None:
+        """An extension may not put files where the neutral sources are generated."""
+        (self._extension_directory / "skills" / "inspect").mkdir(parents=True)
+        (self._extension_directory / "skills" / "inspect" / "SKILL.md").write_text("shadow\n", encoding="utf-8")
+        self.assertEqual(
+            self._messages(),
+            ["'skills/inspect/SKILL.md' is a place the deploy tool fills from the neutral sources"],
+        )
+
+    def test_extension_needs_its_pack(self) -> None:
+        """An extension folder that names no pack is an error."""
+        (self._root / "harnesses" / "claude" / "extensions" / "absent").mkdir()
+        self.assertEqual(self._messages(), ["no pack is named 'absent'"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -53,6 +53,15 @@ FACTS_PROCESS_NAMES: Final = "processNames"
 # processes of its shell tool the PID of the agent process.
 FACTS_SHELL_PID_VARIABLE: Final = "shellPidVariable"
 
+# Directory of the files only one harness can use, below the harness directory, one folder per pack.
+HARNESS_EXTENSIONS_DIRECTORY: Final = "extensions"
+
+# Key of an overlay that adds fields to the manifest a harness reads for the pack.
+OVERLAY_MANIFEST_KEY: Final = "manifest"
+
+# Manifest fields copied as they are from the neutral manifest into a harness manifest.
+COPIED_MANIFEST_FIELDS: Final = ("description", "author", "homepage", "repository", "license", "keywords")
+
 # Overlay file that carries harness-specific data for the standalone skills.
 STANDALONE_OVERLAY_NAME: Final = "standalone-skills"
 
@@ -151,6 +160,9 @@ class Repository:
     # Facts about each harness that scripts need at run time, keyed by harness name.
     harness_facts: dict[str, dict[str, Any]]
 
+    # Directories of harness-only files, keyed by harness name, then by pack name.
+    extensions: dict[str, dict[str, Path]]
+
 
 def load_repository(root: Path) -> Repository:
     """Load packs, standalone skills and harness overlays from a repository root."""
@@ -168,6 +180,7 @@ def load_repository(root: Path) -> Repository:
         standalone_skills=standalone_skills,
         overlays=overlays,
         harness_facts=harness_facts,
+        extensions=_load_extensions(root / HARNESSES_DIRECTORY),
     )
 
 
@@ -293,6 +306,39 @@ def _load_harness_facts(harnesses_root: Path) -> dict[str, dict[str, Any]]:
         for harness_directory in _sorted_directories(harnesses_root)
         if (harness_directory / HARNESS_FACTS_FILE_NAME).is_file()
     }
+
+
+def _load_extensions(harnesses_root: Path) -> dict[str, dict[str, Path]]:
+    """Find ``harnesses/<harness>/extensions/<pack>/`` for every harness."""
+    return {
+        harness_directory.name: {
+            extension_directory.name: extension_directory
+            for extension_directory in _sorted_directories(harness_directory / HARNESS_EXTENSIONS_DIRECTORY)
+        }
+        for harness_directory in _sorted_directories(harnesses_root)
+    }
+
+
+def extension_files(repository: Repository, harness: str, pack_name: str) -> dict[str, bytes]:
+    """Return the files one harness adds to a pack, keyed by path relative to the pack root.
+
+    These are copied byte for byte: they are written for that harness, so nothing in them is neutral.
+    """
+    extension_directory = repository.extensions.get(harness, {}).get(pack_name)
+    if extension_directory is None:
+        return {}
+
+    return {
+        file_path.relative_to(extension_directory).as_posix(): file_path.read_bytes()
+        for file_path in sorted(extension_directory.rglob("*"))
+        if file_path.is_file() and "__pycache__" not in file_path.parts
+    }
+
+
+def overlay_manifest(repository: Repository, harness: str, pack_name: str) -> dict[str, Any]:
+    """Return the fields a harness overlay adds to the manifest of a pack."""
+    manifest_fields = repository.overlays.get(harness, {}).get(pack_name, {}).get(OVERLAY_MANIFEST_KEY, {})
+    return (dict(manifest_fields) if isinstance(manifest_fields, dict) else {})
 
 
 def optional_packs_of(pack: Pack) -> frozenset[str]:

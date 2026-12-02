@@ -15,14 +15,17 @@ from pathlib import Path
 from typing import Any, Final
 
 from packs import (
+    COPIED_MANIFEST_FIELDS,
     EXTENSION_NAMESPACE,
     FACTS_PROCESS_NAMES,
     FACTS_SESSION,
     FACTS_SHELL_PID_VARIABLE,
+    HARNESS_EXTENSIONS_DIRECTORY,
     HARNESS_FACTS_FILE_NAME,
     HOOKS_FILE_PATH,
     MANIFEST_FILE_NAME,
     OPTIONAL_PACKS_KEY,
+    OVERLAY_MANIFEST_KEY,
     PACKS_DIRECTORY,
     SCRIPTS_DIRECTORY,
     SKILL_FILE_NAME,
@@ -32,6 +35,7 @@ from packs import (
     Repository,
     Role,
     Skill,
+    extension_files,
     optional_packs_of,
 )
 from placeholders import (
@@ -122,6 +126,16 @@ _TEXT_SUFFIXES: Final = (".md", ".json", ".py", ".js", ".ts", ".sh", ".ps1", ".t
 # Frontmatter fields an overlay may not set, because the neutral source owns them.
 _OVERLAY_PROTECTED_FIELDS: Final = ("name", "description")
 
+# Manifest fields an overlay may not add, because the neutral manifest or the deploy tool owns them.
+_OVERLAY_PROTECTED_MANIFEST_FIELDS: Final = ("name", "version", "skills", *COPIED_MANIFEST_FIELDS)
+
+# Top-level keys of an overlay.
+_OVERLAY_KEYS: Final = ("skills", "roles", OVERLAY_MANIFEST_KEY)
+
+# Folders of a generated plugin that are filled from the neutral sources. A harness extension
+# may not put files there, so that a neutral file is never replaced by a harness-specific one.
+_GENERATED_FOLDERS: Final = ("skills", "agents", SCRIPTS_DIRECTORY)
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -155,6 +169,7 @@ def validate_repository(repository: Repository) -> list[Finding]:
         findings.extend(_validate_skill(repository, skill, frozenset()))
 
     findings.extend(_validate_overlays(repository))
+    findings.extend(_validate_extensions(repository))
     findings.extend(_validate_harness_facts(repository))
     findings.extend(_validate_boundary(repository))
     return sorted(findings, key=lambda finding: (finding.location, finding.message))
@@ -400,9 +415,59 @@ def _validate_overlays(repository: Repository) -> list[Finding]:
                 findings.append(_error(location, f"no pack is named '{owner_name}'"))
                 continue
 
+            unknown_keys = sorted(set(overlay) - set(_OVERLAY_KEYS))
+            if unknown_keys:
+                findings.append(_error(location, f"unknown keys {unknown_keys}"))
+
             findings.extend(_validate_overlay_section(location, "skills", overlay, skills_by_owner[owner_name]))
             known_roles = roles_by_owner.get(owner_name, set())
             findings.extend(_validate_overlay_section(location, "roles", overlay, known_roles))
+            findings.extend(_validate_overlay_manifest(location, owner_name, overlay))
+
+    return findings
+
+
+def _validate_overlay_manifest(location: str, owner_name: str, overlay: dict[str, Any]) -> list[Finding]:
+    """Check the manifest fields one overlay adds."""
+    if OVERLAY_MANIFEST_KEY not in overlay:
+        return []
+
+    if owner_name == STANDALONE_OVERLAY_NAME:
+        return [_error(location, f"'{OVERLAY_MANIFEST_KEY}' has no meaning for standalone skills")]
+
+    manifest_fields = overlay[OVERLAY_MANIFEST_KEY]
+    if not isinstance(manifest_fields, dict):
+        return [_error(location, f"'{OVERLAY_MANIFEST_KEY}' must be an object")]
+
+    return [
+        _error(location, f"an overlay may not set the manifest field '{field_name}'")
+        for field_name in sorted(manifest_fields)
+        if field_name in _OVERLAY_PROTECTED_MANIFEST_FIELDS
+    ]
+
+
+def _validate_extensions(repository: Repository) -> list[Finding]:
+    """Check that harness extensions belong to a pack and stay out of what the neutral sources fill."""
+    packs_by_name = {pack.name: pack for pack in repository.packs}
+    findings: list[Finding] = []
+    for harness_name, harness_extensions in repository.extensions.items():
+        for pack_name in harness_extensions:
+            location = f"harnesses/{harness_name}/{HARNESS_EXTENSIONS_DIRECTORY}/{pack_name}"
+            pack = packs_by_name.get(pack_name)
+            if pack is None:
+                findings.append(_error(location, f"no pack is named '{pack_name}'"))
+                continue
+
+            for relative_path in extension_files(repository, harness_name, pack_name):
+                top_folder = relative_path.split("/")[0]
+                is_generated_path = (
+                    top_folder in _GENERATED_FOLDERS or
+                    top_folder.startswith(".") or
+                    (relative_path == HOOKS_FILE_PATH and bool(pack.hooks))
+                )
+                if is_generated_path:
+                    message = f"'{relative_path}' is a place the deploy tool fills from the neutral sources"
+                    findings.append(_error(location, message))
 
     return findings
 

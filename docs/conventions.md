@@ -123,6 +123,29 @@ harnesses/<harness>/overlays/standalone-skills.json # 単体スキル
 
 overlay で `name` と `description` は変えられない。
 
+### 3.3 ハーネス固有の拡張
+
+あるハーネスにしか無い仕組み（ツール呼び出しを横取りする拡張モジュール、プラグインの設定項目など）を使う部分は、パックに入れず、そのハーネスの層に置く。
+
+```text
+harnesses/<harness>/extensions/<pack>/   # そのハーネス向けのプラグインへ、そのまま複製されるファイル
+harnesses/<harness>/overlays/<pack>.json # "manifest": そのハーネス向けのマニフェストへ足すキー
+```
+
+```json
+{
+  "manifest": {
+    "userConfig": { "check": { "type": "boolean", "default": true } }
+  }
+}
+```
+
+- `extensions/<pack>/` の中身は、パックのルートからの相対パスを保って複製される。中立の表記は展開されない（そのハーネスの書き方で書く）。
+- 正本から生成される場所（`skills/`、`agents/`、`scripts/`、マニフェストのフォルダ、パックがフックを定義している場合の `hooks/hooks.json`）には置けない。
+- `manifest` で、正本のマニフェストが持つキー（`name`、`version`、`description` など）は変えられない。
+- 拡張は、パックの `scripts/` を呼んでよい（依存の向きは 固有層 → パック）。パックの側は、拡張が無いハーネスでも成立するように書く。
+- 拡張のテストは `extensions/<pack>/tests/` に置き、そのハーネスのテスト機構で走らせる。ハーネスの API に触れない純粋な部分は、Node 標準のランナーでも走る（§7）。
+
 ## 4. 役割
 
 `roles/<role>.md` に、frontmatter と指示文を書く。
@@ -210,6 +233,12 @@ python -m unittest discover -s tests/deploy
 python -m unittest discover -s tests/repository
 python -m unittest discover -s plugins/<pack>/tests
 node --test plugins/<pack>/tests/<name>.test.ts
+```
+
+ハーネス固有の拡張（§3.3）のテストは、そのハーネスのテスト機構で走らせる。Claude Code の拡張モジュールは、生成したプラグインのフォルダで `claude plugin test .` を実行する。純粋な関数だけを確かめるテストは、ハーネスが提供するテスト用モジュールを差し替えれば Node 標準のランナーでも走る。
+
+```bash
+node --import ./harnesses/claude/tests/support/resolve-ts.mjs --test harnesses/claude/extensions/<pack>/tests/<name>.test.ts
 ```
 
 `tests/repository` は、正本全体が検証を通ることと、追跡対象のファイルに個人や PC を特定する情報（ホームディレクトリのパス、メールアドレス、個人の禁止語）が無いことを確かめる。禁止語は `~/.adf/config/publication-denylist.txt` に 1 行 1 語で書く（個人のファイルなのでリポジトリには置かない）。
