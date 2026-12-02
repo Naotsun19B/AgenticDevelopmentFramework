@@ -648,6 +648,65 @@ class LauncherTests(InstallationTestCase):
             },
         )
 
+    def _run_installed_launcher(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        """Deploy with the real launcher and run it with the given arguments."""
+        launcher_source = (REPOSITORY_ROOT / "deploy/launchers/adf_launch.py").read_bytes()
+        selection = Selection(harnesses=("codex",), pack_names=("guard",), skill_names=(), commands={})
+        desired_state = build_desired_state(
+            selected_repository(self.repository, selection),
+            selection.harnesses,
+            self.locations,
+            launcher_source,
+        )
+        self.deploy(desired_state)
+        return subprocess.run(
+            [sys.executable, str(self.locations.adf_path(LAUNCHER_PATH)), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_shell_script_runs_and_can_reach_the_launcher(self) -> None:
+        """A shell script is run by a POSIX shell and is told where the launcher is."""
+        script_path = self.sandbox / "repository/plugins/guard/scripts/where.sh"
+        script_path.write_text('echo "launcher:${ADF_LAUNCHER##*[\\\\/]} argument:$1"\nexit 3\n', encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+        completed_process = self._run_installed_launcher("guard", "scripts/where.sh", "value")
+        self.assertEqual(
+            (completed_process.returncode, completed_process.stdout.strip()),
+            (3, "launcher:adf_launch.py argument:value"),
+        )
+
+    def test_pack_that_still_lives_elsewhere_is_found_through_the_users_list(self) -> None:
+        """A pack that is not installed is run from the directory the user lists for it, and only then."""
+        legacy_directory = self.sandbox / "old-place" / "former"
+        (legacy_directory / "scripts").mkdir(parents=True)
+        (legacy_directory / "scripts" / "echo.py").write_text("print('from the old place')\n", encoding="utf-8")
+        (self.sandbox / "old-place" / "secret.py").write_text("print('outside')\n", encoding="utf-8")
+
+        unlisted_process = self._run_installed_launcher("former", "scripts/echo.py")
+        self.assertEqual(unlisted_process.returncode, adf_launch.EXIT_LAUNCH_FAILURE)
+
+        config_path = self.locations.adf_path("config/legacy-packs.json")
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        legacy_packs = {"former": str(legacy_directory), "guard": str(legacy_directory)}
+        config_path.write_text(json.dumps({"packs": legacy_packs}), encoding="utf-8")
+
+        listed_process = self._run_installed_launcher("former", "scripts/echo.py")
+        self.assertEqual((listed_process.returncode, listed_process.stdout.strip()), (0, "from the old place"))
+        escaping_process = self._run_installed_launcher("former", "../secret.py")
+        self.assertEqual(escaping_process.returncode, adf_launch.EXIT_LAUNCH_FAILURE)
+
+        # An installed pack wins over an entry of the same name in the list.
+        installed_process = subprocess.run(
+            [sys.executable, str(self.locations.adf_path(LAUNCHER_PATH)), "guard", "scripts/echo.py"],
+            input="payload",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(installed_process.stdout.strip(), "seen:payload")
+
     def test_unreadable_harness_facts_yield_no_variables(self) -> None:
         """A missing or broken facts file does not stop the launcher; the script just learns nothing."""
         broken_path = self.sandbox / "broken.json"

@@ -34,6 +34,7 @@ from placeholders import (
     DEFAULT_LAUNCHER_COMMAND,
     DIALECTS,
     Dialect,
+    expand_document,
     expand_placeholders,
 )
 
@@ -241,7 +242,7 @@ def _skill_files(
         relative_path = file_path.relative_to(skill.directory).as_posix()
         output_path = f"{output_prefix}/{relative_path}"
         if relative_path == SKILL_FILE_NAME:
-            expanded_body = expand_placeholders(skill.skill_document.body, dialect)
+            expanded_body = expand_document(skill.skill_document.body, dialect)
             skill_files[output_path] = _encode_text(render_document(frontmatter, expanded_body))
         elif file_path.suffix == ".md":
             skill_files[output_path] = _encode_text(expand_placeholders(file_path.read_text(encoding="utf-8"), dialect))
@@ -347,7 +348,7 @@ def _claude_role(repository: Repository, pack: Pack, role: Role, dialect: Dialec
         frontmatter["maxTurns"] = role_fields["max-turns"]
 
     frontmatter.update(_overlay_frontmatter(repository, dialect.harness, pack.name, "roles", role.name))
-    expanded_body = expand_placeholders(role.role_document.body, dialect)
+    expanded_body = expand_document(role.role_document.body, dialect)
     return _encode_text(render_document(frontmatter, expanded_body))
 
 
@@ -427,7 +428,7 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
 def _codex_role(pack: Pack, role: Role, dialect: Dialect) -> bytes:
     """Generate a Codex custom agent definition (TOML) from a neutral role."""
     role_fields = role.role_document.fields
-    expanded_body = expand_placeholders(role.role_document.body, dialect).strip("\n")
+    expanded_body = expand_document(role.role_document.body, dialect).strip("\n")
 
     # A TOML basic string accepts the same escapes as a JSON string.
     lines = [

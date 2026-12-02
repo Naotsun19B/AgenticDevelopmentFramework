@@ -24,7 +24,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 from frontmatters import FrontmatterError, parse_document, render_document  # noqa: E402
 from generators import build_artifacts, compare_with_directory, write_artifacts  # noqa: E402
 from packs import load_repository  # noqa: E402
-from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, expand_placeholders  # noqa: E402
+from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, expand_document, expand_placeholders  # noqa: E402
 from validators import has_errors, validate_repository  # noqa: E402
 
 # Manifest of the pack the temporary repositories contain.
@@ -137,6 +137,19 @@ class PlaceholderTests(unittest.TestCase):
             f"{CODEX_DIALECT.arguments_text} sample-checker $sample:inspect $lone",
         )
 
+    def test_asking_the_user_is_named_per_harness_and_explained_where_it_differs(self) -> None:
+        """A text that asks the user gets the harness's word for it, and a note where asking works differently."""
+        text = "Confirm with {{adf:ask}}.\n"
+        self.assertEqual(expand_document(text, CLAUDE_DIALECT), "Confirm with AskUserQuestion.\n")
+
+        codex_text = expand_document(text, CODEX_DIALECT)
+        self.assertTrue(codex_text.startswith(f"Confirm with {CODEX_DIALECT.ask_text}.\n\n"))
+        self.assertTrue(codex_text.endswith(CODEX_DIALECT.ask_note))
+        self.assertEqual(codex_text.count(CODEX_DIALECT.ask_note), 1)
+
+        plain_text = "Nothing to confirm.\n"
+        self.assertEqual(expand_document(plain_text, CODEX_DIALECT), plain_text)
+
     def test_script_runs_through_the_launcher_in_every_harness(self) -> None:
         """A pack script is run by the same launcher command everywhere; only the harness name differs."""
         text = "{{adf:run sample:scripts/tool.py}} --host {{adf:harness}}"
@@ -225,6 +238,49 @@ class ValidationTests(unittest.TestCase):
         skill_text = _SKILL_TEXT + "Run {{adf:run sample:scripts/absent.py}}.\n"
         messages = self._messages(skill_text=skill_text)
         self.assertTrue(any("'sample:scripts/absent.py' does not exist" in message for message in messages))
+
+    def test_reference_into_an_absent_pack_needs_that_pack_to_be_optional(self) -> None:
+        """A pack may refer to a pack outside the repository only when it lists that pack as optional."""
+        skill_text = _SKILL_TEXT + "Then {{adf:run other:scripts/tool.py}} and `{{adf:skill other:start}}`.\n"
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            _write_repository(root, skill_text=skill_text)
+            undeclared_messages = [finding.message for finding in validate_repository(load_repository(root))]
+
+            manifest = {**_MANIFEST, "extensions": {"local.adf": {"roles": ["checker"], "optionalPacks": ["other"]}}}
+            (root / "plugins" / "sample" / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+            declared_messages = [finding.message for finding in validate_repository(load_repository(root))]
+
+        self.assertEqual(
+            undeclared_messages,
+            ["the script 'other:scripts/tool.py' does not exist", "the skill 'other:start' does not exist"],
+        )
+        self.assertEqual(declared_messages, [])
+
+    def test_reference_into_an_optional_pack_is_checked_once_the_pack_is_present(self) -> None:
+        """Listing a pack as optional does not excuse a wrong reference into a pack that is there."""
+        skill_text = _SKILL_TEXT + "Then `{{adf:skill sample:absent}}`.\n"
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            _write_repository(root, skill_text=skill_text)
+            second_directory = root / "plugins" / "second"
+            (second_directory / "skills" / "start").mkdir(parents=True)
+            second_manifest = {
+                **_MANIFEST,
+                "name": "second",
+                "extensions": {"local.adf": {"optionalPacks": ["sample"]}},
+            }
+            (second_directory / "plugin.json").write_text(json.dumps(second_manifest), encoding="utf-8")
+            (second_directory / "skills" / "start" / "SKILL.md").write_text(
+                "---\nname: start\ndescription: Start.\n---\n\nUse `{{adf:skill sample:missing}}`.\n",
+                encoding="utf-8",
+            )
+            messages = [finding.message for finding in validate_repository(load_repository(root))]
+
+        self.assertEqual(
+            messages,
+            ["the skill 'sample:absent' does not exist", "the skill 'sample:missing' does not exist"],
+        )
 
     def test_harness_placeholder_takes_no_argument(self) -> None:
         """The harness placeholder stands alone."""

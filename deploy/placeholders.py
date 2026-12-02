@@ -28,8 +28,11 @@ KIND_HARNESS: Final = "harness"
 # Placeholder kind: the command line that runs a script of a pack ("pack:path/of/script").
 KIND_RUN: Final = "run"
 
+# Placeholder kind: the means by which the agent asks the user to choose between options.
+KIND_ASK: Final = "ask"
+
 # Every placeholder kind the deploy tool understands.
-KNOWN_KINDS: Final = (KIND_ARGUMENTS, KIND_SKILL, KIND_ROLE, KIND_HARNESS, KIND_RUN)
+KNOWN_KINDS: Final = (KIND_ARGUMENTS, KIND_SKILL, KIND_ROLE, KIND_HARNESS, KIND_RUN, KIND_ASK)
 
 # Start of the command line that runs a pack script through the launcher, when the user data
 # area is at its default place. The home variable is expanded by every shell the harnesses use.
@@ -73,6 +76,13 @@ class Dialect:
     # Format of the name a role is launched by. Receives "pack" and "role".
     role_format: str
 
+    # What the text calls the means of asking the user to choose between options.
+    ask_text: str
+
+    # Section appended to a text that asks the user, when asking works differently from what the
+    # neutral text assumes (a tool that presents options and waits). Empty when it does not.
+    ask_note: str = ""
+
     # Start of the command line that runs a pack script: the interpreter and the launcher.
     launcher_command: str = DEFAULT_LAUNCHER_COMMAND
 
@@ -84,6 +94,7 @@ CLAUDE_DIALECT: Final = Dialect(
     pack_skill_format="/{pack}:{skill}",
     standalone_skill_format="/{skill}",
     role_format="{pack}:{role}",
+    ask_text="AskUserQuestion",
 )
 
 # Codex: a plugin's skill is listed and started as "<plugin>:<skill>". Custom agents live in one
@@ -94,6 +105,13 @@ CODEX_DIALECT: Final = Dialect(
     pack_skill_format="${pack}:{skill}",
     standalone_skill_format="${skill}",
     role_format="{pack}-{role}",
+    ask_text="ユーザーへの質問",
+    ask_note=(
+        "## ユーザーへの質問について\n\n"
+        "この文書の「ユーザーへの質問」は、選択肢と推奨案（先頭に置いて「(推奨)」を付ける）を応答の本文に示し、"
+        "ユーザーの回答を待つことを指す。質問用のツール `request_user_input` は計画モードでしか動かないので、"
+        "通常のモードでは呼ばない。回答が得られるまで、質問の先の手順には進まない。\n"
+    ),
 )
 
 # Dialects by harness name.
@@ -134,10 +152,28 @@ def expand_placeholders(text: str, dialect: Dialect) -> str:
     return _PLACEHOLDER_PATTERN.sub(replace, text)
 
 
+def expand_document(text: str, dialect: Dialect) -> str:
+    """Expand the placeholders of a whole skill or role text, adding the notes the harness needs.
+
+    A difference of notation is covered by the replacement alone. Where the harness lacks what the
+    neutral text assumes, the dialect carries a note that says what to do instead, and the note is
+    appended once to every text that relies on it.
+    """
+    expanded_text = expand_placeholders(text, dialect)
+    does_ask = any(placeholder.kind == KIND_ASK for placeholder in find_placeholders(text))
+    if does_ask and dialect.ask_note:
+        return expanded_text.rstrip("\n") + "\n\n" + dialect.ask_note
+
+    return expanded_text
+
+
 def _expand(placeholder: Placeholder, dialect: Dialect) -> str:
     """Expand one placeholder."""
     if placeholder.kind == KIND_ARGUMENTS:
         return dialect.arguments_text
+
+    if placeholder.kind == KIND_ASK:
+        return dialect.ask_text
 
     if placeholder.kind == KIND_HARNESS:
         return dialect.harness

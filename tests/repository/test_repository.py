@@ -37,7 +37,8 @@ from validators import validate_repository  # noqa: E402
 # A name starts with a letter or a digit, which keeps patterns that describe such paths from matching.
 _HOME_PATH: Final = re.compile(r"(?:[A-Za-z]:[\\/]+Users[\\/]+|/home/|/Users/)([A-Za-z0-9][^\\/\s\"'`<>|*?:]*)")
 
-# An e-mail address. The domain is captured.
+# An e-mail address. The domain is captured. A "git@host:" at the start of a remote URL in
+# the SSH notation is not an address: "git" is the fixed user name of the hosting service.
 _EMAIL_ADDRESS: Final = re.compile(r"[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})")
 
 # User names that stand for "any user" in examples and test data.
@@ -89,7 +90,8 @@ def personal_data_in(text: str, terms: list[str]) -> list[str]:
                 problems.append(f"line {line_number}: a user's home directory: {excerpt}")
 
         for email_match in _EMAIL_ADDRESS.finditer(line):
-            if email_match.group(1).lower() not in _PLACEHOLDER_DOMAINS:
+            is_ssh_remote = email_match.group(0).startswith("git@") and line[email_match.end():].startswith(":")
+            if email_match.group(1).lower() not in _PLACEHOLDER_DOMAINS and not is_ssh_remote:
                 problems.append(f"line {line_number}: an e-mail address: {excerpt}")
 
         lowered_line = line.lower()

@@ -22,6 +22,7 @@ from packs import (
     HARNESS_FACTS_FILE_NAME,
     HOOKS_FILE_PATH,
     MANIFEST_FILE_NAME,
+    OPTIONAL_PACKS_KEY,
     PACKS_DIRECTORY,
     SCRIPTS_DIRECTORY,
     SKILL_FILE_NAME,
@@ -31,9 +32,11 @@ from packs import (
     Repository,
     Role,
     Skill,
+    optional_packs_of,
 )
 from placeholders import (
     KIND_ARGUMENTS,
+    KIND_ASK,
     KIND_HARNESS,
     KIND_ROLE,
     KIND_RUN,
@@ -139,16 +142,17 @@ def validate_repository(repository: Repository) -> list[Finding]:
     findings: list[Finding] = []
     for pack in repository.packs:
         findings.extend(_validate_manifest(repository, pack))
+        optional_packs = optional_packs_of(pack)
         for skill in pack.skills:
-            findings.extend(_validate_skill(repository, skill))
+            findings.extend(_validate_skill(repository, skill, optional_packs))
 
         for role in pack.roles:
-            findings.extend(_validate_role(repository, role))
+            findings.extend(_validate_role(repository, role, optional_packs))
 
         findings.extend(_validate_hooks(repository, pack))
 
     for skill in repository.standalone_skills:
-        findings.extend(_validate_skill(repository, skill))
+        findings.extend(_validate_skill(repository, skill, frozenset()))
 
     findings.extend(_validate_overlays(repository))
     findings.extend(_validate_harness_facts(repository))
@@ -232,10 +236,21 @@ def _validate_extension(location: str, pack: Pack) -> list[Finding]:
         message = f"listed roles {sorted(listed_roles)} do not match the role files {sorted(actual_roles)}"
         return [_error(location, message)]
 
+    listed_packs = extensions.get(EXTENSION_NAMESPACE, {}).get(OPTIONAL_PACKS_KEY, [])
+    if (
+        not isinstance(listed_packs, list) or
+        not all(isinstance(pack_name, str) and _PACK_NAME_PATTERN.match(pack_name) for pack_name in listed_packs)
+    ):
+        key_label = f"extensions.{EXTENSION_NAMESPACE}.{OPTIONAL_PACKS_KEY}"
+        return [_error(location, f"'{key_label}' must be a list of pack names")]
+
+    if pack.name in listed_packs:
+        return [_error(location, "a pack cannot list itself as an optional pack")]
+
     return []
 
 
-def _validate_skill(repository: Repository, skill: Skill) -> list[Finding]:
+def _validate_skill(repository: Repository, skill: Skill, optional_packs: frozenset[str]) -> list[Finding]:
     """Check one skill against the Agent Skills standard and the placeholder rules."""
     location = _relative(repository, skill.directory / SKILL_FILE_NAME)
     fields = skill.skill_document.fields
@@ -252,11 +267,11 @@ def _validate_skill(repository: Repository, skill: Skill) -> list[Finding]:
     elif len(description) > _MAXIMUM_DESCRIPTION_LENGTH:
         findings.append(_error(location, f"the description exceeds {_MAXIMUM_DESCRIPTION_LENGTH} characters"))
 
-    findings.extend(_validate_placeholders(repository, location, skill.skill_document.body))
+    findings.extend(_validate_placeholders(repository, location, skill.skill_document.body, optional_packs))
     return findings
 
 
-def _validate_role(repository: Repository, role: Role) -> list[Finding]:
+def _validate_role(repository: Repository, role: Role, optional_packs: frozenset[str]) -> list[Finding]:
     """Check one neutral role definition."""
     location = _relative(repository, role.path)
     fields = role.role_document.fields
@@ -278,7 +293,7 @@ def _validate_role(repository: Repository, role: Role) -> list[Finding]:
     if "max-turns" in fields and not str(fields["max-turns"]).isdigit():
         findings.append(_error(location, "'max-turns' must be a positive integer"))
 
-    findings.extend(_validate_placeholders(repository, location, role.role_document.body))
+    findings.extend(_validate_placeholders(repository, location, role.role_document.body, optional_packs))
     return findings
 
 
@@ -325,8 +340,18 @@ def _validate_hooks(repository: Repository, pack: Pack) -> list[Finding]:
     return findings
 
 
-def _validate_placeholders(repository: Repository, location: str, text: str) -> list[Finding]:
-    """Check that every placeholder is known and refers to something that exists."""
+def _validate_placeholders(
+    repository: Repository,
+    location: str,
+    text: str,
+    optional_packs: frozenset[str],
+) -> list[Finding]:
+    """Check that every placeholder is known and refers to something that exists.
+
+    A reference into an optional pack that is not in the repository cannot be checked and is let
+    through. Once that pack is in the repository, its references are checked like any other.
+    """
+    known_packs = {pack.name for pack in repository.packs}
     pack_skills = {(pack.name, skill.name) for pack in repository.packs for skill in pack.skills}
     pack_roles = {(pack.name, role.name) for pack in repository.packs for role in pack.roles}
     standalone_skills = {skill.name for skill in repository.standalone_skills}
@@ -342,8 +367,11 @@ def _validate_placeholders(repository: Repository, location: str, text: str) -> 
         pack_name, member_name = split_reference(placeholder.argument)
         if placeholder.kind not in KNOWN_KINDS:
             findings.append(_error(location, f"unknown placeholder kind '{placeholder.kind}'"))
-        elif placeholder.kind in (KIND_ARGUMENTS, KIND_HARNESS) and placeholder.argument:
-            findings.append(_error(location, f"the '{placeholder.kind}' placeholder takes no argument"))
+        elif placeholder.kind in (KIND_ARGUMENTS, KIND_HARNESS, KIND_ASK):
+            if placeholder.argument:
+                findings.append(_error(location, f"the '{placeholder.kind}' placeholder takes no argument"))
+        elif pack_name in optional_packs and pack_name not in known_packs:
+            continue
         elif placeholder.kind == KIND_RUN and (pack_name, member_name) not in pack_scripts:
             findings.append(_error(location, f"the script '{placeholder.argument}' does not exist"))
         elif placeholder.kind == KIND_ROLE and (pack_name, member_name) not in pack_roles:

@@ -37,6 +37,9 @@ SCRIPTS_DIRECTORY: Final = "scripts"
 # Namespace of this framework's entries in the manifest's "extensions".
 EXTENSION_NAMESPACE: Final = "local.adf"
 
+# Key of the manifest extension that lists the packs this pack can use but does not need.
+OPTIONAL_PACKS_KEY: Final = "optionalPacks"
+
 # File that states the facts about one harness that scripts need at run time, below the harness directory.
 HARNESS_FACTS_FILE_NAME: Final = "harness.json"
 
@@ -290,3 +293,18 @@ def _load_harness_facts(harnesses_root: Path) -> dict[str, dict[str, Any]]:
         for harness_directory in _sorted_directories(harnesses_root)
         if (harness_directory / HARNESS_FACTS_FILE_NAME).is_file()
     }
+
+
+def optional_packs_of(pack: Pack) -> frozenset[str]:
+    """Return the names of the packs a pack may refer to without requiring them.
+
+    A reference to one of these packs is not checked when that pack is not in
+    the repository: it may live elsewhere, or not be installed at all, and the
+    text that refers to it has to say what happens then.
+    """
+    extension = pack.manifest.get("extensions", {}).get(EXTENSION_NAMESPACE, {})
+    listed_packs = (extension.get(OPTIONAL_PACKS_KEY, []) if isinstance(extension, dict) else [])
+    if not isinstance(listed_packs, list):
+        return frozenset()
+
+    return frozenset(pack_name for pack_name in listed_packs if isinstance(pack_name, str))

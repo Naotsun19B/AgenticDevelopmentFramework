@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,8 +45,22 @@ SESSION_PROCESS_NAMES_VARIABLE: Final = "ADF_SESSION_PROCESS_NAMES"
 # harnesses pass the PID of the agent process to the processes of their shell tool, separated by commas.
 SESSION_PID_VARIABLES_VARIABLE: Final = "ADF_SESSION_PID_VARIABLES"
 
-# Program that runs each kind of script that is not Python.
+# Variable that tells a script where this launcher is, so that it can run a script of another pack.
+LAUNCHER_VARIABLE: Final = "ADF_LAUNCHER"
+
+# Variable that names the POSIX shell to run shell scripts with, for a machine where the default
+# lookup finds the wrong one.
+SHELL_VARIABLE: Final = "ADF_BASH"
+
+# File in which the user lists packs that are not installed here but still live at another place,
+# relative to the user data area. It bridges the time until those packs are installed.
+_LEGACY_PACKS_PATH: Final = ("config", "legacy-packs.json")
+
+# Program that runs each kind of script that is neither Python nor a shell script.
 _INTERPRETERS: Final = {".js": "node", ".mjs": "node", ".cjs": "node", ".ts": "node"}
+
+# Suffix of the scripts that a POSIX shell runs.
+_SHELL_SUFFIX: Final = ".sh"
 
 
 def user_data_root() -> Path:
@@ -98,6 +113,66 @@ def resolve_script(root: Path, pack_name: str, script_path: str) -> Path | None:
     return candidate_path
 
 
+def legacy_pack_roots(config_path: Path) -> dict[str, Path]:
+    """Return the directories of the packs the user lists as living outside the installed packs.
+
+    The file maps a pack name to the directory that holds that pack's ``scripts`` folder. It is
+    the user's own file: the framework never writes it. A missing or unreadable file lists nothing.
+    """
+    try:
+        config_document: Any = json.loads(config_path.read_text(encoding="utf-8"))
+        listed_packs = config_document["packs"]
+        return {
+            pack_name: Path(pack_directory)
+            for pack_name, pack_directory in listed_packs.items()
+            if isinstance(pack_directory, str)
+        }
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return {}
+
+
+def shell_command() -> str:
+    """Return the POSIX shell that runs shell scripts.
+
+    On Windows the name ``bash`` may resolve to the launcher of the Windows Subsystem for Linux,
+    which runs the script inside another system. The shell that comes with Git is used instead,
+    found next to the ``git`` command.
+    """
+    configured_shell = os.environ.get(SHELL_VARIABLE, "")
+    if configured_shell:
+        return configured_shell
+
+    if sys.platform == "win32":
+        git_command = shutil.which("git")
+        if git_command is not None:
+            # git.exe lies in "<Git>/cmd" or "<Git>/mingw64/bin"; the shell is "<Git>/bin/bash.exe".
+            for git_root in Path(git_command).resolve().parents:
+                candidate_shell = git_root / "bin" / "bash.exe"
+                if candidate_shell.is_file():
+                    return str(candidate_shell)
+
+    return "bash"
+
+
+def find_script(pack_name: str, script_path: str) -> Path | None:
+    """Return the script of an installed pack or, failing that, of a pack listed as living elsewhere."""
+    resolved_script = resolve_script(packs_root(), pack_name, script_path)
+    if resolved_script is not None:
+        return resolved_script
+
+    legacy_root = legacy_pack_roots(user_data_root().joinpath(*_LEGACY_PACKS_PATH)).get(pack_name)
+    if legacy_root is None or not legacy_root.is_dir():
+        return None
+
+    # The listed directory is the whole of what the user vouched for, so the script must lie below it.
+    resolved_root = legacy_root.resolve()
+    candidate_path = (resolved_root / script_path).resolve()
+    if resolved_root not in candidate_path.parents or not candidate_path.is_file():
+        return None
+
+    return candidate_path
+
+
 def main(arguments: list[str]) -> int:
     """Run the requested script and return its exit code."""
     if len(arguments) < 2:
@@ -105,16 +180,22 @@ def main(arguments: list[str]) -> int:
         return EXIT_LAUNCH_FAILURE
 
     pack_name, script_path, *script_arguments = arguments
-    resolved_script = resolve_script(packs_root(), pack_name, script_path)
+    resolved_script = find_script(pack_name, script_path)
     if resolved_script is None:
         print(f"adf_launch: no script {script_path!r} in installed pack {pack_name!r}", file=sys.stderr)
         return EXIT_LAUNCH_FAILURE
+
+    os.environ[LAUNCHER_VARIABLE] = str(Path(__file__).resolve())
 
     # A value the caller has already set wins, so that a test or a user can pin the facts.
     for variable_name, value in session_environment(user_data_root().joinpath(*_HARNESS_FACTS_PATH)).items():
         os.environ.setdefault(variable_name, value)
 
-    interpreter = _INTERPRETERS.get(resolved_script.suffix)
+    interpreter = (
+        shell_command()
+        if resolved_script.suffix == _SHELL_SUFFIX
+        else _INTERPRETERS.get(resolved_script.suffix)
+    )
     if interpreter is not None:
         try:
             completed_process = subprocess.run([interpreter, str(resolved_script), *script_arguments], check=False)
