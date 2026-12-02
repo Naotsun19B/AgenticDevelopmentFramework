@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "video-edit",
+  "version": "1.2.0",
+  "description": "台本→TTS→映像切り出し→ビルド→字幕→YouTube公開準備までを一貫して管理する動画編集パイプライン",
+  "license": "MIT",
+  "keywords": [
+    "video"
+  ],
+  "extensions": {
+    "local.adf": {
+      "roles": [
+        "build-agent",
+        "narration-agent",
+        "segment-agent",
+        "subtitle-agent"
+      ]
+    }
+  }
+}

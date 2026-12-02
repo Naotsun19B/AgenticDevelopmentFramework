@@ -1,0 +1,76 @@
+{
+  "skills": {
+    "build": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Agent",
+        "argument-hint": "[--review-bgm]"
+      }
+    },
+    "cut": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Agent",
+        "argument-hint": "[--force] [--segments <name,...>]"
+      }
+    },
+    "footage-guide": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write"
+      }
+    },
+    "init": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Bash"
+      }
+    },
+    "narration": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Agent",
+        "argument-hint": "[--force]"
+      }
+    },
+    "screenplay": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write",
+        "argument-hint": "[--bulk | --import]"
+      }
+    },
+    "status": {
+      "frontmatter": {
+        "allowed-tools": "Read"
+      }
+    },
+    "subtitle": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Agent",
+        "argument-hint": "[--import <lang>]"
+      }
+    },
+    "upload-prep": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write"
+      }
+    }
+  },
+  "roles": {
+    "build-agent": {
+      "frontmatter": {
+        "tools": "Bash, Read"
+      }
+    },
+    "narration-agent": {
+      "frontmatter": {
+        "tools": "Bash, Read"
+      }
+    },
+    "segment-agent": {
+      "frontmatter": {
+        "tools": "Bash, Read"
+      }
+    },
+    "subtitle-agent": {
+      "frontmatter": {
+        "tools": "Bash, Read"
+      }
+    }
+  }
+}
