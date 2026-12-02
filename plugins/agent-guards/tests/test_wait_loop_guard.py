@@ -54,42 +54,54 @@ class CheckCommandTests(unittest.TestCase):
 
 
 class HookContractTests(unittest.TestCase):
-    """The standard-input and exit-code contract with the harness."""
+    """The standard-input and standard-output contract with the harness."""
 
-    def _run(self, standard_input: str) -> tuple[int, str]:
-        """Run the hook with the given standard input and return its exit code and standard error."""
+    def _run(self, standard_input: str) -> tuple[int, str, str]:
+        """Run the hook with the given standard input and return its exit code, output and error text."""
+        captured_output = io.StringIO()
         captured_error = io.StringIO()
         with (
             mock.patch.object(sys, "stdin", io.StringIO(standard_input)),
+            mock.patch.object(sys, "stdout", captured_output),
             mock.patch.object(sys, "stderr", captured_error),
         ):
             exit_code = wait_loop_guard.main()
 
-        return (exit_code, captured_error.getvalue())
+        return (exit_code, captured_output.getvalue(), captured_error.getvalue())
 
-    def test_block_uses_exit_code_two_and_standard_error(self) -> None:
-        """A blocked command exits with 2 and explains itself on standard error."""
+    def test_block_is_a_denial_on_standard_output(self) -> None:
+        """A blocked command exits with 0 and denies the tool call in JSON on standard output."""
         payload = {"tool_name": "Bash", "tool_input": {"command": "test -f .cache/last-build.json"}}
-        exit_code, error_text = self._run(json.dumps(payload))
-        self.assertEqual(exit_code, wait_loop_guard.EXIT_BLOCK)
-        self.assertIn("was guessed", error_text)
+        exit_code, output_text, error_text = self._run(json.dumps(payload))
+        self.assertEqual((exit_code, error_text), (wait_loop_guard.EXIT_SUCCESS, ""))
 
-    def test_allowed_command_exits_with_zero(self) -> None:
+        decision = json.loads(output_text)["hookSpecificOutput"]
+        self.assertEqual(decision["hookEventName"], "PreToolUse")
+        self.assertEqual(decision["permissionDecision"], "deny")
+        self.assertIn("was guessed", decision["permissionDecisionReason"])
+
+    def test_denial_output_is_ascii_only(self) -> None:
+        """The denial survives any console encoding, whatever the reason contains."""
+        output_text = wait_loop_guard.denial_output("パス .cache/last-build.json は推測です")
+        self.assertTrue(output_text.isascii())
+        self.assertIn("推測", json.loads(output_text)["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_allowed_command_prints_nothing(self) -> None:
         """An allowed command exits with 0 and prints nothing."""
-        exit_code, error_text = self._run(json.dumps({"tool_input": {"command": "ls"}}))
-        self.assertEqual((exit_code, error_text), (wait_loop_guard.EXIT_ALLOW, ""))
+        standard_input = json.dumps({"tool_input": {"command": "ls"}})
+        self.assertEqual(self._run(standard_input), (wait_loop_guard.EXIT_SUCCESS, "", ""))
 
     def test_argument_vector_is_accepted(self) -> None:
         """A command given as an argument vector is checked like a command line."""
         payload = {"tool_input": {"command": ["bash", "-lc", "cat .cache/last-build.json"]}}
-        exit_code, _error_text = self._run(json.dumps(payload))
-        self.assertEqual(exit_code, wait_loop_guard.EXIT_BLOCK)
+        _exit_code, output_text, _error_text = self._run(json.dumps(payload))
+        self.assertEqual(json.loads(output_text)["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_unreadable_payload_does_not_block(self) -> None:
         """Input that is not JSON, or has no command, never blocks the agent."""
-        self.assertEqual(self._run("not json")[0], wait_loop_guard.EXIT_ALLOW)
-        self.assertEqual(self._run("[]")[0], wait_loop_guard.EXIT_ALLOW)
-        self.assertEqual(self._run("{}")[0], wait_loop_guard.EXIT_ALLOW)
+        for standard_input in ("not json", "[]", "{}"):
+            with self.subTest(standard_input=standard_input):
+                self.assertEqual(self._run(standard_input), (wait_loop_guard.EXIT_SUCCESS, "", ""))
 
 
 if __name__ == "__main__":

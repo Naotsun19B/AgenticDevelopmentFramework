@@ -16,9 +16,14 @@ Anything not in the producer table is allowed: this is a guard against one
 known, repeated mistake, not a filter on paths at large.
 
 Contract with the harness: the hook payload arrives as JSON on standard input
-with the shell command at ``tool_input.command``. Exit code 0 lets the command
-run. Exit code 2 blocks it, with the reason on standard error. Both Claude Code
-and Codex accept this form, so no harness-specific adapter is needed.
+with the shell command at ``tool_input.command``. The process always exits with
+code 0. To block the command it prints one JSON object on standard output that
+denies the tool call and carries the reason; to allow it, it prints nothing.
+
+The decision is deliberately not expressed through the exit code. On Windows,
+Codex starts hooks through a shell that turns every non-zero exit code into 1,
+so "exit with 2 to block" lets the command run there. The JSON form is honoured
+by both Claude Code and Codex, so no harness-specific adapter is needed.
 """
 
 from __future__ import annotations
@@ -29,11 +34,11 @@ import sys
 from dataclasses import dataclass
 from typing import Final
 
-# Exit code that lets the tool call proceed.
-EXIT_ALLOW: Final = 0
+# Exit code of the hook, whatever it decides. The decision travels in the output.
+EXIT_SUCCESS: Final = 0
 
-# Exit code that blocks the tool call. The reason goes to standard error.
-EXIT_BLOCK: Final = 2
+# Name of the hook event, as both harnesses spell it in the hook output.
+_HOOK_EVENT_NAME: Final = "PreToolUse"
 
 
 @dataclass(frozen=True)
@@ -126,20 +131,34 @@ def command_of(payload: object) -> str:
     return (command if isinstance(command, str) else "")
 
 
+def denial_output(reason: str) -> str:
+    """Return the hook output that denies the tool call and passes the reason to the agent."""
+    # Non-ASCII characters stay escaped: the console encoding of the harness is
+    # not known, and a path in the reason must not make the hook fail to print.
+    return json.dumps(
+        {
+            "hookSpecificOutput": {
+                "hookEventName": _HOOK_EVENT_NAME,
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason,
+            },
+        }
+    )
+
+
 def main() -> int:
     """Read the hook payload from standard input and decide."""
     try:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, UnicodeDecodeError):
         # A payload this hook cannot read must not block the agent's work.
-        return EXIT_ALLOW
+        return EXIT_SUCCESS
 
     reason = check_command(command_of(payload))
-    if reason is None:
-        return EXIT_ALLOW
+    if reason is not None:
+        print(denial_output(reason))
 
-    print(reason, file=sys.stderr)
-    return EXIT_BLOCK
+    return EXIT_SUCCESS
 
 
 def _normalise(path: str) -> str:
