@@ -1,0 +1,75 @@
+{
+  "skills": {
+    "curate": {
+      "frontmatter": {
+        "disable-model-invocation": "true",
+        "context": "fork",
+        "agent": "code-style:curator",
+        "background": "false",
+        "argument-hint": "[correction-or-diff]"
+      }
+    },
+    "fix": {
+      "frontmatter": {
+        "disable-model-invocation": "true",
+        "allowed-tools": "Read, Grep, Glob, Bash, Agent, AskUserQuestion",
+        "argument-hint": "[file-or-dir ...] [--with-should]"
+      }
+    },
+    "init": {
+      "frontmatter": {
+        "disable-model-invocation": "true",
+        "allowed-tools": "Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion",
+        "argument-hint": "[profile-id ...]"
+      }
+    },
+    "review": {
+      "frontmatter": {
+        "disable-model-invocation": "true",
+        "context": "fork",
+        "agent": "code-style:reviewer",
+        "background": "false",
+        "argument-hint": "[file-or-range]"
+      }
+    }
+  },
+  "roles": {
+    "curator": {
+      "frontmatter": {
+        "tools": "Read, Grep, Glob, Bash"
+      }
+    },
+    "fixer": {
+      "frontmatter": {
+        "tools": "Read, Edit, Grep, Glob, Bash"
+      }
+    },
+    "reviewer": {
+      "frontmatter": {
+        "tools": "Read, Grep, Glob, Bash"
+      }
+    }
+  },
+  "manifest": {
+    "userConfig": {
+      "requireRules": {
+        "type": "boolean",
+        "title": "Require rules before writing",
+        "description": "Refuse the first write of a covered file in each loop until the project's generated code-style rules have been read, and again after a compaction.",
+        "default": true
+      },
+      "check": {
+        "type": "boolean",
+        "title": "Check on write",
+        "description": "Run check_style.py after each Write or Edit of a C++, Build.cs or Python file and report the errors on the lines just written.",
+        "default": true
+      },
+      "maxFindings": {
+        "type": "number",
+        "title": "Errors listed per write",
+        "description": "Most errors listed after one write; the rest are only counted.",
+        "default": 20
+      }
+    }
+  }
+}

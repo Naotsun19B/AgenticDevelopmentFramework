@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "code-style",
+  "version": "3.0.0",
+  "description": "選んだコードスタイルの Profile をプロジェクトへ展開し、実装・監査・修正・更新提案を同じ規約で行う",
+  "license": "MIT",
+  "keywords": [
+    "code-style",
+    "review"
+  ],
+  "extensions": {
+    "local.adf": {
+      "roles": [
+        "curator",
+        "fixer",
+        "reviewer"
+      ]
+    }
+  }
+}
