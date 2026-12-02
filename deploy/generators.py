@@ -338,9 +338,16 @@ def _build_codex(repository: Repository) -> GenerationResult:
                 for field_name in ("model-tier", "max-turns")
                 if field_name in role.role_document.fields
             ]
+            role_label = f"{pack.name}/{role.name}"
             if dropped_fields:
-                role_label = f"{pack.name}/{role.name}"
                 notes.append(f"codex: role {role_label}: {dropped_fields} have no counterpart and were dropped")
+
+            if role.role_document.fields.get("access") == "read-only":
+                # Measured: a custom agent's read-only sandbox does not hold when the parent session
+                # runs without a sandbox. The instructions in the role are then the only restraint.
+                notes.append(
+                    f"codex: role {role_label}: read-only access is advisory when the parent session is unsandboxed"
+                )
 
         # Codex ties the trust of a plugin's hooks to a hash of the whole plugin, so any change to
         # a skill would silently disable them. Hooks therefore have to be registered at user level.
