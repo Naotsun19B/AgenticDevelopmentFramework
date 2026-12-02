@@ -1,0 +1,10 @@
+{
+  "skills": {
+    "plantuml-verify": {
+      "frontmatter": {
+        "allowed-tools": "Read, Bash, WebFetch",
+        "argument-hint": "[PlantUMLコード or .pumlファイルパス]"
+      }
+    }
+  }
+}
