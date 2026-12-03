@@ -3,6 +3,8 @@
 // with full labels, bare periods and percents alone; the richest layout that fits
 // is shown. Unlike the app's row, which greys its meters out, each meter is
 // coloured by its window's rating: green, then yellow from 70%, red past 90%.
+// A provider with a status page also gets a lamp after its icon, coloured by its
+// service state, and the state's name while something is wrong.
 
 import type { PluginIconProps, PluginSidebarItemProps } from '@getpaseo/plugin/client';
 import { Icon } from '@getpaseo/plugin/client/ui';
@@ -40,6 +42,9 @@ export const UsageLineContext = createContext<UsageLineInput | null>(null);
 const SOURCE_ICON_SIZE = 14;
 const ERROR_ICON_SIZE = 12;
 
+/** The diameter of a provider's status lamp. */
+const LAMP_DIAMETER = 8;
+
 /** The size of the percents (the app's `fontSize.sm`). */
 const PERCENT_FONT_SIZE = 12;
 
@@ -58,6 +63,47 @@ const MEASURE_WIDTH = 10000;
 
 /** The widths before anything is measured. */
 const UNMEASURED: PinnedUsageWidths = { available: null, labelsWidth: null, compactWidth: null, percentsWidth: null };
+
+/** The theme colour a service state is drawn in. */
+type StateColorKey = 'statusSuccess' | 'statusWarning' | 'statusDanger' | 'accent' | 'foregroundMuted';
+
+/** The colour of each display state: green when fine, yellow when troubled, red on a major outage. */
+const STATE_COLOR_KEYS: Readonly<Record<string, StateColorKey>> = {
+  checking: 'foregroundMuted',
+  operational: 'statusSuccess',
+  suspected_issue: 'statusWarning',
+  degraded_performance: 'statusWarning',
+  partial_outage: 'statusWarning',
+  major_outage: 'statusDanger',
+  monitoring: 'statusWarning',
+  maintenance: 'accent',
+  unknown: 'foregroundMuted',
+};
+
+/** The colour a service state is drawn in; muted for a state not listed. */
+export function stateColorOf(theme: UsageTheme, state: string): string {
+  return theme.colors[STATE_COLOR_KEYS[state] ?? 'foregroundMuted'];
+}
+
+/** A provider's status lamp: a dot in its state's colour. */
+export function StatusLamp({ theme, state }: {
+  // The colours to draw with.
+  theme: UsageTheme;
+
+  // The display state.
+  state: string;
+}): ReactElement {
+  return (
+    <View
+      style={{
+        width: LAMP_DIAMETER,
+        height: LAMP_DIAMETER,
+        borderRadius: LAMP_DIAMETER / 2,
+        backgroundColor: stateColorOf(theme, state),
+      }}
+    />
+  );
+}
 
 /** The fill colour of a rating: the app's meter colours. */
 function fillColorOf(theme: UsageTheme, tone: UsageTone): string {
@@ -152,6 +198,24 @@ function PinnedUsageLine({ input, layout }: {
             }}
           >
             <UsageSourceIcon svg={source.icon} size={SOURCE_ICON_SIZE} color={theme.colors.foregroundMuted} />
+            {(source.status === null ? null : <StatusLamp theme={theme} state={source.status.state} />)}
+            {(
+              source.status === null || source.status.text === null ?
+              null :
+              (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flexShrink: 0,
+                    color: stateColorOf(theme, source.status.state),
+                    fontSize: PERCENT_FONT_SIZE,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                >
+                  {source.status.text}
+                </Text>
+              )
+            )}
             {(
               source.hasError ?
               <Icon name='TriangleAlert' size={ERROR_ICON_SIZE} color={theme.colors.statusDanger} /> :

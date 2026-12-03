@@ -1,8 +1,0 @@
-{
-  "id": "claude-status",
-  "name": "Claude status",
-  "description": "Shows the Anthropic / Claude Code service status as a sidebar footer row, from status.claude.com plus the local 529 signal Claude Code's hook posts to 127.0.0.1:47821. The Paseo counterpart of the claude-status-monitor VS Code extension, sharing its listener with any VS Code window.",
-  "requirements": {
-    "paseo": ">=0.18.1"
-  }
-}

@@ -1,13 +1,20 @@
-// The details the row opens: each account's windows with a coloured bar, its
+// The details the row opens: per account, the provider's service status with
+// its official incidents, then the account's windows with a coloured bar, its
 // balances and free-form lines, worded as Paseo's own Usage modal words them,
-// and a Refresh that asks every source for a fresh reading.
+// and a Refresh that asks every source and status page for a fresh reading.
 
 import type { PluginPopoverProps } from '@getpaseo/plugin/client';
-import { Icon, ScrollView } from '@getpaseo/plugin/client/ui';
+import { ExternalLink, Icon, Markdown, ScrollView } from '@getpaseo/plugin/client/ui';
 import { type ReactElement, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import type { UsageBalanceReading, UsageReportView, UsageView, UsageWindowReading } from '../shared/contracts';
+import type {
+  ProviderStatusSnapshot,
+  ProviderStatusView,
+  UsageBalanceReading,
+  UsageReportView,
+  UsageWindowReading,
+} from '../shared/contracts';
 import {
   accountNameOf,
   arrangeReports,
@@ -18,13 +25,13 @@ import {
   usedPercentOf,
   windowToneOf,
 } from './pinned';
-import { type UsageTheme, UsageMeter, UsageSourceIcon } from './usage-line';
+import { stateColorOf, StatusLamp, type UsageTheme, UsageMeter, UsageSourceIcon } from './usage-line';
 
 /**
  * The popover's size on a wide window; on a phone the host shows it as a sheet.
  * The host caps a plugin popover at 420 wide and 440 high.
  */
-const POPOVER_SIZE = { width: 360, maxHeight: 440 } as const;
+const POPOVER_SIZE = { width: 400, maxHeight: 440 } as const;
 
 /** The text sizes (the app's `fontSize.sm` and `base`). */
 const SMALL_FONT_SIZE = 12;
@@ -130,13 +137,50 @@ function LabeledLine({ theme, label, value }: {
   );
 }
 
+/** A provider's service status: the state beside its lamp, the official details, and a link to the page. */
+function StatusSection({ theme, status }: {
+  // The colours to draw with.
+  theme: UsageTheme;
+
+  // The status to draw.
+  status: ProviderStatusView;
+}): ReactElement {
+  const stateText = (status.elapsedText === null ? status.stateLabel : `${status.stateLabel} · ${status.elapsedText}`);
+  return (
+    <View
+      style={{
+        gap: 6,
+        paddingTop: 8,
+        borderTopWidth: 1,
+        borderTopColor: theme.colors.border,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <StatusLamp theme={theme} state={status.state} />
+        <Text numberOfLines={1} style={{ flexShrink: 1, color: stateColorOf(theme, status.state), fontSize: SMALL_FONT_SIZE }}>
+          {stateText}
+        </Text>
+        <View style={{ marginLeft: 'auto' }}>
+          <ExternalLink href={status.statusPageUrl} accessibilityLabel='Open the status page'>
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>Status page</Text>
+          </ExternalLink>
+        </View>
+      </View>
+      <Markdown>{status.markdown}</Markdown>
+    </View>
+  );
+}
+
 /** One account's card. */
-function ReportCard({ theme, report, nowMs }: {
+function ReportCard({ theme, report, status, nowMs }: {
   // The colours to draw with.
   theme: UsageTheme;
 
   // The report to draw.
   report: UsageReportView;
+
+  // The provider's service status, drawn on the first card of each provider; null for none.
+  status: ProviderStatusView | null;
 
   // The time the countdowns count from.
   nowMs: number;
@@ -196,23 +240,45 @@ function ReportCard({ theme, report, nowMs }: {
         <LabeledLine key={detail.id} theme={theme} label={detail.label} value={detail.value} />
       ))}
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>{footer}</Text>
+      {(status === null ? null : <StatusSection theme={theme} status={status} />)}
     </View>
   );
+}
+
+/**
+ * The status each card draws: a provider's status goes on the first of its
+ * accounts' cards only, so several accounts do not repeat the same incidents.
+ */
+function cardStatusesOf(
+  reports: readonly UsageReportView[],
+  statuses: readonly ProviderStatusView[],
+): (ProviderStatusView | null)[] {
+  const drawnSourceIds = new Set<string>();
+  return reports.map((report) => {
+    const status = statuses.find((candidate) => candidate.sourceId === report.sourceId);
+    if (status === undefined || drawnSourceIds.has(report.sourceId)) {
+      return null;
+    }
+
+    drawnSourceIds.add(report.sourceId);
+    return status;
+  });
 }
 
 /**
  * Makes the details popover, reading the latest view through `useView` and
  * refreshing through `refresh`, which resolves to whether the refresh succeeded.
  */
-export function usageDetailsOf(
-  useView: () => UsageView,
+export function providerDetailsOf(
+  useView: () => ProviderStatusSnapshot,
   refresh: () => Promise<boolean>,
 ): (props: PluginPopoverProps) => ReactElement {
-  return function UsageDetails({ theme, layout }: PluginPopoverProps): ReactElement {
+  return function ProviderDetails({ theme, layout }: PluginPopoverProps): ReactElement {
     const view = useView();
     const [refreshState, setRefreshState] = useState<RefreshState>('idle');
     const nowMs = Date.now();
     const reports = arrangeReports(view.reports);
+    const cardStatuses = cardStatusesOf(reports, view.statuses);
 
     const onRefresh = (): void => {
       setRefreshState('pending');
@@ -235,7 +301,7 @@ export function usageDetailsOf(
         <ScrollView contentContainerStyle={{ padding: (layout.compact ? 16 : 12), gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Text style={{ color: theme.colors.foreground, fontSize: BASE_FONT_SIZE, fontWeight: '600' }}>
-              Plan usage
+              Providers
             </Text>
             <Pressable
               accessibilityRole='button'
@@ -255,7 +321,9 @@ export function usageDetailsOf(
             null :
             <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>{status}</Text>
           )}
-          {reports.map((report) => <ReportCard key={report.id} theme={theme} report={report} nowMs={nowMs} />)}
+          {reports.map((report, reportIndex) => (
+            <ReportCard key={report.id} theme={theme} report={report} status={cardStatuses[reportIndex]} nowMs={nowMs} />
+          ))}
         </ScrollView>
       </View>
     );

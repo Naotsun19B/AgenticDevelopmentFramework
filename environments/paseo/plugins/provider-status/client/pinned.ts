@@ -2,9 +2,17 @@
 // own Usage row with its defaults: percents read as the share used, each source's
 // summary windows are pinned, and reports are ordered by source, then account.
 // The app keeps the user's own pins and order on each device, out of a plugin's
-// reach, so those defaults are what this row follows.
+// reach, so those defaults are what this row follows, plus the windows the
+// user adds in the plugin's settings. Each provider also carries its service
+// status, drawn as a lamp beside its icon.
 
-import type { UsageReportView, UsageTone, UsageWindowReading } from '../shared/contracts';
+import type {
+  ProviderStatusSettings,
+  ProviderStatusView,
+  UsageReportView,
+  UsageTone,
+  UsageWindowReading,
+} from '../shared/contracts';
 
 /** One summary window of one account, as the row shows it. */
 export interface PinnedUsageWindow {
@@ -27,6 +35,15 @@ export interface PinnedUsageWindow {
   tone: UsageTone;
 }
 
+/** A provider's service status as the row shows it beside the provider's icon. */
+export interface PinnedStatus {
+  /** The display state, which colours the lamp. */
+  state: string;
+
+  /** The words after the lamp, such as `Partial Outage · 1h 12m`; null while nothing is wrong. */
+  text: string | null;
+}
+
 /** One account's summary windows, under its source's icon. */
 export interface PinnedUsageSource {
   /** The report ID. */
@@ -37,6 +54,9 @@ export interface PinnedUsageSource {
 
   /** Whether the latest attempt failed, so the readings are kept from before it. */
   hasError: boolean;
+
+  /** The provider's service status; null when no status page is defined for it. */
+  status: PinnedStatus | null;
 
   /** The windows shown, in the report's order. */
   windows: PinnedUsageWindow[];
@@ -53,6 +73,15 @@ export const METER_GAP = 4;
 
 /** A short label made of a count and a unit, such as `5h` or `30d`. */
 const DURATION_TOKEN_PATTERN = /^\d+[smhd]$/i;
+
+/** The usage source whose Fable weekly window the settings can add. */
+const CLAUDE_SOURCE_ID = 'claude';
+
+/** The start of the ID Claude's source gives a weekly window scoped to one model. */
+const MODEL_WEEKLY_ID_PREFIX = 'weekly_model_';
+
+/** The model name in a scoped window's label (`Weekly · Fable`). */
+const FABLE_NAME_PATTERN = /\bfable\b/i;
 
 /** Milliseconds in a minute, an hour and a day. */
 const MINUTE_MS = 60 * 1000;
@@ -204,11 +233,21 @@ export function arrangeReports(reports: readonly UsageReportView[]): UsageReport
     ));
 }
 
+/** Whether a window is Claude's weekly window scoped to the Fable model. */
+export function isClaudeFableWeekly(report: UsageReportView, usageWindow: UsageWindowReading): boolean {
+  return (
+    report.sourceId === CLAUDE_SOURCE_ID &&
+    usageWindow.id.startsWith(MODEL_WEEKLY_ID_PREFIX) &&
+    FABLE_NAME_PATTERN.test(usageWindow.label)
+  );
+}
+
 /**
- * The windows pinned by default, as `sourceId/windowId`: each source's windows
- * marked for the summary, else its first window with a share.
+ * The windows pinned, as `sourceId/windowId`: each source's windows marked for
+ * the summary, else its first window with a share, and the windows the user
+ * added in the settings.
  */
-function defaultPinsOf(reports: readonly UsageReportView[]): Set<string> {
+function pinsOf(reports: readonly UsageReportView[], settings: Readonly<ProviderStatusSettings>): Set<string> {
   const pins = new Set<string>();
   for (const report of reports) {
     const withPercent = report.windows.filter((usageWindow) => usedPercentOf(usageWindow) !== null);
@@ -216,17 +255,40 @@ function defaultPinsOf(reports: readonly UsageReportView[]): Set<string> {
     for (const usageWindow of (marked.length > 0 ? marked : withPercent.slice(0, 1))) {
       pins.add(`${report.sourceId}/${usageWindow.id}`);
     }
+
+    if (settings.showClaudeFableWeekly) {
+      for (const usageWindow of withPercent.filter((candidate) => isClaudeFableWeekly(report, candidate))) {
+        pins.add(`${report.sourceId}/${usageWindow.id}`);
+      }
+    }
   }
 
   return pins;
 }
 
+/** A status as the row shows it: the state's name and how long it has lasted, only while something is wrong. */
+function pinnedStatusOf(status: ProviderStatusView): PinnedStatus {
+  if (!status.isTrouble) {
+    return { state: status.state, text: null };
+  }
+
+  return {
+    state: status.state,
+    text: (status.elapsedText === null ? status.stateLabel : `${status.stateLabel} · ${status.elapsedText}`),
+  };
+}
+
 /**
- * The row's summary: one group per account in card order, each with its pinned
- * windows in its report's order. Accounts with nothing to show are left out.
+ * The row's summary: one group per account in card order, each with its
+ * provider's status and its pinned windows in its report's order. Accounts with
+ * neither a window nor a status to show are left out.
  */
-export function resolvePinnedUsage(reports: readonly UsageReportView[]): PinnedUsageSource[] {
-  const pins = defaultPinsOf(reports);
+export function resolvePinnedUsage(
+  reports: readonly UsageReportView[],
+  statuses: readonly ProviderStatusView[],
+  settings: Readonly<ProviderStatusSettings>,
+): PinnedUsageSource[] {
+  const pins = pinsOf(reports, settings);
   return arrangeReports(reports).flatMap((report) => {
     const isPinned = (usageWindow: UsageWindowReading): boolean => pins.has(`${report.sourceId}/${usageWindow.id}`);
     const windows = report.windows
@@ -244,11 +306,18 @@ export function resolvePinnedUsage(reports: readonly UsageReportView[]): PinnedU
         };
       });
 
-    if (windows.length === 0) {
+    const status = statuses.find((candidate) => candidate.sourceId === report.sourceId);
+    if (windows.length === 0 && status === undefined) {
       return [];
     }
 
-    return [{ key: report.id, icon: report.icon, hasError: report.status === 'error', windows }];
+    return [{
+      key: report.id,
+      icon: report.icon,
+      hasError: report.status === 'error',
+      status: (status === undefined ? null : pinnedStatusOf(status)),
+      windows,
+    }];
   });
 }
 

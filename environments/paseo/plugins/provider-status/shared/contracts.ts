@@ -115,34 +115,89 @@ export interface UsageReportView {
   isRetained: boolean;
 }
 
-/** What the row and its popover show. */
-export interface UsageView {
-  /** Every report the daemon has, in the daemon's order. */
+/** One provider's service status, as its status page and local detection read it. */
+export interface ProviderStatusView {
+  /** The usage source the status belongs to, such as `claude` or `codex`. */
+  sourceId: string;
+
+  /** The display state, such as `operational`, `suspected_issue` or `major_outage`. */
+  state: string;
+
+  /** The state in words, such as `Partial Outage`. */
+  stateLabel: string;
+
+  /** Whether the state means something is wrong, so the row names it. */
+  isTrouble: boolean;
+
+  /** How long the state has lasted, such as `1h 12m`; null when the state is not timed. */
+  elapsedText: string | null;
+
+  /** The details in markdown: the official incidents, local observations and when the page was read. */
+  markdown: string;
+
+  /** The status page a person opens. */
+  statusPageUrl: string;
+}
+
+/** The choices the user makes in Settings > Plugins > Provider status. */
+export interface ProviderStatusSettings {
+  /** Whether Claude's Fable weekly window joins the row's summary. */
+  showClaudeFableWeekly: boolean;
+}
+
+/** The settings used when the user has made no choice. */
+export const DEFAULT_SETTINGS: ProviderStatusSettings = { showClaudeFableWeekly: false };
+
+/** What the row, its popover and the settings screen show. */
+export interface ProviderStatusSnapshot {
+  /** Every usage report the daemon has, in the daemon's order. */
   reports: UsageReportView[];
 
-  /** When the list was last read from the daemon, as an ISO time; null before the first read. */
+  /** The service status of each connected provider whose status page is defined. */
+  statuses: ProviderStatusView[];
+
+  /** The user's choices. */
+  settings: ProviderStatusSettings;
+
+  /** When the reports were last read from the daemon, as an ISO time; null before the first read. */
   fetchedAt: string | null;
 
-  /** Why the last read from the daemon failed; null when it succeeded. */
+  /** Why the last read of the reports failed; null when it succeeded. */
   error: string | null;
 }
 
-/**
- * Streams the daemon's usage reports: the latest list when the client subscribes,
- * then again on each read while any client stays subscribed.
- */
-export const usageWatch = defineSubscription({
-  name: 'usage-status.watch',
-  input: z.object({}),
-  event: z.custom<UsageView>((value) => typeof value === 'object' && value !== null),
+/** The settings as they cross the wire. */
+const SETTINGS_SCHEMA = z.object({
+  showClaudeFableWeekly: z.boolean(),
 });
 
-/** Asks every usage source for a fresh reading, past the daemon's cache, as the Usage modal's Refresh does. */
-export const usageRefresh = defineRpc({
-  name: 'usage-status.refresh',
+/**
+ * Streams the providers' usage and status: the latest snapshot when the client
+ * subscribes, then again whenever a reading, a state or a setting changes.
+ */
+export const providerStatusWatch = defineSubscription({
+  name: 'provider-status.watch',
+  input: z.object({}),
+  event: z.custom<ProviderStatusSnapshot>((value) => typeof value === 'object' && value !== null),
+});
+
+/** Reads every usage source past the daemon's cache and every watched status page again. */
+export const providerStatusRefresh = defineRpc({
+  name: 'provider-status.refresh',
   input: z.object({}),
   output: z.object({
     isRefreshed: z.boolean(),
     reason: z.string().nullable(),
+  }),
+});
+
+/** Saves the user's choices; answers the settings as saved. */
+export const providerStatusSaveSettings = defineRpc({
+  name: 'provider-status.save-settings',
+  input: SETTINGS_SCHEMA,
+  output: z.object({
+    isSaved: z.boolean(),
+    reason: z.string().nullable(),
+    settings: SETTINGS_SCHEMA,
   }),
 });
