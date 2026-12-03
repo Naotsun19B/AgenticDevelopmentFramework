@@ -33,6 +33,14 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 | `lint_clang_source_issues.py` | Clang 向けの静的検査 |
 | `pack_calls.py` | ほかのパックのスクリプトの呼び出しと、セッションの識別（§4） |
 
+`rules/` には、スキルを呼ばなくてもどのセッションも読むルールがある。
+
+| ルール | 内容 |
+|---|---|
+| `ue-development.md` | 真実のソースの優先順、生成ディレクトリ、ビルドと再生成が必須になる変更 |
+| `source-exploration.md` | エンジンのソースの調査を役割 `source-explorer` へ委譲する基準と、依頼の粒度 |
+| `msvc-linking.md` | DLL エクスポートの不備によるリンクエラーを防ぐ書き方 |
+
 ## 2. このパックが置くファイル
 
 ### 2.1 プロジェクトのキャッシュ
