@@ -1,0 +1,12 @@
+{
+  "imports": [
+    {
+      "to": "server/vendored-modules/service-status",
+      "from": "pack:service-status/core"
+    },
+    {
+      "to": "server/vendored-modules/service-status/local/hookInstaller.js",
+      "from": "harness:claude/core/service-status/local/hookInstaller.js"
+    }
+  ]
+}

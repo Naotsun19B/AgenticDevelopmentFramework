@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "server/vendored-modules/command-buttons/command-lines.ts",
+      "from": "pack:command-buttons/core/command-lines.ts"
+    }
+  ]
+}

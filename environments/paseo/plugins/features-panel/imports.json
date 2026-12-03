@@ -1,0 +1,24 @@
+{
+  "imports": [
+    {
+      "to": "server/vendored-modules/ai-work-parser.js",
+      "from": "pack:workflow/scripts/ai_work_parser.js"
+    },
+    {
+      "to": "shared/vendored-modules/question-background",
+      "from": "shared:question-background/shared"
+    },
+    {
+      "to": "server/vendored-modules/question-background",
+      "from": "shared:question-background/server"
+    },
+    {
+      "to": "client/vendored-modules/question-background",
+      "from": "shared:question-background/client"
+    },
+    {
+      "to": "server/vendored-modules/question-assist",
+      "from": "pack:question-assist/core"
+    }
+  ]
+}

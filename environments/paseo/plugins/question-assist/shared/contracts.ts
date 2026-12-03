@@ -1,0 +1,39 @@
+import { defineSubscription } from '@getpaseo/plugin';
+import { z } from 'zod';
+
+/** One agent waiting on an AskUserQuestion call. */
+export interface PendingQuestion {
+  /** The agent that asked. */
+  agentId: string;
+
+  /** The agent's workspace; the pill is registered there. */
+  workspaceId: string;
+
+  /** The permission request Paseo opened for the call. */
+  requestId: string;
+
+  /** The call's tool_use ID, which the question-assist Mod logs it under; empty when the provider gave none. */
+  toolUseId: string;
+
+  /** The agent's working directory, whose Q&A log holds the call. */
+  directory: string;
+
+  /** The question texts, to find the call when the ID is missing. */
+  questionTexts: readonly string[];
+}
+
+/** Every agent waiting on a question, as one list. */
+export interface PendingQuestionsEvent {
+  /** The waiting questions, one per agent at most. */
+  pending: readonly PendingQuestion[];
+}
+
+/**
+ * Streams the questions agents wait on: the current list when the client
+ * subscribes, then the whole list again whenever a question opens or closes.
+ */
+export const pendingQuestionsWatch = defineSubscription({
+  name: 'question-assist.pending',
+  input: z.object({}),
+  event: z.custom<PendingQuestionsEvent>((value) => typeof value === 'object' && value !== null),
+});

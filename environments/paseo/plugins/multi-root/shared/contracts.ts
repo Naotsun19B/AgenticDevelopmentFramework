@@ -1,0 +1,133 @@
+import { defineRpc, defineSubscription } from '@getpaseo/plugin';
+import { z } from 'zod';
+
+/** One root of the tree: the workspace's own folder first, then the added ones in their order. */
+export interface RootView {
+  /** The folder's absolute path on the daemon's machine. */
+  path: string;
+
+  /** The name the tree shows: the folder's own name. */
+  name: string;
+
+  /** Whether this is the workspace's own folder, which cannot be removed or moved. */
+  isPrimary: boolean;
+
+  /** Whether the folder is missing or no longer a folder. */
+  isMissing: boolean;
+}
+
+/** The roots of one workspace, streamed to its Folders panels. */
+export interface RootsView {
+  /** The roots in the order the tree shows them. */
+  roots: RootView[];
+
+  /** Why the roots could not be read; null when they were. */
+  error: string | null;
+}
+
+/** One entry of a listed folder. */
+export interface FolderEntry {
+  /** The entry's name. */
+  name: string;
+
+  /** The entry's absolute path. */
+  path: string;
+
+  /** Whether the entry is a folder; links to folders count as folders. */
+  isDirectory: boolean;
+}
+
+/** The roots of a workspace: the current list when a panel subscribes, then again on each change. */
+export const rootsWatch = defineSubscription({
+  name: 'multi-root.roots-watch',
+  input: z.object({
+    workspaceId: z.string().min(1),
+  }),
+  event: z.custom<RootsView>((value) => typeof value === 'object' && value !== null),
+});
+
+/** The entries of one folder inside one of a workspace's roots, folders first. */
+export const folderList = defineRpc({
+  name: 'multi-root.folder-list',
+  input: z.object({
+    workspaceId: z.string().min(1),
+    path: z.string().min(1),
+  }),
+  output: z.object({
+    entries: z.array(z.object({
+      name: z.string(),
+      path: z.string(),
+      isDirectory: z.boolean(),
+    })),
+  }),
+});
+
+/** One step of the folder browser: a folder's subfolders, and where "up" leads. */
+export interface BrowseView {
+  /** The folder listed; empty for the list of drives. */
+  path: string;
+
+  /** The folder "up" leads to; empty for the list of drives, null at the top. */
+  parent: string | null;
+
+  /** The subfolders, by name. */
+  folders: { name: string; path: string }[];
+}
+
+/**
+ * The subfolders of any folder on the daemon's machine, for picking a folder to
+ * add. Only folder names are listed, never files. An empty path lists the drives
+ * on Windows and the filesystem root elsewhere.
+ */
+export const folderBrowse = defineRpc({
+  name: 'multi-root.folder-browse',
+  input: z.object({
+    path: z.string(),
+  }),
+  output: z.object({
+    path: z.string(),
+    parent: z.string().nullable(),
+    folders: z.array(z.object({
+      name: z.string(),
+      path: z.string(),
+    })),
+  }),
+});
+
+/** Adds a folder to a workspace's roots, at the end. */
+export const rootAdd = defineRpc({
+  name: 'multi-root.root-add',
+  input: z.object({
+    workspaceId: z.string().min(1),
+    path: z.string().min(1),
+  }),
+  output: z.object({
+    isAdded: z.boolean(),
+    reason: z.string().nullable(),
+  }),
+});
+
+/** Removes an added folder from a workspace's roots; the folder itself is left alone. */
+export const rootRemove = defineRpc({
+  name: 'multi-root.root-remove',
+  input: z.object({
+    workspaceId: z.string().min(1),
+    path: z.string().min(1),
+  }),
+  output: z.object({
+    isRemoved: z.boolean(),
+  }),
+});
+
+/** Moves an added folder one place up or down among the added ones. */
+export const rootMove = defineRpc({
+  name: 'multi-root.root-move',
+  input: z.object({
+    workspaceId: z.string().min(1),
+    path: z.string().min(1),
+    offset: z.union([z.literal(-1), z.literal(1)]),
+  }),
+  output: z.object({
+    isMoved: z.boolean(),
+  }),
+});

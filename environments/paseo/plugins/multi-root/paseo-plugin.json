@@ -1,0 +1,8 @@
+{
+  "id": "multi-root",
+  "name": "Multi-root folders",
+  "description": "A Folders panel in the Explorer that lists the workspace's own folder and any other folders added to it in one tree, like VS Code's multi-root workspaces. Files open in Paseo's own file tab. The added folders are kept in the workspace's plugin metadata on the daemon, so nothing is written into the folders themselves.",
+  "requirements": {
+    "paseo": ">=0.18.1"
+  }
+}

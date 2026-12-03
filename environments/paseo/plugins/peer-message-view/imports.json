@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "client/vendored-modules/peer-message-view/summary.ts",
+      "from": "pack:peer-message-view/core/summary.ts"
+    }
+  ]
+}

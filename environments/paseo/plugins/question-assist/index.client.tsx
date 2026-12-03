@@ -1,0 +1,93 @@
+import type { PluginButtonContentProps, PluginButtonRegistration, PluginClientContext } from '@getpaseo/plugin/client';
+import type { ComponentType, ReactElement } from 'react';
+import { View } from 'react-native';
+
+import { QuestionBackgroundView } from './client/vendored-modules/question-background/question-background-view';
+import { pendingQuestionsWatch, type PendingQuestion } from './shared/contracts';
+
+/** The pill's label and tooltip. */
+const PILL_TITLE = 'Question context';
+
+/** The pill's Lucide icon. */
+const PILL_ICON = 'MessageCircleQuestion';
+
+/**
+ * The popover's size on a wide window; on a phone the host shows it as a sheet.
+ * The host caps a plugin popover at 420 wide and 440 high, so a wider view is
+ * cut off instead of wrapping; this leaves room for the host's own padding.
+ */
+const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
+
+/** One pill on screen. */
+interface ShownPill {
+  // The handle that updates or removes it.
+  registration: PluginButtonRegistration;
+
+  // The permission request it currently shows.
+  requestId: string;
+}
+
+/** The popover content for one waiting question. */
+function backgroundPopover(pending: PendingQuestion): ComponentType<PluginButtonContentProps> {
+  return function PendingQuestionBackground({ theme, layout }: PluginButtonContentProps): ReactElement {
+    return (
+      <View style={(layout.compact ? { flex: 1 } : POPOVER_SIZE)}>
+        <QuestionBackgroundView
+          directory={pending.directory}
+          recordId={pending.toolUseId}
+          questionTexts={pending.questionTexts}
+          colors={theme.colors}
+          isCompact={layout.compact}
+          shouldScroll
+        />
+      </View>
+    );
+  };
+}
+
+/**
+ * Keeps one pill above the composer of each agent that waits on a question, and
+ * none elsewhere. The daemon sends the whole list on every change, so each event
+ * adds the missing pills, points moved ones at their new question, and removes
+ * the rest.
+ */
+export default function contribute(client: PluginClientContext): () => void {
+  // The pill of each waiting agent, by agent ID.
+  const pills = new Map<string, ShownPill>();
+
+  const subscription = client.subscribe(pendingQuestionsWatch, {}, (event) => {
+    const waitingAgents = new Set<string>();
+    for (const pending of event.pending) {
+      waitingAgents.add(pending.agentId);
+      const behavior = { kind: 'popover', Content: backgroundPopover(pending) } as const;
+      const shown = pills.get(pending.agentId);
+      if (shown === undefined) {
+        const registration = client.addComposerPill({
+          id: `question-background-${pending.agentId}`,
+          workspaceId: pending.workspaceId,
+          agentId: pending.agentId,
+          button: { title: PILL_TITLE, label: PILL_TITLE, icon: PILL_ICON, behavior },
+        });
+        pills.set(pending.agentId, { registration, requestId: pending.requestId });
+      } else if (shown.requestId !== pending.requestId) {
+        shown.registration.update({ behavior });
+        shown.requestId = pending.requestId;
+      }
+    }
+
+    for (const [agentId, shown] of pills) {
+      if (!waitingAgents.has(agentId)) {
+        shown.registration.remove();
+        pills.delete(agentId);
+      }
+    }
+  });
+
+  return () => {
+    subscription();
+    for (const shown of pills.values()) {
+      shown.registration.remove();
+    }
+    pills.clear();
+  };
+}

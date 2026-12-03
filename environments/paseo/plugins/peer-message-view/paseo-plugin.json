@@ -1,0 +1,8 @@
+{
+  "id": "peer-message-view",
+  "name": "Peer message view",
+  "description": "Redraws the timeline rows of Claude's SendMessage tool calls as whom the message went to, the first lines of what it said, and whether it was delivered, instead of the raw input and result. The Paseo counterpart of the peer-message-view Mod; only the drawing changes.",
+  "requirements": {
+    "paseo": ">=0.18.1"
+  }
+}

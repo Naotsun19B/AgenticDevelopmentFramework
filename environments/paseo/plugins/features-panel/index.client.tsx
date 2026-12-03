@@ -1,0 +1,205 @@
+import type { PluginButtonRegistration, PluginClientContext } from '@getpaseo/plugin/client';
+
+import { createFeaturesPanel } from './client/features-panel';
+import { QaPanel } from './client/qa-panel';
+import { requestQaFeature } from './client/qa-request';
+import { aiWorkPresence } from './shared/contracts';
+
+/** The panel's ID, shared by its registration and everything that opens it. */
+const PANEL_ID = 'features';
+
+/** The panel's title and Lucide icon. */
+const PANEL_TITLE = 'Features';
+const PANEL_ICON = 'LayoutList';
+
+/** The Q&A panel's ID, title and Lucide icon. */
+const QA_PANEL_ID = 'qa-history';
+const QA_PANEL_TITLE = 'Q&A';
+const QA_PANEL_ICON = 'MessagesSquare';
+
+/** How many workspaces one page of the listing asks for. */
+const WORKSPACE_PAGE_LIMIT = 200;
+
+/** How long workspace updates settle before the header buttons are refreshed. */
+const REFRESH_DELAY_MS = 1000;
+
+/**
+ * A header button's ID for a workspace, such as "features-..." or "qa-...". The app
+ * accepts only lowercase letters, digits and hyphens, while workspace IDs hold underscores.
+ */
+function buttonIdOf(prefix: string, workspaceId: string): string {
+  return `${prefix}-${workspaceId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
+}
+
+/**
+ * Adds the Features panel as a workspace tab, a Command Center item that opens it,
+ * and a header button on each workspace with an .ai-work folder. Also adds the Q&A
+ * panel to the Explorer, beside Files and Folders, for every workspace, with a
+ * Command Center item and a header button on each workspace with a Q&A log: the
+ * log is kept whether or not the workspace has an .ai-work folder. The phone app's
+ * new-tab menu offers only agents and terminals, and it has no Command Center, so
+ * the header buttons (listed under Workspace actions on a phone) are how a phone
+ * opens the panels. Paseo 0.18.1's phone app can run another workspace's button
+ * when several workspaces have one (seen with test workspaces sharing a folder);
+ * the desktop app runs the right one. Paseo removes every registration when the
+ * plugin stops.
+ */
+export default function contribute(client: PluginClientContext): () => void {
+  // A feature card's Q&A link opens the Q&A panel narrowed to that feature.
+  const openQa = (workspaceId: string, feature: string | null): void => {
+    requestQaFeature(workspaceId, feature);
+    client.openPanel(QA_PANEL_ID, { workspaceId, location: 'explorer' });
+  };
+
+  client.addWorkspacePanel({
+    id: PANEL_ID,
+    title: PANEL_TITLE,
+    icon: PANEL_ICON,
+    Component: createFeaturesPanel(openQa),
+  });
+  client.addCommandCenterItem({
+    id: 'open-features',
+    title: 'Open the Features panel',
+    icon: PANEL_ICON,
+    keywords: ['features', 'ai-work', 'workorder', '機能'],
+    context: 'workspace',
+    onSelect({ openPanel }) {
+      openPanel(PANEL_ID);
+    },
+  });
+
+  client.addWorkspacePanel({
+    id: QA_PANEL_ID,
+    title: QA_PANEL_TITLE,
+    icon: QA_PANEL_ICON,
+    locations: ['explorer'],
+    Component: QaPanel,
+  });
+  client.addCommandCenterItem({
+    id: 'open-qa-history',
+    title: 'Open the Q&A history',
+    icon: QA_PANEL_ICON,
+    keywords: ['qa', 'q&a', 'question', 'history', 'askuserquestion'],
+    context: 'workspace',
+    onSelect({ openPanel }) {
+      openPanel(QA_PANEL_ID, { location: 'explorer' });
+    },
+  });
+
+  // The Features button of each workspace with an .ai-work folder, by workspace ID.
+  const featuresButtons = new Map<string, PluginButtonRegistration>();
+
+  // The Q&A button of each workspace with a Q&A log, by workspace ID.
+  const qaButtons = new Map<string, PluginButtonRegistration>();
+
+  // The pending refresh, so a burst of workspace updates refreshes once.
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Set once the plugin stops, so a refresh in flight adds nothing afterwards.
+  let isStopped = false;
+
+  // Adds the buttons `wanted` lists and removes the rest.
+  const syncButtons = (
+    buttons: Map<string, PluginButtonRegistration>,
+    wanted: ReadonlySet<string>,
+    addButton: (workspaceId: string) => PluginButtonRegistration,
+  ): void => {
+    for (const workspaceId of wanted) {
+      if (!buttons.has(workspaceId)) {
+        buttons.set(workspaceId, addButton(workspaceId));
+      }
+    }
+
+    for (const [workspaceId, registration] of buttons) {
+      if (!wanted.has(workspaceId)) {
+        registration.remove();
+        buttons.delete(workspaceId);
+      }
+    }
+  };
+
+  const refresh = async (): Promise<void> => {
+    const directories = new Map<string, string>();
+    let cursor: string | undefined;
+    do {
+      const listing = await client.paseo.workspaces.list({ page: { limit: WORKSPACE_PAGE_LIMIT, cursor } });
+      for (const workspace of listing.entries) {
+        const directory = workspace.workspaceDirectory ?? workspace.projectRootPath;
+        if (!workspace.archivingAt && directory) {
+          directories.set(workspace.id, directory);
+        }
+      }
+      cursor = (listing.pageInfo.hasMore ? (listing.pageInfo.nextCursor ?? undefined) : undefined);
+    } while (cursor !== undefined);
+
+    const uniqueDirectories = [...new Set(directories.values())];
+    const { withAiWork, withQaLog } = await client.rpc(aiWorkPresence, { directories: uniqueDirectories });
+    if (isStopped) {
+      return;
+    }
+
+    const featuresWanted = new Set<string>();
+    const qaWanted = new Set<string>();
+    for (const [workspaceId, directory] of directories) {
+      if (withAiWork.includes(directory)) {
+        featuresWanted.add(workspaceId);
+      }
+
+      if (withQaLog.includes(directory)) {
+        qaWanted.add(workspaceId);
+      }
+    }
+
+    syncButtons(featuresButtons, featuresWanted, (workspaceId) => client.addHeaderButton({
+      id: buttonIdOf('features', workspaceId),
+      workspaceId,
+      button: {
+        title: PANEL_TITLE,
+        icon: PANEL_ICON,
+        behavior: {
+          kind: 'action',
+          onPress: () => {
+            client.openPanel(PANEL_ID, { workspaceId });
+          },
+        },
+      },
+    }));
+    // Opens the panel as it was left, so a feature filter chosen earlier stays.
+    syncButtons(qaButtons, qaWanted, (workspaceId) => client.addHeaderButton({
+      id: buttonIdOf('qa', workspaceId),
+      workspaceId,
+      button: {
+        title: QA_PANEL_TITLE,
+        icon: QA_PANEL_ICON,
+        behavior: {
+          kind: 'action',
+          onPress: () => {
+            client.openPanel(QA_PANEL_ID, { workspaceId, location: 'explorer' });
+          },
+        },
+      },
+    }));
+  };
+
+  const scheduleRefresh = (): void => {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refresh().catch((error: unknown) => console.error('Features: could not list workspaces', error));
+    }, REFRESH_DELAY_MS);
+  };
+
+  const unsubscribe = client.paseo.workspaces.subscribe(scheduleRefresh);
+  scheduleRefresh();
+
+  return () => {
+    isStopped = true;
+    clearTimeout(refreshTimer);
+    unsubscribe();
+    for (const buttons of [featuresButtons, qaButtons]) {
+      for (const registration of buttons.values()) {
+        registration.remove();
+      }
+      buttons.clear();
+    }
+  };
+}

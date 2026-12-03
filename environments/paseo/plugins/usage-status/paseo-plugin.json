@@ -1,0 +1,8 @@
+{
+  "id": "usage-status",
+  "name": "Usage status",
+  "description": "A sidebar footer row with the provider usage summary, laid out like Paseo's own Usage row but with its meters coloured green, yellow and red by how much of each window is used. Reads the daemon's usage reports, so every usage source, built in or added by a plugin, shows up without changes here.",
+  "requirements": {
+    "paseo": ">=0.18.1"
+  }
+}

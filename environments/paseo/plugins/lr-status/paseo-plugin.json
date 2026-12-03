@@ -1,0 +1,8 @@
+{
+  "id": "lr-status",
+  "name": "Lightweight Router status",
+  "description": "Shows the lightweight-router Mod's latest routing and turn-ending verdicts as a pill above each Claude agent's composer. Paseo draws none of a Mod's UI, so this reads the per-session status files the Mod publishes under ~/.claude/lightweight-router/sessions.",
+  "requirements": {
+    "paseo": ">=0.18.1"
+  }
+}

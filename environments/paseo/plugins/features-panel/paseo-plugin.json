@@ -1,0 +1,8 @@
+{
+  "id": "features-panel",
+  "name": "Features",
+  "description": "Shows a workspace's .ai-work documents (features, items waiting for a person and the work order) and keeps them current. Also adds a Q&A panel to the Explorer that searches the question-assist Mod's Q&A log, with or without an .ai-work folder.",
+  "requirements": {
+    "paseo": ">=0.18.1"
+  }
+}
