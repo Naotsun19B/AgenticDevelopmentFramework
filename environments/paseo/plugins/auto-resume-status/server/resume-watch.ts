@@ -1,14 +1,17 @@
-// Reads the auto-resume Mod's per-session status files, streams the Claude agents
+// Reads the auto-resume pack's per-session status files, streams the Claude agents
 // whose session is waiting for a resume or has given up, and sends one
 // notification per run of failures. Paseo keeps a Claude agent's Claude Code
 // session ID as its persistence session ID, which is the file's name.
+//
+// The files belong to whoever runs the resume: this plugin only reads them, and
+// the pack removes the ones of sessions long gone.
 //
 // The folder is polled even with no client subscribed, so the notification goes
 // out while the app is closed. The plugin's server has no Paseo client of its own:
 // one arrives with every subscription and every agent hook, and the latest is
 // kept to list agents. A failed turn is a turn, so a client is in hand by then.
 
-import { readdir, readFile, stat, unlink } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
@@ -21,9 +24,17 @@ import {
   resumeCancel,
   resumeStatusWatch,
 } from '../shared/contracts';
+import {
+  parseResumeStatus,
+  type ResumeSessionStatus,
+  SESSION_STATUS_DIRECTORY,
+} from './vendored-modules/auto-resume/session-status';
 
-/** Where the Mod publishes one `<session id>.json` per session that has failed. */
-const STATUS_DIRECTORY = path.join(homedir(), '.claude', 'auto-resume', 'sessions');
+/** The framework's user data area. */
+const USER_DATA_DIRECTORY = process.env.ADF_HOME || path.join(homedir(), '.adf');
+
+/** Where one `<session id>.json` is published per session that has failed. */
+const STATUS_DIRECTORY = path.join(USER_DATA_DIRECTORY, ...SESSION_STATUS_DIRECTORY.split('/'));
 
 /** How often the folder is read. */
 const POLL_INTERVAL_MS = 5000;
@@ -37,44 +48,14 @@ const GAVE_UP_SHOWN_MS = 60 * 60 * 1000;
 /** How old a file may be when first seen and still notify: an old run seen after a daemon restart stays quiet. */
 const NOTIFY_FRESHNESS_MS = 2 * 60 * 1000;
 
-/** How old a session's file may grow before it is deleted. */
-const STALE_FILE_AGE_MS = 14 * 24 * 60 * 60 * 1000;
-
-/** How often stale files are looked for. */
-const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
-
 /** The command that drops a session's pending resume. */
 const CANCEL_COMMAND = '/auto-resume cancel';
 
 /** The Paseo client handlers and hooks receive. */
 type PaseoClient = PluginHandlerContext['paseo'];
 
-/** What the Mod writes; see the Mod's `hooks/helpers/session-status.ts`. */
-interface PublishedStatus {
-  // The Claude Code session the file belongs to.
-  session_id?: string;
-
-  // When the Mod last wrote the file.
-  updated_at?: string;
-
-  // Idle, waiting or given up.
-  phase?: string;
-
-  // The failure's label; null when idle.
-  label?: string | null;
-
-  // When the waiting resume fires; null unless waiting.
-  due_at?: string | null;
-
-  // Which resume in a row the waiting one is.
-  attempt?: number;
-
-  // Most resumes in a row before giving up.
-  max_consecutive?: number;
-
-  // When the current run of failures began; the same for every resume of one run.
-  streak_started_at?: string | null;
-}
+/** What a status file holds; a file an older writer left may lack any field. */
+type PublishedStatus = Partial<ResumeSessionStatus>;
 
 /** A session's file as last read, kept until its modification time changes. */
 interface ReadFile {
@@ -145,29 +126,6 @@ function noticeOf(session: ActiveSession, agentTitle: string): { title: string; 
   };
 }
 
-/** Deletes the files of sessions not heard from in two weeks. */
-async function pruneStaleFiles(): Promise<void> {
-  let names: string[];
-  try {
-    names = await readdir(STATUS_DIRECTORY);
-  } catch {
-    return;
-  }
-
-  const nowMs = Date.now();
-  for (const name of names) {
-    if (!name.endsWith('.json')) {
-      continue;
-    }
-
-    const file = path.join(STATUS_DIRECTORY, name);
-    const modifiedMs = await stat(file).then((info) => info.mtimeMs, () => nowMs);
-    if (nowMs - modifiedMs > STALE_FILE_AGE_MS) {
-      await unlink(file).catch(() => undefined);
-    }
-  }
-}
-
 /** Starts the watch and serves it; returns the cleanup that stops the polling. */
 export function registerResumeWatch(server: PluginServerContext): () => void {
   // The latest Paseo client a handler or hook received.
@@ -217,10 +175,7 @@ export function registerResumeWatch(server: PluginServerContext): () => void {
       }
 
       // A file caught half-written fails to parse; its next write changes the time and it is read again.
-      const status = await readFile(file, 'utf8').then(
-        (text) => JSON.parse(text) as PublishedStatus,
-        () => undefined,
-      ).catch(() => undefined);
+      const status = await readFile(file, 'utf8').then(parseResumeStatus, () => undefined);
       files.set(sessionId, { modifiedMs, status });
     }
 
@@ -351,12 +306,9 @@ export function registerResumeWatch(server: PluginServerContext): () => void {
   });
 
   const pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS);
-  const pruneTimer = setInterval(() => void pruneStaleFiles(), PRUNE_INTERVAL_MS);
-  void pruneStaleFiles();
   void poll();
 
   return () => {
     clearInterval(pollTimer);
-    clearInterval(pruneTimer);
   };
 }

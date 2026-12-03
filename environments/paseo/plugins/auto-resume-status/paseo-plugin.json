@@ -1,7 +1,7 @@
 {
   "id": "auto-resume-status",
   "name": "Auto-resume status",
-  "description": "Shows a pill above a Claude agent's composer while the auto-resume Mod waits to resume it after an API error, or has given up at its limit, and sends one notification per run of failures. Paseo draws none of a Mod's toasts, so this reads the per-session status files the Mod publishes under ~/.claude/auto-resume/sessions.",
+  "description": "Shows a pill above a Claude agent's composer while the auto-resume Mod waits to resume it after an API error, or has given up at its limit, and sends one notification per run of failures. Paseo draws none of a Mod's toasts, so this reads the per-session status files the Mod publishes in the framework's user data area.",
   "requirements": {
     "paseo": ">=0.18.1"
   }
