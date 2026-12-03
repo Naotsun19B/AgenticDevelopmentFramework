@@ -148,7 +148,7 @@ def write_srt(entries: list[tuple[float, float, str, str]], output: Path) -> int
 
 
 def write_review_txt(entries: list[tuple[float, float, str, str]], output: Path) -> int:
-    """Write SRT with section headers for human editing (same format as UAIP-Trailer-v3-ja.txt)."""
+    """Write SRT cues for human editing, with a `# [<section>]` line before each section's cues."""
     lines: list[str] = []
     current_section = ""
     for idx, (t_in, t_out, text, section) in enumerate(entries, 1):

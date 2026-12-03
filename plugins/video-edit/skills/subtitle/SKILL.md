@@ -30,8 +30,8 @@ description: 現在の video-edit プロジェクトの字幕ファイルを生�
 ```json
 {
   "name": "cta",
-  "text": "Create it. Then measure it. That's UAIP one point two point zero, available now on Fab.",
-  "subtitle_text": "Create it. Then measure it. That's UAIP v1.2.0, available now on Fab."
+  "text": "Create it. Then measure it. Version one point two point zero is available now.",
+  "subtitle_text": "Create it. Then measure it. Version 1.2.0 is available now."
 }
 ```
 
