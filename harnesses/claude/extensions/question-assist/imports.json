@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "hooks/vendored-modules/question-assist",
+      "from": "pack:question-assist/core"
+    }
+  ]
+}

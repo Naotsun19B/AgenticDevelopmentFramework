@@ -1,0 +1,5 @@
+{
+  "manifest": {
+    "types": "./types/index.d.ts"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "hooks/vendored-modules/command-buttons",
+      "from": "pack:command-buttons/core"
+    }
+  ]
+}

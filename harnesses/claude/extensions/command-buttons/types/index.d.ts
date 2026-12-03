@@ -1,0 +1,19 @@
+// The state contract of command-buttons: the values its drawings read.
+
+/** Whether the main loop has a turn in flight, while a reply's text may still be partial. */
+export type TurnRunning = boolean;
+
+/** The text of the latest reply that recommended a runnable command; empty once it is used up. */
+export type OfferedReply = string;
+
+declare module 'claude-code' {
+  interface PluginState {
+    'command-buttons': {
+      /** Withholds the buttons while true, because a streaming reply can hold cut-off arguments. */
+      isTurnRunning: TurnRunning;
+
+      /** What the band above the prompt draws its buttons from, on a surface that shows them there. */
+      offeredReply: OfferedReply;
+    };
+  }
+}

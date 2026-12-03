@@ -1,0 +1,53 @@
+{
+  "manifest": {
+    "types": "./types/index.d.ts",
+    "userConfig": {
+      "lint": {
+        "type": "string",
+        "title": "Check questions",
+        "description": "Refuse a question once when it lacks its subject or option effects, so Claude rewrites it.",
+        "options": [
+          "on",
+          "off"
+        ],
+        "default": "on"
+      },
+      "autoOpen": {
+        "type": "string",
+        "title": "Open the pane on a question",
+        "description": "Open the pane by itself whenever Claude asks (otherwise use /question-assist).",
+        "options": [
+          "on",
+          "off"
+        ],
+        "default": "on"
+      },
+      "log": {
+        "type": "string",
+        "title": "Write the Q&A log",
+        "description": "Write each question and answer as JSON lines under the log folder in the project, with a .gitignore that keeps them out of commits.",
+        "options": [
+          "on",
+          "off"
+        ],
+        "default": "on"
+      },
+      "logDir": {
+        "type": "string",
+        "title": "Q&A log folder",
+        "description": "Folder for the Q&A log, relative to the project root. The VS Code Features panel reads the default folder.",
+        "default": ".claude/question-assist/log"
+      },
+      "autoClose": {
+        "type": "string",
+        "title": "Close the pane after the answer",
+        "description": "Close the pane a question opened once it is answered or cancelled. A pane opened with /question-assist stays open.",
+        "options": [
+          "on",
+          "off"
+        ],
+        "default": "on"
+      }
+    }
+  }
+}

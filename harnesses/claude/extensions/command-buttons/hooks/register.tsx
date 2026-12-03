@@ -1,0 +1,209 @@
+import { atom, read, update } from 'claude-code';
+import type { ElementTable, EngineInterface, Register } from 'claude-code';
+
+import {
+  CLEAR_COMMAND_NAME,
+  findCommandCandidates,
+  formatButtonLabel,
+  formatCommandLine,
+} from './vendored-modules/command-buttons/command-lines';
+import type { CommandCandidate } from './vendored-modules/command-buttons/command-lines';
+
+// Draws a button for what an assistant reply recommends. A press runs the button's commands in
+// order in this session, as if the person had typed them. Only the drawing changes; the stored
+// reply and what the model reads stay as they were.
+//
+// The buttons sit under the reply, except in VS Code. Its webview always lays a hook's tree out
+// above the reply's text, so there they sit in the band above the prompt instead, for the latest
+// reply that recommended something. A turn with no recommendation leaves them in place, because
+// such a turn is often a peer's message arriving while the person decides.
+
+// Buttons are withheld while a turn runs: a reply still streaming can hold cut-off arguments, and
+// a press then would only queue behind the turn.
+const IS_TURN_RUNNING = atom({ plugin: 'command-buttons', key: 'isTurnRunning' } as const, false);
+
+// The latest reply that recommended a runnable command, which the band draws from. Empty once the
+// person has pressed or dismissed it, or cleared the conversation.
+const OFFERED_REPLY = atom({ plugin: 'command-buttons', key: 'offeredReply' } as const, '');
+
+// The band's button that skips the offer. The key keeps it apart from any command's button.
+const DISMISS_BUTTON_KEY = 'dismiss-offer';
+const DISMISS_BUTTON_LABEL = '×';
+
+/**
+ * Answers the candidate as this session can run it, or null when it cannot. Built-in commands are
+ * refused: they act on the session itself, and a reply that merely explains one must not turn into
+ * a press that runs it. The one built-in a press may run is `/clear`, dropped where the session has
+ * none. A sequence with any other unknown step is refused whole, so a press never runs half of it.
+ */
+function narrowToRunnableSteps(
+  candidate: CommandCandidate,
+  runnableNames: ReadonlySet<string>,
+  canClear: boolean,
+): CommandCandidate | null {
+  const commandSteps = candidate.steps.filter((step) => step.name !== CLEAR_COMMAND_NAME);
+  const isEveryStepRunnable = commandSteps.every((step) => runnableNames.has(step.name));
+
+  if (commandSteps.length === 0 || !isEveryStepRunnable) {
+    return null;
+  }
+
+  return { steps: (canClear ? candidate.steps : commandSteps) };
+}
+
+/** Lists the candidates this session can run, as narrowed for it. */
+async function listRunnableCandidates(
+  $: EngineInterface,
+  candidates: readonly CommandCandidate[],
+): Promise<CommandCandidate[]> {
+  const sessionCommands = await $.command.list();
+  const runnableNames = new Set(
+    sessionCommands.filter((command) => command.source !== 'builtin').map((command) => command.name),
+  );
+
+  const canClear = sessionCommands.some((command) => command.name === CLEAR_COMMAND_NAME);
+
+  return candidates
+    .map((candidate) => narrowToRunnableSteps(candidate, runnableNames, canClear))
+    .filter((candidate) => candidate !== null);
+}
+
+/**
+ * Runs a pressed button's commands in order. A failed step stops the press, since the steps after
+ * it were recommended for a session where it had run. A press has no row of its own to show a
+ * failure in, so it is told as a toast.
+ */
+async function runCandidate($: EngineInterface, candidate: CommandCandidate): Promise<void> {
+  // The band goes first, so a second press cannot start the same commands again.
+  await update($, OFFERED_REPLY, () => '');
+
+  for (const step of candidate.steps) {
+    try {
+      await $.command.run({ command: step.name, args: step.commandArguments });
+    } catch (error) {
+      $.ui.toast(`${formatCommandLine(step)} failed: ${String(error)}`);
+
+      return;
+    }
+  }
+}
+
+/** Builds one button per candidate, each running its commands when pressed. */
+function buildCandidateButtons(
+  $: EngineInterface,
+  Button: ElementTable['Button'],
+  candidates: readonly CommandCandidate[],
+): JSX.Element[] {
+  return candidates.map((candidate) => {
+    const buttonLabel = formatButtonLabel(candidate);
+
+    return (
+      <Button
+        key={buttonLabel}
+        label={buttonLabel}
+        onPress={() => {
+          void runCandidate($, candidate);
+        }}
+      />
+    );
+  });
+}
+
+export const register: Register = (on) => {
+  on('turn.start', async ($, event, next) => {
+    if (event.agentId === undefined) {
+      await update($, IS_TURN_RUNNING, () => true);
+    }
+
+    return next(event);
+  });
+
+  on('turn.complete', async ($, event, next) => {
+    if (event.agentId === undefined) {
+      await update($, IS_TURN_RUNNING, () => false);
+
+      // An interrupted reply can hold cut-off arguments, so only a finished one replaces the offer.
+      if (event.reason === 'answer') {
+        const runnableCandidates = await listRunnableCandidates($, findCommandCandidates(event.answer));
+        if (runnableCandidates.length > 0) {
+          await update($, OFFERED_REPLY, () => event.answer);
+        }
+      }
+    }
+
+    return next(event);
+  });
+
+  // A typed /clear starts no turn, and what the band offers belongs to the conversation it ended.
+  on('command.run', { command: CLEAR_COMMAND_NAME }, async ($, event, next) => {
+    await update($, OFFERED_REPLY, () => '');
+
+    return next(event);
+  });
+
+  on('ui.render', { component: 'AssistantMessage' }, async ($, event, next) => {
+    if (event.surface === 'vscode') {
+      return next(event);
+    }
+
+    const candidates = findCommandCandidates(event.props.text);
+    if (candidates.length === 0 || event.props.isSummary === true) {
+      return next(event);
+    }
+
+    const isTurnRunning = await read($, IS_TURN_RUNNING);
+    if (isTurnRunning) {
+      return next(event);
+    }
+
+    const runnableCandidates = await listRunnableCandidates($, candidates);
+    if (runnableCandidates.length === 0) {
+      return next(event);
+    }
+
+    const { Box, Button } = $.ui.resolve(event);
+    const drawnReply = await next(event);
+
+    return (
+      <Box flexDirection="column">
+        {drawnReply}
+        {buildCandidateButtons($, Button, runnableCandidates)}
+      </Box>
+    );
+  });
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, event, next) => {
+    if (event.surface !== 'vscode' || event.props.hasSurvey) {
+      return next(event);
+    }
+
+    const isTurnRunning = await read($, IS_TURN_RUNNING);
+    if (isTurnRunning) {
+      return next(event);
+    }
+
+    const offeredReply = await read($, OFFERED_REPLY);
+    const runnableCandidates = await listRunnableCandidates($, findCommandCandidates(offeredReply));
+    if (runnableCandidates.length === 0) {
+      return next(event);
+    }
+
+    const { Box, Button } = $.ui.resolve(event);
+
+    return (
+      <Box flexDirection="row">
+        <Box flexDirection="column" flexGrow={1}>
+          {buildCandidateButtons($, Button, runnableCandidates)}
+        </Box>
+        <Button
+          key={DISMISS_BUTTON_KEY}
+          label={DISMISS_BUTTON_LABEL}
+          role="dismiss"
+          onPress={() => {
+            void update($, OFFERED_REPLY, () => '');
+          }}
+        />
+      </Box>
+    );
+  });
+};

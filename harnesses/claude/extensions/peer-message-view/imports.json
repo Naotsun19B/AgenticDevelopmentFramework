@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "hooks/vendored-modules/peer-message-view",
+      "from": "pack:peer-message-view/core"
+    }
+  ]
+}
