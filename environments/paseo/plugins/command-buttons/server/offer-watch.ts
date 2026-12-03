@@ -1,8 +1,15 @@
-// Reads what each idle Claude agent's latest reply recommends and streams it as
+// Holds what each idle Claude agent was last recommended to run and streams it as
 // offers, and runs a pressed offer's commands. Agents are polled while a client is
-// subscribed: a reply is read again only when the agent's snapshot has changed,
-// and the session's command list is kept for a while, so an idle poll costs one
-// agent listing.
+// subscribed: an agent's recent timeline is read again only when its snapshot has
+// changed, and the session's command list is kept for a while, so an idle poll
+// costs one agent listing.
+//
+// Only a recommendation written in the agreed form (the command-buttons pack's
+// rule) becomes an offer. It is held until the person sends a message or clears
+// the conversation, a press uses it up, or a newer recommendation in that form
+// replaces it, whichever skill wrote it. A turn without one leaves it in place:
+// another session's message, a task's notice, or a reply rewritten after a guard
+// sent it back must not take the buttons away.
 
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
@@ -16,9 +23,12 @@ import {
 import {
   CLEAR_COMMAND_NAME,
   type CommandCandidate,
-  findCommandCandidates,
+  findRecommendation,
   formatButtonLabel,
   formatCommandLine,
+  formatShortLabel,
+  type Recommendation,
+  startsWithClear,
 } from './vendored-modules/command-buttons/command-lines';
 
 /** How often the agents are read while a client is subscribed. */
@@ -27,24 +37,30 @@ const POLL_INTERVAL_MS = 3000;
 /** How long a session's command list is trusted before it is asked for again. */
 const COMMAND_LIST_TTL_MS = 5 * 60 * 1000;
 
+/**
+ * How many of the latest timeline rows are read, widened by Paseo to whole turns.
+ * Enough to reach back over a few turns that passed between two polls.
+ */
+const RECENT_ROW_LIMIT = 40;
+
+/** The longest label a pill shows before it is cut in the middle. */
+const MAX_SHORT_LABEL_LENGTH = 48;
+
 /** The Paseo client handed to subscription and RPC handlers. */
 type PaseoClient = PluginSubscriptionContext['paseo'];
 
-/** An agent's latest reply, as read from its timeline. */
-interface LatestReply {
-  // The reply's message ID.
-  messageId: string;
+/** What the latest decisive row of an agent's recent timeline says about the held offer. */
+type OfferChange =
+  | { kind: 'replace'; messageId: string; recommendation: Recommendation }
+  | { kind: 'clear' }
+  | { kind: 'keep' };
 
-  // The reply's markdown.
-  text: string;
-}
-
-/** What was read for one agent at one snapshot. */
-interface ReadReply {
+/** An agent's held offers, and the snapshot they were last read at. */
+interface HeldOffers {
   // The agent snapshot's update time the read belongs to.
   updatedAt: string;
 
-  // The offers read, or null when the latest reply recommends nothing runnable.
+  // The offers held, or null when the agent holds no runnable recommendation.
   offers: AgentCommandOffers | null;
 }
 
@@ -73,24 +89,69 @@ function narrowToRunnableSteps(candidate: CommandCandidate, names: ReadonlySet<s
     return null;
   }
 
-  return { steps: (names.has(CLEAR_COMMAND_NAME) ? candidate.steps : commandSteps) };
+  return { ...candidate, steps: (names.has(CLEAR_COMMAND_NAME) ? candidate.steps : commandSteps) };
 }
 
-/** The agent's latest reply, or null unless its last turn ended on one. */
-async function readLatestReply(paseo: PaseoClient, agentId: string): Promise<LatestReply | null> {
-  const page = await paseo.agents.ref(agentId).timeline.refetch({ direction: 'tail', limit: 1, wholeTurns: true });
-  const lastEntry = page.entries[page.entries.length - 1];
-  const lastItem: unknown = lastEntry?.item;
-  if (typeof lastItem !== 'object' || lastItem === null) {
+/** The offer a pill shows for a runnable candidate. */
+function toCommandOffer(candidate: CommandCandidate): CommandOffer {
+  return {
+    label: formatButtonLabel(candidate),
+    shortLabel: formatShortLabel(candidate, MAX_SHORT_LABEL_LENGTH),
+    startsWithClear: startsWithClear(candidate),
+    isRecommended: (candidate.kind === 'recommended'),
+    lines: candidate.steps.map(formatCommandLine),
+  };
+}
+
+/**
+ * Reads what a timeline row says about the held offer, or null when it says
+ * nothing. A reply in the agreed form replaces the offer. A message the person
+ * sent from the app, which Paseo marks with the client's message ID, or a bare
+ * `/clear`, takes it away. Another session's message, a task's notice and a
+ * guard's note are written by the session itself or arrive as tool rows, so
+ * they carry no such mark and say nothing.
+ */
+function offerChangeOf(item: unknown): OfferChange | null {
+  if (typeof item !== 'object' || item === null) {
     return null;
   }
 
-  const { type, text, messageId } = lastItem as { type?: unknown; text?: unknown; messageId?: unknown };
-  if (type !== 'assistant_message' || typeof text !== 'string' || typeof messageId !== 'string') {
-    return null;
+  const { type, text, messageId, clientMessageId } = item as {
+    type?: unknown;
+    text?: unknown;
+    messageId?: unknown;
+    clientMessageId?: unknown;
+  };
+
+  if (type === 'assistant_message' && typeof text === 'string' && typeof messageId === 'string') {
+    const recommendation = findRecommendation(text);
+
+    return (recommendation === null ? null : { kind: 'replace', messageId, recommendation });
   }
 
-  return { messageId, text };
+  const isPersonMessage = (typeof clientMessageId === 'string' && clientMessageId !== '');
+  const isClear = (typeof text === 'string' && text.trim() === `/${CLEAR_COMMAND_NAME}`);
+
+  return (type === 'user_message' && (isPersonMessage || isClear) ? { kind: 'clear' } : null);
+}
+
+/** What the agent's recent timeline says about its held offer: the latest row that says anything wins. */
+async function readOfferChange(paseo: PaseoClient, agentId: string): Promise<OfferChange> {
+  const page = await paseo.agents.ref(agentId).timeline.refetch({
+    direction: 'tail',
+    limit: RECENT_ROW_LIMIT,
+    wholeTurns: true,
+  });
+
+  for (let entryIndex = page.entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
+    const offerChange = offerChangeOf(page.entries[entryIndex]?.item);
+
+    if (offerChange !== null) {
+      return offerChange;
+    }
+  }
+
+  return { kind: 'keep' };
 }
 
 /** Serves the offer stream and the press RPC. */
@@ -102,10 +163,13 @@ export function registerOfferWatch(server: PluginServerContext): void {
   let lastEvent: CommandOffersEvent = { agents: [] };
   let lastKey = '';
 
-  // What was read for each agent, so an unchanged agent is not read again. An
-  // entry is kept only while the poll has watched the agent sit idle since the
-  // read, so it still matches the latest reply once Paseo closes the agent.
-  const readReplies = new Map<string, ReadReply>();
+  // What each agent holds, and the snapshot it was read at, so an unchanged agent
+  // is not read again. Kept while the agent runs, so its offer comes back once it
+  // is idle again unless the new turns replaced or cleared it.
+  const heldOffers = new Map<string, HeldOffers>();
+
+  // The reply whose recommendation a press used up, per agent; read again, it offers nothing.
+  const usedMessageIds = new Map<string, string>();
 
   // Each agent's session command list.
   const commandLists = new Map<string, CommandList>();
@@ -137,35 +201,36 @@ export function registerOfferWatch(server: PluginServerContext): void {
     return names;
   };
 
+  // The offers an agent holds once its recent timeline is read, starting from what it held before.
   const readOffers = async (
     paseo: PaseoClient,
     agentId: string,
     workspaceId: string,
+    previousOffers: AgentCommandOffers | null,
   ): Promise<AgentCommandOffers | null> => {
-    const reply = await readLatestReply(paseo, agentId);
-    if (reply === null) {
-      return null;
+    const offerChange = await readOfferChange(paseo, agentId);
+    if (offerChange.kind === 'keep') {
+      return previousOffers;
     }
 
-    const candidates = findCommandCandidates(reply.text);
-    if (candidates.length === 0) {
+    if (offerChange.kind === 'clear' || usedMessageIds.get(agentId) === offerChange.messageId) {
       return null;
     }
 
     const names = await readCommandNames(paseo, agentId);
     if (names === null) {
-      return null;
+      return previousOffers;
     }
 
     const offers: CommandOffer[] = [];
-    for (const candidate of candidates) {
+    for (const candidate of offerChange.recommendation.candidates) {
       const runnable = narrowToRunnableSteps(candidate, names);
       if (runnable !== null) {
-        offers.push({ label: formatButtonLabel(runnable), lines: runnable.steps.map(formatCommandLine) });
+        offers.push(toCommandOffer(runnable));
       }
     }
 
-    return (offers.length > 0 ? { agentId, workspaceId, messageId: reply.messageId, offers } : null);
+    return (offers.length > 0 ? { agentId, workspaceId, messageId: offerChange.messageId, offers } : null);
   };
 
   const readAgentOffers = async (paseo: PaseoClient): Promise<AgentCommandOffers[]> => {
@@ -185,39 +250,40 @@ export function registerOfferWatch(server: PluginServerContext): void {
         continue;
       }
 
+      const held = heldOffers.get(agent.id);
+
       // Paseo closes an agent after an idle hour, and reading a closed agent's
-      // timeline or commands would resume it. Its reply has not changed since it
-      // sat idle, so the offers read then are shown again, unread.
+      // timeline or commands would resume it. Its timeline has not changed since
+      // it sat idle, so the offers held then are shown again, unread.
       if (agent.status === 'closed') {
-        const closedOffers = readReplies.get(agent.id)?.offers;
-        if (closedOffers !== undefined && closedOffers !== null) {
-          agents.push(closedOffers);
+        if (held?.offers !== undefined && held.offers !== null) {
+          agents.push(held.offers);
         }
 
         continue;
       }
 
-      // A running or blocked agent's next reply replaces what was read.
+      // A running or blocked agent's pills are hidden, but what it holds is kept
+      // for its next idle read to start from.
       if (agent.status !== 'idle' || agent.pendingPermissions.length > 0) {
-        readReplies.delete(agent.id);
         continue;
       }
 
-      const previous = readReplies.get(agent.id);
       const offers = (
-        previous?.updatedAt === agent.updatedAt ?
-        previous.offers :
-        await readOffers(paseo, agent.id, agent.workspaceId)
+        held?.updatedAt === agent.updatedAt ?
+        held.offers :
+        await readOffers(paseo, agent.id, agent.workspaceId, held?.offers ?? null)
       );
-      readReplies.set(agent.id, { updatedAt: agent.updatedAt, offers });
+      heldOffers.set(agent.id, { updatedAt: agent.updatedAt, offers });
       if (offers !== null) {
         agents.push(offers);
       }
     }
 
-    for (const agentId of readReplies.keys()) {
+    for (const agentId of heldOffers.keys()) {
       if (!listed.has(agentId)) {
-        readReplies.delete(agentId);
+        heldOffers.delete(agentId);
+        usedMessageIds.delete(agentId);
         commandLists.delete(agentId);
       }
     }
@@ -263,11 +329,11 @@ export function registerOfferWatch(server: PluginServerContext): void {
   };
 
   // Unwatched, an agent may reply and then be closed before the next poll, so
-  // what was read is dropped rather than shown for a closed agent later.
+  // what was held is dropped rather than shown for a closed agent later.
   const stopPolling = (): void => {
     clearInterval(pollTimer);
     pollTimer = undefined;
-    readReplies.clear();
+    heldOffers.clear();
     lastEvent = { agents: [] };
     lastKey = '';
   };
@@ -295,18 +361,22 @@ export function registerOfferWatch(server: PluginServerContext): void {
   server.handle(commandOfferRun, ({ agentId, messageId, label }, { paseo }) => {
     const current = lastEvent.agents.find((agent) => agent.agentId === agentId);
     if (current === undefined || current.messageId !== messageId) {
-      return { isStarted: false, reason: 'The reply has changed since the button was shown.' };
+      return { isStarted: false, reason: 'The recommendation has changed since the button was shown.' };
     }
 
     const offer = current.offers.find((candidate) => candidate.label === label);
     if (offer === undefined) {
-      return { isStarted: false, reason: 'The reply no longer recommends this command.' };
+      return { isStarted: false, reason: 'The recommendation no longer offers this command.' };
     }
 
     if (pressedAgents.has(agentId)) {
       return { isStarted: false, reason: 'Commands are already being sent to this agent.' };
     }
 
+    // The press uses up the whole recommendation: its alternatives were choices
+    // instead of this one, and the next reply recommends afresh.
+    usedMessageIds.set(agentId, messageId);
+    heldOffers.delete(agentId);
     pressedAgents.add(agentId);
     void sendLines(paseo, agentId, offer.lines)
       .catch((error: unknown) => console.error('[command-buttons] could not send the commands:', error))

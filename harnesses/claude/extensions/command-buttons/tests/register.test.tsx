@@ -233,6 +233,7 @@ const VSCODE_BAND = {
   surface: 'vscode',
   props: {
     hasSurvey: false,
+    isCollapsed: false,
     isWorking: false,
     maxRows: 12,
     bodyColumns: 80,
@@ -327,12 +328,103 @@ test('the band keeps its offer through a turn with no recommendation, hidden whi
   expect(await keptBand.find({ key: RECOMMENDATION_BUTTON_KEY })).toBeDefined();
   await keptBand.unmount();
 
-  await $.turn.complete({ ...FINISHED_TURN, answer: '```\n/workflow:test B-2\n```' });
+  await $.turn.complete({ ...FINISHED_TURN, answer: '【次の推奨コマンド】\n```\n/workflow:test B-2\n```' });
 
   const replacedBand = await $.ui.mount(VSCODE_BAND);
   expect(await replacedBand.find({ key: RECOMMENDATION_BUTTON_KEY })).toBeUndefined();
   expect(await replacedBand.find({ key: '▶ /workflow:test B-2' })).toBeDefined();
   await replacedBand.unmount();
+});
+
+test('a command outside the agreed form does not replace the band', async ($, on) => {
+  on('command.list', () => ({ value: [...SESSION_COMMANDS] }));
+  on('turn.complete', () => ({ text: '' }));
+  on('ui.render', ($, event) => {
+    const { Text } = $.ui.resolve(event);
+
+    return <Text>engine</Text>;
+  });
+
+  await $.turn.complete(FINISHED_TURN);
+  await $.turn.complete({ ...FINISHED_TURN, answer: 'Rewritten: next is `/workflow:test` without arguments.' });
+  await $.turn.complete({ ...FINISHED_TURN, answer: '## 次の推奨コマンド\n```\n/workflow:test\n```' });
+
+  const keptBand = await $.ui.mount(VSCODE_BAND);
+  expect(await keptBand.find({ key: RECOMMENDATION_BUTTON_KEY })).toBeDefined();
+  expect(await keptBand.find({ key: '▶ /workflow:test' })).toBeUndefined();
+  await keptBand.unmount();
+});
+
+test('a recommendation a rewrite left behind in the turn still reaches the band', async ($, on) => {
+  on('command.list', () => ({ value: [...SESSION_COMMANDS] }));
+  on('turn.start', () => ({ turnId: 'turn-3' }));
+  on('turn.complete', () => ({ text: '' }));
+  on('turn.step', async function* (_, event) {
+    const answer = (event.index === 0 ? `Ready.\n\n${RECOMMENDATION_REPLY}` : '書き直しました。');
+
+    return { turnId: 'turn-3', index: event.index, answer, toolUses: [], stopReason: 'end_turn', usage: null };
+  });
+  on('ui.render', ($, event) => {
+    const { Text } = $.ui.resolve(event);
+
+    return <Text>engine</Text>;
+  });
+
+  await $.turn.start({ text: '', turnId: 'turn-3' });
+  for (const index of [0, 1]) {
+    for await (const _chunk of $.turn.step({ turnId: 'turn-3', index, model: 'claude-opus-5-5', messageCount: 1 })) {
+      // Drain the stream.
+    }
+  }
+
+  await $.turn.complete({ ...FINISHED_TURN, turnId: 'turn-3', answer: '書き直しました。' });
+
+  const band = await $.ui.mount(VSCODE_BAND);
+  expect(await band.find({ key: RECOMMENDATION_BUTTON_KEY })).toBeDefined();
+  await band.unmount();
+});
+
+test('the person\'s message empties the band, and a peer\'s message keeps it', async ($, on) => {
+  on('command.list', () => ({ value: [...SESSION_COMMANDS] }));
+  on('turn.complete', () => ({ text: '' }));
+  on('prompt.submit', (_, event) => ({ text: event.text }));
+  on('ui.render', ($, event) => {
+    const { Text } = $.ui.resolve(event);
+
+    return <Text>engine</Text>;
+  });
+
+  await $.turn.complete(FINISHED_TURN);
+  await $.prompt.submit({ text: 'Another session says hello.', wait: false, origin: { kind: 'peer' } });
+  await $.prompt.submit({ text: 'Task done.', wait: false, origin: { kind: 'task-notification' } });
+
+  const keptBand = await $.ui.mount(VSCODE_BAND);
+  expect(await keptBand.find({ key: RECOMMENDATION_BUTTON_KEY })).toBeDefined();
+  await keptBand.unmount();
+
+  await $.prompt.submit({ text: 'Wait, check the log first.', wait: false, origin: { kind: 'composer' } });
+
+  const emptiedBand = await $.ui.mount(VSCODE_BAND);
+  expect(await emptiedBand.find({ type: 'Button' })).toBeUndefined();
+  await emptiedBand.unmount();
+});
+
+test('under a reply in the agreed form, a loose mention draws no extra button', async ($, on) => {
+  on('command.list', () => ({ value: [...SESSION_COMMANDS] }));
+  on('ui.render', ($, event) => {
+    const { Text } = $.ui.resolve(event);
+
+    return <Text>reply</Text>;
+  });
+
+  const message = await $.ui.mount({
+    ...MESSAGE,
+    props: { text: `\`/workflow:test\` comes after the status.\n\n${RECOMMENDATION_REPLY}`, isFirstOfReply: true },
+  });
+
+  expect(await message.find({ key: RECOMMENDATION_BUTTON_KEY })).toBeDefined();
+  expect(await message.find({ key: '▶ /workflow:test' })).toBeUndefined();
+  await message.unmount();
 });
 
 test('the dismiss button empties the band and runs nothing', async ($, on) => {

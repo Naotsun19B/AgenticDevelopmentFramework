@@ -1,5 +1,6 @@
 // What a person can tune about the turn-ending guard: how long a classifier may
-// take, how sure it must be, and where the local classifier lives. The values
+// take, how sure it must be, and where the local classifier lives; and what the
+// same stop does with a reply that breaks the next-command form. The values
 // sit in the pack's settings file in the framework's user data area, under one
 // key, beside the settings the commands change.
 //
@@ -21,6 +22,12 @@ export interface LocalClassifierSettings {
   labelProbabilityMin: number;
 }
 
+/** What the check of the next-command form does with a reply that breaks it. */
+export const NEXT_COMMAND_CHECKS = ['off', 'record', 'block'] as const;
+
+/** `off` checks nothing, `record` only records a broken reply, and `block` also sends it back once. */
+export type NextCommandCheck = (typeof NEXT_COMMAND_CHECKS)[number];
+
 /** The guard's tunable values. */
 export interface GuardSettings {
   /** How long a classifier may take before the regexes decide, in milliseconds. */
@@ -31,6 +38,12 @@ export interface GuardSettings {
 
   /** The local classifier. */
   local: LocalClassifierSettings;
+
+  /**
+   * What the stop does with a reply that breaks the agreed form of a next-command recommendation
+   * (the command-buttons pack's rule). Independent of whether the turn-ending guard is on.
+   */
+  nextCommands: NextCommandCheck;
 }
 
 /** The key the guard's values sit under in the settings file. */
@@ -55,6 +68,7 @@ export const DEFAULT_GUARD_SETTINGS: GuardSettings = {
     keepAlive: '30m',
     labelProbabilityMin: 0.8,
   },
+  nextCommands: 'block',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -74,6 +88,11 @@ function textOf(value: unknown, defaultValue: string): string {
 // An HTTP address from the file, or the default.
 function addressOf(value: unknown, defaultValue: string): string {
   return (typeof value === 'string' && /^https?:\/\/\S+$/.test(value) ? value : defaultValue);
+}
+
+// What the next-command check does, from the file, or the default.
+function nextCommandCheckOf(value: unknown, defaultValue: NextCommandCheck): NextCommandCheck {
+  return ((NEXT_COMMAND_CHECKS as readonly unknown[]).includes(value) ? (value as NextCommandCheck) : defaultValue);
 }
 
 /**
@@ -101,6 +120,7 @@ export function parseGuardSettings(stored: unknown): GuardSettings {
       keepAlive: textOf(local.keepAlive, defaults.local.keepAlive),
       labelProbabilityMin: probabilityOf(local.labelProbabilityMin, defaults.local.labelProbabilityMin),
     },
+    nextCommands: nextCommandCheckOf(values.nextCommands, defaults.nextCommands),
   };
 }
 

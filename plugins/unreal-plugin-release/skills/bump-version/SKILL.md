@@ -102,7 +102,7 @@ grep -n "VersionName" "<upluginパス>"
 grep -rn "<旧バージョン文字列>" <更新対象があったディレクトリ>   # 取り残しゼロを確認
 ```
 
-結果を報告する。**コミットはユーザーが依頼するまで行わない**（git-workflow パックが導入されていれば `{{adf:skill git-workflow:commit}}` を提案する）。
+結果を報告する。**コミットはユーザーが依頼するまで行わない**（git-workflow パックが導入されていれば `{{adf:skill git-workflow:commit}}` を【次の推奨コマンド】の書式で提案する）。
 
 ## Phase 7: git タグ
 

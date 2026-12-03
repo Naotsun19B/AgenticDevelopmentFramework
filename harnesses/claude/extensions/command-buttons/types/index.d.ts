@@ -3,7 +3,10 @@
 /** Whether the main loop has a turn in flight, while a reply's text may still be partial. */
 export type TurnRunning = boolean;
 
-/** The text of the latest reply that recommended a runnable command; empty once it is used up. */
+/**
+ * The text of the latest reply that recommended commands in the agreed form; empty once it is used up, or once the
+ * person sends a message of their own.
+ */
 export type OfferedReply = string;
 
 declare module 'claude-code' {

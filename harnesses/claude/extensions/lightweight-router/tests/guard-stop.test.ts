@@ -22,6 +22,27 @@ const DECLARATION_REPLY = 'テストを直しました。\n\n続けてビルド�
 /** A reply that ends in a report. */
 const REPORT_REPLY = '原因を調べました。\n\nテストは全件通りました。';
 
+/** The next-command block in the agreed form. */
+const RECOMMENDATION_BLOCK = '【次の推奨コマンド】\n```\n/clear\n/workflow:test "F:\\Projects\\Foo" B-1\n```';
+
+/** A reply that declares the next step, then ends with the next-command block. */
+const DECLARATION_WITH_BLOCK_REPLY = `直しました。\n\nテストに進みます。\n\n${RECOMMENDATION_BLOCK}\n`;
+
+/** A reply that asks whether to go on, then ends with the next-command block. */
+const QUESTION_WITH_BLOCK_REPLY = `実装しました。\n\nこのまま進めますか。\n\n${RECOMMENDATION_BLOCK}\n`;
+
+/** A reply whose recommendation heading is not in the agreed form. */
+const BROKEN_BLOCK_REPLY = '実装しました。\n\n## 次の推奨コマンド\n```\n/workflow:test B-1\n```';
+
+/** A reply that recommends a command in prose. */
+const PROSE_RECOMMENDATION_REPLY = '実装しました。次は `/workflow:test B-1` を実行してください。';
+
+/** The session's commands, as the engine lists them. */
+const SESSION_COMMANDS = [
+  { name: 'clear', description: 'Clear', source: 'builtin' },
+  { name: 'workflow:test', description: 'Test', source: 'plugin' },
+] as const;
+
 /** One request the plugin sent to the classifier. */
 interface SentRequest {
   /** Where it was sent. */
@@ -140,6 +161,10 @@ function installWorld(on: On, settings: Record<string, unknown> = { mode: 'off',
     return { value: undefined };
   });
   on('fs.list', () => ({ value: [] }));
+  on('command.list', () => ({ value: [...SESSION_COMMANDS] }));
+  on('prompt.submit', (_$, event) => ({ text: event.text }));
+  on('turn.start', (_$, event) => ({ turnId: event.turnId }));
+  on('tool.call', () => ({ result: {}, text: '' }));
   on('classic.Stop', () => ({ ...world.beneath }));
   on('http.fetch', async (_$, event) => {
     world.requests.push({ url: event.url, body: JSON.parse(String(event.init?.body ?? '{}')) });
@@ -184,6 +209,11 @@ function lastRecord(world: World): Record<string, unknown> {
   const records = (world.stored.get('guard') ?? []) as Record<string, unknown>[];
 
   return records[records.length - 1] ?? {};
+}
+
+/** The records of replies that broke the next-command form. */
+function nextCommandRecords(world: World): Record<string, unknown>[] {
+  return (world.stored.get('next-commands') ?? []) as Record<string, unknown>[];
 }
 
 test('a question in prose is blocked on the local classifier\'s label', async ($, on) => {
@@ -325,6 +355,116 @@ test('a block from the hooks beneath is kept as it is when the guard has nothing
   expect((await stop($, REPORT_REPLY)).block).toBe('blocked beneath');
   // A stop already sent back is not judged, whoever sent it back.
   expect((await stop($, QUESTION_REPLY, { stop_hook_active: true })).block).toBe('blocked beneath');
+});
+
+test('a reply that ends with the next-command block is judged by the sentence before it', async ($, on) => {
+  const world = installWorld(on);
+  await start($, world);
+  world.answer = { kind: 'label', label: 'declares_next_action', probability: 0.97 };
+
+  // The block is the next step: the person presses it, so nothing has to wake the session.
+  expect((await stop($, DECLARATION_WITH_BLOCK_REPLY)).block).toBeUndefined();
+  expect(world.requests[0]?.body.messages[1].content).toContain('<closing>テストに進みます</closing>');
+  expect(lastRecord(world).ends_with_recommendation).toBe(true);
+  expect(lastRecord(world).block).toBeNull();
+  expect(nextCommandRecords(world).length).toBe(0);
+});
+
+test('a question before the next-command block is sent back, keeping the block', async ($, on) => {
+  const world = installWorld(on);
+  await start($, world);
+  world.answer = { kind: 'label', label: 'asks_user_decision', probability: 0.93 };
+
+  const result = await stop($, QUESTION_WITH_BLOCK_REPLY);
+
+  expect(result.block).toContain('このまま進めますか');
+  expect(result.block).toContain('Drop the question');
+  expect(result.block).not.toContain('Re-ask with the tool');
+});
+
+test('the turn-ending messages ask for the block to be kept', async ($, on) => {
+  const world = installWorld(on);
+  await start($, world);
+  world.answer = { kind: 'label', label: 'asks_user_decision', probability: 0.93 };
+  expect((await stop($, QUESTION_REPLY)).block).toContain('keep it unchanged');
+
+  world.answer = { kind: 'label', label: 'declares_next_action', probability: 0.97 };
+  expect((await stop($, DECLARATION_REPLY)).block).toContain('Do not run a command you recommended yourself');
+});
+
+test('a broken next-command block is sent back once, with the agreed form, and recorded', async ($, on) => {
+  const world = installWorld(on);
+  await start($, world);
+
+  const result = await stop($, BROKEN_BLOCK_REPLY);
+  await world.advance(0);
+
+  expect(result.block).toContain('not in the form the command buttons read');
+  expect(result.block).toContain('## 次の推奨コマンド');
+  expect(result.block).toContain('【ほかの候補】');
+  expect(nextCommandRecords(world)).toEqual([
+    { timestamp: new Date(NOW_MS).toISOString(), violation: 'broken-block', action: 'block', is_skill_turn: false },
+  ]);
+
+  // The rewrite is let through whatever it holds.
+  expect((await stop($, BROKEN_BLOCK_REPLY, { stop_hook_active: true })).block).toBeUndefined();
+});
+
+test('a broken block and a question are answered once, with both reasons', async ($, on) => {
+  const world = installWorld(on);
+  await start($, world);
+  world.answer = { kind: 'label', label: 'asks_user_decision', probability: 0.99 };
+  world.beneath = { block: 'blocked beneath' };
+
+  const result = await stop($, BROKEN_BLOCK_REPLY);
+
+  expect(result.block?.startsWith('blocked beneath\n\n')).toBe(true);
+  expect(result.block).toContain('asks the user to decide');
+  expect(result.block).toContain('not in the form the command buttons read');
+});
+
+test('the next-command check can record without sending back, with the turn-ending guard off', async ($, on) => {
+  const guardOptions = { nextCommands: 'record' };
+  const world = installWorld(on, { mode: 'off', provider: 'local', guard: false, guardOptions });
+  await start($, world);
+
+  expect((await stop($, BROKEN_BLOCK_REPLY)).block).toBeUndefined();
+  await world.advance(0);
+  expect(nextCommandRecords(world).map((record) => record.action)).toEqual(['record']);
+  expect(world.requests.length).toBe(0);
+});
+
+test('a next-command check turned off checks nothing', async ($, on) => {
+  const guardOptions = { nextCommands: 'off' };
+  const world = installWorld(on, { mode: 'off', provider: 'local', guard: true, guardOptions });
+  await start($, world);
+
+  expect((await stop($, BROKEN_BLOCK_REPLY)).block).toBeUndefined();
+  await world.advance(0);
+  expect(nextCommandRecords(world).length).toBe(0);
+});
+
+test('a command recommended in prose is sent back only in a turn where a plugin skill ran', async ($, on) => {
+  const world = installWorld(on);
+  await start($, world);
+
+  expect((await stop($, PROSE_RECOMMENDATION_REPLY)).block).toBeUndefined();
+
+  await $.turn.start({ text: '', turnId: 'turn-1' });
+  await $.tool.call({ tool: 'Skill', skill: 'workflow:implement', tool_use_id: 'toolu_1' } as never);
+  const result = await stop($, PROSE_RECOMMENDATION_REPLY);
+  expect(result.block).toContain('ran a plugin skill');
+  expect(result.block).toContain('/workflow:test');
+
+  // A slash command the person submits marks the turn it starts; the turn after it is unmarked.
+  const statusCommand = { name: 'workflow:status', args: '' };
+  const statusPrompt = { text: '/workflow:status', command: statusCommand, wait: false, origin: { kind: 'composer' } };
+  await $.prompt.submit(statusPrompt as never);
+  await $.turn.start({ text: '', turnId: 'turn-2' });
+  expect((await stop($, PROSE_RECOMMENDATION_REPLY)).block).toContain('ran a plugin skill');
+
+  await $.turn.start({ text: '', turnId: 'turn-3' });
+  expect((await stop($, PROSE_RECOMMENDATION_REPLY)).block).toBeUndefined();
 });
 
 test('the values tuned in the shared settings reach the classifier and the gate', async ($, on) => {

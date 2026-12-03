@@ -96,20 +96,20 @@ description: |
    - §4 決めたことには、調査で決めた選択と、Step 3.5 で聞いた未確定事項とその回答を書く
    - 実装する B-### があれば §1 に書く（make-report が閉じる）。WorkOrder の束ねの扱いは Step 2 と同じ
 2. 仮設計のプレレビュー（Step 5）は行わない。代わりに、§3 変更方針が §2 完了条件を全て満たすかを自分で突き合わせ、足りなければ直す
-3. 報告する: 2 文書の絶対パス／変更方針の要点（3 行以内）／完了条件の一覧／【次の推奨コマンド】`/clear` と `{{adf:skill workflow:implement}} <プロジェクトルート> <機能名>` の 2 行（書式は `{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」）
+3. 報告する: 2 文書の絶対パス／変更方針の要点（3 行以内）／完了条件の一覧。報告の最後に【次の推奨コマンド】のコードブロックを置き、`/clear` と `{{adf:skill workflow:implement}} "<プロジェクトルート>" <機能名>` の 2 行を実際の値で書く（文の中にインラインで書かない。書式は `{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」）
 
 ## Step 4D: Direct の文書作成と報告
 
 1. `Notes.md` を routes.md §5 の形式で書く。冒頭メタに `**ルート**: Direct` を必ず入れる
-2. 報告する: Notes.md の絶対パス／作業と完了条件の一覧／【次の推奨コマンド】`/clear` と `{{adf:skill workflow:quick-fix}} <プロジェクトルート> <機能名>` の 2 行（書式は `{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」）
+2. 報告する: Notes.md の絶対パス／作業と完了条件の一覧。報告の最後に【次の推奨コマンド】のコードブロックを置き、`/clear` と `{{adf:skill workflow:quick-fix}} "<プロジェクトルート>" <機能名>` の 2 行を実際の値で書く（文の中にインラインで書かない。書式は `{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」）
 
 ## Step 4S: 横断仕様の起草・改訂の文書作成と報告
 
-1. `<ルート>/.ai-work/Specs/README.md` を確かめる。無ければこのプロジェクトは横断仕様を使っていないので、Notes.md を書かずに `{{adf:skill workflow:draft-spec}}` の直起動を案内して終了する（雛形を置くかどうかは draft-spec の Step 0 が聞く）
+1. `<ルート>/.ai-work/Specs/README.md` を確かめる。無ければこのプロジェクトは横断仕様を使っていないので、Notes.md を書かずに `{{adf:skill workflow:draft-spec}}` の直起動を【次の推奨コマンド】の書式で案内して終了する（雛形を置くかどうかは draft-spec の Step 0 が聞く）
 2. B-### を確定する（routes.md §5.1）。機能名で起動されて B-### が無ければ、ここで起票する。成果物の行が無い古い起票には、その行を `decisions_registry.py append B-### --body-file <一時ファイル>` で足す
 3. 起草か改訂かを決める: 仕様書のファイルが既にあり、冒頭の状態行が「承認済み」なら改訂。それ以外は起草（「承認待ち」のまま残っている仕様書の続きも起草）
 4. `Notes.md` を routes.md §5.1 の形式で書く（改訂なら同じ節の差し替え表を当てる）
-5. 報告する: Notes.md の絶対パス／仕様書のパスと種別（起草 | 改訂）／起票した B-###（あれば）／【次の推奨コマンド】`/clear` と `{{adf:skill workflow:draft-spec}} <プロジェクトルート> <B-###>` の 2 行（書式は `{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」）
+5. 報告する: Notes.md の絶対パス／仕様書のパスと種別（起草 | 改訂）／起票した B-###（あれば）。報告の最後に【次の推奨コマンド】のコードブロックを置き、`/clear` と `{{adf:skill workflow:draft-spec}} "<プロジェクトルート>" <B-###>` の 2 行を実際の値で書く（文の中にインラインで書かない。書式は `{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」）
 
 ## Step 4: 仮設計の作成（Full）
 
@@ -179,7 +179,7 @@ description: |
 - Draft.md の絶対パス
 - 仮設計の要点（3 行以内）
 - **未確定事項の一覧**（Draft §7 に対応。ここでは見出しだけの要約でよい）
-- 次の予定: 回答が揃ったら `{{adf:skill workflow:finalize-draft}} <プロジェクトルート> <機能名>` へ進む（ここではまだ推奨コマンドの書式にしない。`/clear` を挟む時期は下記）
+- 次の予定: 回答が揃ったら finalize-draft へ進む（ここではまだ【次の推奨コマンド】のブロックを書かず、コマンドの形でも書かない。`/clear` を挟む時期は下記）
 
 続けて、**未確定事項は `{{adf:reference workflow:grilling.md}}` のフロンティア方式で質問する**（必ず {{adf:ask}} ツールを使い、散文で列挙して終わりにしない）。要点:
 
@@ -192,7 +192,7 @@ description: |
 - 回答を得たら Draft §7 の各項目に**決定内容を追記**して保存する（Draft は議論の記録も兼ねる）。フロンティアを再計算し、空でなければ次のラウンドへ
 - {{adf:ask}} を通さない自由な発言で決まったこと（方針の変更、選択肢以外の指定）も同じく §7 に追記する。finalize-draft は §7 を回答の正として読む
 
-フロンティアが空になったら、§7 の全項目に決定内容があることを確認してから、`/clear` と `{{adf:skill workflow:finalize-draft}} <プロジェクトルート> <機能名>` の 2 行を推奨する（`{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」「スキル間の /clear」）。決めきれず `D-###` に起票した項目があれば、その番号も §7 に書く。
+フロンティアが空になったら、§7 の全項目に決定内容があることを確認してから、返答の最後に【次の推奨コマンド】のコードブロックを置き、`/clear` と `{{adf:skill workflow:finalize-draft}} "<プロジェクトルート>" <機能名>` の 2 行を実際の値で書く（`{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」「スキル間の /clear」）。決めきれず `D-###` に起票した項目があれば、その番号も §7 に書く。
 
 ## 注意事項
 

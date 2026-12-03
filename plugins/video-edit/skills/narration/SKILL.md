@@ -66,4 +66,4 @@ description: 現在の video-edit プロジェクトの TTS ナレーション�
    - `dirty[]` から `"narration"` を削除する
    - 前回実行から尺が変わった場合: `"segments"`、`"build"`、および全字幕言語キーを `dirty[]` に追加する
 
-7. 次のステップとして `{{adf:skill video-edit:cut}}` を提案する。
+7. 次のステップとして `{{adf:skill video-edit:cut}}` を【次の推奨コマンド】の書式で提案する。

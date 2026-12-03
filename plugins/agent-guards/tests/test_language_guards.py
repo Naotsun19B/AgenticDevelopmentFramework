@@ -95,6 +95,7 @@ class ReplyLanguageGuardTests(HookTestCase):
         self.assertEqual(output["decision"], "block")
         self.assertIn("ビルドを直してください", output["reason"])
         self.assertIn(ENGLISH_REPLY, output["reason"])
+        self.assertIn("keep it unchanged", output["reason"])
         self.assertEqual(sorted(output), ["decision", "reason"])
 
     def test_japanese_reply_is_let_through(self) -> None:

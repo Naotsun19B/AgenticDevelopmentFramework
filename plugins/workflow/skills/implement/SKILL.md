@@ -256,7 +256,7 @@ round-model.md の**3点セット + 推奨コマンド**形式で報告する。
 - 次の推奨コマンドは通常 `{{adf:skill workflow:test}} <プロジェクトルート> <機能名>`。ただし次のどちらかに当たる場合は**先に `{{adf:skill workflow:plan-checks}}` を推奨する**: (a) Checks.md が未作成、(b) このラウンドで**要追補マーカーを追記した**（Step 4-7）、または**実行時検証タスクを移管した**（Step 1-5）。(b) は移管・追補した項目の一覧を報告に添える。**`{{adf:skill workflow:implement}}` の再実行を推奨コマンドとして提示するのは、停止基準に該当して中断した場合と、Lite で 6.1 が実装を差し戻した場合のみ**
 - 6.1 が `needs-resolution` で終わった場合は上より優先し、解決経路の推奨コマンド（`{{adf:reference workflow:understanding-sync.md}}` S6.2 / S6.3）を提示する
 - 推奨コマンドの書式は `{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」に従う。`/clear` を付けるかは同ファイル「スキル間の /clear」の条件で決める（人間確認バッチに項目があれば付けない）
-- コミットはラウンド完了時に `{{adf:skill git-workflow:commit}}` を提案する（自動では実行しない）
+- コミットはラウンド完了時に `{{adf:skill git-workflow:commit}}` を【ほかの候補】として提案する（自動では実行しない）
 
 ## Lite ルート
 

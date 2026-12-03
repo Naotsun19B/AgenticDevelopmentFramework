@@ -110,4 +110,4 @@ description: カレントディレクトリに新しい video-edit プロジェ�
 }
 ```
 
-5. 作成内容を報告し、次のステップとして `{{adf:skill video-edit:screenplay}}` を提案する。
+5. 作成内容を報告し、次のステップとして `{{adf:skill video-edit:screenplay}}` を【次の推奨コマンド】の書式で提案する。

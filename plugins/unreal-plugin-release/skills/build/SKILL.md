@@ -20,7 +20,7 @@ description: >
 {{adf:run unreal-plugin-release:scripts/plugin_cache.py}} load
 ```
 
-`error: cache not found` なら `{{adf:skill unreal-plugin-release:setup}}` の実行を案内して終了する。
+`error: cache not found` なら `{{adf:skill unreal-plugin-release:setup}}` の実行を【次の推奨コマンド】の書式で案内して終了する。
 ユーザーから `engine_versions` 指定があれば優先、なければキャッシュの `engine_versions` を使う。
 
 ### 1.5. エンジンバージョン更新チェック（必須）

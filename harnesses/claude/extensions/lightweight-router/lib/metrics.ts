@@ -7,6 +7,8 @@ import type { ProviderFailure } from './decision-provider'
 import { matchesRoute } from './routing-policy'
 import { confidenceBand, type ReasonCode, type Route, ROUTES } from './schema'
 import type { RoutingEvent } from './snapshot'
+import type { RecommendationViolationKind } from './vendored-modules/command-buttons/command-lines';
+import type { NextCommandCheck } from './vendored-modules/lightweight-router/guard-settings';
 import type { ClosingKind, GuardBlock, RegexVerdict } from './vendored-modules/lightweight-router/turn-ending'
 
 export type DecisionOutcome = 'decided' | 'fallback' | 'forced' | 'cached'
@@ -171,6 +173,9 @@ export type GuardRecord = {
   has_wake_source: boolean
   // Kept only when the two disagree, so the cases can be reviewed by hand.
   sentence?: string
+  // Set when the reply ended with the next-command block, so the sentence judged
+  // was the one before it and a declaration was let through.
+  ends_with_recommendation?: true
 }
 
 export const parseGuardRecords = (stored: unknown): GuardRecord[] =>
@@ -204,6 +209,56 @@ export const formatGuardStats = (records: readonly GuardRecord[]): string => {
   }
 
   return lines.join('\n')
+}
+
+// ---- next-command form ----
+
+/** The store key of the records of replies that broke the next-command form. */
+export const NEXT_COMMANDS_KEY = 'next-commands';
+
+/** How many of those records are kept, the newest. */
+const NEXT_COMMANDS_LIMIT = 200;
+
+/** One reply that broke the next-command form. Its text is never kept. */
+export interface NextCommandRecord {
+  /** When the stop came, as an ISO time. */
+  timestamp: string;
+
+  /** How the reply broke the form. */
+  violation: RecommendationViolationKind;
+
+  /** What the check was set to do, and so did: record only, or also send the reply back. */
+  action: Exclude<NextCommandCheck, 'off'>;
+
+  /** Whether a plugin's skill ran in the turn. */
+  is_skill_turn: boolean;
+}
+
+/** The records held under the key, or none when the stored value is not a list. */
+export function parseNextCommandRecords(stored: unknown): NextCommandRecord[] {
+  return (Array.isArray(stored) ? (stored as NextCommandRecord[]) : []);
+}
+
+/** The records with one more, the oldest dropped past the limit. */
+export function withNextCommandRecord(
+  records: readonly NextCommandRecord[],
+  record: NextCommandRecord,
+): NextCommandRecord[] {
+  return [...records, record].slice(-NEXT_COMMANDS_LIMIT);
+}
+
+/** The lines `/lr-guard` shows about the next-command check. */
+export function formatNextCommandStats(check: NextCommandCheck, records: readonly NextCommandRecord[]): string {
+  const countOf = (violation: RecommendationViolationKind): number => (
+    records.filter((record) => record.violation === violation).length
+  );
+  const sentBackCount = records.filter((record) => record.action === 'block').length;
+
+  return [
+    `Next-command check: ${check}`,
+    `Replies that broke the form: ${records.length} (broken block ${countOf('broken-block')}, ` +
+    `recommended in prose ${countOf('prose-recommendation')}; sent back ${sentBackCount})`,
+  ].join('\n');
 }
 
 export const formatRecord =(record: DecisionRecord): string =>

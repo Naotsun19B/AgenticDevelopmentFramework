@@ -108,4 +108,4 @@ description: ソース動画から映像セグメントを切り出し、速度�
    - `dirty[]` から `"segments"` を削除する
    - `dirty[]` に `"build"` を追加する
 
-4. 次のステップとして `{{adf:skill video-edit:build}}` を提案する。
+4. 次のステップとして `{{adf:skill video-edit:build}}` を【次の推奨コマンド】の書式で提案する。

@@ -141,13 +141,14 @@ Draft「2. 想定する体験」を根拠に判定する:
 - 【次の推奨コマンド】`{{adf:reference workflow:round-model.md}}`「次の推奨コマンドの書式」に従い、plan-tasks と plan-checks を 1 つのブロックに並べる。両方必要で、互いの結果を使わない。`/clear` の扱いは同ファイル「スキル間の /clear」に従う
 
 ````
+どちらも完了したら implement へ進む。設計が大きく並行で実行したいときは、別セッションで 1 行ずつ起動する。
+
 【次の推奨コマンド】
 ```
 /clear
 {{adf:skill workflow:plan-tasks}} "<プロジェクトルート>" <機能名>
 {{adf:skill workflow:plan-checks}} "<プロジェクトルート>" <機能名>
 ```
-どちらも完了したら {{adf:skill workflow:implement}} "<プロジェクトルート>" <機能名> へ進む。設計が大きく並行で実行したいときは、別セッションで 1 行ずつ起動する
 ````
 
 ## 禁止事項

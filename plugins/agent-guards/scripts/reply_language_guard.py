@@ -71,6 +71,8 @@ DECISION_REFUSE: Final = "refuse"
 _REFUSAL_MESSAGE: Final = (
     "Stop refused: the user writes Japanese, but the final message of this turn has no Japanese prose.\n"
     "Write the reply to the user again, in Japanese, as the final message. Do not repeat tool calls.\n"
+    "If the reply had a 【次の推奨コマンド】 block, keep it unchanged (the same lines and arguments) at the very end "
+    "of the rewritten reply. Do not run a command you recommended yourself.\n"
     "Last user message used for the judgement: {person_excerpt}\n"
     "Final message judged: {reply_excerpt}"
 )

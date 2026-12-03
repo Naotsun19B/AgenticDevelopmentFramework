@@ -172,7 +172,7 @@ OneDrive 認証は upload 時にチェックされる。setup ではオプショ
 **OneDrive 認証**: <認証状態>
 ```
 
-OneDrive 認証は `onedrive_auth.py status` で確認する。未認証なら `{{adf:skill unreal-plugin-release:auth-onedrive}}` の実行を案内する。
+OneDrive 認証は `onedrive_auth.py status` で確認する。未認証なら `{{adf:skill unreal-plugin-release:auth-onedrive}}` の実行を【次の推奨コマンド】の書式で案内する。
 
 ## 注意事項
 

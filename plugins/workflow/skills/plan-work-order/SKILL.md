@@ -96,12 +96,14 @@ cd "<プロジェクトルート>" && {{adf:run workflow:scripts/decisions_regis
 - audit --fix で直した食い違い: <あれば 1 行>
 【次の一手】<work-order が示す行と推奨コマンド>
 
+WorkOrder.md の更新をコミットするなら、【ほかの候補】のコミットを先に実行する（実行はユーザー判断）。
+
 【次の推奨コマンド】
 ```
 /clear
 <次の一手のコマンド>
 ```
-WorkOrder.md の更新をコミットするなら、先に次を実行する（実行はユーザー判断）
+【ほかの候補】
 ```
 {{adf:skill git-workflow:commit}} "<プロジェクトルート>"
 ```

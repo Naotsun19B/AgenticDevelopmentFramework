@@ -3,14 +3,23 @@ import { z } from 'zod';
 
 /** One button: the commands a press sends, in order. */
 export interface CommandOffer {
-  /** The words on the pill, saying in full what a press sends. */
+  /** The words saying in full what a press sends; also what a press names the offer by. */
   label: string;
+
+  /** The words on a pill with little room: no leading `/clear`, and a long text cut in its middle. */
+  shortLabel: string;
+
+  /** Whether a press first clears the conversation, which a pill shows as an icon. */
+  startsWithClear: boolean;
+
+  /** Whether this is the recommended press, rather than one of the alternatives. */
+  isRecommended: boolean;
 
   /** The command lines a press sends, first to last, each as the person would type it. */
   lines: readonly string[];
 }
 
-/** What one idle Claude agent's latest reply recommends. */
+/** What one idle Claude agent was last recommended to run. */
 export interface AgentCommandOffers {
   /** The Paseo agent. */
   agentId: string;
@@ -21,18 +30,18 @@ export interface AgentCommandOffers {
   /** The reply the offers were read from, so a press of an outdated pill is refused. */
   messageId: string;
 
-  /** The buttons, in the order the reply wrote them. */
+  /** The buttons: the recommended one first, then the alternatives, in the order the reply wrote them. */
   offers: readonly CommandOffer[];
 }
 
-/** Every idle Claude agent whose latest reply recommends a runnable command. */
+/** Every idle Claude agent that holds a runnable recommendation. */
 export interface CommandOffersEvent {
   /** The agents, one entry each. */
   agents: readonly AgentCommandOffers[];
 }
 
 /**
- * Streams the commands each idle Claude agent's latest reply recommends: the
+ * Streams the commands each idle Claude agent was last recommended to run: the
  * whole list when the client subscribes, then again whenever it changes.
  */
 export const commandOffersWatch = defineSubscription({
@@ -44,7 +53,8 @@ export const commandOffersWatch = defineSubscription({
 /**
  * Sends one offer's commands to its agent, each after the turn of the one before
  * has finished. Answers at once; the commands run on in the daemon. Refused when
- * the agent's latest reply is no longer the one the offer was read from.
+ * the agent no longer holds the recommendation the offer was read from. A press
+ * uses up the agent's whole recommendation, the alternatives included.
  */
 export const commandOfferRun = defineRpc({
   name: 'command-buttons.run',

@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "command-buttons",
-  "version": "0.4.0",
-  "description": "エージェントの返答が勧めるコマンドの行を抜き出す処理",
+  "version": "0.5.0",
+  "description": "次の手を示す書式（【次の推奨コマンド】）のルールと、返答からその書式とコマンドの行を読み、書式の崩れを判定する処理",
   "license": "MIT",
   "keywords": [
     "commands"

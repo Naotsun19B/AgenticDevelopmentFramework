@@ -61,4 +61,4 @@ description: 最終動画をビルドする: セグメント、ナレーショ�
    - `state.build = "done"` に設定する
    - `dirty[]` から `"build"` を削除する
 
-4. 次のステップとして `{{adf:skill video-edit:subtitle}}` と `{{adf:skill video-edit:upload-prep}}` を提案する。
+4. 次のステップとして `{{adf:skill video-edit:subtitle}}` と `{{adf:skill video-edit:upload-prep}}` を【次の推奨コマンド】の書式で提案する（`subtitle` を推奨、`upload-prep` を【ほかの候補】に）。

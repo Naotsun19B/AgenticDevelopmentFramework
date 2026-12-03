@@ -74,7 +74,7 @@ issue 番号が渡されていない場合は、{{adf:ask}} で対象 issue を�
 続けて、起票先のプロジェクトルート（`PROJECT_ROOT`）を決める。`.ai-work/Knowledge/` を持つ場所を、
 CWD → `ISSUE_REPO_PATH` の順に探す（issue のリポジトリと実装リポジトリが別の構成では CWD 側にある）。
 
-- どちらにも無い → 台帳が無いので起票できない。`{{adf:skill workflow:init}}` を案内して終了する（**台帳を勝手に作らない**）
+- どちらにも無い → 台帳が無いので起票できない。`{{adf:skill workflow:init}}` を【次の推奨コマンド】の書式で案内して終了する（**台帳を勝手に作らない**）
 - `DecisionsTbd.md` / `Backlog.md` の片方だけが無い → そのまま進めてよい（`add` が空の台帳から作る）
 
 ### Step 2: issue の取得
@@ -238,15 +238,19 @@ EOF
 ```
 <状況に合うもの 1 つ>
 ```
+【ほかの候補】
+```
+{{adf:skill git-workflow:commit}} "<PROJECT_ROOT>"
+```
 ````
 
-次の推奨コマンドは状況で選ぶ。
+次の推奨コマンドは状況で選ぶ。引数はすべて実際の値で書く。
 
 - `own-issue: no` → `{{adf:skill git-workflow:issue-reply}} <issue番号> "REPO"`
 - D-### を起票し、すぐ決めたい → `{{adf:skill workflow:decide}} "<PROJECT_ROOT>" D-###`
 - B-### だけを起票した → `{{adf:skill workflow:discuss-draft}} "<PROJECT_ROOT>" B-###`（`WorkOrder.md` があれば、着手順はそちらが正）
 
-台帳の更新をコミットするなら `{{adf:skill git-workflow:commit}} "<PROJECT_ROOT>"`（実行はユーザー判断）。
+台帳の更新のコミットは、`【ほかの候補】` に書く（実行はユーザー判断）。台帳を更新しなかったときは、`【ほかの候補】` を見出しごと省く。報告はブロックで終え、ブロックのあとに文を書かない。
 
 ## 注意事項
 

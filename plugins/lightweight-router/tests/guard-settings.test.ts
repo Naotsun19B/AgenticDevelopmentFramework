@@ -32,6 +32,7 @@ describe('reading', () => {
         keepAlive: '30m',
         labelProbabilityMin: 0.8,
       },
+      nextCommands: 'block',
     });
   });
 
@@ -40,8 +41,15 @@ describe('reading', () => {
       timeoutMs: 2500,
       confidenceMin: 0.7,
       local: { url: 'http://127.0.0.1:9000/api/chat', model: 'another-model', keepAlive: '5m', labelProbabilityMin: 0.65 },
+      nextCommands: 'record',
     };
     assert.deepEqual(parseGuardSettings(stored), stored);
+  });
+
+  test('the next-command check takes one of its three values, or the default', () => {
+    assert.equal(parseGuardSettings({ nextCommands: 'off' }).nextCommands, 'off');
+    assert.equal(parseGuardSettings({ nextCommands: 'warn' }).nextCommands, 'block');
+    assert.equal(parseGuardSettings({ nextCommands: false }).nextCommands, 'block');
   });
 
   test('one stored value leaves the others on their defaults', () => {
@@ -84,6 +92,8 @@ describe('writing back', () => {
       local: { ...DEFAULT_GUARD_SETTINGS.local, model: 'another-model' },
     };
     assert.deepEqual(customizedGuardSettings(settings), { timeoutMs: 2500, local: { model: 'another-model' } });
+    const checkOff: GuardSettings = { ...DEFAULT_GUARD_SETTINGS, nextCommands: 'off' };
+    assert.deepEqual(customizedGuardSettings(checkOff), { nextCommands: 'off' });
   });
 
   test('what is written reads back as the same settings', () => {

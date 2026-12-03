@@ -20,7 +20,7 @@ description: >
 {{adf:run unreal-plugin-release:scripts/onedrive_auth.py}} status
 ```
 
-`authenticated: false` なら `{{adf:skill unreal-plugin-release:auth-onedrive}}` の実行を案内して終了する。
+`authenticated: false` なら `{{adf:skill unreal-plugin-release:auth-onedrive}}` の実行を【次の推奨コマンド】の書式で案内して終了する。
 
 ### 2. キャッシュとアップロードファイルの解決
 

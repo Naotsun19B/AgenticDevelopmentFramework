@@ -3,7 +3,8 @@ import type { ElementTable, EngineInterface, Register } from 'claude-code';
 
 import {
   CLEAR_COMMAND_NAME,
-  findCommandCandidates,
+  findRecommendation,
+  findReplyCandidates,
   formatButtonLabel,
   formatCommandLine,
 } from './vendored-modules/command-buttons/command-lines';
@@ -14,21 +15,31 @@ import type { CommandCandidate } from './vendored-modules/command-buttons/comman
 // reply and what the model reads stay as they were.
 //
 // The buttons sit under the reply, except in VS Code. Its webview always lays a hook's tree out
-// above the reply's text, so there they sit in the band above the prompt instead, for the latest
-// reply that recommended something. A turn with no recommendation leaves them in place, because
-// such a turn is often a peer's message arriving while the person decides.
+// above the reply's text, so there they sit in the band above the prompt instead. The band holds
+// the latest recommendation written in the agreed form (the pack's rule), and keeps it until the
+// person speaks, presses, dismisses or clears, or a newer recommendation in that form replaces it.
+// A turn with none leaves it in place: such a turn is often a peer's message, a task's notice, or
+// a reply rewritten after a guard sent it back, arriving while the person decides.
 
 // Buttons are withheld while a turn runs: a reply still streaming can hold cut-off arguments, and
 // a press then would only queue behind the turn.
 const IS_TURN_RUNNING = atom({ plugin: 'command-buttons', key: 'isTurnRunning' } as const, false);
 
-// The latest reply that recommended a runnable command, which the band draws from. Empty once the
-// person has pressed or dismissed it, or cleared the conversation.
+// The text of the latest reply that recommended in the agreed form, which the band draws from.
+// Empty once the person has spoken, pressed or dismissed it, or cleared the conversation.
 const OFFERED_REPLY = atom({ plugin: 'command-buttons', key: 'offeredReply' } as const, '');
 
 // The band's button that skips the offer. The key keeps it apart from any command's button.
 const DISMISS_BUTTON_KEY = 'dismiss-offer';
 const DISMISS_BUTTON_LABEL = '×';
+
+// Where a prompt the person wrote comes from: typed, sent from a phone, or sent by the host the
+// session runs under (the VS Code extension and Paseo drive the session that way).
+const PERSON_ORIGINS: readonly string[] = ['composer', 'bridge', 'sdk'];
+
+// The text of the latest response of the running turn that recommended in the agreed form. A guard
+// that sends a stop back makes the rewrite the turn's final text; this keeps what came before it.
+let turnRecommendationText = '';
 
 /**
  * Answers the candidate as this session can run it, or null when it cannot. Built-in commands are
@@ -48,7 +59,12 @@ function narrowToRunnableSteps(
     return null;
   }
 
-  return { steps: (canClear ? candidate.steps : commandSteps) };
+  return { ...candidate, steps: (canClear ? candidate.steps : commandSteps) };
+}
+
+/** The buttons the band offers for a reply: those of its agreed recommendation, or none. */
+function offeredCandidatesOf(replyText: string): CommandCandidate[] {
+  return findRecommendation(replyText)?.candidates ?? [];
 }
 
 /** Lists the candidates this session can run, as narrowed for it. */
@@ -110,12 +126,34 @@ function buildCandidateButtons(
 }
 
 export const register: Register = (on) => {
+  // What the person writes is their answer to the offer, so the band lets it go. A peer's message,
+  // a task's notice or a plugin's prompt is not, and leaves the band as it is.
+  on('prompt.submit', async ($, event, next) => {
+    if (PERSON_ORIGINS.includes(event.origin.kind)) {
+      // A band that fails to empty must not hold back the person's message.
+      await update($, OFFERED_REPLY, () => '').catch(() => undefined);
+    }
+
+    return next(event);
+  });
+
   on('turn.start', async ($, event, next) => {
     if (event.agentId === undefined) {
+      turnRecommendationText = '';
       await update($, IS_TURN_RUNNING, () => true);
     }
 
     return next(event);
+  });
+
+  on('turn.step', async function* ($, event, next) {
+    const stepResult = yield* next(event);
+
+    if (event.agentId === undefined && findRecommendation(stepResult.answer) !== null) {
+      turnRecommendationText = stepResult.answer;
+    }
+
+    return stepResult;
   });
 
   on('turn.complete', async ($, event, next) => {
@@ -123,12 +161,16 @@ export const register: Register = (on) => {
       await update($, IS_TURN_RUNNING, () => false);
 
       // An interrupted reply can hold cut-off arguments, so only a finished one replaces the offer.
+      // Any recommendation in the agreed form replaces it, whichever skill wrote it; the final text
+      // is read first, then the turn's earlier responses, which a rewrite may have left behind.
       if (event.reason === 'answer') {
-        const runnableCandidates = await listRunnableCandidates($, findCommandCandidates(event.answer));
-        if (runnableCandidates.length > 0) {
-          await update($, OFFERED_REPLY, () => event.answer);
+        const offeredText = (findRecommendation(event.answer) !== null ? event.answer : turnRecommendationText);
+        if (offeredText !== '') {
+          await update($, OFFERED_REPLY, () => offeredText);
         }
       }
+
+      turnRecommendationText = '';
     }
 
     return next(event);
@@ -146,7 +188,7 @@ export const register: Register = (on) => {
       return next(event);
     }
 
-    const candidates = findCommandCandidates(event.props.text);
+    const candidates = findReplyCandidates(event.props.text);
     if (candidates.length === 0 || event.props.isSummary === true) {
       return next(event);
     }
@@ -183,7 +225,7 @@ export const register: Register = (on) => {
     }
 
     const offeredReply = await read($, OFFERED_REPLY);
-    const runnableCandidates = await listRunnableCandidates($, findCommandCandidates(offeredReply));
+    const runnableCandidates = await listRunnableCandidates($, offeredCandidatesOf(offeredReply));
     if (runnableCandidates.length === 0) {
       return next(event);
     }

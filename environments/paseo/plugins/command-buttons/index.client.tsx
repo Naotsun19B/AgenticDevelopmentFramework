@@ -1,80 +1,118 @@
-import type { PluginButtonRegistration, PluginClientContext } from '@getpaseo/plugin/client';
+import type {
+  PluginButtonContentProps,
+  PluginButtonRegistration,
+  PluginClientContext,
+} from '@getpaseo/plugin/client';
+import { ScrollView } from '@getpaseo/plugin/client/ui';
+import type { ComponentType, ReactElement } from 'react';
+import { View } from 'react-native';
 
+import { OfferList } from './client/offer-list';
 import { type AgentCommandOffers, type CommandOffer, commandOfferRun, commandOffersWatch } from './shared/contracts';
 
-/** The pills' Lucide icon. */
-const PILL_ICON = 'Play';
+/** The Lucide icon of a pill that sends one offer. */
+const SEND_ICON = 'Play';
 
-/** The longest pill label; a longer one is cut, with the whole of it in the tooltip. */
-const MAX_LABEL_LENGTH = 48;
+/** The Lucide icon of a pill whose offer clears the conversation first. */
+const CLEAR_FIRST_ICON = 'RotateCcw';
 
-/** The pills shown for one agent. */
-interface ShownPills {
-  // The handles that remove them.
-  registrations: PluginButtonRegistration[];
+/** The Lucide icon of a pill that opens the list of offers. */
+const LIST_ICON = 'ListChecks';
 
-  // The offers they show, as JSON, to redraw them only on a change.
+/** The words before the number of offers on a pill that opens the list. */
+const LIST_LABEL = 'Next commands';
+
+/** The popover's size on a wide window; on a phone the host shows it as a sheet. */
+const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
+
+/** The pill shown for one agent. */
+interface ShownPill {
+  // The handle that removes it.
+  registration: PluginButtonRegistration;
+
+  // The offers it shows, as JSON, to redraw it only on a change.
   key: string;
 }
 
-/** A pill ID from its agent and position. The app accepts only lowercase letters, digits and hyphens. */
-function pillIdOf(agentId: string, index: number): string {
-  return `command-buttons-${agentId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}-${index}`;
-}
-
-/** The pill's label: the offer's label, cut short when it runs long. */
-function pillLabelOf(offer: CommandOffer): string {
-  return (
-    offer.label.length > MAX_LABEL_LENGTH ?
-    `${offer.label.slice(0, MAX_LABEL_LENGTH - 1)}…` :
-    offer.label
-  );
+/** The pill ID of an agent. The app accepts only lowercase letters, digits and hyphens. */
+function pillIdOf(agentId: string): string {
+  return `command-buttons-${agentId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
 }
 
 /**
- * Keeps a pill above each idle Claude agent's composer for every slash command its
- * latest reply recommends, the counterpart of the command-buttons Mod's buttons,
- * which Paseo does not draw. A press sends the commands to that agent in order.
- * The daemon sends the whole list on every change, and hides an agent's pills
- * while it runs, so each event adds and removes pills to match.
+ * Keeps one pill above each idle Claude agent's composer while the agent holds a
+ * recommendation, the counterpart of the command-buttons Mod's buttons, which
+ * Paseo does not draw. With one offer the pill sends it, its commands in order.
+ * With more, the pill opens a list of them in full, where a press on a row sends
+ * that one. The daemon sends the whole list on every change, and hides an agent's
+ * pill while it runs, so each event adds and removes pills to match.
  */
 export default function contribute(client: PluginClientContext): () => void {
-  // The pills of each agent, by agent ID.
-  const pills = new Map<string, ShownPills>();
+  // The pill of each agent, by agent ID.
+  const pills = new Map<string, ShownPill>();
 
-  const removePills = (agentId: string): void => {
-    for (const registration of pills.get(agentId)?.registrations ?? []) {
-      registration.remove();
-    }
-
+  const removePill = (agentId: string): void => {
+    pills.get(agentId)?.registration.remove();
     pills.delete(agentId);
   };
 
-  const addPills = (agent: AgentCommandOffers, key: string): void => {
-    const registrations = agent.offers.map((offer, index) => client.addComposerPill({
-      id: pillIdOf(agent.agentId, index),
+  // Asks the daemon to send one offer to its agent.
+  const send = async (agent: AgentCommandOffers, offer: CommandOffer): Promise<void> => {
+    const result = await client.rpc(commandOfferRun, {
+      agentId: agent.agentId,
+      messageId: agent.messageId,
+      label: offer.label,
+    });
+    if (!result.isStarted) {
+      console.warn(`command-buttons: ${offer.label} was not sent: ${result.reason ?? ''}`);
+    }
+  };
+
+  const popoverOf = (agent: AgentCommandOffers): ComponentType<PluginButtonContentProps> => {
+    return function CommandOfferPopover({ theme, layout, close }: PluginButtonContentProps): ReactElement {
+      const sendAndClose = (offer: CommandOffer): void => {
+        close();
+        void send(agent, offer);
+      };
+
+      return (
+        <View style={[(layout.compact ? { flex: 1 } : POPOVER_SIZE), { backgroundColor: theme.colors.surface0 }]}>
+          <ScrollView contentContainerStyle={{ padding: (layout.compact ? 16 : 12) }}>
+            <OfferList offers={agent.offers} colors={theme.colors} onSend={sendAndClose} />
+          </ScrollView>
+        </View>
+      );
+    };
+  };
+
+  const addPill = (agent: AgentCommandOffers, key: string): void => {
+    const [firstOffer] = agent.offers;
+    if (firstOffer === undefined) {
+      return;
+    }
+
+    const button = (
+      agent.offers.length === 1 ?
+      {
+        title: firstOffer.label,
+        label: firstOffer.shortLabel,
+        icon: (firstOffer.startsWithClear ? CLEAR_FIRST_ICON : SEND_ICON),
+        behavior: { kind: 'action' as const, onPress: () => send(agent, firstOffer) },
+      } :
+      {
+        title: agent.offers.map((offer) => offer.label).join('\n'),
+        label: `${LIST_LABEL} (${agent.offers.length})`,
+        icon: LIST_ICON,
+        behavior: { kind: 'popover' as const, Content: popoverOf(agent) },
+      }
+    );
+    const registration = client.addComposerPill({
+      id: pillIdOf(agent.agentId),
       workspaceId: agent.workspaceId,
       agentId: agent.agentId,
-      button: {
-        title: offer.label,
-        label: pillLabelOf(offer),
-        icon: PILL_ICON,
-        behavior: {
-          kind: 'action',
-          onPress: async () => {
-            const result = await client.rpc(commandOfferRun, {
-              agentId: agent.agentId,
-              messageId: agent.messageId,
-              label: offer.label,
-            });
-            if (!result.isStarted) {
-              console.warn(`command-buttons: ${offer.label} was not sent: ${result.reason ?? ''}`);
-            }
-          },
-        },
-      },
-    }));
-    pills.set(agent.agentId, { registrations, key });
+      button,
+    });
+    pills.set(agent.agentId, { registration, key });
   };
 
   const subscription = client.subscribe(commandOffersWatch, {}, (event) => {
@@ -83,14 +121,14 @@ export default function contribute(client: PluginClientContext): () => void {
       listed.add(agent.agentId);
       const key = JSON.stringify(agent);
       if (pills.get(agent.agentId)?.key !== key) {
-        removePills(agent.agentId);
-        addPills(agent, key);
+        removePill(agent.agentId);
+        addPill(agent, key);
       }
     }
 
     for (const agentId of [...pills.keys()]) {
       if (!listed.has(agentId)) {
-        removePills(agentId);
+        removePill(agentId);
       }
     }
   });
@@ -98,7 +136,7 @@ export default function contribute(client: PluginClientContext): () => void {
   return () => {
     subscription();
     for (const agentId of [...pills.keys()]) {
-      removePills(agentId);
+      removePill(agentId);
     }
   };
 }

@@ -43,9 +43,13 @@ import {
   formatGuardStats,
   formatRecord,
   formatStats,
+  formatNextCommandStats,
   GUARD_KEY,
   type GuardRecord,
+  NEXT_COMMANDS_KEY,
+  type NextCommandRecord,
   parseGuardRecords,
+  parseNextCommandRecords,
   parseRecords,
   parseSteps,
   RECORDS_KEY,
@@ -53,6 +57,7 @@ import {
   STEPS_KEY,
   withGuardRecord,
   withNextAction,
+  withNextCommandRecord,
   withRecord,
   withSteps,
 } from '../lib/metrics'
@@ -91,7 +96,8 @@ import {
 } from '../lib/routing-policy'
 import { primaryFallback } from '../lib/schema'
 import { cacheKey, goalExcerpt, pushRecentAction, resultExcerpt, type RoutingInput } from '../lib/snapshot'
-import { blockMessage, combinedBlock } from '../lib/block-messages';
+import { blockMessage, combinedBlock, recommendationMessage } from '../lib/block-messages';
+import { checkRecommendation, findRecommendation } from '../lib/vendored-modules/command-buttons/command-lines';
 import { classifyClosing as askClassifier } from '../lib/vendored-modules/lightweight-router/closing-classifier';
 import {
   type ClosingInput,
@@ -151,6 +157,13 @@ type SessionState = {
   askedAfterText: boolean
   // Agent calls that returned only a stub; their reports arrive as hand-back prompts.
   pendingHandbacks: PendingHandback[]
+
+  // A plugin's slash command was submitted, and the turn it starts runs a skill.
+  isSkillTurnPending: boolean;
+
+  // A plugin's skill ran in the main loop's current turn, where the next-command
+  // form is checked for a command recommended in prose too.
+  hasSkillRunThisTurn: boolean;
 }
 
 const freshState = (config: RouterConfig = DEFAULT_CONFIG): SessionState => ({
@@ -169,7 +182,14 @@ const freshState = (config: RouterConfig = DEFAULT_CONFIG): SessionState => ({
   steps: {},
   askedAfterText: false,
   pendingHandbacks: [],
+  isSkillTurnPending: false,
+  hasSkillRunThisTurn: false,
 })
+
+/** Whether a command or skill name is a plugin's, which carries the plugin's prefix. */
+function isPluginCommandName(name: string | null | undefined): boolean {
+  return (typeof name === 'string' && name.includes(':'));
+}
 
 const asString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 
@@ -644,6 +664,62 @@ const appendGuardRecord = ($: EngineInterface, row: GuardRecord): Promise<void> 
     await $.store.set(GUARD_KEY, withGuardRecord(parseGuardRecords(await $.store.get(GUARD_KEY)), row))
   })
 
+/** Adds one reply that broke the next-command form to the records. */
+function appendNextCommandRecord($: EngineInterface, row: NextCommandRecord): Promise<void> {
+  return serialized(async () => {
+    const records = parseNextCommandRecords(await $.store.get(NEXT_COMMANDS_KEY));
+    await $.store.set(NEXT_COMMANDS_KEY, withNextCommandRecord(records, row));
+  });
+}
+
+/** The names of the plugin commands this session loaded, or none when they cannot be listed. */
+async function pluginCommandNames($: EngineInterface): Promise<ReadonlySet<string>> {
+  try {
+    const sessionCommands = await $.command.list();
+
+    return new Set(
+      sessionCommands
+        .filter((command) => command.source !== 'builtin' && isPluginCommandName(command.name))
+        .map((command) => command.name),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Checks a final reply against the next-command form (the command-buttons pack's
+ * rule), records a reply that breaks it, and answers the message that sends it
+ * back when the settings say to block. Never throws.
+ */
+async function checkNextCommands($: EngineInterface, text: string): Promise<string | undefined> {
+  const check = state.config.guardOptions.nextCommands;
+  if (check === 'off') {
+    return undefined;
+  }
+
+  try {
+    const isSkillTurn = state.hasSkillRunThisTurn;
+    const commandNames = (isSkillTurn ? await pluginCommandNames($) : new Set<string>());
+    const violation = checkRecommendation(text, { isSkillTurn, commandNames });
+    if (violation === null) {
+      return undefined;
+    }
+
+    const row: NextCommandRecord = {
+      timestamp: new Date(await $.clock.now()).toISOString(),
+      violation: violation.kind,
+      action: check,
+      is_skill_turn: isSkillTurn,
+    };
+    await appendNextCommandRecord($, row).catch(() => undefined);
+
+    return (check === 'block' ? recommendationMessage(violation) : undefined);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The turn-ending classifier the settings select, set up with the guard's tunable values. */
 function selectedClassifier(): ClosingClassifier | undefined {
   const guardOptions = state.config.guardOptions;
@@ -674,18 +750,26 @@ async function classifyClosing(
 }
 
 // Classifies the closing sentence, decides, records the comparison with the
-// original script, and never throws.
-const judgeClosing = async ($: EngineInterface, input: ClosingInput, wake: boolean): Promise<GuardVerdict> => {
+// original script, and never throws. A reply that ends with the next-command
+// block is not sent back for a declaration: the next step is the person's press,
+// so nothing has to wake the session.
+const judgeClosing = async (
+  $: EngineInterface,
+  input: ClosingInput,
+  wake: boolean,
+  endsWithRecommendation: boolean,
+): Promise<GuardVerdict> => {
   const startedAt = await $.clock.now()
   const classifier = selectedClassifier();
   const outcome = await classifyClosing($, classifier, input)
   const latency_ms = Math.max(0, (await $.clock.now()) - startedAt)
-  const verdict = decideTurnEnding(
+  const decided = decideTurnEnding(
     input.closing_sentence,
     outcome.ok ? outcome.decision : null,
     wake,
     classifier?.confidenceMin ?? state.config.guardOptions.confidenceMin,
   )
+  const verdict = (endsWithRecommendation && decided.block === 'declare' ? { ...decided, block: null } : decided);
   const regex_block = regexBlock(verdict.regex, wake)
 
   const row: GuardRecord = {
@@ -701,6 +785,7 @@ const judgeClosing = async ($: EngineInterface, input: ClosingInput, wake: boole
     regex_block,
     has_wake_source: wake,
     sentence: verdict.block !== regex_block ? input.closing_sentence : undefined,
+    ends_with_recommendation: (endsWithRecommendation ? true : undefined),
   }
   await appendGuardRecord($, row).catch(() => undefined)
 
@@ -741,6 +826,12 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    // A plugin's slash command runs its skill in the turn this prompt starts,
+    // which begins inside next(e); turn.start takes the mark over.
+    if (isPluginCommandName(e.command?.name ?? slashCommandOf(e.text))) {
+      state.isSkillTurnPending = true;
+    }
+
     // A setting changed from a session started elsewhere applies from the next prompt.
     await refreshConfig($);
     if (state.config.mode === 'off') {
@@ -795,11 +886,20 @@ export const register: Register = on => {
     state.toolResultCalls = 0
     state.retryCount = 0
     state.askedAfterText = false
+    if (e.agentId === undefined) {
+      state.hasSkillRunThisTurn = state.isSkillTurnPending;
+      state.isSkillTurnPending = false;
+    }
 
     return next(e)
   })
 
   on('tool.call', async ($, e, next) => {
+    // Noted whatever the routing mode: the next-command check reads it at the stop.
+    if (e.agentId === undefined && e.tool === 'Skill' && isPluginCommandName(viewOf(e).skill)) {
+      state.hasSkillRunThisTurn = true;
+    }
+
     if (state.config.mode === 'off' || e.agentId !== undefined) {
       return next(e)
     }
@@ -901,36 +1001,55 @@ export const register: Register = on => {
   // and blocks a stop in the same two cases: a prose question, and a
   // declaration with nothing in flight to wake the session. The settings
   // hooks beneath (notify, auto commit) run while the classifier works.
+  //
+  // The same stop checks the next-command form (the command-buttons pack's
+  // rule), on its own setting, so a reply whose recommendation the buttons
+  // cannot read is sent back once too.
   on('classic.Stop', async ($, e, next) => {
     const text = e.last_assistant_message ?? ''
-    const isJudged =
-      state.config.guard &&
+    const isOwnFirstStop = (
       !e.stop_hook_active &&
       e.agent_id === undefined &&
       !state.askedAfterText &&
       text.trim() !== ''
+    );
+    const isJudged = state.config.guard && isOwnFirstStop
+
+    // A reply that ends with the next-command block is judged by the sentence
+    // before the block: the block's heading is no sentence of the reply.
+    const recommendation = (isOwnFirstStop ? findRecommendation(text) : null);
+    const endsWithRecommendation = (recommendation !== null && recommendation.isAtEnd);
 
     let judging: Promise<{ verdict: GuardVerdict; sentence: string } | null> = Promise.resolve(null)
     if (isJudged) {
-      const input = closingInput(text)
+      const input = closingInput(recommendation !== null && endsWithRecommendation ? recommendation.textBefore : text)
       if (input.closing_sentence !== '') {
         const wake = hasWakeSource(e.background_tasks, e.session_crons)
-        judging = judgeClosing($, input, wake)
+        judging = judgeClosing($, input, wake, endsWithRecommendation)
           .then(verdict => ({ verdict, sentence: input.closing_sentence }))
           .catch(() => null)
       }
     }
 
+    const checking = (isOwnFirstStop ? checkNextCommands($, text) : Promise.resolve(undefined));
+
     // The hooks beneath always run: answering without them would skip the
     // notification, the auto commit and the other packs' stop guards.
     const below = await next(e)
     const judged = await judging
-    if (judged === null || judged.verdict.block === null) {
+    const recommendationBlock = await checking
+    const turnEndingBlock = (
+      judged === null || judged.verdict.block === null ?
+      undefined :
+      blockMessage(judged.verdict.block, judged.sentence, endsWithRecommendation)
+    );
+    const ownBlock = combinedBlock(turnEndingBlock, recommendationBlock);
+    if (ownBlock === undefined) {
       return below
     }
 
-    // A stop the hooks beneath also refuse is answered once, with both reasons.
-    return { ...below, block: combinedBlock(below.block, blockMessage(judged.verdict.block, judged.sentence)) }
+    // A stop the hooks beneath also refuse is answered once, with every reason.
+    return { ...below, block: combinedBlock(below.block, ownBlock) }
   })
 
   on('command.run', { command: 'lr-guard' }, async ($, e) => {
@@ -945,7 +1064,10 @@ export const register: Register = on => {
       return { text: `Turn-ending guard: ${wanted}` }
     }
     if (wanted === 'reset') {
-      await serialized(() => $.store.delete(GUARD_KEY))
+      await serialized(async () => {
+        await $.store.delete(GUARD_KEY);
+        await $.store.delete(NEXT_COMMANDS_KEY);
+      });
 
       return { text: 'Turn-ending guard records cleared.' }
     }
@@ -954,6 +1076,11 @@ export const register: Register = on => {
       text: [
         `Turn-ending guard: ${state.config.guard ? 'on' : 'off'} (classifier: ${state.config.provider}, fallback: original regexes)`,
         formatGuardStats(parseGuardRecords(await $.store.get(GUARD_KEY))),
+        '',
+        formatNextCommandStats(
+          state.config.guardOptions.nextCommands,
+          parseNextCommandRecords(await $.store.get(NEXT_COMMANDS_KEY)),
+        ),
       ].join('\n'),
     }
   })

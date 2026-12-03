@@ -3,6 +3,10 @@
     {
       "to": "lib/vendored-modules/lightweight-router",
       "from": "pack:lightweight-router/core"
+    },
+    {
+      "to": "lib/vendored-modules/command-buttons",
+      "from": "pack:command-buttons/core"
     }
   ]
 }
