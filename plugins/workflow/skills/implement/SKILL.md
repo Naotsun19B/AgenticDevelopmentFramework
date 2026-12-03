@@ -157,7 +157,11 @@ git ls-files --others --exclude-standard -- "<ソースルート>/*.cpp" "<ソ�
 **合否は「この機能が触るモジュールにエラーが無いこと」で判定する**（round-model.md「ゲートのビルド判定は機能スコープで行う」）。並行セッション・第三者の変更による無関係モジュールのエラーは、DEC に記録して完了報告に明示した上で**合格として扱い、続行する**。無関係モジュールのエラーを修正してはならない。
 
 - **UE プロジェクト**（`*.uproject` あり）→ `{{adf:role unreal-toolbox:builder}}` をサブエージェントとして起動して委譲。**依頼文に「この機能のファイルセットが属するモジュール一覧」を必ず含め、対象外モジュールのエラーは修正せず分類・報告のみとするよう指示する**（自動修正込み。修正が入った場合は結果を Decisions.md に記録）
-- **非 UE プロジェクト** → 検証コマンドを検出（`package.json` → `npm run build`、`Cargo.toml` → `cargo build`、`Makefile` → `make` 等）し、`{{adf:reference workflow:delegation.md}}` の手順で `build` 分野を判定する。
+- **非 UE プロジェクト** → 検証コマンドを決め、`{{adf:reference workflow:delegation.md}}` の手順で `build` 分野を判定する。検証コマンドは次の順で決める。
+  1. プロジェクトの指示ファイルか `.ai-work/Knowledge/TestingWorkflow.md` が検証コマンドを決めていれば、それを使う。
+  2. ビルド設定から検出する（`package.json` → `npm run build`、`Cargo.toml` → `cargo build`、`Makefile` → `make` 等）。
+  3. ビルド設定が無いプロジェクト（スクリプトだけのリポジトリなど）は、変更したファイルの構文を確かめる最小のコマンドを使う（Python → `python -m py_compile <変更したファイル>`、Node.js → `node --check <変更したファイル>`）。
+  4. どれも当てはまらなければ、ビルド検証は「対象なし」として 5.3 へ進み、完了報告のビルドの行に「対象なし」と理由を書く（移譲の判定もしない）。
   - **出力が `external <名前>` → 外部の作業者に委譲する**（次のコマンドをバックグラウンドで実行し、完了を待つ）:
 
     ```bash
