@@ -644,8 +644,25 @@ describe('a turn stopped at a used-up quota', () => {
 
     assert.deepEqual(host.events(), ['scheduled']);
     assert.ok(host.log[0]?.detail.startsWith('usage_limit in 18055 s 1/3'));
-    assert.ok(host.log[0]?.detail.endsWith('no report'));
+    assert.ok(host.log[0]?.detail.endsWith('no report, usage exhausted'));
     assert.equal(host.phase(), 'waiting');
+  });
+
+  test('logs whether the usage was read and what it said', async () => {
+    const unreadable = createHost();
+    unreadable.usageWindows = undefined;
+    await failTurn(unreadable, 'turn-1', 'rate_limit');
+
+    const clear = createHost();
+    clear.usageWindows = [{ id: 'five_hour', usedPct: 40 }];
+    await failTurn(clear, 'turn-1', 'rate_limit');
+
+    const transient = createHost();
+    await failTurn(transient, 'turn-1', 'overloaded');
+
+    assert.ok(unreadable.log[0]?.detail.endsWith('usage unreadable'));
+    assert.ok(clear.log[0]?.detail.endsWith('usage clear'));
+    assert.ok(transient.log[0]?.detail.endsWith('usage not read'));
   });
 
   test('is a short rate limit, resumed after the first wait, when no quota is used up', async () => {

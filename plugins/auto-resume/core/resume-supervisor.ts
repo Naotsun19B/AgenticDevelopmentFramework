@@ -640,10 +640,11 @@ export function createResumeSupervisor(
       return;
     }
 
+    const usageNote = (isUsageRead ? `usage ${usage?.kind ?? 'unreadable'}` : 'usage not read');
     const reportNote = (
       report === undefined ?
-        'no report' :
-        `report ${Date.parse(report.reported_at) - failedAtMs} ms`
+        `no report, ${usageNote}` :
+        `report ${Date.parse(report.reported_at) - failedAtMs} ms, ${usageNote}`
     );
     const decision = decideOnFailure(entry.run, verdict, ports.now(), settings);
     entry.sessionId = sessionId;
