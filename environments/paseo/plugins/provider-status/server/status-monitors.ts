@@ -44,10 +44,21 @@ const INCIDENT_POLL_INTERVAL_SECONDS = 30;
 const MONITOR_VERSION = 'paseo-provider-status-0.1.0';
 
 /** A logger shaped like the pack's, writing to the plugin's log. */
-const LOGGER = {
-  info: (message: string): void => console.log(`[provider-status] ${message}`),
-  error: (message: string, detail?: unknown): void => console.error(`[provider-status] ${message}`, detail ?? ''),
-};
+interface MonitorLogger {
+  // Writes a line of progress.
+  info(message: string): void;
+
+  // Writes a failure and what came with it.
+  error(message: string, detail?: unknown): void;
+}
+
+/** A logger whose lines name the provider they are about. */
+function loggerOf(providerId: string): MonitorLogger {
+  return {
+    info: (message: string): void => console.log(`[provider-status] ${providerId}: ${message}`),
+    error: (message: string, detail?: unknown): void => console.error(`[provider-status] ${providerId}: ${message}`, detail ?? ''),
+  };
+}
 
 /** The state of a provider's local 529 detection, as the pack's StateCoordinator takes it. */
 interface LocalDetection {
@@ -111,6 +122,9 @@ class StatusMonitor {
   // Called when the view changes.
   private readonly onChange: () => void;
 
+  // Writes the monitor's lines to the plugin's log.
+  private readonly logger: MonitorLogger;
+
   // Whether Claude Code's settings hold the hook, read again on every page read.
   private hookInfo: ReturnType<typeof hookInstaller.inspect> | null;
 
@@ -124,17 +138,22 @@ class StatusMonitor {
     this.sourceId = sourceId;
     this.provider = provider;
     this.onChange = onChange;
+    this.logger = loggerOf(provider.id);
     this.client = new StatusClient({ feed: provider.feed, userAgent: `adf-provider-status/${MONITOR_VERSION}` });
-    this.coordinator = new StateCoordinator({ logger: LOGGER });
+    this.coordinator = new StateCoordinator({ logger: this.logger });
     this.pollTimer = new Repeater(() => void this.refresh());
 
     if (provider.hasLocalDetection) {
-      this.tracker = new LocalHealthTracker({ ttlMinutes: FAILURE_TTL_MINUTES, logger: LOGGER, onChange: () => this.render() });
+      this.tracker = new LocalHealthTracker({
+        ttlMinutes: FAILURE_TTL_MINUTES,
+        logger: this.logger,
+        onChange: () => this.render(),
+      });
       this.hookServer = new HookServer({
         port: HOOK_PORT,
         version: MONITOR_VERSION,
         tracker: this.tracker,
-        logger: LOGGER,
+        logger: this.logger,
         onChange: () => this.render(),
       });
       this.hookInfo = hookInstaller.inspect();
@@ -173,7 +192,7 @@ class StatusMonitor {
   async refresh(): Promise<void> {
     const result = await this.client.refresh();
     if (!result.ok) {
-      LOGGER.error(`${this.provider.id} status fetch failed (${this.client.consecutiveFailures} in a row)`, result.error);
+      this.logger.error(`status fetch failed (${this.client.consecutiveFailures} in a row)`, result.error);
     }
 
     if (this.provider.hasLocalDetection) {
