@@ -3,6 +3,12 @@
 Usage:
 
     python adf_launch.py <pack> <script path relative to the pack> [arguments ...]
+    python adf_launch.py --locate <pack> <script path relative to the pack>
+
+The second form runs nothing. It prints the path of the script and exits with
+0, or prints nothing and exits with 1 when the script is not installed. A
+script uses it to learn whether an optional pack is there before it relies on
+that pack.
 
 Everything outside a harness's own plugin loader - hook definitions, editor
 tasks, other tools - calls pack scripts through this file instead of through
@@ -69,6 +75,15 @@ _INTERPRETERS: Final = {".js": "node", ".mjs": "node", ".cjs": "node", ".ts": "n
 
 # Suffix of the scripts that a POSIX shell runs.
 _SHELL_SUFFIX: Final = ".sh"
+
+# First argument that asks where a script is instead of running it.
+LOCATE_OPTION: Final = "--locate"
+
+# What the launcher prints when it is called with too few arguments.
+_USAGE: Final = (
+    "usage: adf_launch.py <pack> <script> [arguments ...]\n"
+    "       adf_launch.py --locate <pack> <script>"
+)
 
 
 def user_data_root() -> Path:
@@ -190,10 +205,32 @@ def find_script(pack_name: str, script_path: str) -> Path | None:
     return candidate_path
 
 
+def locate(arguments: list[str]) -> int:
+    """Print where the requested script is and return whether it was found.
+
+    Absence is an answer here, not a failure of the launcher, so nothing is
+    written to standard error for it: the caller asked precisely because the
+    pack may not be installed.
+    """
+    if len(arguments) != 2:
+        print(_USAGE, file=sys.stderr)
+        return EXIT_LAUNCH_FAILURE
+
+    resolved_script = find_script(arguments[0], arguments[1])
+    if resolved_script is None:
+        return EXIT_LAUNCH_FAILURE
+
+    print(resolved_script)
+    return 0
+
+
 def main(arguments: list[str]) -> int:
     """Run the requested script and return its exit code."""
+    if arguments[:1] == [LOCATE_OPTION]:
+        return locate(arguments[1:])
+
     if len(arguments) < 2:
-        print("usage: adf_launch.py <pack> <script> [arguments ...]", file=sys.stderr)
+        print(_USAGE, file=sys.stderr)
         return EXIT_LAUNCH_FAILURE
 
     pack_name, script_path, *script_arguments = arguments

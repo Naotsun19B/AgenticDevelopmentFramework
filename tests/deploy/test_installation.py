@@ -718,6 +718,24 @@ class LauncherTests(InstallationTestCase):
         )
         self.assertEqual(installed_process.stdout.strip(), "seen:payload")
 
+    def test_locating_a_script_answers_without_running_it(self) -> None:
+        """A script can ask whether another pack's script is installed; absence is a quiet answer."""
+        located_process = self._run_installed_launcher(adf_launch.LOCATE_OPTION, "guard", "scripts/echo.py")
+        located_path = Path(located_process.stdout.strip())
+        self.assertEqual(located_process.returncode, 0)
+        self.assertEqual(located_path.name, "echo.py")
+        self.assertTrue(located_path.is_file())
+
+        absent_process = self._run_installed_launcher(adf_launch.LOCATE_OPTION, "absent", "scripts/echo.py")
+        self.assertEqual(
+            (absent_process.returncode, absent_process.stdout, absent_process.stderr),
+            (adf_launch.EXIT_LAUNCH_FAILURE, "", ""),
+        )
+
+        incomplete_process = self._run_installed_launcher(adf_launch.LOCATE_OPTION, "guard")
+        self.assertEqual(incomplete_process.returncode, adf_launch.EXIT_LAUNCH_FAILURE)
+        self.assertIn("usage", incomplete_process.stderr)
+
     def test_unreadable_harness_facts_yield_no_variables(self) -> None:
         """A missing or broken facts file does not stop the launcher; the script just learns nothing."""
         broken_path = self.sandbox / "broken.json"
