@@ -1,0 +1,26 @@
+{
+  "hooks": [
+    {
+      "name": "shell-guard",
+      "event": "before-tool",
+      "tool": "shell",
+      "runtime": "python",
+      "script": "scripts/hook_before_shell.py"
+    },
+    {
+      "name": "editor-lease",
+      "event": "before-tool",
+      "tool": "mcp",
+      "server": "uaip",
+      "runtime": "python",
+      "script": "scripts/hook_before_editor.py"
+    },
+    {
+      "name": "edit-record",
+      "event": "after-tool",
+      "tool": "edit",
+      "runtime": "python",
+      "script": "scripts/hook_after_edit.py"
+    }
+  ]
+}

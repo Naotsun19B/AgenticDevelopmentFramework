@@ -1,0 +1,22 @@
+{
+  "skills": {
+    "status": {
+      "frontmatter": {
+        "allowed-tools": "Bash"
+      }
+    },
+    "open-window": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, SendMessage, ListAgents, Agent, Skill"
+      }
+    },
+    "join-window": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read"
+      }
+    }
+  },
+  "manifest": {
+    "displayName": "session-coord"
+  }
+}

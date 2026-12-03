@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "session-coordination",
+  "version": "0.3.0",
+  "description": "同一リポジトリを複数セッションが触るときの協調（ビルド・git index・エディタのリース、競合の可視化、別エンジン版のテストを 1 回のビルドにまとめるエンジン窓）。単独セッションでは何もしない",
+  "license": "MIT",
+  "keywords": [
+    "coordination",
+    "leases",
+    "hooks"
+  ],
+  "extensions": {
+    "local.adf": {
+      "hooks": "hooks/hooks.json",
+      "optionalPacks": [
+        "unreal-toolbox"
+      ]
+    }
+  }
+}
