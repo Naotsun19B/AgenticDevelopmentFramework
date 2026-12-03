@@ -32,6 +32,7 @@ npm install
 | `node verify_code_style_diagnostics.js` | コードスタイル診断の拡張。マニフェストと実装の対応、このリポジトリの `check_style.py` を使い捨てのプロジェクトで走らせた結果が正しい位置・重大度の診断になること、既定ではランチャー経由で導入済みのチェッカーを呼ぶこと | Python |
 | `node verify_grammar.js` | Unreal のリフレクション指定子の文法。VS Code の C++ 文法に注入を重ねて字句解析し、指定子とマクロ名だけにスコープが付くことを確かめる | `npm install`、`VSCODE_APP_ROOT`（VS Code の `resources/app`） |
 | `node verify_usage.js` | 使用量のステータスバー。手元の実ファイルに対して、2 つの項目が割合を表示し、出所を示すことを確かめる | 各ハーネスへのログイン。認証情報を読むので、自分の端末でだけ走らせる |
+| `python -m unittest test_setup_vscode` | `setup_vscode.py` そのもの。使い捨てのプロジェクト（導入済みエンジン、ソースビルド、複数プロジェクトの上のフォルダ）に対して走らせ、最後まで動くこと、必要なタスクのラベル、再生成のタスクがランチャー経由でこのスクリプトを呼ぶこと、シェルのタスクに二重引用符が無いこと、旧い置き場所を指していないことを確かめる。別のドライブのフォルダを引数で渡す形と、フォルダの中で起動する形の両方を通す | Python |
 | `python verify_projects.py` | 移行済みの UE プロジェクト。3 つのファイルの JSON としての正しさ、必要なタスクのラベル、未宣言の `${input:...}`、`.gitignore` の目印のブロックが 1 つだけであること | `UE_PROJECTS_ROOT` |
 
 設定とキーバインドのマージ、拡張のパッケージと導入は、デプロイツールのテスト（`tests/deploy/test_vscode.py`）が確かめる。

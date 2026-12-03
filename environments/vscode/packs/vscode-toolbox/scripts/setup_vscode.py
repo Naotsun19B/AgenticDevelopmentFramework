@@ -326,6 +326,9 @@ def build_tasks(
         '$q = [char]34; '
         'Start-Process -FilePath $editor -ArgumentList ($q + $cache.uproject_path + $q)'
     )
+    # Built on its own: str.format on the whole command line would read the braces
+    # of the PowerShell blocks around it as replacement fields.
+    setup_command = 'python {} {} {}'.format(LAUNCHER_EXPRESSION, *OWN_ADDRESS)
     if is_workspace:
         # No UnrealBuildTool workspace exists at this root, so regeneration is
         # done inside the project, where the project's own setup also restores
@@ -337,7 +340,6 @@ def build_tasks(
                              'set this folder up again so its IntelliSense picks them up. Run this after '
                              'adding, renaming or deleting source files, or after changing Build.cs / '
                              'Target.cs / uplugin / uproject.')
-        setup_command = 'python {} {} {}'.format(LAUNCHER_EXPRESSION, *OWN_ADDRESS)
         regenerate_command = (setup_command + ' --generate; '
                               'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ' +
                               setup_command + " '${workspaceFolder}'")
@@ -353,8 +355,8 @@ def build_tasks(
         regenerate_command = ("$cache = Get-Content -Raw -Encoding UTF8 '.claude/ue-project-cache.json' "
                               '| ConvertFrom-Json; & $cache.ubt_path -projectfiles '
                               "('-project=' + $cache.uproject_path) -game" + rocket_arg + ' -progress -VSCode; '
-                              'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; '
-                              'python {} {} {}'.format(LAUNCHER_EXPRESSION, *OWN_ADDRESS))
+                              'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ' +
+                              setup_command)
 
     tasks.extend([
         {
@@ -770,6 +772,15 @@ def build_extensions():
     }
 
 
+def shown_path(path: str) -> str:
+    """The path as a message shows it: relative to the current directory where it has such a form."""
+    try:
+        return os.path.relpath(path)
+    except ValueError:
+        # On Windows a path on another drive than the current directory has no relative form.
+        return path
+
+
 def write_jsonc(path, data, comments):
     """Write JSON with leading // comments.
 
@@ -781,7 +792,7 @@ def write_jsonc(path, data, comments):
     body = json.dumps(data, indent='\t', ensure_ascii=False)
     with open(path, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('\n'.join(lines) + '\n' + body + '\n')
-    print('  wrote {}'.format(os.path.relpath(path)))
+    print('  wrote {}'.format(shown_path(path)))
 
 
 def build_editorconfig():
@@ -847,12 +858,12 @@ def write_editorconfig(project_root: str) -> None:
         with open(path, encoding='utf-8-sig', errors='replace') as handle:
             first_line = handle.readline().rstrip('\r\n')
         if first_line != EDITORCONFIG_HEADER:
-            print('  kept the existing {} (not written by this script)'.format(os.path.relpath(path)))
+            print('  kept the existing {} (not written by this script)'.format(shown_path(path)))
             return
 
     with open(path, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write(build_editorconfig())
-    print('  wrote {}'.format(os.path.relpath(path)))
+    print('  wrote {}'.format(shown_path(path)))
 
 
 def is_perforce_workspace_outside_git(directory: str) -> bool:
