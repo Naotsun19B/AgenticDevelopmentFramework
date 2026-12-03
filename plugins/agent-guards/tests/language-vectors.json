@@ -1,0 +1,65 @@
+{
+  "personLanguage": [
+    { "name": "Japanese prose", "text": "このテストを直してください", "language": "ja" },
+    { "name": "English prose", "text": "Fix the build please", "language": "en" },
+    { "name": "Japanese prose with English identifiers", "text": "FooBar のビルドが failed になります", "language": "ja" },
+    { "name": "katakana alone", "text": "テスト", "language": "ja" },
+    { "name": "an ideograph of extension A", "text": "㐂", "language": "ja" },
+    { "name": "a hexagram symbol is not Japanese", "text": "䷀ looks fine", "language": "en" },
+    { "name": "Japanese only in inline code", "text": "Explain `日本語` in this file", "language": "en" },
+    { "name": "Japanese only in a quote", "text": "> 引用です\nWhat does this mean?", "language": "en" },
+    { "name": "Japanese only in a file mention", "text": "Look at @\"docs/ドキュメント/a.md\" please", "language": "en" },
+    { "name": "Japanese only in a code block", "text": "```\nconst メモ = 1;\n```\nWhy does this fail?", "language": "en" },
+    {
+      "name": "Japanese only in pasted text",
+      "text": "<pasted_content id=\"1\">日本語の貼り付け</pasted_content>\nSummarize it",
+      "language": "en"
+    },
+    { "name": "English code beside Japanese prose", "text": "```\nerror LNK2019: unresolved external\n```\nこれを直して", "language": "ja" },
+    { "name": "a bare command", "text": "/clear", "language": null },
+    { "name": "a bare command with a namespace", "text": "/code-style:init", "language": null },
+    { "name": "a command with a Japanese argument", "text": "/workflow:implement 次のタスク", "language": "ja" },
+    { "name": "a command with an English argument", "text": "/workflow:implement the next task", "language": "en" },
+    { "name": "digits and symbols", "text": "123 ?", "language": null },
+    { "name": "a single letter", "text": "y", "language": null },
+    { "name": "nothing", "text": "", "language": null },
+    {
+      "name": "only what a harness added",
+      "text": "<system-reminder>The task tools have not been used recently.</system-reminder>",
+      "language": null
+    },
+    {
+      "name": "Japanese prose beside what a harness added",
+      "text": "<system-reminder>The task tools have not been used recently.</system-reminder>\n続けてください",
+      "language": "ja"
+    },
+    {
+      "name": "an editor selection is not prose",
+      "text": "<ide_selection>日本語のコメント</ide_selection>\nWhat is this?",
+      "language": "en"
+    },
+    {
+      "name": "a command recorded as markup, with its argument",
+      "text": "<command-name>/workflow:implement</command-name>\n<command-args>次のタスク</command-args>",
+      "language": null
+    },
+    { "name": "the line of an interruption", "text": "[Request interrupted by user for tool use]", "language": null },
+    {
+      "name": "the line of an interruption before Japanese prose",
+      "text": "[Request interrupted by user]\n現在の進捗を教えてください",
+      "language": "ja"
+    }
+  ],
+  "englishReply": [
+    { "name": "an English reply", "text": "The build passed and all tests are green.", "isEnglish": true },
+    { "name": "a Japanese reply", "text": "ビルドは成功し、テストもすべて通りました。", "isEnglish": false },
+    { "name": "a Japanese reply full of identifiers", "text": "`FooBar` を `src/foo/bar.ts` へ移しました。", "isEnglish": false },
+    { "name": "two words are too few to judge", "text": "Done. OK", "isEnglish": false },
+    { "name": "a bare path", "text": "plugins/agent-guards/scripts/reply_language_guard.py", "isEnglish": false },
+    { "name": "English only in code", "text": "```\nRan 146 tests in 8.973s\nOK\n```", "isEnglish": false },
+    { "name": "English only in a link target", "text": "[plan](overview-of-the-whole-plan.md)", "isEnglish": false },
+    { "name": "English around a URL", "text": "See https://example.com/a for the details here.", "isEnglish": true },
+    { "name": "Japanese only in code is still English", "text": "I renamed `メモ` and updated the three callers.", "isEnglish": true },
+    { "name": "nothing", "text": "", "isEnglish": false }
+  ]
+}

@@ -6,6 +6,25 @@
       "tool": "shell",
       "runtime": "python",
       "script": "scripts/wait_loop_guard.py"
+    },
+    {
+      "name": "question-language-guard",
+      "event": "before-tool",
+      "tool": "question",
+      "runtime": "python",
+      "script": "scripts/question_language_guard.py"
+    },
+    {
+      "name": "reply-language-guard",
+      "event": "stop",
+      "runtime": "python",
+      "script": "scripts/reply_language_guard.py"
+    },
+    {
+      "name": "reply-language-reminder",
+      "event": "session-start",
+      "runtime": "python",
+      "script": "scripts/reply_language_reminder.py"
     }
   ]
 }

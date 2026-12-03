@@ -1,11 +1,16 @@
 // Tests of the shared language decisions. They use only Node's built-in test
 // runner, so they need no harness and no installed package.
 //
+// The cases of `language-vectors.json` are run by the tests of
+// `scripts/response_language.py` as well, so that both implementations give the
+// same answers.
+//
 // Run from the repository root:
 //
 //   node --test plugins/agent-guards/tests/language.test.ts
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import {
@@ -16,7 +21,31 @@ import {
   withLanguageRequest,
 } from '../core/language.ts';
 
+/** One shared case: a message a person typed, and the language it must be judged as. */
+interface PersonLanguageCase {
+  /** What the case is about. */
+  name: string;
+
+  /** The message. */
+  text: string;
+
+  /** The language, or null when nothing is left to judge by. */
+  language: 'ja' | 'en' | null;
+}
+
+/** The cases both implementations are held to. */
+const PERSON_LANGUAGE_CASES: PersonLanguageCase[] = JSON.parse(
+  readFileSync(new URL('./language-vectors.json', import.meta.url), 'utf8'),
+).personLanguage;
+
 describe('prompt language', () => {
+  test('every shared case gets the language the file names, or none', () => {
+    assert.ok(PERSON_LANGUAGE_CASES.length > 20);
+    for (const sharedCase of PERSON_LANGUAGE_CASES) {
+      assert.equal(detectPromptLanguage(sharedCase.text) ?? null, sharedCase.language, sharedCase.name);
+    }
+  });
+
   test('any Japanese prose makes it Japanese', () => {
     assert.equal(detectPromptLanguage('このテストを直してください'), 'ja');
     assert.equal(detectPromptLanguage('Fix the build please'), 'en');

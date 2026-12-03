@@ -4,6 +4,10 @@
 //
 // Pure functions with no imports, so that the file can be copied as it is into
 // any host (a harness hook module, an editor extension) and tested without one.
+//
+// The hook scripts of the pack decide the same things in `scripts/response_language.py`.
+// The two are held to the same answers by the cases in `tests/language-vectors.json`,
+// which both test suites run. Change a pattern here and there together.
 
 /** The language an agent must answer in. */
 export type ResponseLanguage = 'ja' | 'en';
@@ -14,22 +18,40 @@ export const LANGUAGE_REQUEST_LINE = '（報告は日本語で書いてくださ
 /** Fewer letters than this is too little text to call a report English. */
 const MIN_LETTERS_TO_JUDGE = 40;
 
-/** Hiragana, katakana and the CJK unified ideographs. */
-const JAPANESE_CHARACTER = /[぀-ヿ一-鿿]/g;
+/** Hiragana, katakana, and the CJK unified ideographs with their extension A. */
+const JAPANESE_CHARACTER = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/g;
 
 /** ASCII letters, the other side of the ratio. */
 const LATIN_LETTER = /[A-Za-z]/g;
+
+/** A run of Latin letters long enough to be a word rather than a stray symbol. */
+const LATIN_WORD = /[A-Za-z]{2,}/;
+
+/**
+ * Markup a harness wraps around what the person typed, or adds next to it.
+ * Removed with its content: none of it is the person's own prose.
+ */
+const HARNESS_BLOCK = new RegExp(
+  '<(system-reminder|ide_selection|ide_opened_file|command-name|command-message|command-args|' +
+    'local-command-stdout|local-command-stderr|pasted_content)\\b[^>]*>[\\s\\S]*?</\\1[^>]*>',
+  'g',
+);
+
+/** A line a harness writes into the person's turn by itself. */
+const HARNESS_LINE = /^\[Request interrupted[^\]]*\]\s*$/gm;
 
 /** An instruction already in a prompt that asks for a Japanese report. */
 const JAPANESE_REPORT_REQUEST = /日本語で(?:報告|返|書|回答|答|出力|まとめ|記述)/;
 
 /**
  * Removes the parts of a message that do not show which language its author
- * writes in: pasted blocks, code, quotes, file mentions and a leading slash command.
+ * writes in: what a harness added, pasted blocks, code, quotes, file mentions
+ * and a leading slash command.
  */
 export function proseOf(text: string): string {
   return text
-    .replace(/<pasted_content[^>]*>[\s\S]*?<\/pasted_content[^>]*>/g, ' ')
+    .replace(HARNESS_BLOCK, ' ')
+    .replace(HARNESS_LINE, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`[^`\n]*`/g, ' ')
     .replace(/^\s*>.*$/gm, ' ')
@@ -40,15 +62,15 @@ export function proseOf(text: string): string {
 
 /**
  * Decides the response language from a prompt the person wrote, or returns
- * undefined when nothing but a command or code is left to judge by.
+ * undefined when nothing is left to judge by: only a command, code, or symbols.
  */
 export function detectPromptLanguage(text: string): ResponseLanguage | undefined {
   const prose = proseOf(text);
-  if (prose === '') {
-    return undefined;
+  if (prose.match(JAPANESE_CHARACTER) !== null) {
+    return 'ja';
   }
 
-  return (prose.match(JAPANESE_CHARACTER) === null ? 'en' : 'ja');
+  return (LATIN_WORD.test(prose) ? 'en' : undefined);
 }
 
 /**
