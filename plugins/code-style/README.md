@@ -44,11 +44,29 @@
 | `fix` | 指定範囲を監査し、明確な違反を実際に修正する（基準は review と同じ） |
 | `curate` | ユーザーの修正から Profile の更新案を作る（正本は変更しない） |
 
-`rules/code-style.md` は、どのセッションも読むルール。ソースを書く前にプロジェクトのキャッシュを確かめ、無ければ `init` を案内する、という入口だけを定める。
+`rules/code-style.md` は、どのセッションも読むルール。ソースを書く前にプロジェクトのキャッシュを確かめ、無ければ `init` を案内する（自分の Profile が無くても同梱の Profile から選べる）、という入口だけを定める。
+
+## 同梱の Profile
+
+機械判定（`scripts/check_style.py`）と対になる Profile を、`scripts/profiles/adf/` に同梱している。パックの作者（Naotsun）が自分のプロジェクトで使っている Profile から、個人とプロジェクトの語を除いたもの。
+
+| Profile | 内容 |
+|---|---|
+| `adf/common` | 言語に依存しない編集範囲、優先順位、可読性、コメントの言語 |
+| `adf/cpp` | C++ の型の分類、宣言順、整形、初期化、ヘッダーとソースの対応（`adf/common` を継承） |
+| `adf/unreal-cpp` | Unreal C++ の追加規則（`adf/cpp` を継承し、`adf/unreal-build-rules` を自動で加える） |
+| `adf/unreal-build-rules` | `.Build.cs` / `.Target.cs` の規則（`adf/common` を継承） |
+| `adf/python` | Python の命名、型注釈、不変性、整形、コメント（`adf/common` を継承） |
+
+- **自動では選ばない。** `init` が、利用者の Profile と並べて選択肢に出すだけ。
+- **読み取り専用の参照。** パックの更新で置き換わる。利用者の置き場所へは書き出さず、利用者の Profile を上書きしない。
+- 自分の規約にしたいときは、自分の置き場所に自分の owner で Profile を作り、`extends` で同梱の Profile を継承して規則を足す。同梱の Profile と同じ id の Profile を自分の置き場所に置くと、そちらが優先される。
+- 同じ場所の `INIT.md` が、同梱の Profile を選ぶときの手順（候補の絞り方、Unreal C++ を選んだときの Copyright の決め方）を `init` に与える。Copyright の文字列は、利用者が自分の名前を入れる形で決める。
+- `verse` の検査に対応する Profile は同梱しない。作者の Verse の Profile は、規則の多くが Epic の「Verse Code Style Guide」の規則を日本語で書き直したもの（公式準拠の規則）で、その文書の再配布の条件を確かめられないため。
 
 ## Profile の置き場所
 
-**このパックは Profile を同梱しない。** Profile は利用者自身のコードスタイルなので、パックの外に置く。置き場所は次の順で決まる。
+利用者自身の Profile は、パックの外に置く。置き場所は次の順で決まる。
 
 1. スクリプトの引数 `--profiles-root`
 2. 環境変数 `ADF_CODE_STYLE_PROFILES`
@@ -65,12 +83,15 @@
 
 書式は `skills/curate/profile-schema.md`。置き場所の直下に `INIT.md` を置くと、その Profile 群に固有の手順（候補の絞り方、選んだときに決める項目、古い選択からの移行）を `init` に与えられる。
 
+置き場所がまだ無くてもエラーにはならない（警告を出し、同梱の Profile だけを一覧に出す）。
+
 ## 機械判定
 
 `scripts/check_style.py` は、規則のうちパターンで決着するものを判定する。監査役は、スクリプトに任せられない規則だけを判読する。
 
 - 検査は Profile の**名前**（`<owner>/<name>` の `<name>`）に結び付いている: `common`、`cpp`、`unreal-cpp`、`unreal-build-rules`、`python`、`verse`。プロジェクトがその名前の Profile を選んでいるときだけ有効になる。ほかの名前の Profile は判読でだけ判定される。
-- 検査が引用する節番号は、検査が作られたときの Profile のもの。これらの名前を付ける Profile は、その規則と節の並びを引き継ぐ（`profile-schema.md` §8）。
+- 検査が引用する節番号は、検査が作られたときの Profile のもの。その本文は、`verse` を除いて同梱の `adf/<name>` にある。これらの名前を付ける Profile は、その規則と節の並びを引き継ぐ（`profile-schema.md` §8）。
+- プロジェクトに `cache-manifest.md` が無い（`init` で Profile を選んでいない）ときは、どの検査も有効にならない。対象を指定された実行は、終了コード 2（何も測っていない）で終わる。選ばれていないスタイルを当てないため。
 - 実行のたびに「何を頼まれ、何を実際に検査し、どの規則が動いたか」を出す。対象を指定されたのに 1 ファイルも検査しなかった実行は、終了コード 2（何も測っていない）で終わる。
 
 ```bash
@@ -93,10 +114,11 @@ Python の標準ライブラリだけを使う。
 
 | スクリプト | 役割 |
 |---|---|
-| `resolve_profiles.py` | Profile の列挙、frontmatter の解析、依存の解決 |
+| `resolve_profiles.py` | Profile の列挙（利用者の Profile と同梱の Profile）、frontmatter の解析、依存の解決 |
 | `render_cache.py` | 解決した Profile をプロジェクトのキャッシュへ展開する（`--check` は書き込まない） |
-| `validate_profiles.py` | Profile の正本の検証 |
+| `validate_profiles.py` | Profile の正本の検証（利用者の Profile と同梱の Profile を分けて数える） |
 | `check_style.py` | 機械判定 |
+| `profiles/` | 同梱の Profile と、その `INIT.md`。デプロイはスクリプトのフォルダをそのまま写すので、読むスクリプトと一緒に届く |
 
 ## テスト
 

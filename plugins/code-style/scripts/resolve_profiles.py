@@ -6,12 +6,18 @@ validate_profiles.py. Standard library only, no third party packages.
 
 Where the profiles are
 ------------------------------------------------------------------------------
-The pack ships no profile: a profile is the user's own style, kept outside the
-pack. The directory that holds `<owner>/<name>/PROFILE.md` is taken from, in
-this order: `--profiles-root`, the environment variable
-`ADF_CODE_STYLE_PROFILES`, `profilesRoot` in `config/code-style.json` of the
-user data area, and `code-style/profiles` in the user data area. The user data
-area is `ADF_HOME`, or `.adf` in the home directory.
+A profile is the user's own style, kept outside the pack. The directory that
+holds the user's `<owner>/<name>/PROFILE.md` is taken from, in this order:
+`--profiles-root`, the environment variable `ADF_CODE_STYLE_PROFILES`,
+`profilesRoot` in `config/code-style.json` of the user data area, and
+`code-style/profiles` in the user data area. The user data area is `ADF_HOME`,
+or `.adf` in the home directory.
+
+The pack also ships the profiles its checker was written for, in `profiles/`
+beside this script. They are a read-only reference that is never chosen by
+itself: they are listed next to the user's own, and a user's profile of the
+same id takes the place of the bundled one. Nothing here writes into either
+directory.
 
 Usage:
     python resolve_profiles.py list [--profiles-root <dir>]
@@ -59,6 +65,16 @@ CONFIG_PROFILES_ROOT_KEY: Final = "profilesRoot"
 
 # Profiles directory relative to the user data area, when nothing names another one.
 DEFAULT_PROFILES_RELATIVE_PATH: Final = os.path.join("code-style", "profiles")
+
+# Directory of the profiles this pack ships, beside this script. The deploy tool copies the
+# scripts directory as it is, so the profiles travel with the scripts that read them.
+BUNDLED_PROFILES_ROOT: Final = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profiles")
+
+# Origin of a profile found in the user's profiles directory.
+SOURCE_USER: Final = "user"
+
+# Origin of a profile the pack ships. Such a profile is read-only: an update of the pack replaces it.
+SOURCE_BUNDLED: Final = "bundled"
 
 
 class ProfileError(Exception):
@@ -225,6 +241,9 @@ class Profile(object):
         self.source_path = source_path
         self.source_hash = source_hash
 
+        # Where the profile was found: SOURCE_USER or SOURCE_BUNDLED.
+        self.source = SOURCE_USER
+
     @property
     def display_name(self):
         return str(self.data.get("display-name", self.profile_id))
@@ -280,6 +299,7 @@ class Profile(object):
             "companions": self.companions,
             "source_path": self.source_path,
             "source_hash": self.source_hash,
+            "source": self.source,
         }
 
 
@@ -297,8 +317,8 @@ def load_profile(path):
     return Profile(profile_id, data, body, path, hash_text(text))
 
 
-def discover_profiles(profiles_root):
-    """Discover every PROFILE.md under the given root.
+def discover_profiles(profiles_root: str, source: str = SOURCE_USER) -> tuple[dict[str, Profile], list[str]]:
+    """Discover every PROFILE.md under the given root, marking each with where it was found.
 
     Returns (catalog, errors) where catalog maps profile-id to Profile.
     """
@@ -319,6 +339,7 @@ def discover_profiles(profiles_root):
             errors.append(str(error))
             continue
 
+        profile.source = source
         if profile.profile_id in catalog:
             errors.append(
                 "Duplicate profile-id '{0}': {1} and {2}".format(
@@ -332,6 +353,49 @@ def discover_profiles(profiles_root):
         catalog[profile.profile_id] = profile
 
     return catalog, errors
+
+
+def is_same_directory(first_path: str, second_path: str) -> bool:
+    """Return whether two paths name the same directory, ignoring case where the platform does."""
+    return (os.path.normcase(os.path.abspath(first_path)) == os.path.normcase(os.path.abspath(second_path)))
+
+
+def discover_catalog(
+    profiles_root: str,
+    bundled_root: str = BUNDLED_PROFILES_ROOT,
+) -> tuple[dict[str, Profile], list[str], list[str]]:
+    """Discover the user's profiles and the bundled ones into one catalog.
+
+    A user's profile takes the place of a bundled profile of the same id. A
+    user directory that does not exist is a warning, not an error: a user who
+    has written no profile yet still has the bundled ones to choose from.
+    Returns (catalog, errors, warnings).
+    """
+    catalog: dict[str, Profile] = {}
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    if os.path.isdir(bundled_root):
+        bundled_catalog, bundled_errors = discover_profiles(bundled_root, SOURCE_BUNDLED)
+        catalog.update(bundled_catalog)
+        errors.extend(bundled_errors)
+    else:
+        warnings.append("Bundled profiles directory does not exist: {0}".format(bundled_root))
+
+    # The user may name the bundled directory itself; its profiles are then still the bundled ones.
+    if is_same_directory(profiles_root, bundled_root):
+        return catalog, errors, warnings
+
+    if not os.path.isdir(profiles_root):
+        warnings.append(
+            "Profiles root does not exist: {0}. Only the bundled profiles are available.".format(profiles_root)
+        )
+        return catalog, errors, warnings
+
+    user_catalog, user_errors = discover_profiles(profiles_root, SOURCE_USER)
+    catalog.update(user_catalog)
+    errors.extend(user_errors)
+    return catalog, errors, warnings
 
 
 def _visit(profile_id, catalog, ordered, visited, in_progress, errors):
@@ -537,6 +601,19 @@ def profiles_root_or_exit(named_root: str | None) -> str:
         raise SystemExit(2) from error
 
 
+def use_utf8_output() -> None:
+    """Write standard output and error as UTF-8 whatever the console's code page is.
+
+    Profile descriptions and paths are not ASCII, and a Windows console or pipe
+    otherwise encodes them in the local code page, which a reader expecting
+    UTF-8 cannot decode.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def build_argument_parser():
     parser = argparse.ArgumentParser(description="Resolve code-style profiles.")
     parser.add_argument(
@@ -558,19 +635,22 @@ def build_argument_parser():
 
 
 def main(argv):
+    use_utf8_output()
     parser = build_argument_parser()
     arguments = parser.parse_args(argv)
 
     profiles_root = profiles_root_or_exit(arguments.profiles_root)
 
-    catalog, discovery_errors = discover_profiles(profiles_root)
+    catalog, discovery_errors, discovery_warnings = discover_catalog(profiles_root)
 
     if arguments.command == "list":
         payload = {
             "ok": not discovery_errors,
             "profiles_root": profiles_root,
+            "bundled_profiles_root": BUNDLED_PROFILES_ROOT,
             "profiles": [catalog[key].to_dict() for key in sorted(catalog)],
             "errors": discovery_errors,
+            "warnings": discovery_warnings,
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0 if payload["ok"] else 1
@@ -580,7 +660,9 @@ def main(argv):
 
     payload = resolve(arguments.profile_ids, catalog)
     payload["profiles_root"] = profiles_root
+    payload["bundled_profiles_root"] = BUNDLED_PROFILES_ROOT
     payload["errors"] = discovery_errors + payload["errors"]
+    payload["warnings"] = discovery_warnings + payload["warnings"]
     payload["ok"] = not payload["errors"]
 
     print(json.dumps(payload, ensure_ascii=False, indent=2))

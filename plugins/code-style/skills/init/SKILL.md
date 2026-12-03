@@ -15,7 +15,7 @@ description: 現在のプロジェクトで使うコードスタイルプロフ�
 
 - `python` が使用可能であること。
 - 書き込み先はプロジェクトルート配下の `.claude/code-style/rules/` と `.claude/code-style/` のみ。それ以外を変更しない（`.claude/code-style/overrides/` へ書くのは、§3.1 の追加の指示がそう定めた場合だけ）。
-- Profile はこのパックに同梱されていない。利用者が自分の置き場所に持つ（§3 のコマンドが返す `profiles_root`）。
+- Profile は 2 か所から選ぶ。利用者が自分の置き場所に持つもの（§3 のコマンドが返す `profiles_root`）と、このパックに同梱の `adf/*`（`bundled_profiles_root`）。同梱の Profile は読み取り専用の参照で、自動では選ばない。
 
 ---
 
@@ -44,15 +44,19 @@ git rev-parse --show-toplevel 2>/dev/null || pwd
 {{adf:run code-style:scripts/resolve_profiles.py}} list
 ```
 
-JSON が返る。`profiles_root` が Profile の置き場所で、`profiles[]` の各要素から `id` / `display_name` / `kind` / `description` / `extends` / `companions` / `conflicts` / `paths` を取得する。
+JSON が返る。`profiles_root` が利用者の置き場所、`bundled_profiles_root` が同梱の Profile の場所で、`profiles[]` の各要素から `id` / `display_name` / `kind` / `description` / `extends` / `companions` / `conflicts` / `paths` / `source` を取得する。`source` は `user`（利用者の置き場所）か `bundled`（同梱）。同じ id が両方にあれば、利用者のものだけが `user` として載る。
 
 `ok: false` の場合は、`errors` をそのままユーザーへ提示して中止する。正本が壊れている状態でキャッシュを生成しない。
 
-`profiles[]` が空の場合は、Profile が置かれていない。`profiles_root` のパスと、置き場所の決まり方（コマンドの引数 `--profiles-root`、環境変数 `ADF_CODE_STYLE_PROFILES`、ユーザーデータ領域の `config/code-style.json` の `profilesRoot`、既定の `code-style/profiles`）を伝えて中止する。Profile を代わりに書かない。
+`warnings` は提示して続ける。利用者の置き場所がまだ無いときは、ここに出る（エラーではない。同梱の Profile から選べる）。
+
+利用者の置き場所に Profile が 1 つも無い場合は、同梱の Profile から選べることを伝えて §4 へ進む。自分の規約を使いたい利用者には、置き場所の決まり方（コマンドの引数 `--profiles-root`、環境変数 `ADF_CODE_STYLE_PROFILES`、ユーザーデータ領域の `config/code-style.json` の `profilesRoot`、既定の `code-style/profiles`）と、書式（curate スキルのフォルダの `profile-schema.md`）、同梱の Profile を `extends` で継承して自分の規則だけを足せることを案内する。Profile を代わりに書かない。
+
+`profiles[]` が空の場合（同梱の Profile も見つからない場合）は、パックの導入が壊れている。`bundled_profiles_root` と `warnings` を伝えて中止する。
 
 ### 3.1 Profile の置き場所にある追加の指示
 
-`<profiles_root>/INIT.md` があれば Read し、その指示に従う。これは Profile の持ち主が、自分の Profile 群に合わせて書いた手順である（候補の絞り方、選択肢の示し方、特定の Profile を選んだときに決める項目、古い選択からの移行）。
+`<profiles_root>/INIT.md` と `<bundled_profiles_root>/INIT.md` があれば Read し、その指示に従う。これは Profile の持ち主が、自分の Profile 群に合わせて書いた手順である（候補の絞り方、選択肢の示し方、特定の Profile を選んだときに決める項目、古い選択からの移行）。それぞれ、その場所の Profile にだけ当てる。
 
 - 指示が求める確認は、このスキルの承認の手順（§4.4）に加えて行う。省略の根拠にはしない。
 - §11 の禁止事項は `INIT.md` より優先する。
@@ -68,6 +72,7 @@ JSON が返る。`profiles_root` が Profile の置き場所で、`profiles[]` �
 - 各 Profile の `paths`（その Profile が対象にするファイルの glob）に当たるファイルがあれば、その Profile は候補になる。
 - `paths` が空の Profile（言語に依存しない基底）は、ほかの候補の `extends` として解決されるので、単独では候補にしない。どの候補にも当たらないときだけ、基底の Profile を候補にする。
 - `INIT.md` が手がかりを定めている場合は、それも使う。
+- 利用者の置き場所に同じ名前（`<owner>/<name>` の `<name>`）の Profile があるときは、同梱の Profile を候補にしない（選択肢の外の一覧には載せる）。利用者が自分の規約を持っている場面で、同梱の規約を並べて迷わせないため。
 
 手がかりは独立に判定する。複数が当たれば全てを候補にする。
 
@@ -77,7 +82,7 @@ JSON が返る。`profiles_root` が Profile の置き場所で、`profiles[]` �
 
 引数（{{adf:arguments}}）に profile-id が渡されている場合はそれを選択候補とする。渡されていない場合は {{adf:ask}} で確認する。
 
-選択肢には、候補の `id` と `description`、自動で継承・追加される Profile（`extends` と `companions`）、同時に選べない Profile（`conflicts`）を添える。選択肢の数が質問の上限を超える場合は、調査で当たった候補を選択肢にし、残りは本文に一覧で示して自由入力を受ける。
+選択肢には、候補の `id` と `description`、自動で継承・追加される Profile（`extends` と `companions`）、同時に選べない Profile（`conflicts`）、同梱の Profile なら「同梱（読み取り専用）」を添える。同梱の Profile を、利用者の確認なしに選ばない。選択肢の数が質問の上限を超える場合は、調査で当たった候補を選択肢にし、残りは本文に一覧で示して自由入力を受ける。
 
 選択するのは**最上位 Profile だけ**でよい。`extends` と `companions` は自動解決される。複数選択も可能。`companions` で追加された Profile は manifest の `selected-profiles` にも記録される。
 
@@ -237,7 +242,7 @@ paths:
 
 ## 10. 検証
 
-正本側の検証:
+正本側の検証（利用者の Profile と同梱の Profile を分けて数える）:
 
 ```bash
 {{adf:run code-style:scripts/validate_profiles.py}}
@@ -258,7 +263,8 @@ paths:
 
 ## 11. 禁止事項
 
-- Profile の正本（`PROFILE.md`）を変更すること。
+- Profile の正本（`PROFILE.md`）を変更すること。同梱の Profile と `INIT.md` も変更しない。
+- 同梱の Profile を、利用者の置き場所へ複写すること（利用者が明示的に頼んだ場合を除く）。
 - 正本にない規則を生成物へ追加すること。
 - 生成物を手で書くこと（必ず `render_cache.py` を通す）。
 - `.claude/rules/` 配下の code-style 以外のルールを削除・変更すること。

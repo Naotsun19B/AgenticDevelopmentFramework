@@ -18,13 +18,16 @@ import sys
 
 from resolve_profiles import (
     ALLOWED_PROFILE_KEYS,
+    BUNDLED_PROFILES_ROOT,
     PROFILE_FILE_NAME,
     REQUIRED_PROFILE_KEYS,
+    SOURCE_BUNDLED,
     VALID_KINDS,
     ProfileError,
-    discover_profiles,
+    discover_catalog,
     load_profile,
     profiles_root_or_exit,
+    use_utf8_output,
 )
 
 
@@ -171,26 +174,39 @@ def detect_cycles(catalog, errors):
 
 
 def validate(profiles_root):
-    errors = []
-    warnings = []
+    """Validate the user's profiles and the bundled ones they may extend.
 
-    catalog, discovery_errors = discover_profiles(profiles_root)
-    errors.extend(discovery_errors)
+    Both sets are checked, so a user's profile that extends a bundled one is
+    resolved against it and a broken copy of the pack is reported. The two
+    sets are listed apart, so a count of bundled profiles is never read as the
+    user's own canon having been validated.
+    """
+    catalog, errors, warnings = discover_catalog(profiles_root)
 
     for profile_id in sorted(catalog):
         profile = catalog[profile_id]
+        identity_root = (BUNDLED_PROFILES_ROOT if profile.source == SOURCE_BUNDLED else profiles_root)
         validate_frontmatter_keys(profile, errors)
         validate_kind(profile, errors)
-        validate_identity(profile, profiles_root, errors, warnings)
+        validate_identity(profile, identity_root, errors, warnings)
         validate_references(profile, catalog, errors, warnings)
 
     detect_cycles(catalog, errors)
 
+    user_profile_ids = sorted(
+        profile_id for profile_id, profile in catalog.items() if profile.source != SOURCE_BUNDLED
+    )
+    bundled_profile_ids = sorted(
+        profile_id for profile_id, profile in catalog.items() if profile.source == SOURCE_BUNDLED
+    )
     return {
         "ok": not errors,
         "profiles_root": profiles_root,
-        "profile_count": len(catalog),
-        "profiles": sorted(catalog),
+        "profile_count": len(user_profile_ids),
+        "profiles": user_profile_ids,
+        "bundled_profiles_root": BUNDLED_PROFILES_ROOT,
+        "bundled_profile_count": len(bundled_profile_ids),
+        "bundled_profiles": bundled_profile_ids,
         "errors": errors,
         "warnings": warnings,
     }
@@ -208,6 +224,7 @@ def build_argument_parser():
 
 
 def main(argv):
+    use_utf8_output()
     arguments = build_argument_parser().parse_args(argv)
 
     profiles_root = profiles_root_or_exit(arguments.profiles_root)
@@ -231,6 +248,11 @@ def main(argv):
     print("Profiles root: {0}".format(report["profiles_root"]))
     print("Discovered   : {0} profile(s)".format(report["profile_count"]))
     for profile_id in report["profiles"]:
+        print("  - {0}".format(profile_id))
+
+    print("Bundled root : {0}".format(report.get("bundled_profiles_root", "")))
+    print("Bundled      : {0} profile(s)".format(report.get("bundled_profile_count", 0)))
+    for profile_id in report.get("bundled_profiles", []):
         print("  - {0}".format(profile_id))
 
     if report["warnings"]:

@@ -25,14 +25,16 @@ import sys
 
 from resolve_profiles import (
     OVERRIDES_LAYER,
+    SOURCE_BUNDLED,
     ProfileError,
     as_list,
     profiles_root_or_exit,
-    discover_profiles,
+    discover_catalog,
     hash_text,
     parse_document,
     read_text,
     resolve,
+    use_utf8_output,
 )
 
 CACHE_SUBDIRECTORY = os.path.join(".claude", "code-style")
@@ -336,11 +338,11 @@ def write_file(project_root, relative_path, content):
 
 def build_plan(project_root, profiles_root, selected_ids, generated_at):
     """Resolve, render and diff everything without touching the filesystem."""
-    catalog, discovery_errors = discover_profiles(profiles_root)
+    catalog, discovery_errors, discovery_warnings = discover_catalog(profiles_root)
     resolution = resolve(selected_ids, catalog)
 
     errors = discovery_errors + resolution["errors"]
-    warnings = list(resolution["warnings"])
+    warnings = discovery_warnings + resolution["warnings"]
 
     if errors:
         return {
@@ -475,6 +477,7 @@ def summarize(plan, applied):
                 "effective_paths": entry["effective_paths"],
                 "inherits_default_paths": entry["inherits_default_paths"],
                 "source_hash": entry["source_hash"],
+                "source": entry["source"],
             }
             for entry in resolution.get("resolved", [])
         ],
@@ -504,6 +507,9 @@ def print_human_report(payload, checked_only):
     print("Resolved layers:")
     for entry in payload["resolved_profiles"]:
         suffix = " (paths inherited)" if entry["inherits_default_paths"] else ""
+        if entry["source"] == SOURCE_BUNDLED:
+            suffix += " (bundled)"
+
         print("  {0:>3}  {1:<28} v{2:<8} {3}{4}".format(
             entry["layer"], entry["id"], entry["version"], entry["output_file"], suffix
         ))
@@ -566,6 +572,7 @@ def build_argument_parser():
 
 
 def main(argv):
+    use_utf8_output()
     arguments = build_argument_parser().parse_args(argv)
 
     project_root = os.path.abspath(arguments.project_root)

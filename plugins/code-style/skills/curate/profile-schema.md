@@ -2,7 +2,13 @@
 
 Profile の置き場所（`<profiles_root>`）の下にある `<owner>/<name>/PROFILE.md` の形式を定義する。`validate_profiles.py` がこのスキーマを機械的に検証する。
 
-`<profiles_root>` は、`{{adf:run code-style:scripts/resolve_profiles.py}} list` が返す `profiles_root`。コマンドの引数 `--profiles-root`、環境変数 `ADF_CODE_STYLE_PROFILES`、ユーザーデータ領域の `config/code-style.json` の `profilesRoot`、ユーザーデータ領域の `code-style/profiles` の順で決まる。Profile はこのパックに同梱されない。
+`<profiles_root>` は、`{{adf:run code-style:scripts/resolve_profiles.py}} list` が返す `profiles_root`。コマンドの引数 `--profiles-root`、環境変数 `ADF_CODE_STYLE_PROFILES`、ユーザーデータ領域の `config/code-style.json` の `profilesRoot`、ユーザーデータ領域の `code-style/profiles` の順で決まる。
+
+このパックは、機械判定（§8）と対になる Profile を `adf/*` として同梱している（同じコマンドが返す `bundled_profiles_root`。各 Profile の `source` が `bundled`）。同梱の Profile は同じスキーマに従い、利用者の Profile と 1 つの一覧にまとめて解決される。
+
+- 同梱の Profile は読み取り専用の参照である。パックの更新で置き換わるので、§7 の変更手順の対象にしない。
+- 利用者の Profile は、同梱の Profile を `extends` で継承できる。
+- 同梱の Profile と同じ `profile-id` の Profile を `<profiles_root>` に置くと、そちらが優先される。
 
 ## 1. ファイル配置
 
@@ -120,12 +126,14 @@ glob はブレース展開（`**/*.{h,cpp}`）を使用できる。
 | `verse` | `VERSE-` |
 
 - 検査が引用する節番号（`§<番号>`）は、その検査が作られたときの Profile の節番号である。これらの名前を付けた Profile は、検査が前提にする規則と節の並びを引き継ぐ。別の内容の Profile にこの名前を付けると、検査と本文が食い違う。
+- その本文は、`verse` を除いて同梱の `adf/<名前>` にある。自分の規約を足すときは、同じ名前を付け直すより、同梱の Profile を `extends` で継承する方が食い違わない。
+- `verse` の検査に対応する Profile は同梱していない（基準にした Epic の文書の再配布の条件を確かめられないため）。`<owner>/verse` を自分で書くと検査は有効になるが、節の並びは検査の引用と一致しない場合がある。
 - これ以外の名前の Profile は、判読でだけ判定される。
 - 出力の `profile` には、プロジェクトが選択した Profile の `profile-id` がそのまま出る。
 
 ## 9. `INIT.md`（任意）
 
-`<profiles_root>/INIT.md` は、Profile の持ち主が `{{adf:skill code-style:init}}` に与える追加の指示である。Profile ではないので frontmatter を持たず、検証の対象にもならない。次のような、特定の Profile 群に固有の手順を書く。
+`<profiles_root>/INIT.md` は、Profile の持ち主が `{{adf:skill code-style:init}}` に与える追加の指示である。同梱の Profile にも、同じ形の `INIT.md` が `bundled_profiles_root` にある（`adf/*` にだけ当てる）。Profile ではないので frontmatter を持たず、検証の対象にもならない。次のような、特定の Profile 群に固有の手順を書く。
 
 - リポジトリのどのファイルがあればどの Profile を候補にするか（`paths` だけでは決まらないもの）。
 - 単独では選択肢に出さない Profile。

@@ -15,7 +15,7 @@ max-turns: 40
 
 | 対象 | パス |
 |---|---|
-| 正本 | `{{adf:run code-style:scripts/resolve_profiles.py}} list` が返す `profiles_root` の下の `<owner>/<name>/PROFILE.md`（各 Profile の `source_path` にパスがある） |
+| 正本 | `{{adf:run code-style:scripts/resolve_profiles.py}} list` が返す `profiles_root` の下の `<owner>/<name>/PROFILE.md` と、同梱の Profile（`bundled_profiles_root` の下。`source` が `bundled`）。各 Profile の `source_path` にパスがある |
 | 例示 | 各 Profile のフォルダの `EXAMPLES.md`（ある場合） |
 | スキーマ | 呼び出し元スキル（curate）のフォルダの `profile-schema.md` |
 | プロジェクトの生成済みキャッシュ | `<project>/.claude/code-style/rules/*.generated.md` |
@@ -44,6 +44,8 @@ max-turns: 40
 - そのプロジェクトだけの事情 → プロジェクトの `overrides/`
 
 迷う場合はより派生側を選ぶ。基底Profileへの追加は影響範囲が広いため保守的に扱う。
+
+同梱の Profile（一覧で `source` が `bundled`）は読み取り専用で、パックの更新で置き換わる。対象がそれに当たるときは、利用者の置き場所に自分の owner の Profile を作り、`extends` で同梱の Profile を継承して規則を足す提案にする。
 
 ## 提案する規則文の要件
 

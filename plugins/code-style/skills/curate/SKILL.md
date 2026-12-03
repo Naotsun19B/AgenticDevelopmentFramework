@@ -30,7 +30,7 @@ description: ユーザーの明示的な修正指示を分析し、コードス�
 
 分析対象を、以下の両方と突き合わせる。
 
-1. Profile の正本 — 下のコマンドが返す `profiles_root` の下の `<owner>/<name>/PROFILE.md`（`profiles[]` に各 Profile の `id` / `kind` / `description` / `extends` がある）
+1. Profile の正本 — 下のコマンドが返す `profiles_root` の下の `<owner>/<name>/PROFILE.md` と、同梱の Profile（`bundled_profiles_root` の下）。`profiles[]` に各 Profile の `id` / `kind` / `description` / `extends` / `source` がある
 
    ```bash
    {{adf:run code-style:scripts/resolve_profiles.py}} list
@@ -77,6 +77,8 @@ description: ユーザーの明示的な修正指示を分析し、コードス�
 同じ `kind` の Profile が複数あるときは、`description` が扱うと述べている範囲に入るものを選ぶ。どれにも入らなければ新しい Profile の追加を提案し、既存の Profile へ押し込まない。
 
 判断に迷う場合は、より基底側ではなく**より派生側**を提案し、その理由を書く。基底Profileへの追加は影響範囲が広いため保守的に扱う。
+
+対象が同梱の Profile（§2 の一覧で `source` が `bundled`）になる場合は、その Profile を直す提案にしない。同梱の Profile は読み取り専用で、パックの更新で置き換わる。代わりに、利用者の置き場所に自分の owner の Profile を作り、`extends` で同梱の Profile を継承して規則を足す提案にする（すでにあれば、その Profile へ足す）。
 
 ---
 
@@ -132,6 +134,7 @@ description: ユーザーの明示的な修正指示を分析し、コードス�
 ## 7. 禁止事項
 
 - 正本 `PROFILE.md` を直接変更すること。
+- 同梱の Profile を変更する提案をすること（§4）。
 - 生成済みキャッシュを変更すること。
 - リポジトリから観察しただけのパターンを、確認なしに正本規則として提案すること（分類 2 を 1 として扱わない）。
 - 1回の提案に無関係な複数の規則を詰め込むこと。1提案1規則を原則とする。

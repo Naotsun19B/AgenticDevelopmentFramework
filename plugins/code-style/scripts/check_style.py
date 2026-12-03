@@ -76,7 +76,8 @@ except ImportError:  # Python 3.10 and older; requires-python is then read with 
 # a profile of that name, whoever owns it, so a plain C++ project never gets
 # Unreal-specific findings. The sections a check cites are the sections of the
 # profile these checks were written for; a profile that takes one of these
-# names takes over its rules and their numbering.
+# names takes over its rules and their numbering. Those profiles ship with the
+# pack under `profiles/adf/<name>` beside this script, except the Verse one.
 PROFILE_COMMON = "common"
 PROFILE_CPP = "cpp"
 PROFILE_UNREAL = "unreal-cpp"
@@ -3841,7 +3842,7 @@ class ScanReach:
                 out.append(f"      {failure['path']}:{failure['line']}  {failure['message']}")
         for source_path, specifier in sorted(self.python_requires.items()):
             out.append(f"  pythonRequires               {specifier}  ({source_path})")
-        out.append(f"  profiles                     {', '.join(self.profiles)} ({self.profile_source})")
+        out.append(f"  profiles                     {', '.join(self.profiles) or '(none)'} ({self.profile_source})")
         return out
 
 
@@ -3881,19 +3882,19 @@ def active_profiles(style_root: Path) -> tuple[dict[str, str], list[str], str]:
 
     Returns the profiles keyed by name (the part of the id after the owner,
     which is what the checks are keyed to) with the full id as the value, the
-    ids to report, and where they came from. Without a readable manifest every
-    name the checks know is active and stands for itself.
+    ids to report, and where they came from. Without a readable manifest no
+    profile is active: the project has not chosen a style, and checking it
+    against every style these checks know would apply rules nobody selected.
+    Every file is then reported as unmeasured, not as clean.
     """
-    every_name = [PROFILE_COMMON, PROFILE_CPP, PROFILE_UNREAL, PROFILE_PYTHON, PROFILE_UNREAL_BUILD, PROFILE_VERSE]
-    every_profile = {name: name for name in every_name}
     manifest = style_root / MANIFEST_RELATIVE_PATH
     if not manifest.is_file():
-        return (every_profile, sorted(every_name), "manifest-missing")
+        return ({}, [], "manifest-missing")
 
     text = manifest.read_text(encoding="utf-8", errors="replace")
     ids = sorted(set(_MANIFEST_PROFILE_ID_RE.findall(text)))
     if not ids:
-        return (every_profile, sorted(every_name), "manifest-unparsed")
+        return ({}, [], "manifest-unparsed")
 
     # Two owners can publish a profile of the same name. Both count as selected;
     # the first in id order is the one the findings cite.
@@ -4065,6 +4066,10 @@ def untracked_files(project_root: Path) -> list[Path] | None:
 
 def unscoped_reason(path: Path, profiles: set[str]) -> str | None:
     """Why no rule here reads a file, or None when the file is checked."""
+    # Without a selected profile no rule is active, so scoping a file would
+    # count it as measured while nothing read it.
+    if not profiles:
+        return "no-profile-selected"
     if path.suffix in CPP_SUFFIXES:
         return None
     # Only Unreal build rules among C# files; general C# is out of scope.
@@ -4366,8 +4371,10 @@ def main(argv: list[str]) -> int:
         if reach.untracked_scoped:
             scope_note += f" (うち未追跡 {reach.untracked_scoped} は全行)"
 
-    if profile_source != "manifest":
-        scope_note += " / cache-manifest 未検出のため全Profileで判定"
+    if profile_source == "manifest-missing":
+        scope_note += " / cache-manifest 未検出のため検査なし（code-style:init で Profile を選ぶと有効になる）"
+    elif profile_source == "manifest-unparsed":
+        scope_note += " / cache-manifest から Profile を読めないため検査なし"
 
     findings: list[Finding] = []
     floor_resolver = PythonFloorResolver(project_root)
@@ -4420,6 +4427,12 @@ def main(argv: list[str]) -> int:
             "この実行の findingCount=0 は「違反が無い」ではなく「何も測っていない」です。",
             file=sys.stderr,
         )
+        if not profiles:
+            print(
+                "プロジェクトが Profile を選んでいないため、どの検査も有効になっていません"
+                "（code-style:init で Profile を選ぶと有効になります）。",
+                file=sys.stderr,
+            )
         return 2
 
     return 1 if findings else 0

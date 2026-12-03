@@ -139,6 +139,7 @@ python deploy/adf_deploy.py status
 - スキルが書く設定（例: `unreal-toolbox` の `setup-global-cache`、`workflow` の `set-delegation`）は、新しいセッションでそのスキルを呼んで作る。人が書く設定は、README の表を見て手で書く。
 - 認証情報は設定と分けて `~/.adf/secrets/` に置かれる（例: `unreal-plugin-release` のサインインのトークン）。該当するスキルでサインインすると作られる。手では書かない。
 - パックが動きながら書く状態は `~/.adf/state/<pack>/` に置かれる。
+- `code-style` は、自分のコードスタイルの Profile を置かなくても使える。プロジェクトごとの `init` が、パックに同梱の Profile（`adf/*`。読み取り専用）を選択肢に出す。自分の Profile を使うときは `~/.adf/code-style/profiles/` に置く（別の場所は `~/.adf/config/code-style.json` の `profilesRoot`）。書式と、同梱の Profile を継承する書き方は、パックの `README.md`。
 
 ### 2.6 個人の知識を置く
 
