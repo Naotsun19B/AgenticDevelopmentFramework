@@ -1,5 +1,5 @@
 """
-The engine build lease in build_plugin.py. Run through tests/test_release_coordination.py.
+The engine build lease in build_plugin.py. Run through tests/test_release_environment.py.
 
 This script used to take no lease at all, which is how a build.py build ended up
 stalled for 53 minutes behind a plugin build - RunUAT holds UnrealBuildTool's
@@ -21,7 +21,7 @@ import tempfile
 # sessions against the real coordination state of the machine.
 if not (os.environ.get('ADF_SESSION_COORDINATION_STATE') and os.environ.get('ADF_LAUNCHER')
         and os.environ.get('UNREAL_PLUGIN_RELEASE_TEST_COORD_SCRIPTS')):
-    sys.exit('run this through tests/test_release_coordination.py, which sets up the coordinator')
+    sys.exit('run this through tests/test_release_environment.py, which sets up the coordinator')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, '..', '..', 'scripts')
@@ -32,6 +32,12 @@ import build_plugin as B  # noqa: E402
 import coord as C  # noqa: E402
 
 failures = []
+
+# The name under which a project build takes the lease on an engine. It is written out
+# here, not read from the script under test: the two packs do not import each other, so
+# a name that drifts apart in one of them would otherwise go unnoticed, and a plugin
+# build and a project build would stop seeing each other.
+PROJECT_BUILD_ENGINE_LEASE = 'engine-build'
 
 
 def check(label, actual, expected):
@@ -46,22 +52,31 @@ def state_dir(engine):
     return C.coordination_root() / (C.SHARED_KEY_PREFIX + C.repo_key(engine)[0])
 
 
-def holder_of(engine):
-    path = state_dir(engine) / 'leases' / 'build.json'
+def lease_of(engine):
+    path = state_dir(engine) / 'leases' / (PROJECT_BUILD_ENGINE_LEASE + '.json')
     try:
-        return json.loads(path.read_text(encoding='utf-8')).get('holder')
+        return json.loads(path.read_text(encoding='utf-8'))
     except Exception:
-        return None
+        return {}
 
 
-def acquire_elsewhere(engine, session):
-    """Take the same lease from a separate process, as another session would."""
+def holder_of(engine):
+    return lease_of(engine).get('holder')
+
+
+def coord_elsewhere(engine, session, *arguments):
+    """Run the coordinator from a separate process, as the named session would."""
     env = dict(os.environ)
     env['TEST_SESSION_ID'] = session
     return subprocess.run(
         [sys.executable, os.path.join(COORD_DIR, 'coord.py'),
-         '--session-id', session, 'acquire', 'build', '--ttl', '300', '--shared', engine],
+         '--session-id', session, *arguments, '--shared', engine],
         capture_output=True, text=True, env=env).returncode
+
+
+def acquire_elsewhere(engine, session):
+    """Take the same lease from a separate process, as another session would."""
+    return coord_elsewhere(engine, session, 'acquire', PROJECT_BUILD_ENGINE_LEASE, '--ttl', '300')
 
 
 engine_a = tempfile.mkdtemp(prefix='engine-a-')
@@ -69,6 +84,9 @@ engine_b = tempfile.mkdtemp(prefix='engine-b-')
 try:
     check('the script can reach the coordinator', B.coordination_available(), True)
     check('its identity is the one the session environment names', B.SESSION_IDENTITY, 'release-session')
+
+    check('the lease has the name a project build takes it under',
+          B.ENGINE_LEASE_RESOURCE, PROJECT_BUILD_ENGINE_LEASE)
 
     # --- the happy path: taken while building, gone afterwards ------------
     with B.engine_build_lease(engine_a) as held:
@@ -90,13 +108,31 @@ try:
 
     # --- the pid recorded has to be this process, not coord.py's -----------
     with B.engine_build_lease(engine_a):
-        lease = json.loads((state_dir(engine_a) / 'leases' / 'build.json')
-                           .read_text(encoding='utf-8'))
+        lease = lease_of(engine_a)
         # coord.py exits in milliseconds; recording its pid would mark the lease
         # dead immediately on any platform where liveness can be established.
         check('the lease names this process', lease.get('pid'), os.getpid())
         check('and carries a purpose naming the engine',
               os.path.basename(engine_a) in (lease.get('purpose') or ''), True)
+
+    # --- a lease the session held before the build outlives the build ------
+    # A session that keeps the engine to itself across several builds takes the lease
+    # itself. The build must neither end that hold nor shorten or stretch it.
+    check('the session takes the engine itself before building',
+          coord_elsewhere(engine_a, B.SESSION_IDENTITY, 'acquire', PROJECT_BUILD_ENGINE_LEASE,
+                          '--ttl', '7200'), 0)
+    expiry_before = C.parse_iso(lease_of(engine_a).get('expires_at'))
+    with B.engine_build_lease(engine_a) as held:
+        check('the build goes ahead on the lease of its own session', held, True)
+    check('the session still holds the engine after the build', holder_of(engine_a), B.SESSION_IDENTITY)
+    expiry_after = C.parse_iso(lease_of(engine_a).get('expires_at'))
+    drift_seconds = abs((expiry_after - expiry_before).total_seconds())
+    # The build's own acquire moved the expiry to 30 minutes; anything near that means
+    # the original two hours were not put back.
+    check('with the expiry it had before the build', drift_seconds <= 5, True)
+    check('and the session can let go of it',
+          coord_elsewhere(engine_a, B.SESSION_IDENTITY, 'release', PROJECT_BUILD_ENGINE_LEASE), 0)
+    check('after which the engine is free', holder_of(engine_a), None)
 
     # --- no coordinator: build anyway, do not refuse -----------------------
     # A build that was not started through the launcher has no way to the coordinator.

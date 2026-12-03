@@ -52,6 +52,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from typing import Final
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -259,6 +260,13 @@ def resolve_output_directory(default_output_directory: str, build_options: dict,
 # The coordinator belongs to another pack, so it is named, not located: the launcher
 # knows where packs are installed (see pack_calls.py).
 COORDINATOR_ADDRESS = ("session-coordination", "scripts/coord.py")
+
+# Name of the lease on an engine installation. It has to be the one every other
+# build on that engine takes (the project build of the unreal-toolbox pack takes
+# it under this name): a lease under a name of this script's own is seen by
+# nobody, and the two builds then meet inside UnrealBuildTool's mutex instead.
+ENGINE_LEASE_RESOURCE: Final = "engine-build"
+
 ENGINE_LEASE_TTL_SECONDS = 30 * 60
 ENGINE_LEASE_RENEW_INTERVAL_SECONDS = 60
 ENGINE_LEASE_POLL_SECONDS = 20
@@ -290,6 +298,58 @@ def run_coord(engine_root, *args):
         return None, "", ""
 
 
+def engine_lease_expiry_held_beforehand(engine_root: str) -> str | None:
+    """Return the expiry of an engine lease this session already holds, or None.
+
+    A session that keeps an engine to itself across several builds takes the
+    lease itself before the first one. The coordinator's acquire is re-entrant
+    for the same session, so the acquire of this build succeeds on that lease
+    instead of creating its own, and a plain release at the end would end the
+    session's hold with the first build. Knowing the lease was there before lets
+    the build hand it back instead.
+    """
+    code, out, _ = run_coord(engine_root, "inspect", ENGINE_LEASE_RESOURCE)
+    if code != 0:
+        return None
+
+    try:
+        lease = json.loads(out)
+    except ValueError:
+        return None
+
+    if lease.get("held") and lease.get("is_mine"):
+        return lease.get("expires_at") or ""
+
+    return None
+
+
+def hand_back_engine_lease(engine_root: str, expires_at: str) -> None:
+    """Leave an engine lease the session held before this build as the session left it.
+
+    The acquire and the renewals of this build moved its expiry to their own
+    lifetime, so the original expiry is put back. A lease whose original expiry
+    passed while the build ran is released, which is what would have happened to
+    it had the build not touched it.
+    """
+    try:
+        expiry = datetime.fromisoformat(expires_at)
+    except ValueError:
+        expiry = None
+
+    remaining_seconds = 0
+    if expiry is not None:
+        if expiry.tzinfo is None:
+            # The coordinator writes its moments in UTC and reads one without an offset as UTC.
+            expiry = expiry.replace(tzinfo=timezone.utc)
+
+        remaining_seconds = int((expiry - datetime.now(timezone.utc)).total_seconds())
+
+    if remaining_seconds > 0:
+        run_coord(engine_root, "renew", ENGINE_LEASE_RESOURCE, "--ttl", str(remaining_seconds))
+    else:
+        run_coord(engine_root, "release", ENGINE_LEASE_RESOURCE)
+
+
 @contextlib.contextmanager
 def engine_build_lease(engine_root):
     """Hold the engine's build lease for the duration of the build."""
@@ -299,9 +359,10 @@ def engine_build_lease(engine_root):
 
     held = False
     announced = False
+    expiry_held_before = engine_lease_expiry_held_beforehand(engine_root)
     while True:
         code, _, err = run_coord(
-            engine_root, "acquire", "build",
+            engine_root, "acquire", ENGINE_LEASE_RESOURCE,
             "--ttl", str(ENGINE_LEASE_TTL_SECONDS),
             "--purpose", f"BuildPlugin ({os.path.basename(engine_root)})",
             # This process holds the lease for the whole build, not the coord.py
@@ -324,7 +385,7 @@ def engine_build_lease(engine_root):
     if held:
         def renew():
             while not stop.wait(ENGINE_LEASE_RENEW_INTERVAL_SECONDS):
-                run_coord(engine_root, "renew", "build", "--ttl", str(ENGINE_LEASE_TTL_SECONDS))
+                run_coord(engine_root, "renew", ENGINE_LEASE_RESOURCE, "--ttl", str(ENGINE_LEASE_TTL_SECONDS))
         threading.Thread(target=renew, daemon=True).start()
         print(f"[Coord] Holding the build lease for {engine_root}", flush=True)
 
@@ -335,7 +396,10 @@ def engine_build_lease(engine_root):
         # blocks every other build on this engine until its TTL runs out.
         stop.set()
         if held:
-            run_coord(engine_root, "release", "build")
+            if expiry_held_before is not None:
+                hand_back_engine_lease(engine_root, expiry_held_before)
+            else:
+                run_coord(engine_root, "release", ENGINE_LEASE_RESOURCE)
 
 
 # --- post-build import check ----------------------------------------------------
