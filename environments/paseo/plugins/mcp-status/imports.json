@@ -1,0 +1,16 @@
+{
+  "imports": [
+    {
+      "to": "server/vendored-modules/mcp-status",
+      "from": "pack:mcp-status/core"
+    },
+    {
+      "to": "server/vendored-modules/mcp-status",
+      "from": "harness:claude/core/mcp-status"
+    },
+    {
+      "to": "server/vendored-modules/mcp-status",
+      "from": "harness:codex/core/mcp-status"
+    }
+  ]
+}

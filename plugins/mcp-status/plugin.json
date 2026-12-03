@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mcp-status",
+  "version": "0.1.0",
+  "description": "エージェントのセッションが読み込む MCP サーバーへの接続確認（stdio と HTTP への initialize の送信、SSE のストリームの確認）と、確認する対象の形",
+  "license": "MIT",
+  "keywords": [
+    "mcp"
+  ]
+}

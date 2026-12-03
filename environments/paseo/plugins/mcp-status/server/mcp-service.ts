@@ -3,16 +3,15 @@
 // The servers come from the settings the agent's kind of agent reads; the check
 // and the reload are the same for every kind.
 //
-// The plugin SDK has no call that reloads an agent, so the reload goes through a
-// daemon client of the plugin's own, signed in with the daemon's local credential
-// like the bundled CLI, and asks for the same refresh as the app's "Reload agent".
+// The reload is the SDK's agent reload, the same refresh as the app's "Reload
+// agent": it reopens the provider session, which reconnects every MCP server.
 
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-
-import { createHostClient } from '@getpaseo/client/node';
-import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin/server';
+import {
+  type PluginHandlerContext,
+  type PluginServerContext,
+  spawnProcess,
+  terminateProcess,
+} from '@getpaseo/plugin/server';
 
 import {
   type McpPillAgent,
@@ -23,8 +22,8 @@ import {
   type McpSessionView,
   mcpSessionWatch,
 } from '../shared/contracts';
-import { probeServer } from './mcp-probe';
 import { readSessionServers } from './mcp-sources';
+import { type ProbeOptions, probeServer } from './vendored-modules/mcp-status/mcp-probe';
 
 /** The Paseo client a handler receives. */
 type PaseoClient = PluginHandlerContext['paseo'];
@@ -38,15 +37,6 @@ const AGENT_POLL_INTERVAL_MS = 5000;
 /** How many servers are checked at once. */
 const PROBE_CONCURRENCY = 6;
 
-/** Where the daemon listens when its config names no address. */
-const DEFAULT_LISTEN_ADDRESS = '127.0.0.1:6767';
-
-/** How the plugin's own daemon client introduces itself. */
-const CLIENT_ID = 'paseo-toolbox-mcp-status';
-
-/** How long connecting to the daemon may take. */
-const CONNECT_TIMEOUT_MS = 10 * 1000;
-
 /** The view before anything was read. */
 const EMPTY_VIEW: McpSessionView = {
   provider: null,
@@ -59,51 +49,20 @@ const EMPTY_VIEW: McpSessionView = {
   error: null,
 };
 
-/** The daemon's home, where its config and local credential live. */
-function paseoHome(): string {
-  return process.env.PASEO_HOME ?? join(homedir(), '.paseo');
-}
-
-/** The address the daemon listens on, from its config, else the default. */
-function daemonListenAddress(): string {
-  try {
-    const config = JSON.parse(readFileSync(join(paseoHome(), 'config.json'), 'utf8')) as {
-      // The daemon section of the config, when present.
-      daemon?: { listen?: unknown };
-    };
-    const listen = config.daemon?.listen;
-    return (typeof listen === 'string' && listen !== '' ? listen : DEFAULT_LISTEN_ADDRESS);
-  } catch {
-    return DEFAULT_LISTEN_ADDRESS;
-  }
-}
-
-/** The credential the daemon grants clients on this machine; undefined when the file is missing. */
-function readLocalCredential(): string | undefined {
-  try {
-    const credential = readFileSync(join(paseoHome(), 'local-credential'), 'utf8').trim();
-    return (credential === '' ? undefined : credential);
-  } catch {
-    return undefined;
-  }
-}
-
-/** Reloads an agent's session through a short-lived daemon client, as the app's "Reload agent" does. */
-async function reloadAgent(agentId: string): Promise<void> {
-  const daemonClient = createHostClient(daemonListenAddress(), {
-    clientId: CLIENT_ID,
-    clientType: 'cli',
-    localCredential: readLocalCredential,
-    connectTimeoutMs: CONNECT_TIMEOUT_MS,
-    reconnect: { enabled: false },
-  });
-  try {
-    await daemonClient.connect();
-    await daemonClient.refreshAgent(agentId);
-  } finally {
-    await daemonClient.close().catch(() => undefined);
-  }
-}
+/**
+ * How a stdio server is started and stopped: through Paseo's process helpers,
+ * which start a Windows command script such as `npx` through cmd.exe and stop
+ * a server with the processes it started.
+ */
+const PROCESS_HANDLING: Omit<ProbeOptions, 'cwd'> = {
+  startProcess: (command, args, options) => spawnProcess(command, [...args], {
+    stdio: 'pipe',
+    cwd: options.cwd,
+    env: options.env,
+    windowsHide: true,
+  }),
+  stopProcess: (child) => terminateProcess(child),
+};
 
 /** Runs `work` over `items` with at most `limit` running at once, keeping the order. */
 async function mapLimited<TItem, TResult>(
@@ -184,7 +143,11 @@ export function startMcpService(server: PluginServerContext): () => void {
         const base = { ...viewOf(agentId), provider: agent.provider, cwd: agent.cwd, notes };
         publish(agentId, { ...base, servers: pending });
 
-        const results = await mapLimited(specs, PROBE_CONCURRENCY, (spec) => probeServer(spec, agent.cwd));
+        const results = await mapLimited(
+          specs,
+          PROBE_CONCURRENCY,
+          (spec) => probeServer(spec, { ...PROCESS_HANDLING, cwd: agent.cwd }),
+        );
         const servers = pending.map((view, index) => ({ ...view, ...results[index] }));
         publish(agentId, { ...base, servers, checkedAt: new Date().toISOString(), isChecking: false });
       } catch (error: unknown) {
@@ -250,7 +213,7 @@ export function startMcpService(server: PluginServerContext): () => void {
     }
 
     publish(agentId, { ...current, isReloading: true, error: null });
-    void reloadAgent(agentId)
+    void paseo.agents.ref(agentId).reload()
       .then(() => {
         publish(agentId, { ...viewOf(agentId), isReloading: false });
         check(paseo, agentId);
