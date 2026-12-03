@@ -16,9 +16,10 @@
 | `core/explain-prompt.ts` | 解説と、追加の質問への回答を小さなモデルに作らせるプロンプト |
 | `core/qa-log.ts` | Q&A ログの行の形、質問したセッションによる書き換え、セッションの外からの書き足し |
 | `core/answer-summary.ts` | 答え終わった質問の結果の文字列から、問ごとに選んだ選択肢・自由入力・メモを読み取る（読めない形・拒否・取り消しも見分ける） |
+| `core/model-setting.ts` | 解説と追加の質問に使うモデルの設定（ファイルの場所、読み方と検証、既定値、ほかのキーを残した書き込み） |
 | `core/text-layout.ts` / `core/types.d.ts` | 表示用の整形と、共通の型 |
 | `harnesses/claude/extensions/question-assist/` | Claude Code の拡張モジュール（検査、ペイン、ログの書き込み、コマンド） |
-| `environments/paseo/plugins/question-assist/` | Paseo のプラグイン（待っている質問の背景のピル、答え終わった質問の行の描き直し） |
+| `environments/paseo/plugins/question-assist/` | Paseo のプラグイン（待っている質問の背景のピル、答え終わった質問の行の描き直し、モデルを選ぶ設定のタブ） |
 
 ## Paseo のチャットでの回答の表示
 
@@ -34,7 +35,7 @@ Paseo は答え終わった質問の行に、入力と結果をそのまま出�
 | 層 | やること | 追加トークン |
 |---|---|---|
 | 質問の検査 | 質問を検査し、足りなければ 1 回だけ差し戻して理由を返す。エージェントが書き直した次の 1 回は検査せずに通す（誤判定でループしない） | 基本 0。書き直しが起きたときだけ本体の 1 ステップ分 |
-| 文脈ペイン | 質問が触れる `.ai-work` の項目、ユーザーの直近の指示、直前のエージェントの説明を表示する。AI 解説は**ボタンを押したときだけ**小さなモデルで作る。ペインの入力欄に書いた質問にも同じモデルが答える | 0（ボタンを押すか質問を送ったときだけ、1 回ごとに 1 回） |
+| 文脈ペイン | 質問が触れる `.ai-work` の項目、ユーザーの直近の指示、直前のエージェントの説明を表示する。AI 解説は**ボタンを押したときだけ**、設定したモデル（既定は Haiku）で作る。ペインの入力欄に書いた質問にも同じモデルが答える | 0（ボタンを押すか質問を送ったときだけ、1 回ごとに 1 回） |
 | Q&A 履歴 | 質問と回答を、プロジェクトのログフォルダに 1 質問 1 行で書く（`.ai-work` の有無を問わない） | 0 |
 
 役割の分担: ペインは**質問が来たその場**で答えるための表示、Features パネルの Q&A タブは**記録を後から見返す**ための一覧。
@@ -89,11 +90,30 @@ T / C / DEC は機能ごとに番号が振られるので、質問が名指し�
 
 履歴フォルダには最初の書き込みで `*` だけの `.gitignore` を置くので、履歴はコミットに入らない。コミットしたい場合はその `.gitignore` を消す。
 
+## 解説と追加の質問のモデル
+
+AI 解説と追加の質問に使うモデルは、ユーザーデータ領域の `config/question-assist.json` の `model` で選ぶ（解説と追加の質問で共通の 1 つ）。
+ユーザーデータ領域は、環境変数 `ADF_HOME` があればそこ、無ければホームフォルダの `.adf`。
+設定はどの表示からも同じファイルを読むので、ハーネスの拡張のペインと、開発環境の表示（Paseo の質問の背景、Features パネル）で同じモデルになる。
+
+```json
+{
+  "model": "sonnet"
+}
+```
+
+- 書けるのは別名（`haiku` / `sonnet` / `opus`。その系統の最新のモデル）と、完全なモデル ID（`claude-sonnet-4-5-20250929` など）
+- ファイルやキーが無い、JSON として読めない、名前として使えない（英数字と `. _ : @ / [ ] -` 以外を含む、`-` で始まる、200 字を超える）ときは `haiku`
+- 呼ぶたびに読み直すので、書き換えはすぐ次の呼び出しから効く（再読み込みは要らない）
+- 存在しないモデル名は、呼んだときに失敗し、その理由が解説や回答の欄に出る
+- Paseo では、Settings > Plugins の「Question background」のタブで選べる（別名を選ぶか、「Another model ID」で完全な ID を入れて Save）。タブはこのファイルを読み書きするだけで、ほかのキーは残し、一時ファイルからの置き換えで書く。ファイルが JSON のオブジェクトでないときは書かずに理由を出す（手で直すか消してから選び直す）
+- 追加の質問の回答には、答えたモデルの名前を Q&A ログに残す（`followUps` の各項目の `model`）。画面のモデル名は、これから呼ぶものは設定から、済んだものは記録から出す
+
 ## 履歴の形式
 
 `<日付>-<セッション>.jsonl` に、1 行 1 質問の JSON（`version: 1`）を書く。質問した時点で `status: "open"` の行を書き、回答（またはキャンセル）で同じ行を書き換える。
 
-- `explanation` は AI 解説、`followUps` は追加の質問と回答（`{question, reply, askedAt}` の配列）
+- `explanation` は AI 解説、`followUps` は追加の質問と回答（`{question, reply, askedAt, model}` の配列。`model` は答えたモデルで、記録する前の行には無い）
 - `lead` は質問の直前にエージェントが書いた説明の末尾（最大 1500 字、無ければ省く）。セッションの外から背景を見る表示が使う
 - 自由記述の回答は `answers` の `(自由記述)` キーに入る
 
@@ -105,6 +125,7 @@ T / C / DEC は機能ごとに番号が振られるので、質問が名指し�
 ```bash
 # 検査・参照・ログの形・回答の読み取り（リポジトリのルートで）
 node --import ./tests/support/resolve-ts.mjs --test plugins/question-assist/tests/answer-summary.test.ts
+node --import ./tests/support/resolve-ts.mjs --test plugins/question-assist/tests/model-setting.test.ts
 node --import ./tests/support/resolve-ts.mjs --test plugins/question-assist/tests/qa-log.test.ts
 node --import ./tests/support/resolve-ts.mjs --test plugins/question-assist/tests/question-lint.test.ts
 node --import ./tests/support/resolve-ts.mjs --test plugins/question-assist/tests/references.test.ts

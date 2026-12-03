@@ -8,7 +8,9 @@
 //   `.ai-work` (D-### / B-### / T-### / C-### / DEC-### / feature folders),
 //   the person's latest prompt and Claude's lead-up text. No model runs unless
 //   the person presses the explain button or types a question in the pane,
-//   which a small model answers from the same data, keeping the conversation.
+//   which a model answers from the same data, keeping the conversation. The
+//   model is the one the user data area's config/question-assist.json names
+//   (Haiku when it names none), read again for every call.
 // - Closes the pane a question opened once that question is answered.
 // - Writes each question and its answer as JSON lines to the project's
 //   `.claude/question-assist/log/`, which the VS Code Features panel lists in
@@ -25,6 +27,7 @@ import {
   FOLLOW_UP_SYSTEM,
   MAX_FOLLOW_UP_LENGTH,
 } from './vendored-modules/question-assist/explain-prompt';
+import { DEFAULT_MODEL, modelLabel, modelOf, modelSettingPath } from './vendored-modules/question-assist/model-setting';
 import { logFileName, toLogRecord, upsertRecord } from './vendored-modules/question-assist/qa-log';
 import {
   bareLabel,
@@ -130,6 +133,25 @@ function readConfig(options: PluginOptions): AssistConfig {
     logDir: (typeof logDir === 'string' && logDir.trim() !== '' ? logDir.trim().replace(/\\/g, '/') : DEFAULT_LOG_DIR),
     shouldCloseAfterAnswer: isOn('autoClose'),
   };
+}
+
+/**
+ * The model the explanation and follow-up questions go to, read from the
+ * setting file on every call so a change applies at once. Any failure to find
+ * or read the file gives the default, as a missing file does.
+ */
+async function configuredModel($: EngineInterface): Promise<string> {
+  try {
+    const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'));
+    const path = modelSettingPath(await $.env.get('ADF_HOME'), home);
+    if (path === undefined || !(await $.fs.exists(path))) {
+      return DEFAULT_MODEL;
+    }
+
+    return modelOf(await $.fs.read(path));
+  } catch {
+    return DEFAULT_MODEL;
+  }
 }
 
 /** The session's project root, forward slashes, no trailing slash. */
@@ -365,7 +387,7 @@ async function showPane($: EngineInterface): Promise<void> {
   }
 }
 
-/** Runs the on-demand explanation of one entry on a small model. */
+/** Runs the on-demand explanation of one entry on the configured model. */
 async function explainEntry($: EngineInterface, id: string): Promise<void> {
   const runId = (explainRuns.get(id) ?? 0) + 1;
   explainRuns.set(id, runId);
@@ -375,11 +397,13 @@ async function explainEntry($: EngineInterface, id: string): Promise<void> {
     return;
   }
 
-  await patchEntry($, id, { explainState: 'pending', explanation: '' });
+  const model = await configuredModel($);
+  await patchEntry($, id, { explainState: 'pending', explanation: '', explainModel: model });
 
   try {
+    // An alias or a full ID; one the engine refuses to send rejects and is shown as the failure.
     const reply = await $.model.complete({
-      model: 'haiku',
+      model,
       prompt: buildExplainPrompt(entry),
       maxTokens: EXPLAIN_MAX_TOKENS,
       timeoutMs: EXPLAIN_TIMEOUT_MS,
@@ -421,7 +445,7 @@ function totalTokens(usage: {
 }
 
 /**
- * Sends a question the person typed about one entry to the small model and
+ * Sends a question the person typed about one entry to the configured model and
  * keeps the reply in that entry's thread. One runs at a time per entry, so
  * each question sees the replies before it; a refused one keeps the typed text.
  */
@@ -449,13 +473,14 @@ async function askFollowUp($: EngineInterface, id: string, typed: string): Promi
   // Built before the new turn joins the thread; only answered turns are sent again anyway.
   const prompt = buildFollowUpPrompt(entry, question);
   const index = entry.followUps.length;
-  const asked: QaFollowUp = { question, reply: '', state: 'pending', askedAtMs: await $.clock.now() };
+  const model = await configuredModel($);
+  const asked: QaFollowUp = { question, reply: '', state: 'pending', askedAtMs: await $.clock.now(), model };
   await patchEntry($, id, { followUps: [...entry.followUps, asked] });
   await update($, draft, () => '');
 
   try {
     const reply = await $.model.complete({
-      model: 'haiku',
+      model,
       system: FOLLOW_UP_SYSTEM,
       // The question's data opens every follow-up on it unchanged, so later ones can read it from the cache.
       prompt: [{ text: prompt.context, cache: true }, { text: prompt.conversation }],
@@ -555,19 +580,28 @@ interface FittedRow {
   isBold?: boolean;
 }
 
-/** The latest follow-up as at most `budget` rows: a title, the question, then the reply or its status. */
-function followUpRows(followUp: QaFollowUp, columns: number, budget: number): FittedRow[] {
+/** The name of the model a follow-up went to, or of the configured one when it predates the field. */
+function followUpModelLabel(followUp: QaFollowUp, configuredLabel: string): string {
+  return (followUp.model === undefined ? configuredLabel : modelLabel(followUp.model));
+}
+
+/**
+ * The latest follow-up as at most `budget` rows: a title, the question, then
+ * the reply or its status. `configuredLabel` names the model a new question goes to.
+ */
+function followUpRows(followUp: QaFollowUp, columns: number, budget: number, configuredLabel: string): FittedRow[] {
   const fit = (text: string): string => truncateCells(text, columns);
+  const answerer = followUpModelLabel(followUp, configuredLabel);
   const rows: FittedRow[] = [
-    { key: 'ask-title', text: '▍Haiku への質問', isBold: true },
+    { key: 'ask-title', text: fit(`▍${configuredLabel} への質問`), isBold: true },
     { key: 'ask-question', text: fit(`Q. ${oneLine(followUp.question)}`), isDim: true },
   ];
   switch (followUp.state) {
     case 'pending':
-      rows.push({ key: 'ask-status', text: 'Haiku が回答中…（回答はそのまま進められます）', isDim: true });
+      rows.push({ key: 'ask-status', text: fit(`${answerer} が回答中…（回答はそのまま進められます）`), isDim: true });
       break;
     case 'error':
-      rows.push({ key: 'ask-status', text: fit(`Haiku が回答できませんでした: ${followUp.reply}`), isDim: true });
+      rows.push({ key: 'ask-status', text: fit(`${answerer} が回答できませんでした: ${followUp.reply}`), isDim: true });
       break;
     default:
       rows.push(...wrapLines(followUp.reply.replace(/^#+\s*/gm, '▸ '), columns)
@@ -703,6 +737,8 @@ export const register: Register = (on, options) => {
     const selectedCursor = clampCursor(await read($, cursor), list.length);
     const newest = list[list.length - 1];
     const columns = Math.max(20, Math.floor(event.props.bodyColumns));
+    // The model a new explanation or question goes to; what already ran shows the model it ran on.
+    const configuredLabel = modelLabel(await configuredModel($));
 
     const select = async (pick: (value: number) => number): Promise<void> => {
       await update($, cursor, (value) => clampCursor(pick(clampCursor(value, list.length)), list.length));
@@ -710,11 +746,11 @@ export const register: Register = (on, options) => {
       await $.ui.scroll({ in: PANE, to: 'start' }).catch(() => undefined);
     };
 
-    /** The field that sends a question about `target` to the small model. */
+    /** The field that sends a question about `target` to the configured model. */
     const askField = (target: QaEntry): JSX.Element => (
       <Input
         key="ask"
-        placeholder="この質問や AI 解説について Haiku に聞く（Enter で送信）"
+        placeholder={`この質問や AI 解説について ${configuredLabel} に聞く（Enter で送信）`}
         submitLabel="送信"
         value={draftText}
         onInput={(value) => {
@@ -762,7 +798,8 @@ export const register: Register = (on, options) => {
       // The person's latest follow-up is what they are reading now, so it comes before the explanation.
       const latestFollowUp = newest.followUps[newest.followUps.length - 1];
       if (latestFollowUp !== undefined && remaining > 2) {
-        const askRows = followUpRows(latestFollowUp, columns, Math.max(3, Math.floor(remaining * 0.6)));
+        const askBudget = Math.max(3, Math.floor(remaining * 0.6));
+        const askRows = followUpRows(latestFollowUp, columns, askBudget, configuredLabel);
         rows.push(...askRows);
         remaining -= askRows.length;
       }
@@ -810,7 +847,13 @@ export const register: Register = (on, options) => {
             </Text>
           ))}
           {newest.explainState === 'none' && (
-            <Button key="explain" hotkey="x" plain label="AI で解説（Haiku）" onPress={() => explainEntry($, newest.id)} />
+            <Button
+              key="explain"
+              hotkey="x"
+              plain
+              label={`AI で解説（${configuredLabel}）`}
+              onPress={() => explainEntry($, newest.id)}
+            />
           )}
           {askField(newest)}
         </Box>
@@ -866,6 +909,7 @@ export const register: Register = (on, options) => {
 
     const current = list[list.length - 1 - selectedCursor] ?? newest;
     const explainLine = explainStatusLine(current);
+    const explainedBy = (current.explainModel === undefined ? configuredLabel : modelLabel(current.explainModel));
 
     return (
       <Box flexDirection="column">
@@ -925,31 +969,37 @@ export const register: Register = (on, options) => {
           {current.explainState === 'done' && <Markdown text={current.explanation} />}
           {explainLine !== undefined && <Text dimColor>{explainLine}</Text>}
           {current.explainTokens !== undefined && (
-            <Text dimColor>{`使用トークン: ${current.explainTokens.toLocaleString('en-US')}（Haiku）`}</Text>
+            <Text dimColor>
+              {`使用トークン: ${current.explainTokens.toLocaleString('en-US')}（${explainedBy}）`}
+            </Text>
           )}
           {current.explainState !== 'pending' && (
             <Button
               key="explain"
               hotkey="x"
               plain
-              label={current.explainState === 'done' ? 'AI 解説を作り直す' : 'AI で解説（Haiku）'}
+              label={current.explainState === 'done' ? 'AI 解説を作り直す' : `AI で解説（${configuredLabel}）`}
               onPress={() => explainEntry($, current.id)}
             />
           )}
         </Box>
         <Box flexDirection="column" marginTop={1}>
-          <Text bold>▍Haiku への質問</Text>
-          {current.followUps.map((followUp, index) => (
-            <Box key={`follow-up-${index}`} flexDirection="column">
-              <Text color="cyan">{`Q. ${followUp.question}`}</Text>
-              {followUp.state === 'done' && <Markdown text={followUp.reply} />}
-              {followUp.state === 'pending' && <Text dimColor>Haiku が回答中…</Text>}
-              {followUp.state === 'error' && <Text dimColor>{`Haiku が回答できませんでした: ${followUp.reply}`}</Text>}
-              {followUp.tokens !== undefined && (
-                <Text dimColor>{`使用トークン: ${followUp.tokens.toLocaleString('en-US')}（Haiku）`}</Text>
-              )}
-            </Box>
-          ))}
+          <Text bold>{`▍${configuredLabel} への質問`}</Text>
+          {current.followUps.map((followUp, index) => {
+            const answerer = followUpModelLabel(followUp, configuredLabel);
+
+            return (
+              <Box key={`follow-up-${index}`} flexDirection="column">
+                <Text color="cyan">{`Q. ${followUp.question}`}</Text>
+                {followUp.state === 'done' && <Markdown text={followUp.reply} />}
+                {followUp.state === 'pending' && <Text dimColor>{`${answerer} が回答中…`}</Text>}
+                {followUp.state === 'error' && <Text dimColor>{`${answerer} が回答できませんでした: ${followUp.reply}`}</Text>}
+                {followUp.tokens !== undefined && (
+                  <Text dimColor>{`使用トークン: ${followUp.tokens.toLocaleString('en-US')}（${answerer}）`}</Text>
+                )}
+              </Box>
+            );
+          })}
           {askField(current)}
         </Box>
         {current.lastPrompt !== '' && (

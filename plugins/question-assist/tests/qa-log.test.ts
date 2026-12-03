@@ -71,6 +71,19 @@ describe('records', () => {
     ]);
   });
 
+  test('a follow-up keeps the model that answered it, when the entry names one', () => {
+    const record = toLogRecord({
+      ...ENTRY,
+      followUps: [
+        { question: '一つ目', reply: '旧い回答', state: 'done', askedAtMs: ENTRY.askedAtMs },
+        { question: '二つ目', reply: '新しい回答', state: 'done', askedAtMs: ENTRY.askedAtMs + 1, model: 'sonnet' },
+      ],
+    }, 's');
+
+    assert.deepEqual(record.followUps?.map((followUp) => followUp.model), [undefined, 'sonnet']);
+    assert.equal(Object.hasOwn(record.followUps?.[0] ?? {}, 'model'), false);
+  });
+
   test('the file name is the local day and a short session id', () => {
     const fileName = logFileName(Date.parse('2026-10-05T10:00:00Z'), 'e3cd3871-a3ac-4de3');
 

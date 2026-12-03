@@ -28,6 +28,9 @@ export interface QaFollowUp {
 
   /** Tokens the reply spent (input + output + cache), when it ran. */
   tokens?: number;
+
+  /** The model the question was sent to, as the setting named it; absent in entries older than the field. */
+  model?: string;
 }
 
 /** What kind of `.ai-work` document a reference points into. */
@@ -175,6 +178,9 @@ export interface QaEntry {
 
   /** Tokens the explanation spent (input + output + cache), when it ran. */
   explainTokens?: number;
+
+  /** The model the explanation was asked of, as the setting named it; absent until one runs. */
+  explainModel?: string;
 
   /** The person's follow-up questions to the small model, oldest first. */
   followUps: QaFollowUp[];

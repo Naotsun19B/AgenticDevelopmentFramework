@@ -1,7 +1,8 @@
-// One call to the small model through the Claude Code CLI in print mode, so it
-// runs on the person's own Claude login instead of an API key. The flags keep the
-// call bare: no tools, no MCP servers, no slash commands, no settings (and so no
-// plugins or hooks of the person's own), and no saved session.
+// One call to the configured model through the Claude Code CLI in print mode, so
+// it runs on the person's own Claude login instead of an API key. The flags keep
+// the call bare: no tools, no MCP servers, no slash commands, no settings (and so
+// no plugins or hooks of the person's own), and no saved session. The model is
+// an alias or a full ID, which the CLI resolves as it does any --model value.
 
 import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -9,8 +10,7 @@ import { join } from 'node:path';
 
 import { spawnProcess, terminateProcess } from '@getpaseo/plugin/server';
 
-/** The model alias the CLI resolves to the current Haiku. */
-const MODEL = 'haiku';
+import { modelLabel } from '../question-assist/model-setting';
 
 /** How long one call may take; the client gives up on a plugin RPC after 60 seconds. */
 const CALL_TIMEOUT_MS = 55_000;
@@ -39,17 +39,18 @@ function claudeCommand(): string {
 }
 
 /**
- * Sends `prompt` to the small model with `systemPrompt` and returns the reply.
+ * Sends `prompt` to `model` with `systemPrompt` and returns the reply. `model`
+ * is a name the question-assist pack accepted, so it never reads as an option.
  * Throws with a message the view can show when the CLI fails, times out or
- * answers with an error.
+ * answers with an error, an unknown model included.
  */
-export async function askHaiku(systemPrompt: string, prompt: string): Promise<string> {
+export async function askModel(model: string, systemPrompt: string, prompt: string): Promise<string> {
   const child = spawnProcess(
     claudeCommand(),
     [
       '-p',
       '--model',
-      MODEL,
+      model,
       '--no-session-persistence',
       '--output-format',
       'json',
@@ -84,7 +85,7 @@ export async function askHaiku(systemPrompt: string, prompt: string): Promise<st
   }).finally(() => clearTimeout(timer));
 
   if (isTimedOut) {
-    throw new Error(`Haiku did not answer within ${CALL_TIMEOUT_MS / 1000} seconds.`);
+    throw new Error(`${modelLabel(model)} did not answer within ${CALL_TIMEOUT_MS / 1000} seconds.`);
   }
 
   const stdout = Buffer.concat(stdoutChunks).toString('utf8');
@@ -101,7 +102,7 @@ export async function askHaiku(systemPrompt: string, prompt: string): Promise<st
   }
 
   if (parsed.is_error === true) {
-    throw new Error(`The Haiku call failed: ${parsed.result.slice(0, 400)}`);
+    throw new Error(`The ${modelLabel(model)} call failed: ${parsed.result.slice(0, 400)}`);
   }
   return parsed.result.trim();
 }

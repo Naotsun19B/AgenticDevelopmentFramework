@@ -10,6 +10,7 @@ import { FoldHeader, LinkText, Notice, Pill, useFold } from './common-parts';
 import { formatDateTime } from './feature-queries';
 import { usePanelServices } from './panel-context';
 import type { Tone } from './panel-styles';
+import { modelLabel } from './vendored-modules/question-assist/model-setting';
 import { QuestionBackgroundView } from './vendored-modules/question-background/question-background-view';
 
 /** Quiet time after the last keystroke before the search runs. */
@@ -25,6 +26,22 @@ const STATUS_LABELS: Readonly<Record<QaRecord['status'], { label: string; tone: 
   cancelled: { label: 'Cancelled', tone: 'muted' },
   stale: { label: 'Ended unanswered', tone: 'muted' },
 };
+
+/**
+ * The title of a record's follow-ups: the model they went to when the log names
+ * one model for all of them, else a title that names none (older lines record
+ * no model, and the setting may have changed between questions).
+ */
+function followUpTitle(followUps: QaRecord['followUps']): string {
+  const models = new Set(followUps.map((followUp) => followUp.model));
+  const [onlyModel] = models;
+  const isOneModel = models.size === 1 && onlyModel !== undefined;
+  return (
+    isOneModel ?
+    `Questions to ${modelLabel(onlyModel)} (${followUps.length})` :
+    `Follow-up questions (${followUps.length})`
+  );
+}
 
 /** Props of {@link QaItem}. */
 interface QaItemProps {
@@ -141,13 +158,17 @@ function QaItem({ record }: QaItemProps): ReactElement {
         (
           <View style={{ gap: 4 }}>
             <FoldHeader foldKey={followUpKey}>
-              <Text style={styles.link}>{`Questions to Haiku (${record.followUps.length})`}</Text>
+              <Text style={styles.link}>{followUpTitle(record.followUps)}</Text>
             </FoldHeader>
             {(isFollowUpOpen ?
               record.followUps.map((followUp, followUpIndex) => (
                 <View key={`${followUpIndex}`} style={{ gap: 2 }}>
                   <Text style={styles.heading}>{`Q. ${followUp.question}`}</Text>
                   <Markdown>{followUp.reply}</Markdown>
+                  {(followUp.model !== undefined ?
+                    <Text style={styles.muted}>{`Answered by ${modelLabel(followUp.model)}`}</Text> :
+                    null
+                  )}
                 </View>
               )) :
               null

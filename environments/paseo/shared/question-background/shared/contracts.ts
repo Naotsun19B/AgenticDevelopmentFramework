@@ -57,7 +57,7 @@ export interface BackgroundReference {
   isExcerptTruncated: boolean;
 }
 
-/** One question typed to the small model about the call, with the reply. */
+/** One question typed to the model about the call, with the reply. */
 export interface BackgroundFollowUp {
   /** What the person asked. */
   question: string;
@@ -67,6 +67,9 @@ export interface BackgroundFollowUp {
 
   /** When it was asked, ISO 8601; empty in logs older than the field. */
   askedAt: string;
+
+  /** The model that answered, as the setting named it; absent in logs older than the field. */
+  model?: string;
 }
 
 /** Everything the view shows about one AskUserQuestion call. */
@@ -101,7 +104,7 @@ export interface QuestionBackground {
   /** The AI explanation; empty until someone asks for one. */
   explanation: string;
 
-  /** Questions typed to the small model about the call, oldest first. */
+  /** Questions typed to the model about the call, oldest first. */
   followUps: readonly BackgroundFollowUp[];
 
   /** What the question was about, with the text of each entry. */
@@ -119,23 +122,25 @@ const RECORD_SELECTOR = {
  * Reads one call from the question-assist log of `directory` with its referenced
  * `.ai-work` sections. `background` is null when the log has no such call, for
  * example when the question-assist Mod is not installed in that session.
+ * `model` is the model a new explanation or follow-up question goes to.
  */
 export const backgroundRead = defineRpc({
   name: 'question-background.read',
   input: z.object(RECORD_SELECTOR),
   output: z.object({
     background: z.custom<QuestionBackground | null>((value) => typeof value === 'object'),
+    model: z.string(),
   }),
 });
 
-/** Has the small model write the explanation of one call and stores it on the log line. */
+/** Has the configured model write the explanation of one call and stores it on the log line. */
 export const backgroundExplain = defineRpc({
   name: 'question-background.explain',
   input: z.object(RECORD_SELECTOR),
   output: z.object({ explanation: z.string() }),
 });
 
-/** Asks the small model one question about a call and appends the exchange to the log line. */
+/** Asks the configured model one question about a call and appends the exchange to the log line. */
 export const backgroundAsk = defineRpc({
   name: 'question-background.ask',
   input: z.object({

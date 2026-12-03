@@ -10,6 +10,7 @@ import {
   answerRowSchema,
   buildAnswerRow,
 } from './client/answer-row';
+import { modelSettingsScreenOf } from './client/model-settings-screen';
 import { QuestionBackgroundView } from './client/vendored-modules/question-background/question-background-view';
 import { pendingQuestionsWatch, type PendingQuestion } from './shared/contracts';
 
@@ -18,6 +19,12 @@ const PILL_TITLE = 'Question context';
 
 /** The pill's Lucide icon. */
 const PILL_ICON = 'MessageCircleQuestion';
+
+/** The settings tab's title under Settings > Plugins. */
+const SETTINGS_TITLE = 'Question background';
+
+/** The settings tab's Lucide icon. */
+const SETTINGS_ICON = 'MessageCircleQuestion';
 
 /**
  * The popover's size on a wide window; on a phone the host shows it as a sheet.
@@ -63,8 +70,18 @@ function backgroundPopover(pending: PendingQuestion): ComponentType<PluginButton
  * showing, question by question, what the person picked; Paseo otherwise shows the
  * raw input and result. A call still waiting keeps Paseo's own row and its form.
  * Only the drawing changes: the agent's transcript is untouched.
+ *
+ * Also adds a tab under Settings > Plugins that picks the model of the AI
+ * explanation and the follow-up questions.
  */
 export default function contribute(client: PluginClientContext): () => void {
+  const removeSettings = client.addSettingsScreen({
+    id: 'question-assist',
+    title: SETTINGS_TITLE,
+    icon: SETTINGS_ICON,
+    Component: modelSettingsScreenOf(client),
+  });
+
   const removeRenderer = client.addTimelineRenderer({
     kind: ANSWER_ROW_KIND,
     version: ANSWER_ROW_VERSION,
@@ -128,6 +145,7 @@ export default function contribute(client: PluginClientContext): () => void {
   });
 
   return () => {
+    void removeSettings();
     void removeTransformer();
     void removeRenderer();
     subscription();

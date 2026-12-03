@@ -81,6 +81,9 @@ export interface QaLogFollowUp {
 
   /** When it was asked, ISO 8601. */
   askedAt: string;
+
+  /** The model that answered, as the setting named it; absent in lines older than the field. */
+  model?: string;
 }
 
 /** What a viewer outside the session may add to a line. */
@@ -155,6 +158,7 @@ export function toLogRecord(entry: QaEntry, sessionId: string): QaLogRecord {
       question: followUp.question,
       reply: followUp.reply,
       askedAt: new Date(followUp.askedAtMs).toISOString(),
+      ...(followUp.model === undefined ? {} : { model: followUp.model }),
     }));
   if (followUps.length > 0) {
     record.followUps = followUps;

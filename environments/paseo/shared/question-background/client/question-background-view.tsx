@@ -1,10 +1,12 @@
 // The question background view: one AskUserQuestion call with what Claude said
 // just before it, the person's last instruction, the `.ai-work` entries it names
 // (each unfolding to its text), the on-demand AI explanation and the follow-up
-// questions to the small model. The question plugin shows it from a composer pill
-// while the question waits; the Features panel shows it for any logged question.
-// The deploy script copies this folder into each plugin that uses it
-// (client/vendored-modules/question-background/), so edit it here.
+// questions to the model the question-assist setting names. The question plugin
+// shows it from a composer pill while the question waits; the Features panel
+// shows it for any logged question. The deploy script copies this folder into
+// each plugin that uses it (client/vendored-modules/question-background/), so
+// edit it here; each such plugin also vendors the question-assist pack's core
+// beside it (client/vendored-modules/question-assist/).
 
 import { type PluginHostProps, useRpc } from '@getpaseo/plugin/client';
 import { Loading, Markdown, ScrollView, TextInput } from '@getpaseo/plugin/client/ui';
@@ -20,6 +22,7 @@ import {
   type BackgroundReference,
   type QuestionBackground,
 } from '../../../shared/vendored-modules/question-background/contracts';
+import { modelLabel } from '../question-assist/model-setting';
 
 /** The host theme's palette; every color the view draws comes from here. */
 type ThemeColors = PluginHostProps['theme']['colors'];
@@ -292,6 +295,8 @@ export function QuestionBackgroundView({
     );
   } else {
     const background = result.data.background;
+    // The model a new explanation or question goes to; each stored reply names its own.
+    const configuredLabel = modelLabel(result.data.model);
     body = (
       <>
         <Text style={styles.muted}>
@@ -356,7 +361,7 @@ export function QuestionBackgroundView({
             <Markdown>{background.explanation}</Markdown> :
             (
               <ActionButton
-                label='Ask Haiku to explain'
+                label={`Ask ${configuredLabel} to explain`}
                 isBusy={explainMutation.isPending}
                 onPress={() => explainMutation.mutate()}
                 styles={styles}
@@ -366,18 +371,22 @@ export function QuestionBackgroundView({
           {(explainMutation.isError ? <Text style={styles.error}>{String(explainMutation.error)}</Text> : null)}
         </Section>
 
-        <Section title='Ask Haiku' styles={styles}>
+        <Section title={`Ask ${configuredLabel}`} styles={styles}>
           {background.followUps.map((followUp, followUpIndex) => (
             <View key={`${followUpIndex}`} style={styles.card}>
               <Text style={styles.heading}>{`Q. ${followUp.question}`}</Text>
               <Markdown>{followUp.reply}</Markdown>
+              {(followUp.model !== undefined ?
+                <Text style={styles.muted}>{`Answered by ${modelLabel(followUp.model)}`}</Text> :
+                null
+              )}
             </View>
           ))}
           <TextInput
             value={draft}
             onChangeText={setDraft}
             onSubmitEditing={sendDraft}
-            placeholder='Ask Haiku about this question or the explanation'
+            placeholder={`Ask ${configuredLabel} about this question or the explanation`}
             maxLength={MAX_FOLLOW_UP_QUESTION_LENGTH}
             multiline={isCompact}
             editable={!askMutation.isPending}

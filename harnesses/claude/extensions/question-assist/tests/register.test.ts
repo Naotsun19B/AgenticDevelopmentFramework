@@ -9,6 +9,8 @@ const ROOT = 'D:/Projects/Sample';
 const SESSION = { surface: 'terminal' as const, isInteractive: true, cwd: ROOT };
 const SESSION_ID = 'e3cd3871-a3ac-4de3-920f-2a7c9f81fab9';
 const LOG_PATH = `${ROOT}/.claude/question-assist/log/2026-10-05-e3cd3871.jsonl`;
+const HOME = 'D:/Profiles/Someone';
+const MODEL_SETTING_PATH = `${HOME}/.adf/config/question-assist.json`;
 
 const TBD = '## D-140 保存形式の移行方針（P2）\n- 状態: 未決\n';
 const TASKS = '- [ ] T-101: 新モジュールの骨格を作る\n';
@@ -25,7 +27,7 @@ interface World {
   modelCalls: number;
 
   /** What each model call was sent, in order. */
-  modelRequests: { system: string; prompt: string; isContextCached: boolean }[];
+  modelRequests: { model: string; system: string; prompt: string; isContextCached: boolean }[];
 
   /** The text the model answers with. */
   replyText: string;
@@ -65,6 +67,7 @@ function installWorld(on: On, files: Record<string, string>): World {
   const normalize = (path: string): string => path.replace(/\\/g, '/');
   const isDirectory = (path: string): boolean => [...world.files.keys()].some((file) => file.startsWith(`${path}/`));
 
+  mock.env(on, { USERPROFILE: HOME });
   on('session.start', (_$, event) => ({ cwd: event.cwd }));
   on('session.root', () => ({ value: ROOT }));
   on('session.id', () => ({ value: SESSION_ID }));
@@ -98,6 +101,7 @@ function installWorld(on: On, files: Record<string, string>): World {
   on('model.complete', (_$, event) => {
     world.modelCalls += 1;
     world.modelRequests.push({
+      model: event.model,
       system: event.system ?? '',
       prompt: event.prompt,
       isContextCached: event.promptBlocks?.[0]?.cache === true,
@@ -448,6 +452,69 @@ describe('follow-up questions', () => {
     expect(await pane.find({ key: 'ask' })).toBeDefined();
     expect(await pane.find({ key: 'explain' })).toBeDefined();
     await pane.unmount();
+
+    world.answer?.({ 'T-101 は D-140 を決める前に進めますか？': 'T-101 を先に進める' });
+    await pending;
+  });
+});
+
+describe('the model setting', () => {
+  test('without a setting file both calls go to Haiku', async ($, on) => {
+    mock.clock(on, { now: Date.parse('2026-10-05T10:00:00+09:00') });
+    const world = installWorld(on, {});
+    await $.session.start(SESSION);
+
+    const shown = world.nextShown();
+    const pending = $.tool.call(GOOD as never);
+    await shown;
+    const pane = await $.ui.mount<'terminal', 'Pane'>({ plugin: 'question-assist', ...PANE } as never);
+    expect((await pane.find({ key: 'explain' }))?.props.label).toBe('AI で解説（Haiku）');
+    await pane.press({ key: 'explain' });
+    await pane.input({ key: 'ask', text: 'D-140 を先に決めると何が遅れる？' });
+    await pane.unmount();
+    expect(world.modelRequests.map((request) => request.model)).toEqual(['haiku', 'haiku']);
+
+    world.answer?.({ 'T-101 は D-140 を決める前に進めますか？': 'T-101 を先に進める' });
+    await pending;
+    expect(JSON.parse(world.files.get(LOG_PATH) ?? '{}').followUps[0].model).toBe('haiku');
+  });
+
+  test('the model the file names is used and shown, and a change applies to the next call', async ($, on) => {
+    mock.clock(on, { now: Date.parse('2026-10-05T10:00:00+09:00') });
+    const world = installWorld(on, { [MODEL_SETTING_PATH]: '{ "model": "sonnet", "other": true }\n' });
+    await $.session.start(SESSION);
+
+    const shown = world.nextShown();
+    const pending = $.tool.call(GOOD as never);
+    await shown;
+    const pane = await $.ui.mount<'terminal', 'Pane'>({ plugin: 'question-assist', ...PANE } as never);
+    expect((await pane.find({ key: 'explain' }))?.props.label).toBe('AI で解説（Sonnet）');
+    expect((await pane.find({ key: 'ask' }))?.props.placeholder).toContain('Sonnet に聞く');
+    await pane.press({ key: 'explain' });
+
+    world.files.set(MODEL_SETTING_PATH, '{ "model": "claude-opus-4-1" }\n');
+    await pane.input({ key: 'ask', text: 'D-140 を先に決めると何が遅れる？' });
+    expect(textOf(await $.ui.render(PANE as never))).toContain('claude-opus-4-1 への質問');
+    await pane.unmount();
+    expect(world.modelRequests.map((request) => request.model)).toEqual(['sonnet', 'claude-opus-4-1']);
+
+    world.answer?.({ 'T-101 は D-140 を決める前に進めますか？': 'T-101 を先に進める' });
+    await pending;
+    expect(JSON.parse(world.files.get(LOG_PATH) ?? '{}').followUps[0].model).toBe('claude-opus-4-1');
+  });
+
+  test('a setting file that names no usable model falls back to Haiku', async ($, on) => {
+    mock.clock(on, { now: Date.parse('2026-10-05T10:00:00+09:00') });
+    const world = installWorld(on, { [MODEL_SETTING_PATH]: '{ "model": "--bad" }' });
+    await $.session.start(SESSION);
+
+    const shown = world.nextShown();
+    const pending = $.tool.call(GOOD as never);
+    await shown;
+    const pane = await $.ui.mount<'terminal', 'Pane'>({ plugin: 'question-assist', ...PANE } as never);
+    await pane.press({ key: 'explain' });
+    await pane.unmount();
+    expect(world.modelRequests.map((request) => request.model)).toEqual(['haiku']);
 
     world.answer?.({ 'T-101 は D-140 を決める前に進めますか？': 'T-101 を先に進める' });
     await pending;

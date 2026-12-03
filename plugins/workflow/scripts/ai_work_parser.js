@@ -1014,6 +1014,10 @@ function readQaLogFiles(dir, names, workspaceRoot, now) {
                         question: followUp.question,
                         reply: typeof followUp.reply === 'string' ? followUp.reply : '',
                         askedAt: typeof followUp.askedAt === 'string' ? followUp.askedAt : '',
+                        // The model that answered; absent in lines older than the field.
+                        ...(typeof followUp.model === 'string' && followUp.model !== '' ?
+                            { model: followUp.model } :
+                            {}),
                     })),
                 // The log stores project-relative paths and 1-based lines; the
                 // panel opens absolute paths at 0-based lines.

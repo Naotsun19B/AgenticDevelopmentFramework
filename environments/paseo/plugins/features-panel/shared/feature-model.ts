@@ -369,7 +369,7 @@ export interface QaQuestion {
   answer?: string;
 }
 
-/** A question the person typed to the small model about a record, with its reply. */
+/** A question the person typed to the model about a record, with its reply. */
 export interface QaFollowUp {
   /** What the person asked. */
   question: string;
@@ -379,6 +379,9 @@ export interface QaFollowUp {
 
   /** When it was asked, ISO 8601; empty in logs older than the field. */
   askedAt: string;
+
+  /** The model that answered, as the setting named it; absent in logs older than the field. */
+  model?: string;
 }
 
 /** A D-### / B-### / feature the question was about. */

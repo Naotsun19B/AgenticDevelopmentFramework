@@ -69,6 +69,9 @@ export interface LoggedFollowUp {
 
   /** When it was asked, ISO 8601; empty in older logs. */
   askedAt: string;
+
+  /** The model that answered, as the setting named it; absent in older logs. */
+  model?: string;
 }
 
 /** One AskUserQuestion call as the parser returns it. */

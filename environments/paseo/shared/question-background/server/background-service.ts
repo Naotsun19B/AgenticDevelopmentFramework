@@ -1,8 +1,9 @@
 // The daemon side of the question background view: reads a call with its
-// references, and runs the explanation and follow-up questions on the small
-// model with the same prompts the question-assist Mod's pane uses (its helpers
-// are vendored beside this folder), storing each result on the log line so the
-// Mod's pane, the Features panel and this view all show it afterwards.
+// references, and runs the explanation and follow-up questions on the model the
+// question-assist setting names, with the same prompts the question-assist Mod's
+// pane uses (its helpers are vendored beside this folder), storing each result
+// on the log line so the Mod's pane, the Features panel and this view all show
+// it afterwards. The setting is read again for every call.
 
 import type { PluginServerContext } from '@getpaseo/plugin/server';
 
@@ -16,8 +17,9 @@ import {
   type BackgroundReference,
   type QuestionBackground,
 } from '../../../shared/vendored-modules/question-background/contracts';
-import { askHaiku } from './haiku-runner';
 import { annotateLoggedCall, findLoggedCall, type LoggedCall } from './logged-questions';
+import { askModel } from './model-runner';
+import { configuredModel } from './model-setting-file';
 import { readSectionExcerpt } from './section-excerpt';
 
 /** The system prompt of the explanation; its instructions travel in the prompt itself, as in the Mod. */
@@ -107,18 +109,21 @@ function toPromptEntry(call: LoggedCall, references: readonly BackgroundReferenc
       reply: followUp.reply,
       state: 'done',
       askedAtMs: Date.parse(followUp.askedAt) || call.askedMs,
+      ...(followUp.model === undefined ? {} : { model: followUp.model }),
     })),
   };
 }
 
-/** Reads one call with its references for the view. */
-export function readBackground(selector: CallSelector): { background: QuestionBackground | null } {
+/** Reads one call with its references for the view, and the model a new call would go to. */
+export function readBackground(selector: CallSelector): { background: QuestionBackground | null; model: string } {
+  const model = configuredModel();
   const call = findLoggedCall(selector.directory, selector.recordId, selector.questionTexts);
   if (call === undefined) {
-    return { background: null };
+    return { background: null, model };
   }
 
   return {
+    model,
     background: {
       id: call.id,
       status: call.status,
@@ -140,7 +145,7 @@ export function readBackground(selector: CallSelector): { background: QuestionBa
 export async function explainCall(selector: CallSelector): Promise<{ explanation: string }> {
   const call = requireCall(selector);
   const entry = toPromptEntry(call, referencesWithExcerpts(selector.directory, call));
-  const explanation = await askHaiku(EXPLAIN_SYSTEM, buildExplainPrompt(entry));
+  const explanation = await askModel(configuredModel(), EXPLAIN_SYSTEM, buildExplainPrompt(entry));
   annotateLoggedCall(selector.directory, call, { explanation });
   return { explanation };
 }
@@ -151,8 +156,9 @@ export async function askAboutCall(selector: CallSelector & { question: string }
   const entry = toPromptEntry(call, referencesWithExcerpts(selector.directory, call));
   const askedAt = new Date().toISOString();
   const prompt = buildFollowUpPrompt(entry, selector.question);
-  const reply = await askHaiku(FOLLOW_UP_SYSTEM, `${prompt.context}\n\n${prompt.conversation}`);
-  const followUp: BackgroundFollowUp = { question: selector.question, reply, askedAt };
+  const model = configuredModel();
+  const reply = await askModel(model, FOLLOW_UP_SYSTEM, `${prompt.context}\n\n${prompt.conversation}`);
+  const followUp: BackgroundFollowUp = { question: selector.question, reply, askedAt, model };
   annotateLoggedCall(selector.directory, call, { followUp });
   return { followUp };
 }

@@ -21,6 +21,10 @@
       "from": "pack:question-assist/core"
     },
     {
+      "to": "client/vendored-modules/question-assist",
+      "from": "pack:question-assist/core"
+    },
+    {
       "to": "client/vendored-modules/open-on-create",
       "from": "shared:open-on-create"
     }
