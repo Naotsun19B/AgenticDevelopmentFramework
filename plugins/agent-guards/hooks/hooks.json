@@ -8,6 +8,13 @@
       "script": "scripts/wait_loop_guard.py"
     },
     {
+      "name": "private-directory-guard",
+      "event": "before-tool",
+      "tool": "shell",
+      "runtime": "python",
+      "script": "scripts/private_directory_guard.py"
+    },
+    {
       "name": "question-language-guard",
       "event": "before-tool",
       "tool": "question",

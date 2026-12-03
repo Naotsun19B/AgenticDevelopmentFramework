@@ -31,6 +31,20 @@ def read_payload() -> dict[str, Any] | None:
     return (payload if isinstance(payload, dict) else None)
 
 
+def shell_command_of(payload: object) -> str:
+    """Return the shell command a before-tool payload carries, or an empty string."""
+    if not isinstance(payload, dict):
+        return ""
+
+    tool_input = payload.get("tool_input")
+    command = (tool_input.get("command") if isinstance(tool_input, dict) else None)
+    if isinstance(command, list):
+        # Some harnesses pass the command as an argument vector.
+        return " ".join(str(argument) for argument in command)
+
+    return (command if isinstance(command, str) else "")
+
+
 def write_output(output_document: dict[str, Any]) -> None:
     """Write the one JSON document a hook answers with to standard output."""
     print(json.dumps(output_document))

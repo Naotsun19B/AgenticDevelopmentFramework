@@ -34,6 +34,8 @@ import sys
 from dataclasses import dataclass
 from typing import Final
 
+from hook_io import shell_command_of
+
 # Exit code of the hook, whatever it decides. The decision travels in the output.
 EXIT_SUCCESS: Final = 0
 
@@ -117,20 +119,6 @@ def check_command(command: str) -> str | None:
     return None
 
 
-def command_of(payload: object) -> str:
-    """Extract the shell command from a hook payload, or return an empty string."""
-    if not isinstance(payload, dict):
-        return ""
-
-    tool_input = payload.get("tool_input")
-    command = (tool_input.get("command") if isinstance(tool_input, dict) else None)
-    if isinstance(command, list):
-        # Some harnesses pass the command as an argument vector.
-        return " ".join(str(argument) for argument in command)
-
-    return (command if isinstance(command, str) else "")
-
-
 def denial_output(reason: str) -> str:
     """Return the hook output that denies the tool call and passes the reason to the agent."""
     # Non-ASCII characters stay escaped: the console encoding of the harness is
@@ -154,7 +142,7 @@ def main() -> int:
         # A payload this hook cannot read must not block the agent's work.
         return EXIT_SUCCESS
 
-    reason = check_command(command_of(payload))
+    reason = check_command(shell_command_of(payload))
     if reason is not None:
         print(denial_output(reason))
 
