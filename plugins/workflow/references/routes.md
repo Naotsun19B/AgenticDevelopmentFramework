@@ -241,4 +241,6 @@ Understanding Sync（`understanding-sync.md`）は Full と Lite の実装ラウ
 | 変更が 3 ファイル以上に広がった（機械的な置き換えを除く）／判断が 1 件出た／手動確認が要る | Direct → Lite | Notes.md の内容から Architecture.md（軽量）と Tasks.md を作り、Notes.md の作業・確認の状態を移して Notes.md を消す。`## 判断` は Decisions.md へ移す |
 | Direct で判断が 2 件以上、または上の Lite → Full の条件 | Direct → Full | Notes.md を下地に Draft.md を書き、Notes.md を消して `{{adf:skill workflow:finalize-draft}}` へ |
 
+表の「判断」は、成果物（コード・仕様・設計）の中身を左右する選択を指す。手順上の選択（検証コマンドの選び方、外部への移譲が失敗したときの切り替えなど）は件数に数えない（round-model.md「判断ログ仕様」）。
+
 格上げした事実と理由は DEC に残す（make-report がその機能の経緯を読めるように）。

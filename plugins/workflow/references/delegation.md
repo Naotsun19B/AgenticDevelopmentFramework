@@ -13,6 +13,8 @@ workflow の一部の作業は、利用者の設定に応じて、いま動い�
 
 UE のビルド（`{{adf:role unreal-toolbox:builder}}`）と AutomationTest（`{{adf:role unreal-toolbox:automation-test-runner}}`）は対象外で、設定に関わらず常にその役割へ委譲する。
 
+`quick-fix`（Direct ルート）は、Step 3 で implement 5.2 を通るので、`build` だけ設定に従って渡す。テスト（Step 4）は項目が少なく、渡す手間のほうが大きいので、設定に関わらず自分で行う（`test` と `fix` の判定はしない）。
+
 ## 第二意見
 
 第二意見を誰が担うかは、code-review パックの設定で決まる（`{{adf:skill code-review:second-opinion}}` で表示・変更する）。workflow の側に別の設定は無い。

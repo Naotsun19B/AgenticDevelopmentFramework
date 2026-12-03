@@ -26,7 +26,7 @@ Direct ルートの実装とテストを 1 ラウンドで行う。ルートの�
 
 ## Step 2: 実装
 
-- lead（このスキル自身）がコードを書く。着手前に `<プロジェクトルート>/.claude/code-style/cache-manifest.md` を確認し、対象ファイルの種類に対応する `.claude/code-style/rules/*.generated.md` を Read する（書き込み前の規約チェックがあるハーネスでは、読まずに書くと最初の書き込みが拒否される）
+- lead（このスキル自身）がコードを書く。着手前に `<プロジェクトルート>/.claude/code-style/cache-manifest.md` を確認し、対象ファイルの種類に対応する `.claude/code-style/rules/*.generated.md` を Read する（書き込み前の規約チェックがあるハーネスでは、読まずに書くと最初の書き込みが拒否される）。**manifest が無ければ、書く前に round-model.md「規約のキャッシュが無いプロジェクト」に従って 1 回だけ確認する**（Notes.md の冒頭に回答の行があれば尋ねない）
 - 完了した `## 作業` の項目は `- [x]` にし、直下に 1 行のサマリを `>` で付ける
 - 判断が生じたら Notes.md の `## 判断` に `### DEC-NNN:` で記録する（round-model.md のエントリ形式）
 - 自動テストを足すなら、テストコードもこの Step で書く（実行は Step 4）
@@ -45,7 +45,7 @@ implement の Step 5.1〜5.3 と同じ手順・同じ合否基準で行う（`..
 `## 確認` の未実行と Fail の項目を全て実行する。
 
 - UE の AutomationTest は `{{adf:role unreal-toolbox:automation-test-runner}}` に委譲する（ヘッドレス実行。UAIP は使わない）
-- それ以外のコマンド実行・コード確認は自分で行う
+- それ以外のコマンド実行・コード確認は自分で行う（`test` と `fix` の分野の移譲は使わない。`{{adf:reference workflow:delegation.md}}`）
 - `結果:` 行の書き方は test スキル Step 3 の表と同じ（Pass / Fail → DEC-NNN で修正中 / 修正済み Pass / 保留 / 環境外）
 - Fail は修正前に `{{adf:skill systematic-debugging}}` で根本原因を特定し、`## 判断` に DEC を書いてから直す。直したら Step 3 の機械判定（5.3 相当）を回し、影響する項目を再実行する
 - 同じ項目で修正が 3 回続けて失敗したら、その項目を保留にして（構造分析を DEC に）残りを続ける
