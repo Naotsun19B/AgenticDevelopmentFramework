@@ -25,17 +25,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from environments import (
-    IMPORTS_FILE,
-    PACKAGE_FILE,
-    VSCODE_ENVIRONMENT,
-    PluginImport,
-    generated_files,
-    load_imports,
-    source_error,
-    validate_imports,
-)
-from packs import ENVIRONMENTS_DIRECTORY, RepositoryError
+from environments import PACKAGE_FILE, VSCODE_ENVIRONMENT, generated_files, source_error, validate_imports
+from imports import PluginImport, load_imports
+from packs import ENVIRONMENTS_DIRECTORY, IMPORTS_FILE, RepositoryError
 from validators import Finding
 
 # Folder of the VS Code extension sources, relative to the repository root.

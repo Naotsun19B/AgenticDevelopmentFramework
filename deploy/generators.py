@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from frontmatters import FrontmatterValue, render_document
+from imports import extension_imported_files
 from packs import (
     COPIED_MANIFEST_FIELDS,
     EXTENSION_NAMESPACE,
@@ -368,6 +369,13 @@ def _support_files(pack: Pack, bundled_hooks_dialect: Dialect | None) -> dict[st
     return support_files
 
 
+def _harness_files(repository: Repository, harness: str, pack_name: str) -> dict[str, bytes]:
+    """Return what one harness adds to a pack: the extension's own files, then what it takes from elsewhere."""
+    harness_files = extension_files(repository, harness, pack_name)
+    harness_files.update(extension_imported_files(repository, harness, pack_name))
+    return harness_files
+
+
 def _merged_hooks_file(generated_content: bytes, extension_content: bytes) -> bytes:
     """Return the bundled hook file with what a harness extension adds beside the hook definitions.
 
@@ -408,7 +416,7 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
         pack_artifacts.update(_reference_files(pack, dialect))
         pack_artifacts.update(_rule_files(pack, dialect))
         pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=dialect))
-        harness_files = extension_files(repository, harness, pack.name)
+        harness_files = _harness_files(repository, harness, pack.name)
         if HOOKS_FILE_PATH in pack_artifacts and HOOKS_FILE_PATH in harness_files:
             harness_files[HOOKS_FILE_PATH] = _merged_hooks_file(
                 pack_artifacts[HOOKS_FILE_PATH],
@@ -495,7 +503,7 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
         pack_artifacts.update(_reference_files(pack, dialect))
         pack_artifacts.update(_rule_files(pack, dialect))
         pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=None))
-        pack_artifacts.update(extension_files(repository, dialect.harness, pack.name))
+        pack_artifacts.update(_harness_files(repository, dialect.harness, pack.name))
         added_manifest_fields = overlay_manifest(repository, dialect.harness, pack.name)
         version = _hashed_version(pack, pack_artifacts, added_manifest_fields)
         manifest = _harness_manifest(pack, version, added_manifest_fields)

@@ -82,6 +82,15 @@ HARNESS_EXTENSIONS_DIRECTORY: Final = "extensions"
 # Key of an overlay that adds fields to the manifest a harness reads for the pack.
 OVERLAY_MANIFEST_KEY: Final = "manifest"
 
+# File in which a plugin, or the part of a pack written for one harness, declares what it takes from elsewhere.
+IMPORTS_FILE: Final = "imports.json"
+
+# Folder name every import destination must contain, so that copies are never mistaken for sources.
+IMPORTED_DIRECTORY: Final = "vendored-modules"
+
+# Folders that never belong to the sources: installed dependencies, copies, caches.
+UNTRACKED_DIRECTORIES: Final = ("node_modules", IMPORTED_DIRECTORY, "__pycache__")
+
 # Manifest fields copied as they are from the neutral manifest into a harness manifest.
 COPIED_MANIFEST_FIELDS: Final = ("description", "author", "homepage", "repository", "license", "keywords")
 
@@ -359,16 +368,24 @@ def extension_files(repository: Repository, harness: str, pack_name: str) -> dic
     """Return the files one harness adds to a pack, keyed by path relative to the pack root.
 
     These are copied byte for byte: they are written for that harness, so nothing in them is neutral.
+    The declaration of what the extension takes from elsewhere is not one of them; what it names is
+    copied in by the generator.
     """
     extension_directory = repository.extensions.get(harness, {}).get(pack_name)
     if extension_directory is None:
         return {}
 
-    return {
-        file_path.relative_to(extension_directory).as_posix(): file_path.read_bytes()
-        for file_path in sorted(extension_directory.rglob("*"))
-        if file_path.is_file() and "__pycache__" not in file_path.parts
-    }
+    files: dict[str, bytes] = {}
+    for file_path in sorted(extension_directory.rglob("*")):
+        relative_path = file_path.relative_to(extension_directory)
+        if (
+            file_path.is_file() and
+            relative_path.as_posix() != IMPORTS_FILE and
+            not any(part in UNTRACKED_DIRECTORIES for part in relative_path.parts[:-1])
+        ):
+            files[relative_path.as_posix()] = file_path.read_bytes()
+
+    return files
 
 
 def overlay_manifest(repository: Repository, harness: str, pack_name: str) -> dict[str, Any]:

@@ -22,14 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from environments import (
-    PaseoPlugin,
-    PluginImport,
-    content_identity,
-    missing_local_imports,
-    paseo_plugin_files,
-)
+from environments import PaseoPlugin, content_identity, paseo_plugin_files
 from generators import HOOK_EVENTS, MARKETPLACE_NAME, build_artifacts, build_runtime_artifacts, hook_group_of
+from imports import PluginImport, missing_local_imports
 from locations import (
     ASSETS_DIRECTORY,
     DIST_DIRECTORY,

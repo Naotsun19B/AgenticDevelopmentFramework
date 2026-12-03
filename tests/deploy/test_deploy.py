@@ -722,6 +722,74 @@ class HarnessExtensionTests(unittest.TestCase):
         (self._root / "harnesses" / "claude" / "extensions" / "absent").mkdir()
         self.assertEqual(self._messages(), ["no pack is named 'absent'"])
 
+    def _write_imports(self, *declared_imports: tuple[str, str]) -> None:
+        """Declare what the extension takes from elsewhere, as pairs of destination and source."""
+        imports_document = {
+            "imports": [{"to": destination, "from": source} for destination, source in declared_imports],
+        }
+        (self._extension_directory / "imports.json").write_text(json.dumps(imports_document), encoding="utf-8")
+
+    def _write_core_module(self, content: bytes) -> None:
+        """Give the sample pack a module that displays copy into themselves."""
+        core_directory = self._root / "plugins" / "sample" / "core"
+        core_directory.mkdir(exist_ok=True)
+        (core_directory / "shared.ts").write_bytes(content)
+
+    def test_extension_takes_files_from_a_pack(self) -> None:
+        """What an extension imports is copied into the plugin of its harness, and the declaration is not."""
+        self._write_core_module(b"export const shared = 1;\n")
+        self._write_imports(("hooks/vendored-modules/sample", "pack:sample/core"))
+        self.assertEqual(self._messages(), [])
+
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        codex_artifacts = build_artifacts(load_repository(self._root), "codex").artifacts
+
+        self.assertEqual(
+            claude_artifacts["marketplace/plugins/sample/hooks/vendored-modules/sample/shared.ts"],
+            b"export const shared = 1;\n",
+        )
+        self.assertNotIn("marketplace/plugins/sample/imports.json", claude_artifacts)
+        self.assertFalse(any("vendored-modules" in artifact_path for artifact_path in codex_artifacts))
+
+    def test_imported_file_changes_the_version(self) -> None:
+        """A change of an imported source reaches the plugin, so it changes the plugin's version."""
+        self._write_core_module(b"export const shared = 1;\n")
+        self._write_imports(("hooks/vendored-modules/sample", "pack:sample/core"))
+        first_version = self._manifest("claude", ".claude-plugin")["version"]
+
+        self._write_core_module(b"export const shared = 2;\n")
+
+        self.assertNotEqual(self._manifest("claude", ".claude-plugin")["version"], first_version)
+
+    def test_copy_left_in_the_sources_is_not_deployed(self) -> None:
+        """A copy somebody left in an extension's sources is never taken for a source."""
+        stray_directory = self._extension_directory / "hooks" / "vendored-modules"
+        stray_directory.mkdir()
+        (stray_directory / "stale.ts").write_bytes(b"export const stale = 1;\n")
+
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+
+        self.assertFalse(any("stale.ts" in artifact_path for artifact_path in claude_artifacts))
+
+    def test_extension_import_must_be_sound(self) -> None:
+        """An extension takes only from packs and harness layers, only what exists, and only into a copies folder."""
+        self._write_core_module(b"export const shared = 1;\n")
+        self._write_imports(
+            ("hooks/vendored-modules/shared", "shared:question-background/server"),
+            ("hooks/vendored-modules/absent", "pack:sample/core/absent.ts"),
+            ("hooks/helpers/shared.ts", "pack:sample/core/shared.ts"),
+            ("scripts/vendored-modules/shared.ts", "pack:sample/core/shared.ts"),
+        )
+        self.assertCountEqual(
+            self._messages(),
+            [
+                "'shared:question-background/server': the origin must be one of harness, pack",
+                "'pack:sample/core/absent.ts': the source does not exist",
+                "'hooks/helpers/shared.ts': the destination must lie inside a 'vendored-modules' folder",
+                "'scripts/vendored-modules/shared.ts' is a place the deploy tool fills from the neutral sources",
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

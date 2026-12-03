@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
+from imports import HARNESS_EXTENSION_ORIGINS, PluginImport, extension_imports, import_problems
 from packs import (
     COPIED_MANIFEST_FIELDS,
     EXTENSION_NAMESPACE,
@@ -26,6 +27,7 @@ from packs import (
     HARNESS_FACTS_FILE_NAME,
     HOOK_TOOL_MCP,
     HOOKS_FILE_PATH,
+    IMPORTS_FILE,
     MANIFEST_FILE_NAME,
     OPTIONAL_PACKS_KEY,
     OVERLAY_MANIFEST_KEY,
@@ -534,7 +536,43 @@ def _validate_extensions(repository: Repository) -> list[Finding]:
                     message = f"'{relative_path}' is a place the deploy tool fills from the neutral sources"
                     findings.append(_error(location, message))
 
+            findings.extend(_validate_extension_imports(repository, harness_name, pack_name, location))
+
     return findings
+
+
+def _validate_extension_imports(
+    repository: Repository,
+    harness_name: str,
+    pack_name: str,
+    location: str,
+) -> list[Finding]:
+    """Check what a harness extension takes from elsewhere, and that the copies stay out of generated places."""
+    imports_location = f"{location}/{IMPORTS_FILE}"
+    try:
+        plugin_imports = extension_imports(repository, harness_name, pack_name)
+    except RepositoryError as error:
+        return [_error(imports_location, str(error))]
+
+    findings = [
+        _error(imports_location, problem)
+        for problem in import_problems(repository.root, None, plugin_imports, HARNESS_EXTENSION_ORIGINS)
+    ]
+    findings.extend(
+        _error(
+            imports_location,
+            f"'{plugin_import.destination}' is a place the deploy tool fills from the neutral sources",
+        )
+        for plugin_import in plugin_imports
+        if _is_generated_place(plugin_import)
+    )
+    return findings
+
+
+def _is_generated_place(plugin_import: PluginImport) -> bool:
+    """Return whether an import would be copied to where the neutral sources are generated."""
+    top_folder = plugin_import.destination.split("/")[0]
+    return top_folder in _GENERATED_FOLDERS or top_folder.startswith(".")
 
 
 def _validate_added_hooks_file(location: str, hooks_path: Path) -> list[Finding]:
