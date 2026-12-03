@@ -1,4 +1,10 @@
-import { type PluginWorkspacePanelProps, useSubscription, useTabState, useWorkspace } from '@getpaseo/plugin/client';
+import {
+  type PluginWorkspacePanelProps,
+  useSubscription,
+  useTabState,
+  useTranslation,
+  useWorkspace,
+} from '@getpaseo/plugin/client';
 import { Loading, ScrollView, copyText, useToast } from '@getpaseo/plugin/client/ui';
 import { useCallback, useMemo, useState, type ComponentType, type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -13,6 +19,7 @@ import { FeatureListView } from './feature-list-view';
 import { attentionRows, unplacedCount } from './feature-queries';
 import { PanelServicesContext, type PanelServices } from './panel-context';
 import { createPanelStyles } from './panel-styles';
+import { messages } from './translations';
 import { WorkOrderView } from './work-order-view';
 
 /**
@@ -63,6 +70,7 @@ interface FeaturesPanelBodyProps extends PluginWorkspacePanelProps {
 /** The panel once the workspace directory is known: subscribes and draws the chosen view. */
 function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa }: FeaturesPanelBodyProps): ReactElement {
   const toast = useToast();
+  const { t } = useTranslation(messages);
   const [snapshot, setSnapshot] = useState<FeaturesSnapshot | null>(null);
   const [readerTarget, setReaderTarget] = useState<ReaderTarget | null>(null);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
@@ -92,19 +100,19 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
       openDocument: (file, line) => setReaderTarget({ file, line }),
       copyCommand: (command) => {
         copyText(command).then(
-          () => toast.show(`Copied: ${command}`, { variant: 'success' }),
-          (error: unknown) => toast.error(`Could not copy: ${String(error)}`),
+          () => toast.show(t('common.copied', { command }), { variant: 'success' }),
+          (error: unknown) => toast.error(t('common.copyFailed', { error: String(error) })),
         );
       },
       showQa: (feature) => openQa(workspaceId, feature),
     };
-  }, [directory, styles, theme.colors, layout.compact, tabState, updateTabState, toast, openQa, workspaceId]);
+  }, [directory, styles, theme.colors, layout.compact, tabState, updateTabState, toast, t, openQa, workspaceId]);
 
   if (snapshot === null) {
     return (
       <View style={styles.root}>
         {(subscription.status === 'error' ?
-          <Text style={styles.notice}>{`Could not load: ${subscription.error.message}`}</Text> :
+          <Text style={styles.notice}>{t('common.loadFailed', { error: subscription.error.message })}</Text> :
           <Loading />
         )}
       </View>
@@ -114,9 +122,19 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
   const attention = attentionRows(snapshot.features);
   const unplaced = unplacedCount(snapshot);
   const tabs: readonly { key: ViewKey; label: string }[] = [
-    { key: 'features', label: 'Features' },
-    { key: 'attention', label: (attention.length > 0 ? `Attention ${attention.length}` : 'Attention') },
-    { key: 'order', label: (unplaced > 0 ? `Work order (${unplaced} unplaced)` : 'Work order') },
+    { key: 'features', label: t('tabs.features') },
+    {
+      key: 'attention',
+      label: (
+        attention.length > 0 ?
+        t('tabs.attentionWithCount', { count: attention.length }) :
+        t('tabs.attention')
+      ),
+    },
+    {
+      key: 'order',
+      label: (unplaced > 0 ? t('tabs.workOrderWithUnplaced', { count: unplaced }) : t('tabs.workOrder')),
+    },
   ];
   return (
     <PanelServicesContext.Provider value={services}>
@@ -139,12 +157,12 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
         </View>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps='handled'>
           {(subscription.status === 'error' ?
-            <Notice text={`Updates stopped: ${subscription.error.message}`} /> :
+            <Notice text={t('common.updatesStopped', { error: subscription.error.message })} /> :
             null
           )}
           {snapshot.errors.map((message) => <Notice key={message} text={message} />)}
           {(!snapshot.hasAiWork ?
-            <Notice text='This workspace has no .ai-work. Create one with /workflow:init.' /> :
+            <Notice text={t('featuresPanel.noAiWork')} /> :
             null
           )}
           {(tabState.view === 'features' ? <FeatureListView snapshot={snapshot} /> : null)}

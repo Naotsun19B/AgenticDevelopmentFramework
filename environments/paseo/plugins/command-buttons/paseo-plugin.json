@@ -3,6 +3,6 @@
   "name": "Command buttons",
   "description": "Shows the slash commands a Claude agent's latest reply recommends as pills above its composer; a press sends them to that agent in order. The Paseo counterpart of the command-buttons Mod, whose buttons Paseo does not draw.",
   "requirements": {
-    "paseo": ">=0.18.1"
+    "paseo": ">=0.19.0"
   }
 }

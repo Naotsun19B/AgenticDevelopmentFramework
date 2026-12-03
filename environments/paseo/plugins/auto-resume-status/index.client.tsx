@@ -1,4 +1,9 @@
-import type { PluginButtonContentProps, PluginButtonRegistration, PluginClientContext } from '@getpaseo/plugin/client';
+import type {
+  PluginButtonContentProps,
+  PluginButtonRegistration,
+  PluginClientContext,
+  PluginText,
+} from '@getpaseo/plugin/client';
 import { ScrollView } from '@getpaseo/plugin/client/ui';
 import type { ComponentType, ReactElement } from 'react';
 import { View } from 'react-native';
@@ -7,10 +12,8 @@ import { registerScheduleButton } from './client/schedule-button';
 import { registerScheduleCommand } from './client/schedule-command';
 import { registerScheduledPostsPills } from './client/scheduled-posts-pills';
 import { StatusView, pillLabelOf } from './client/status-view';
+import { messages } from './client/translations';
 import { type ResumeAgentStatus, resumeCancel, resumeStatusWatch } from './shared/contracts';
-
-/** The pill's tooltip. */
-const PILL_TITLE = 'Auto-resume';
 
 /** The pill's Lucide icon while waiting, and once given up. */
 const WAITING_ICON = 'TimerReset';
@@ -22,7 +25,7 @@ const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
 /** One pill on screen. */
 interface ShownPill {
   // The handle that updates or removes it.
-  registration: PluginButtonRegistration;
+  registration: PluginButtonRegistration<PluginText>;
 
   // The status it shows, as JSON, to update it only on a change.
   key: string;
@@ -46,7 +49,7 @@ export default function contribute(client: PluginClientContext): () => void {
   // Asks the daemon to drop the pending resume; resolves to null when dropped, or why it was not.
   const cancelOf = (agentId: string) => async (): Promise<string | null> => {
     const result = await client.rpc(resumeCancel, { agentId });
-    return (result.isCancelled ? null : (result.reason ?? 'unknown'));
+    return (result.isCancelled ? null : (result.reason ?? client.i18n.t(messages, 'common.unknown')));
   };
 
   const popoverOf = (status: ResumeAgentStatus): ComponentType<PluginButtonContentProps> => {
@@ -62,8 +65,8 @@ export default function contribute(client: PluginClientContext): () => void {
   };
 
   const buttonOf = (status: ResumeAgentStatus) => ({
-    title: PILL_TITLE,
-    label: pillLabelOf(status),
+    title: messages.message('resumePill.title'),
+    label: pillLabelOf(status, client.i18n.locale),
     icon: (status.phase === 'waiting' ? WAITING_ICON : GAVE_UP_ICON),
     behavior: { kind: 'popover' as const, Content: popoverOf(status) },
   });

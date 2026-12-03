@@ -13,6 +13,7 @@ import type {
   UsageTone,
   UsageWindowReading,
 } from '../shared/contracts';
+import type { Translate } from './translations';
 
 /** One summary window of one account, as the row shows it. */
 export interface PinnedUsageWindow {
@@ -89,6 +90,19 @@ const LABEL_PART_SEPARATOR = ' · ';
 /** A label part that names only a period, as Paseo words them: `Session`, `Weekly`, `5-hour`. */
 const PERIOD_LABEL_PATTERN = /^(session|daily|weekly|monthly|\d+-(second|minute|hour|day))$/i;
 
+/** The message that names each display state; a state not listed shows the daemon's own words. */
+const SERVICE_STATE_KEYS = {
+  checking: 'serviceState.checking',
+  operational: 'serviceState.operational',
+  suspected_issue: 'serviceState.suspectedIssue',
+  degraded_performance: 'serviceState.degradedPerformance',
+  partial_outage: 'serviceState.partialOutage',
+  major_outage: 'serviceState.majorOutage',
+  monitoring: 'serviceState.monitoring',
+  maintenance: 'serviceState.maintenance',
+  unknown: 'serviceState.unknown',
+} as const;
+
 /** Milliseconds in a minute, an hour and a day. */
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -130,15 +144,34 @@ export function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
-/** A share as the device's locale writes a whole percent, such as `31%`. */
-export function formatPercent(value: number): string {
-  const formatter = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 });
+/** A share as the app's language writes a whole percent, such as `31%`. */
+export function formatPercent(value: number, locale: string): string {
+  const formatter = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
   return formatter.format(clampPercent(value) / 100);
 }
 
 /** The source, with the account when the report names one: `Claude (work)`. */
-export function accountNameOf(report: UsageReportView): string {
-  return (report.accountLabel === null ? report.sourceLabel : `${report.sourceLabel} (${report.accountLabel})`);
+export function accountNameOf(report: UsageReportView, t: Translate): string {
+  return (
+    report.accountLabel === null ?
+    report.sourceLabel :
+    t('details.accountName', { source: report.sourceLabel, account: report.accountLabel })
+  );
+}
+
+/** Whether a value is one of the keys of a table. */
+function isKeyOf<TTable extends object>(table: TTable, key: string): key is Extract<keyof TTable, string> {
+  return Object.prototype.hasOwnProperty.call(table, key);
+}
+
+/**
+ * A service status in words, with how long it has lasted when it is timed:
+ * `Partial Outage · 1h 12m`. A state this plugin does not know keeps the
+ * daemon's own name for it.
+ */
+export function statusTextOf(status: ProviderStatusView, t: Translate): string {
+  const state = (isKeyOf(SERVICE_STATE_KEYS, status.state) ? t(SERVICE_STATE_KEYS[status.state]) : status.stateLabel);
+  return (status.elapsedText === null ? state : t('serviceState.withElapsed', { state, elapsed: status.elapsedText }));
 }
 
 /** A bare period from a word of a short label, or null when the word is not one. */
@@ -289,15 +322,12 @@ function pinsOf(reports: readonly UsageReportView[], settings: Readonly<Provider
 }
 
 /** A status as the row shows it: the state's name and how long it has lasted, only while something is wrong. */
-function pinnedStatusOf(status: ProviderStatusView): PinnedStatus {
+function pinnedStatusOf(status: ProviderStatusView, t: Translate): PinnedStatus {
   if (!status.isTrouble) {
     return { state: status.state, text: null };
   }
 
-  return {
-    state: status.state,
-    text: (status.elapsedText === null ? status.stateLabel : `${status.stateLabel} · ${status.elapsedText}`),
-  };
+  return { state: status.state, text: statusTextOf(status, t) };
 }
 
 /**
@@ -309,6 +339,8 @@ export function resolvePinnedUsage(
   reports: readonly UsageReportView[],
   statuses: readonly ProviderStatusView[],
   settings: Readonly<ProviderStatusSettings>,
+  t: Translate,
+  locale: string,
 ): PinnedUsageSource[] {
   const pins = pinsOf(reports, settings);
   return arrangeReports(reports).flatMap((report) => {
@@ -323,7 +355,7 @@ export function resolvePinnedUsage(
           rowLabel: rowLabelOf(usageWindow),
           compactLabel: compactShortLabel(shortLabel),
           percent,
-          percentText: formatPercent(percent),
+          percentText: formatPercent(percent, locale),
           tone: windowToneOf(usageWindow),
         };
       });
@@ -337,30 +369,30 @@ export function resolvePinnedUsage(
       key: report.id,
       icon: report.icon,
       hasError: report.status === 'error',
-      status: (status === undefined ? null : pinnedStatusOf(status)),
+      status: (status === undefined ? null : pinnedStatusOf(status, t)),
       windows,
     }];
   });
 }
 
 /** A time span as two units, floored, so a countdown keeps moving: `2d 23h`, `4h 59m`, `37m`. */
-function formatSpan(milliseconds: number): string {
+function formatSpan(milliseconds: number, t: Translate): string {
   const days = Math.floor(milliseconds / DAY_MS);
   const hours = Math.floor((milliseconds % DAY_MS) / HOUR_MS);
   const minutes = Math.floor((milliseconds % HOUR_MS) / MINUTE_MS);
   if (days === 1 && hours === 0) {
-    return '24h';
+    return t('span.hours', { hours: 24 });
   }
 
   if (days > 0) {
-    return (hours > 0 ? `${days}d ${hours}h` : `${days}d`);
+    return (hours > 0 ? t('span.daysHours', { days, hours }) : t('span.days', { days }));
   }
 
   if (hours > 0) {
-    return (minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`);
+    return (minutes > 0 ? t('span.hoursMinutes', { hours, minutes }) : t('span.hours', { hours }));
   }
 
-  return `${minutes}m`;
+  return t('span.minutes', { minutes });
 }
 
 /** When a window starts over, as the Usage modal words it: `resets in 2h 5m`; null without a time. */
@@ -368,6 +400,7 @@ export function formatResetLabel(
   resetsAt: string | null | undefined,
   isRetained: boolean,
   nowMs: number,
+  t: Translate,
 ): string | null {
   if (resetsAt === undefined || resetsAt === null) {
     return null;
@@ -379,14 +412,14 @@ export function formatResetLabel(
   }
 
   if (remainingMs <= 0) {
-    return (isRetained ? 'Reset time passed' : 'resetting now');
+    return (isRetained ? t('window.resetTimePassed') : t('window.resettingNow'));
   }
 
-  return `resets in ${formatSpan(remainingMs)}`;
+  return t('window.resetsIn', { span: formatSpan(remainingMs, t) });
 }
 
 /** How long ago a time was, as the Usage modal words it: `just now`, `5m ago`; null without a time. */
-export function formatAgo(isoTime: string | null, nowMs: number): string | null {
+export function formatAgo(isoTime: string | null, nowMs: number, t: Translate): string | null {
   if (isoTime === null) {
     return null;
   }
@@ -397,28 +430,28 @@ export function formatAgo(isoTime: string | null, nowMs: number): string | null 
   }
 
   if (elapsedMs < MINUTE_MS) {
-    return 'just now';
+    return t('ago.justNow');
   }
 
   if (elapsedMs >= DAY_MS) {
-    return `${Math.floor(elapsedMs / DAY_MS)}d ago`;
+    return t('ago.days', { days: Math.floor(elapsedMs / DAY_MS) });
   }
 
   if (elapsedMs >= HOUR_MS) {
-    return `${Math.floor(elapsedMs / HOUR_MS)}h ago`;
+    return t('ago.hours', { hours: Math.floor(elapsedMs / HOUR_MS) });
   }
 
-  return `${Math.floor(elapsedMs / MINUTE_MS)}m ago`;
+  return t('ago.minutes', { minutes: Math.floor(elapsedMs / MINUTE_MS) });
 }
 
-/** A balance amount as the device's locale writes it: `$1,234.50`, `12K`. */
-export function formatAmount(value: number, unit: 'usd' | 'credits' | 'requests' | 'tokens'): string {
+/** A balance amount as the app's language writes it: `$1,234.50`, `12K`. */
+export function formatAmount(value: number, unit: 'usd' | 'credits' | 'requests' | 'tokens', locale: string): string {
   switch (unit) {
     case 'usd':
-      return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }).format(value);
+      return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' }).format(value);
     case 'tokens':
-      return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+      return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
     default:
-      return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
+      return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
   }
 }

@@ -1,4 +1,10 @@
-import { type PluginWorkspacePanelProps, useSubscription, useTabState, useWorkspace } from '@getpaseo/plugin/client';
+import {
+  type PluginWorkspacePanelProps,
+  useSubscription,
+  useTabState,
+  useTranslation,
+  useWorkspace,
+} from '@getpaseo/plugin/client';
 import { Loading, ScrollView, copyText, useToast } from '@getpaseo/plugin/client/ui';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Text, View } from 'react-native';
@@ -12,6 +18,7 @@ import { PanelServicesContext, type PanelServices } from './panel-context';
 import { createPanelStyles } from './panel-styles';
 import { takeQaRequest, usePendingQaRequest } from './qa-request';
 import { QaView } from './qa-view';
+import { type Translate, messages } from './translations';
 
 /** The most folding keys the tab remembers; the oldest are dropped first. */
 const MAX_EXPANDED_KEYS = 300;
@@ -45,14 +52,18 @@ interface QaPanelBodyProps extends PluginWorkspacePanelProps {
 }
 
 /** "12 questions · 2 open" for the panel's header line. */
-function summaryLine(summary: QaSummary): string {
-  const questions = `${summary.total} ${(summary.total === 1 ? 'question' : 'questions')}`;
-  return (summary.open > 0 ? `${questions} · ${summary.open} open` : questions);
+function summaryLine(summary: QaSummary, t: Translate): string {
+  return (
+    summary.open > 0 ?
+    t('qa.questionCountWithOpen', { count: summary.total, open: summary.open }) :
+    t('qa.questionCount', { count: summary.total })
+  );
 }
 
 /** The panel once the workspace directory is known: subscribes to the log and draws the Q&A view. */
 function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): ReactElement {
   const toast = useToast();
+  const { t } = useTranslation(messages);
   const [summary, setSummary] = useState<QaSummary | null>(null);
   const [readerTarget, setReaderTarget] = useState<ReaderTarget | null>(null);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
@@ -103,13 +114,13 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
       openDocument: (file, line) => setReaderTarget({ file, line }),
       copyCommand: (command) => {
         copyText(command).then(
-          () => toast.show(`Copied: ${command}`, { variant: 'success' }),
-          (error: unknown) => toast.error(`Could not copy: ${String(error)}`),
+          () => toast.show(t('common.copied', { command }), { variant: 'success' }),
+          (error: unknown) => toast.error(t('common.copyFailed', { error: String(error) })),
         );
       },
       showQa: showFeature,
     };
-  }, [directory, styles, theme.colors, tabState.expanded, updateTabState, toast, showFeature]);
+  }, [directory, styles, theme.colors, tabState.expanded, updateTabState, toast, t, showFeature]);
 
   const onQueryChange = useCallback((query: string) => updateTabState({ query }), [updateTabState]);
 
@@ -117,7 +128,7 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
     return (
       <View style={styles.root}>
         {(subscription.status === 'error' ?
-          <Text style={styles.notice}>{`Could not load: ${subscription.error.message}`}</Text> :
+          <Text style={styles.notice}>{t('common.loadFailed', { error: subscription.error.message })}</Text> :
           <Loading />
         )}
       </View>
@@ -129,11 +140,11 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
       <View style={styles.root}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps='handled'>
           {(subscription.status === 'error' ?
-            <Notice text={`Updates stopped: ${subscription.error.message}`} /> :
+            <Notice text={t('common.updatesStopped', { error: subscription.error.message })} /> :
             null
           )}
           {(summary.error !== undefined ? <Notice text={summary.error} /> : null)}
-          {(summary.present ? <Text style={styles.muted}>{summaryLine(summary)}</Text> : null)}
+          {(summary.present ? <Text style={styles.muted}>{summaryLine(summary, t)}</Text> : null)}
           <QaView
             key={tabState.feature ?? '*'}
             summary={summary}

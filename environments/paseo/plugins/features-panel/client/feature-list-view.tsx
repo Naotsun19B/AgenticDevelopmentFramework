@@ -1,3 +1,4 @@
+import { useTranslation } from '@getpaseo/plugin/client';
 import type { ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -21,16 +22,42 @@ import {
   ProgressBar,
   useFold,
 } from './common-parts';
-import { ITEM_MARKS, commandForBadge, formatMonthDay, progressPercent } from './feature-queries';
+import { ITEM_MARKS, commandForBadge, formatMonthDay, phaseProgressOf, progressPercent } from './feature-queries';
 import { usePanelServices } from './panel-context';
+import { type Translate, messages } from './translations';
+
+/** The messages of each registry's label: without and with the breakdown by priority. */
+const LEDGER_KEYS = {
+  tbd: { plain: 'knowledge.openDecisions', withBreakdown: 'knowledge.openDecisionsWithBreakdown' },
+  backlog: { plain: 'knowledge.backlog', withBreakdown: 'knowledge.backlogWithBreakdown' },
+} as const;
 
 /** "Open D: 9 (P1 3 / P2 6)" for a registry. */
-function ledgerLabel(caption: string, ledger: Ledger): string {
+function ledgerLabel(registry: keyof typeof LEDGER_KEYS, ledger: Ledger, t: Translate): string {
+  const total = ledger.total ?? 0;
   const priorities = (['p0', 'p1', 'p2', 'p3'] as const)
     .filter((priority) => (ledger[priority] ?? 0) > 0)
     .map((priority) => `${priority.toUpperCase()} ${ledger[priority]}`);
-  const breakdown = (priorities.length > 0 ? ` (${priorities.join(' / ')})` : '');
-  return `${caption}${ledger.total ?? 0}${breakdown}`;
+  const keys = LEDGER_KEYS[registry];
+  return (
+    priorities.length > 0 ?
+    t(keys.withBreakdown, { total, breakdown: priorities.join(' / ') }) :
+    t(keys.plain, { total })
+  );
+}
+
+/** "Phase 3 / 11" or "All 11 phases done" for a feature, or null when it has no phases. */
+function phaseText(feature: Feature, t: Translate): string | null {
+  const progress = phaseProgressOf(feature);
+  if (progress === null) {
+    return null;
+  }
+
+  return (
+    progress.kind === 'allDone' ?
+    t('featureList.allPhasesDone', { count: progress.total }) :
+    t('featureList.phase', { current: progress.current, total: progress.total })
+  );
 }
 
 /** Props of {@link KnowledgeStrip}. */
@@ -42,6 +69,7 @@ interface KnowledgeStripProps {
 /** The project registries in one line: open D-###, open B-### and the newest ADR. */
 function KnowledgeStrip({ knowledge }: KnowledgeStripProps): ReactElement | null {
   const { styles, openDocument } = usePanelServices();
+  const { t } = useTranslation(messages);
   const backlog = knowledge.backlog;
   const hasAny = knowledge.tbd.present || (backlog?.present ?? false) || knowledge.adr.present;
   if (!hasAny) {
@@ -54,17 +82,17 @@ function KnowledgeStrip({ knowledge }: KnowledgeStripProps): ReactElement | null
   return (
     <View style={styles.inline}>
       {(knowledge.tbd.present && tbdFile !== undefined ?
-        <LinkText label={ledgerLabel('Open D: ', knowledge.tbd)} onPress={() => openDocument(tbdFile)} /> :
+        <LinkText label={ledgerLabel('tbd', knowledge.tbd, t)} onPress={() => openDocument(tbdFile)} /> :
         null
       )}
       {(backlog?.present && backlogFile !== undefined ?
-        <LinkText label={ledgerLabel('Backlog B: ', backlog)} onPress={() => openDocument(backlogFile)} /> :
+        <LinkText label={ledgerLabel('backlog', backlog, t)} onPress={() => openDocument(backlogFile)} /> :
         null
       )}
       {(knowledge.adr.present && adrFile !== undefined ?
         (
           <LinkText
-            label={`ADR: ${knowledge.adr.count ?? 0} · latest ${knowledge.adr.latestName ?? ''}`}
+            label={t('knowledge.adr', { count: knowledge.adr.count ?? 0, name: knowledge.adr.latestName ?? '' })}
             onPress={() => openDocument(adrFile)}
           />
         ) :
@@ -89,6 +117,7 @@ interface ChecklistCellProps {
 /** Tasks or Checks of one feature: the summary, and the items by heading when unfolded. */
 function ChecklistCell({ feature, sectionKey, label }: ChecklistCellProps): ReactElement {
   const { styles } = usePanelServices();
+  const { t } = useTranslation(messages);
   const section: ChecklistSection | MissingSection = feature[sectionKey];
   const foldKey = `${feature.dir}|${sectionKey}`;
   const isOpen = useFold(foldKey, false);
@@ -97,7 +126,7 @@ function ChecklistCell({ feature, sectionKey, label }: ChecklistCellProps): Reac
       <View style={styles.sectionCell}>
         <Text style={styles.heading}>{label}</Text>
         <Text style={styles.muted}>
-          {(section.error ? `Could not read ${section.source ?? ''}: ${section.error}` : '—')}
+          {(section.error ? t('featureList.readFailed', { source: section.source ?? '', error: section.error }) : '—')}
         </Text>
       </View>
     );
@@ -110,7 +139,7 @@ function ChecklistCell({ feature, sectionKey, label }: ChecklistCellProps): Reac
       <FoldHeader foldKey={foldKey}>
         <Text style={styles.heading}>{label}</Text>
         {(isCountOnly ?
-          <Text style={styles.muted}>{`${section.total} items · no checkboxes`}</Text> :
+          <Text style={styles.muted}>{t('featureList.noCheckboxes', { count: section.total })}</Text> :
           <Text style={styles.muted}>{`${section.done} / ${section.inScope}  ${percent}%`}</Text>
         )}
         {((section.fail ?? 0) > 0 ? <Pill label={`✗ ${section.fail}`} tone='danger' /> : null)}
@@ -160,13 +189,14 @@ interface DecisionsCellProps {
 /** Decisions.md of one feature: the counts, and the DEC entries when unfolded. */
 function DecisionsCell({ feature }: DecisionsCellProps): ReactElement {
   const { styles } = usePanelServices();
+  const { t } = useTranslation(messages);
   const section: DecisionsSection | MissingSection = feature.decisions;
   const foldKey = `${feature.dir}|decisions`;
   const isOpen = useFold(foldKey, false);
   if (!section.present) {
     return (
       <View style={styles.sectionCell}>
-        <Text style={styles.heading}>Decisions</Text>
+        <Text style={styles.heading}>{t('featureList.decisions')}</Text>
         <Text style={styles.muted}>—</Text>
       </View>
     );
@@ -175,9 +205,12 @@ function DecisionsCell({ feature }: DecisionsCellProps): ReactElement {
   return (
     <View style={styles.sectionCell}>
       <FoldHeader foldKey={foldKey}>
-        <Text style={styles.heading}>Decisions</Text>
-        <Pill label={`${section.total} total`} />
-        <Pill label={`Needs attention ${section.held}`} tone={(section.held > 0 ? 'warning' : 'muted')} />
+        <Text style={styles.heading}>{t('featureList.decisions')}</Text>
+        <Pill label={t('featureList.decisionsTotal', { count: section.total })} />
+        <Pill
+          label={t('featureList.needsAttention', { count: section.held })}
+          tone={(section.held > 0 ? 'warning' : 'muted')}
+        />
       </FoldHeader>
       {(isOpen ?
         (
@@ -216,25 +249,28 @@ interface FeatureCardProps {
 /** One feature: its name, where it stands, the next skills, and its three documents. */
 function FeatureCard({ feature, qaCount }: FeatureCardProps): ReactElement {
   const { styles, directory, openDocument, showQa } = usePanelServices();
+  const { t } = useTranslation(messages);
   const behaviorFile = feature.behavior.present ? feature.behavior.file : undefined;
   const facts: string[] = [];
   // Full is the default route and goes unlabelled.
   if (feature.route === 'lite') {
-    facts.push('Lite');
+    facts.push(t('featureList.routeLite'));
   } else if (feature.route === 'direct') {
-    facts.push('Direct');
+    facts.push(t('featureList.routeDirect'));
   }
 
-  if (feature.stage) {
-    facts.push(feature.stage);
+  // Worded here rather than taken from the parser's English stage text.
+  const phase = phaseText(feature, t);
+  if (phase !== null) {
+    facts.push(phase);
   }
 
   if (feature.legacy) {
-    facts.push('Old format');
+    facts.push(t('featureList.oldFormat'));
   }
 
   if (feature.mtime) {
-    facts.push(`Updated ${formatMonthDay(feature.mtime)}`);
+    facts.push(t('featureList.updated', { date: formatMonthDay(feature.mtime) }));
   }
   return (
     <View style={styles.card}>
@@ -251,7 +287,7 @@ function FeatureCard({ feature, qaCount }: FeatureCardProps): ReactElement {
       </Pressable>
       <View style={styles.inline}>
         <Text style={styles.muted}>{facts.join(' · ')}</Text>
-        {(qaCount > 0 ? <LinkText label={`Q&A ${qaCount}`} onPress={() => showQa(feature.name)} /> : null)}
+        {(qaCount > 0 ? <LinkText label={t('featureList.qaLink', { count: qaCount })} onPress={() => showQa(feature.name)} /> : null)}
       </View>
       {(feature.badges.length > 0 ?
         (
@@ -268,8 +304,8 @@ function FeatureCard({ feature, qaCount }: FeatureCardProps): ReactElement {
         null
       )}
       <View style={styles.sectionRow}>
-        <ChecklistCell feature={feature} sectionKey='tasks' label='Tasks' />
-        <ChecklistCell feature={feature} sectionKey='checks' label='Checks' />
+        <ChecklistCell feature={feature} sectionKey='tasks' label={t('featureList.tasks')} />
+        <ChecklistCell feature={feature} sectionKey='checks' label={t('featureList.checks')} />
         <DecisionsCell feature={feature} />
       </View>
     </View>
@@ -284,12 +320,13 @@ export interface FeatureListViewProps {
 
 /** The 機能一覧 view: the registries, then one card per feature. */
 export function FeatureListView({ snapshot }: FeatureListViewProps): ReactElement {
+  const { t } = useTranslation(messages);
   const qaCounts = new Map(snapshot.qa.features.map((entry) => [entry.feature, entry.count]));
   return (
     <>
       {(snapshot.knowledge !== null ? <KnowledgeStrip knowledge={snapshot.knowledge} /> : null)}
       {(snapshot.features.length === 0 ?
-        <Notice text='.ai-work/Features/ has no feature folders.' /> :
+        <Notice text={t('featureList.noFeatures')} /> :
         snapshot.features.map((feature) => (
           <FeatureCard key={feature.dir} feature={feature} qaCount={qaCounts.get(feature.name) ?? 0} />
         ))

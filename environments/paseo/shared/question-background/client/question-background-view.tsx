@@ -8,7 +8,7 @@
 // edit it here; each such plugin also vendors the question-assist pack's core
 // beside it (client/vendored-modules/question-assist/).
 
-import { type PluginHostProps, useRpc } from '@getpaseo/plugin/client';
+import { type PluginHostProps, useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { Loading, Markdown, ScrollView, TextInput } from '@getpaseo/plugin/client/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
@@ -23,6 +23,7 @@ import {
   type QuestionBackground,
 } from '../../../shared/vendored-modules/question-background/contracts';
 import { modelLabel } from '../question-assist/model-setting';
+import { messages } from './translations';
 
 /** The host theme's palette; every color the view draws comes from here. */
 type ThemeColors = PluginHostProps['theme']['colors'];
@@ -33,13 +34,13 @@ const MISSING_RETRY_MS = 2000;
 /** References at most this many unfold by default; more start folded so the view stays short. */
 const OPEN_REFERENCE_LIMIT = 2;
 
-/** The label of each question status. */
-const STATUS_LABELS: Readonly<Record<QuestionBackground['status'], string>> = {
-  open: 'Awaiting answer',
-  answered: 'Answered',
-  cancelled: 'Cancelled',
-  stale: 'Ended unanswered',
-};
+/** The message of each question status. */
+const STATUS_KEYS = {
+  open: 'status.open',
+  answered: 'status.answered',
+  cancelled: 'status.cancelled',
+  stale: 'status.stale',
+} as const satisfies Readonly<Record<QuestionBackground['status'], string>>;
 
 /** Every style the view uses, built once per theme and width. */
 interface ViewStyles {
@@ -194,6 +195,7 @@ interface ReferenceCardProps {
 
 /** One referenced entry; its title unfolds the entry's own text in place. */
 function ReferenceCard({ reference, isOpenByDefault, styles }: ReferenceCardProps): ReactElement {
+  const { t } = useTranslation(messages);
   const [isOpen, setIsOpen] = useState(isOpenByDefault);
   const hasExcerpt = reference.excerpt !== '';
   return (
@@ -212,7 +214,7 @@ function ReferenceCard({ reference, isOpenByDefault, styles }: ReferenceCardProp
         </Text>
       </Pressable>
       {(isOpen && hasExcerpt ? <Markdown>{reference.excerpt}</Markdown> : null)}
-      {(isOpen && reference.isExcerptTruncated ? <Text style={styles.muted}>Truncated because it is long.</Text> : null)}
+      {(isOpen && reference.isExcerptTruncated ? <Text style={styles.muted}>{t('references.truncated')}</Text> : null)}
     </View>
   );
 }
@@ -247,6 +249,7 @@ export function QuestionBackgroundView({
   isCompact,
   shouldScroll,
 }: QuestionBackgroundViewProps): ReactElement {
+  const { t } = useTranslation(messages);
   const styles = useMemo(() => createViewStyles(colors, isCompact), [colors, isCompact]);
   const queryClient = useQueryClient();
   const read = useRpc(backgroundRead);
@@ -286,30 +289,38 @@ export function QuestionBackgroundView({
   if (result.isPending) {
     body = <Loading />;
   } else if (result.isError) {
-    body = <Text style={styles.error}>{`Could not load: ${String(result.error)}`}</Text>;
+    body = <Text style={styles.error}>{t('load.failed', { error: String(result.error) })}</Text>;
   } else if (result.data.background === null) {
-    body = (
-      <Text style={styles.muted}>
-        This question is not in the Q&A log yet. It shows here once the question-assist Mod records it.
-      </Text>
-    );
+    body = <Text style={styles.muted}>{t('load.missing')}</Text>;
   } else {
     const background = result.data.background;
     // The model a new explanation or question goes to; each stored reply names its own.
     const configuredLabel = modelLabel(result.data.model);
+    const summaryValues = {
+      status: t(STATUS_KEYS[background.status]),
+      kind: (background.kind === 'approval' ? t('kind.approval') : t('kind.decision')),
+      askedAt: formatAskedTime(background.askedMs),
+    };
     body = (
       <>
         <Text style={styles.muted}>
-          {`${STATUS_LABELS[background.status]} · ${(background.kind === 'approval' ? 'Approval' : 'Decision')} · ${formatAskedTime(background.askedMs)}${(background.feature ? ` · ${background.feature}` : '')}`}
+          {(
+            background.feature ?
+            t('summary.lineWithFeature', { ...summaryValues, feature: background.feature }) :
+            t('summary.line', summaryValues)
+          )}
         </Text>
 
-        <Section title='Question' styles={styles}>
+        <Section title={t('question.heading')} styles={styles}>
           {background.questions.map((question, questionIndex) => (
             <View key={`${questionIndex}`} style={styles.card}>
               <Text style={styles.text}>
                 {(question.header ? <Text style={{ fontWeight: '600' }}>{`[${question.header}] `}</Text> : null)}
-                {question.question}
-                {(question.multiSelect ? ' (multiple choice)' : '')}
+                {(
+                  question.multiSelect ?
+                  t('question.multipleChoice', { question: question.question }) :
+                  question.question
+                )}
               </Text>
               {question.options.map((option, optionIndex) => (
                 <Text key={`${optionIndex}`} style={styles.text}>
@@ -324,16 +335,16 @@ export function QuestionBackgroundView({
           {(background.freeform !== undefined ? <Text style={styles.answer}>{`→ ${background.freeform}`}</Text> : null)}
         </Section>
 
-        <Section title='Explanation before the question' styles={styles}>
+        <Section title={t('lead.heading')} styles={styles}>
           {(background.lead !== '' ?
             <Markdown>{background.lead}</Markdown> :
-            <Text style={styles.muted}>Not recorded (a question from before question-assist Mod 0.10.0, or one asked without an explanation).</Text>
+            <Text style={styles.muted}>{t('lead.notRecorded')}</Text>
           )}
         </Section>
 
         {(background.lastPrompt !== '' ?
           (
-            <Section title='Latest instructions' styles={styles}>
+            <Section title={t('lastPrompt.heading')} styles={styles}>
               <Text selectable style={styles.text}>{background.lastPrompt}</Text>
             </Section>
           ) :
@@ -342,7 +353,7 @@ export function QuestionBackgroundView({
 
         {(background.references.length > 0 ?
           (
-            <Section title='Related documents' styles={styles}>
+            <Section title={t('references.heading')} styles={styles}>
               {background.references.map((reference) => (
                 <ReferenceCard
                   key={`${reference.kind}|${reference.id}`}
@@ -356,12 +367,12 @@ export function QuestionBackgroundView({
           null
         )}
 
-        <Section title='AI explanation' styles={styles}>
+        <Section title={t('explanation.heading')} styles={styles}>
           {(background.explanation !== '' ?
             <Markdown>{background.explanation}</Markdown> :
             (
               <ActionButton
-                label={`Ask ${configuredLabel} to explain`}
+                label={t('explanation.askButton', { model: configuredLabel })}
                 isBusy={explainMutation.isPending}
                 onPress={() => explainMutation.mutate()}
                 styles={styles}
@@ -371,13 +382,13 @@ export function QuestionBackgroundView({
           {(explainMutation.isError ? <Text style={styles.error}>{String(explainMutation.error)}</Text> : null)}
         </Section>
 
-        <Section title={`Ask ${configuredLabel}`} styles={styles}>
+        <Section title={t('followUp.heading', { model: configuredLabel })} styles={styles}>
           {background.followUps.map((followUp, followUpIndex) => (
             <View key={`${followUpIndex}`} style={styles.card}>
-              <Text style={styles.heading}>{`Q. ${followUp.question}`}</Text>
+              <Text style={styles.heading}>{t('followUp.question', { question: followUp.question })}</Text>
               <Markdown>{followUp.reply}</Markdown>
               {(followUp.model !== undefined ?
-                <Text style={styles.muted}>{`Answered by ${modelLabel(followUp.model)}`}</Text> :
+                <Text style={styles.muted}>{t('followUp.answeredBy', { model: modelLabel(followUp.model) })}</Text> :
                 null
               )}
             </View>
@@ -386,15 +397,20 @@ export function QuestionBackgroundView({
             value={draft}
             onChangeText={setDraft}
             onSubmitEditing={sendDraft}
-            placeholder={`Ask ${configuredLabel} about this question or the explanation`}
+            placeholder={t('followUp.placeholder', { model: configuredLabel })}
             maxLength={MAX_FOLLOW_UP_QUESTION_LENGTH}
             multiline={isCompact}
             editable={!askMutation.isPending}
             style={styles.input}
           />
           <View style={styles.inline}>
-            <ActionButton label='Send' isBusy={askMutation.isPending} onPress={sendDraft} styles={styles} />
-            <Text style={styles.muted}>Answers are kept in the Q&A log and can also be read from the Features panel.</Text>
+            <ActionButton
+              label={t('followUp.send')}
+              isBusy={askMutation.isPending}
+              onPress={sendDraft}
+              styles={styles}
+            />
+            <Text style={styles.muted}>{t('followUp.keptNote')}</Text>
           </View>
           {(askMutation.isError ? <Text style={styles.error}>{String(askMutation.error)}</Text> : null)}
         </Section>

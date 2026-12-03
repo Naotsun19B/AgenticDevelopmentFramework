@@ -10,13 +10,16 @@ import type {
 } from '../shared/feature-model';
 import type { Tone } from './panel-styles';
 
+/** Why a row of the attention view waits for a person. */
+export type AttentionReason = 'held' | 'fail' | 'manual';
+
 /** One row of the attention view: something waiting for a person. */
 export interface AttentionRow {
   /** The feature it belongs to. */
   feature: string;
 
-  /** Why it waits, such as "✗ Fail". */
-  reason: string;
+  /** Why it waits: on hold, failing, or waiting for a check by hand. */
+  reason: AttentionReason;
 
   /** The tone of the reason. */
   tone: Tone;
@@ -83,7 +86,7 @@ export function attentionRows(features: readonly Feature[]): AttentionRow[] {
         if (entry.held) {
           rows.push({
             feature: feature.name,
-            reason: '⏸ On hold',
+            reason: 'held',
             tone: 'warning',
             identifier: entry.id,
             text: entry.title,
@@ -108,7 +111,7 @@ export function attentionRows(features: readonly Feature[]): AttentionRow[] {
           }
           rows.push({
             feature: feature.name,
-            reason: (item.state === 'fail' ? '✗ Fail' : (item.state === 'manual' ? '👤 Manual check' : '⏸ On hold')),
+            reason: item.state,
             tone: (item.state === 'fail' ? 'danger' : 'warning'),
             identifier: item.id ?? null,
             text: item.text,
@@ -122,6 +125,38 @@ export function attentionRows(features: readonly Feature[]): AttentionRow[] {
     }
   }
   return rows;
+}
+
+/** Where a feature stands among the phases of its Tasks.md. */
+export type PhaseProgress = (
+  { kind: 'phase'; current: number; total: number } |
+  { kind: 'allDone'; total: number }
+);
+
+/**
+ * The phase a feature is on, worked out the way the parser writes its stage text
+ * ("Phase 3 / 11"), so the panel can word it in the app's language. Null when the
+ * parser writes none: a Direct feature, whose Notes.md has a single section, or a
+ * feature without a parsed checklist. Measured against the items still in scope, so
+ * a phase whose remainder is all out of scope does not stay the current one.
+ */
+export function phaseProgressOf(feature: Feature): PhaseProgress | null {
+  const tasks = feature.tasks;
+  if (
+    feature.route === 'direct' ||
+    !tasks.present ||
+    tasks.kind !== 'checklist' ||
+    tasks.groups.length === 0
+  ) {
+    return null;
+  }
+
+  const pending = tasks.groups.findIndex((group) => group.done < group.inScope);
+  return (
+    pending === -1 ?
+    { kind: 'allDone', total: tasks.groups.length } :
+    { kind: 'phase', current: pending + 1, total: tasks.groups.length }
+  );
 }
 
 /** How many open IDs the work order has not placed yet. */

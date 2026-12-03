@@ -3,6 +3,6 @@
   "name": "Unreal build and tasks",
   "description": "UE builds and tasks for the daemon's workspaces. A badge on the workspace row shows the build unreal-toolbox's build.py runs (progress, waiting for the engine, success or failure), and a notification arrives when a build that asked for one ends (one started from this menu or a VS Code task, or one an agent was asked to announce). A header menu builds, launches the editor, runs automation tests or the whole verify in a Paseo terminal, stops a running build (asking a shared build to release its leases first), and opens the details and the end of the log.",
   "requirements": {
-    "paseo": ">=0.18.1"
+    "paseo": ">=0.19.0"
   }
 }

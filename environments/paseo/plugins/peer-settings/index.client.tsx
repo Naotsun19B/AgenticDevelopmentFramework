@@ -1,9 +1,7 @@
 import type { PluginClientContext } from '@getpaseo/plugin/client';
 
 import { PeerSettingsScreen } from './client/settings-screen';
-
-/** The settings tab's title under Settings > Plugins. */
-const SETTINGS_TITLE = 'Peer routing';
+import { messages } from './client/translations';
 
 /** The settings tab's Lucide icon. */
 const SETTINGS_ICON = 'Split';
@@ -17,7 +15,7 @@ const SETTINGS_ICON = 'Split';
 export default function contribute(client: PluginClientContext): () => void {
   const removeSettings = client.addSettingsScreen({
     id: 'peer-settings',
-    title: SETTINGS_TITLE,
+    title: messages.message('settings.title'),
     icon: SETTINGS_ICON,
     Component: PeerSettingsScreen,
   });

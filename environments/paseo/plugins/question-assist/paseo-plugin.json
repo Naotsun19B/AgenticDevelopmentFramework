@@ -3,6 +3,6 @@
   "name": "Question background",
   "description": "While a Claude agent waits on an AskUserQuestion, adds a pill above its composer that shows what the question is about: Claude's lead-in, the referenced .ai-work entries, an on-demand AI explanation and follow-up questions, on the model chosen in its settings tab (Haiku unless changed; saved in the framework's config/question-assist.json, which the question-assist Mod reads too). Reads the question-assist Mod's Q&A log. Once the question is answered, redraws its row in the chat as each question with the picked answer, its description and any notes, the other options folded; a question that was not answered says why and keeps the raw result behind a press.",
   "requirements": {
-    "paseo": ">=0.18.1"
+    "paseo": ">=0.19.0"
   }
 }

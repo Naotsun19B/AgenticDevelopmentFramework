@@ -3,6 +3,6 @@
   "name": "Auto-resume status",
   "description": "Resumes an agent after its turn died on a transient API error: waits, then sends a prompt that says where to pick the work up. Shows a pill above the agent's composer while a resume is pending or was given up at its limit, and sends one notification per run of failures. Acts only on a failure the agent's harness reported through the auto-resume pack's hook.",
   "requirements": {
-    "paseo": ">=0.18.1"
+    "paseo": ">=0.19.0"
   }
 }

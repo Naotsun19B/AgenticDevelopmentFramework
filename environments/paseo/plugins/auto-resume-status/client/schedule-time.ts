@@ -17,10 +17,11 @@ function isSameLocalDay(left: Date, right: Date): boolean {
 }
 
 /**
- * A due time in the client's local time: the clock alone for today, such as "15:00",
- * and with the date otherwise, such as "Dec 4, 09:00". Empty for a time that cannot be read.
+ * A due time in the client's local time, written in `locale`: the clock alone for today,
+ * such as "15:00", and with the date otherwise, such as "Dec 4, 09:00". Empty for a time
+ * that cannot be read.
  */
-export function dueLabelOf(isoTime: string | null | undefined): string {
+export function dueLabelOf(isoTime: string | null | undefined, locale: string): string {
   const time = new Date(isoTime ?? '');
   if (Number.isNaN(time.getTime())) {
     return '';
@@ -28,7 +29,7 @@ export function dueLabelOf(isoTime: string | null | undefined): string {
 
   return (
     isSameLocalDay(time, new Date()) ?
-    time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) :
-    time.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    time.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) :
+    time.toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   );
 }

@@ -2,7 +2,12 @@
 // each one connects, with buttons that check them again and that reload the
 // session so every server reconnects.
 
-import { type PluginButtonContentProps, type PluginClientContext, useAgent } from '@getpaseo/plugin/client';
+import {
+  type PluginButtonContentProps,
+  type PluginClientContext,
+  useAgent,
+  useTranslation,
+} from '@getpaseo/plugin/client';
 import { ScrollView } from '@getpaseo/plugin/client/ui';
 import { type ComponentType, type ReactElement, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -15,9 +20,19 @@ import {
   mcpSessionWatch,
   type McpState,
 } from '../shared/contracts';
+import { type Translate, messages } from './translations';
 
 /** The app's theme, as the host hands it to a popover. */
 type PopoverTheme = PluginButtonContentProps['theme'];
+
+/** How a state is drawn: the message that names it, and the theme colour of its dot and name. */
+interface StateLook {
+  // The message that names the state.
+  labelKey: string;
+
+  // The theme colour of the state's dot and name.
+  color: keyof PopoverTheme['colors'];
+}
 
 /**
  * The popover's size on a wide window; on a phone the host shows it as a sheet.
@@ -26,14 +41,14 @@ type PopoverTheme = PluginButtonContentProps['theme'];
 const POPOVER_SIZE = { width: 380, maxHeight: 420 } as const;
 
 /** The words and theme colour of each state. */
-const STATE_LOOKS: Readonly<Record<McpState, { label: string; color: keyof PopoverTheme['colors'] }>> = {
-  'unchecked': { label: 'Not checked', color: 'foregroundMuted' },
-  'checking': { label: 'Checking...', color: 'foregroundMuted' },
-  'connected': { label: 'Connected', color: 'statusSuccess' },
-  'needs-auth': { label: 'Needs sign-in', color: 'statusWarning' },
-  'failed': { label: 'Failed', color: 'statusDanger' },
-  'disabled': { label: 'Off', color: 'foregroundMuted' },
-};
+const STATE_LOOKS = {
+  'unchecked': { labelKey: 'state.unchecked', color: 'foregroundMuted' },
+  'checking': { labelKey: 'state.checking', color: 'foregroundMuted' },
+  'connected': { labelKey: 'state.connected', color: 'statusSuccess' },
+  'needs-auth': { labelKey: 'state.needsAuth', color: 'statusWarning' },
+  'failed': { labelKey: 'state.failed', color: 'statusDanger' },
+  'disabled': { labelKey: 'state.disabled', color: 'foregroundMuted' },
+} as const satisfies Readonly<Record<McpState, StateLook>>;
 
 /** The text sizes of the popover. */
 const BODY_FONT_SIZE = 13;
@@ -42,37 +57,38 @@ const NOTE_FONT_SIZE = 11;
 /** The diameter of a server's state dot. */
 const DOT_SIZE = 8;
 
-/** A local clock time, such as 14:05. */
-function clockOf(isoTime: string): string {
+/** A local clock time, such as 14:05, in the app's language. */
+function clockOf(isoTime: string, locale: string): string {
   const time = new Date(isoTime);
-  return (Number.isNaN(time.getTime()) ? '' : time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  return (Number.isNaN(time.getTime()) ? '' : time.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }));
 }
 
 /** The line under the heading: how many servers connect, or what is happening now. */
-function summaryOf(view: McpSessionView | null): string {
+function summaryOf(view: McpSessionView | null, t: Translate, locale: string): string {
   if (view === null) {
-    return 'Loading...';
+    return t('popover.loading');
   }
 
   if (view.isReloading) {
-    return 'Reloading the session...';
+    return t('popover.reloading');
   }
 
   if (view.isChecking) {
-    return 'Checking each server...';
+    return t('popover.checking');
   }
 
   if (view.checkedAt === null) {
-    return 'Not checked yet';
+    return t('popover.notCheckedYet');
   }
 
   const loaded = view.servers.filter((server) => server.state !== 'disabled');
   const connected = loaded.filter((server) => server.state === 'connected').length;
-  return `${connected} of ${loaded.length} connected · checked ${clockOf(view.checkedAt)}`;
+  return t('popover.summary', { connected, loaded: loaded.length, time: clockOf(view.checkedAt, locale) });
 }
 
 /** One server: a dot, the name and the state, then where it is configured and what it runs. */
 function ServerRow({ theme, server }: { theme: PopoverTheme; server: McpServerView }): ReactElement {
+  const { t } = useTranslation(messages);
   const look = STATE_LOOKS[server.state];
   const stateColor = theme.colors[look.color];
   const noteStyle = { marginLeft: DOT_SIZE + 8, color: theme.colors.foregroundMuted, fontSize: NOTE_FONT_SIZE } as const;
@@ -86,7 +102,7 @@ function ServerRow({ theme, server }: { theme: PopoverTheme; server: McpServerVi
         >
           {server.name}
         </Text>
-        <Text style={{ color: stateColor, fontSize: NOTE_FONT_SIZE }}>{look.label}</Text>
+        <Text style={{ color: stateColor, fontSize: NOTE_FONT_SIZE }}>{t(look.labelKey)}</Text>
       </View>
       <Text numberOfLines={1} style={noteStyle}>{`${server.scope} · ${server.transport} · ${server.target}`}</Text>
       {(server.detail === null ? null : <Text selectable numberOfLines={3} style={noteStyle}>{server.detail}</Text>)}
@@ -131,6 +147,7 @@ function ActionButton({ theme, label, isDisabled, onPress }: {
 /** The popover content for one agent, reading and acting through the plugin's client. */
 export function mcpPopoverOf(client: PluginClientContext, agentId: string): ComponentType<PluginButtonContentProps> {
   return function McpPopover({ theme, layout }: PluginButtonContentProps): ReactElement {
+    const { t, locale } = useTranslation(messages);
     const [view, setView] = useState<McpSessionView | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
     const agentStatus = useAgent(agentId, (agent) => agent.status);
@@ -153,9 +170,13 @@ export function mcpPopoverOf(client: PluginClientContext, agentId: string): Comp
         <ScrollView contentContainerStyle={{ padding: (layout.compact ? 16 : 12), gap: 8 }}>
           <View style={{ gap: 2 }}>
             <Text style={{ color: theme.colors.foreground, fontSize: 14, fontWeight: '600' }}>
-              {`MCP servers${(view?.provider ? ` · ${view.provider}` : '')}`}
+              {(
+                view?.provider ?
+                t('popover.headingWithProvider', { provider: view.provider }) :
+                t('popover.heading')
+              )}
             </Text>
-            <Text style={noteStyle}>{summaryOf(view)}</Text>
+            <Text style={noteStyle}>{summaryOf(view, t, locale)}</Text>
           </View>
           <View>
             {(view?.servers ?? []).map((server) => <ServerRow key={server.name} theme={theme} server={server} />)}
@@ -165,7 +186,7 @@ export function mcpPopoverOf(client: PluginClientContext, agentId: string): Comp
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <ActionButton
               theme={theme}
-              label='Check again'
+              label={t('popover.checkAgain')}
               isDisabled={isBusy}
               onPress={() => {
                 setActionError(null);
@@ -174,7 +195,7 @@ export function mcpPopoverOf(client: PluginClientContext, agentId: string): Comp
             />
             <ActionButton
               theme={theme}
-              label='Reconnect all'
+              label={t('popover.reconnectAll')}
               isDisabled={isBusy || isRunning}
               onPress={() => {
                 setActionError(null);
@@ -185,8 +206,8 @@ export function mcpPopoverOf(client: PluginClientContext, agentId: string): Comp
           <Text style={noteStyle}>
             {(
               isRunning ?
-              'Reconnect all is available once the agent finishes its turn.' :
-              'Reconnect all reloads this chat\'s session, as Reload agent does, so every MCP server reconnects.'
+              t('popover.reconnectWaitsForTurn') :
+              t('popover.reconnectExplained')
             )}
           </Text>
         </ScrollView>

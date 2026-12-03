@@ -2,13 +2,14 @@
 // at a clock time, or at the usage limit's reset) and what to do if the agent is
 // mid-turn then. Scheduling empties the composer; a refusal keeps it and shows why.
 
-import { type PluginClientContext, type PluginHostProps, useAgent } from '@getpaseo/plugin/client';
+import { type PluginClientContext, type PluginHostProps, useAgent, useTranslation } from '@getpaseo/plugin/client';
 import { Icon, Modal, TextInput, useToast } from '@getpaseo/plugin/client/ui';
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { type ScheduledPostWhenBusy, scheduledPostCreate, usageResetLookup } from '../shared/contracts';
 import { dueLabelOf, localUtcOffsetMinutes } from './schedule-time';
+import { type Translate, messages } from './translations';
 
 /** The theme colours the dialog draws with. */
 type ThemeColors = PluginHostProps['theme']['colors'];
@@ -24,8 +25,8 @@ interface DelayChoice {
   // The `when` it sends.
   when: string;
 
-  // Its label.
-  label: string;
+  // The message of its label.
+  labelKey: 'scheduleDialog.in30m' | 'scheduleDialog.in1h' | 'scheduleDialog.in3h';
 }
 
 /** A way to meet a busy agent that the dialog offers. */
@@ -33,11 +34,11 @@ interface BusyChoice {
   // What the post does if the agent is mid-turn.
   whenBusy: ScheduledPostWhenBusy;
 
-  // Its label.
-  label: string;
+  // The message of its label.
+  labelKey: 'scheduleDialog.waitForTurn' | 'scheduleDialog.interrupt';
 
-  // What it means, shown beside the label.
-  hint: string;
+  // The message that says what it means, shown beside the label.
+  hintKey: 'scheduleDialog.waitForTurnHint' | 'scheduleDialog.interruptHint';
 }
 
 /** What is known of the agent's limit reset. */
@@ -93,15 +94,15 @@ interface FooterButtonProps {
 
 /** The fixed delays, in the order shown. */
 const DELAY_CHOICES: readonly DelayChoice[] = [
-  { choice: 'in30m', when: '30m', label: 'In 30 min' },
-  { choice: 'in1h', when: '1h', label: 'In 1 h' },
-  { choice: 'in3h', when: '3h', label: 'In 3 h' },
+  { choice: 'in30m', when: '30m', labelKey: 'scheduleDialog.in30m' },
+  { choice: 'in1h', when: '1h', labelKey: 'scheduleDialog.in1h' },
+  { choice: 'in3h', when: '3h', labelKey: 'scheduleDialog.in3h' },
 ] as const;
 
 /** The ways to meet a busy agent, the default first. */
 const BUSY_CHOICES: readonly BusyChoice[] = [
-  { whenBusy: 'queue', label: 'Wait for the turn', hint: 'Sent once the current turn ends' },
-  { whenBusy: 'interrupt', label: 'Interrupt', hint: 'Stops the current turn and sends' },
+  { whenBusy: 'queue', labelKey: 'scheduleDialog.waitForTurn', hintKey: 'scheduleDialog.waitForTurnHint' },
+  { whenBusy: 'interrupt', labelKey: 'scheduleDialog.interrupt', hintKey: 'scheduleDialog.interruptHint' },
 ] as const;
 
 /** The lookup before the reset has been read. */
@@ -137,25 +138,30 @@ function whenOf(choice: TimeChoice, clockText: string): string | null {
 }
 
 /** The note beside "At limit reset": the reset time, or why it cannot be chosen. */
-function resetNoteOf(lookup: ResetLookup): string {
+function resetNoteOf(lookup: ResetLookup, t: Translate, locale: string): string {
   if (lookup.status === 'loading') {
-    return 'checking…';
+    return t('scheduleDialog.resetChecking');
   }
 
   if (lookup.status === 'failed') {
-    return 'could not read the usage';
+    return t('scheduleDialog.resetUnreadable');
   }
 
-  return (lookup.resetsAt === null ? 'no limit reached' : `resets ${dueLabelOf(lookup.resetsAt)}`);
+  return (
+    lookup.resetsAt === null ?
+    t('scheduleDialog.resetNotReached') :
+    t('scheduleDialog.resetsAt', { time: dueLabelOf(lookup.resetsAt, locale) })
+  );
 }
 
 /** One selectable row with a radio mark. */
 function ChoiceRow({ label, note, isSelected, isDisabled, colors, onPress, children }: ChoiceRowProps): ReactElement {
+  const { t } = useTranslation(messages);
   return (
     <Pressable
       accessibilityRole='radio'
       accessibilityState={{ selected: isSelected, disabled: isDisabled === true }}
-      accessibilityLabel={(note === undefined ? label : `${label}, ${note}`)}
+      accessibilityLabel={(note === undefined ? label : t('scheduleDialog.choiceWithNote', { label, note }))}
       disabled={isDisabled === true}
       onPress={onPress}
       style={{
@@ -203,6 +209,7 @@ function FooterButton({ label, isPrimary, isDisabled, colors, onPress }: FooterB
  */
 export function ScheduleDialog({ client, agentId, colors, onClose }: ScheduleDialogProps): ReactElement {
   const toast = useToast();
+  const { t, locale } = useTranslation(messages);
   const agentTitle = useAgent(agentId, (agent) => agent.title ?? agent.provider);
 
   // The chosen time, and the clock time typed for the "At" choice.
@@ -251,7 +258,7 @@ export function ScheduleDialog({ client, agentId, colors, onClose }: ScheduleDia
     const composer = client.composers({ agentId })[0];
     const text = (composer?.prompt ?? '').trim();
     if (text === '') {
-      setFailure('The message is empty. Write it in the composer first.');
+      setFailure(t('scheduleDialog.emptyMessage'));
       return;
     }
 
@@ -266,15 +273,15 @@ export function ScheduleDialog({ client, agentId, colors, onClose }: ScheduleDia
         utcOffsetMinutes: localUtcOffsetMinutes(),
       });
       if (!result.isScheduled) {
-        setFailure(`Could not schedule: ${result.reason ?? 'unknown reason'}`);
+        setFailure(t('common.couldNotSchedule', { reason: result.reason ?? t('common.unknownReason') }));
         return;
       }
 
       composer?.setPrompt('');
-      toast.show(`Scheduled for ${dueLabelOf(result.dueAt)}`, { variant: 'success' });
+      toast.show(t('scheduleDialog.scheduledFor', { time: dueLabelOf(result.dueAt, locale) }), { variant: 'success' });
       onClose();
     } catch (error: unknown) {
-      setFailure(`Could not schedule: ${(error instanceof Error ? error.message : String(error))}`);
+      setFailure(t('common.couldNotSchedule', { reason: (error instanceof Error ? error.message : String(error)) }));
     } finally {
       setIsSubmitting(false);
     }
@@ -283,7 +290,7 @@ export function ScheduleDialog({ client, agentId, colors, onClose }: ScheduleDia
   const sectionTitleStyle = { color: colors.foregroundMuted, fontSize: 12, fontWeight: '600' as const };
   return (
     <Modal
-      title='Schedule message'
+      title={t('scheduleDialog.title')}
       open
       onOpenChange={(isOpen) => {
         if (!isOpen) {
@@ -293,20 +300,29 @@ export function ScheduleDialog({ client, agentId, colors, onClose }: ScheduleDia
     >
       <Modal.Content>
         <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
-          {`Sends this composer's text to ${agentTitle ?? 'the agent'} later.`}
+          {(
+            agentTitle === null ?
+            t('scheduleDialog.introUnnamedAgent') :
+            t('scheduleDialog.intro', { agent: agentTitle })
+          )}
         </Text>
         <View>
-          <Text style={sectionTitleStyle}>When</Text>
+          <Text style={sectionTitleStyle}>{t('scheduleDialog.whenHeading')}</Text>
           {DELAY_CHOICES.map((delay) => (
             <ChoiceRow
               key={delay.choice}
-              label={delay.label}
+              label={t(delay.labelKey)}
               isSelected={choice === delay.choice}
               colors={colors}
               onPress={() => setChoice(delay.choice)}
             />
           ))}
-          <ChoiceRow label='At' isSelected={choice === 'at'} colors={colors} onPress={() => setChoice('at')}>
+          <ChoiceRow
+            label={t('scheduleDialog.at')}
+            isSelected={choice === 'at'}
+            colors={colors}
+            onPress={() => setChoice('at')}
+          >
             <TextInput
               value={clockText}
               onChangeText={(typed) => {
@@ -314,12 +330,12 @@ export function ScheduleDialog({ client, agentId, colors, onClose }: ScheduleDia
                 setChoice('at');
               }}
               onFocus={() => setChoice('at')}
-              placeholder='HH:MM'
+              placeholder={t('scheduleDialog.clockPlaceholder')}
               placeholderTextColor={colors.foregroundMuted}
               autoCapitalize='none'
               autoCorrect={false}
               maxLength={5}
-              accessibilityLabel='Time to send, as HH:MM'
+              accessibilityLabel={t('scheduleDialog.clockAccessibilityLabel')}
               style={{
                 width: 72,
                 paddingHorizontal: 8,
@@ -333,8 +349,8 @@ export function ScheduleDialog({ client, agentId, colors, onClose }: ScheduleDia
             />
           </ChoiceRow>
           <ChoiceRow
-            label='At limit reset'
-            note={resetNoteOf(resetLookup)}
+            label={t('scheduleDialog.atReset')}
+            note={resetNoteOf(resetLookup, t, locale)}
             isSelected={choice === 'reset'}
             isDisabled={!isResetAvailable}
             colors={colors}
@@ -342,12 +358,12 @@ export function ScheduleDialog({ client, agentId, colors, onClose }: ScheduleDia
           />
         </View>
         <View>
-          <Text style={sectionTitleStyle}>If the agent is busy</Text>
+          <Text style={sectionTitleStyle}>{t('scheduleDialog.busyHeading')}</Text>
           {BUSY_CHOICES.map((busy) => (
             <ChoiceRow
               key={busy.whenBusy}
-              label={busy.label}
-              note={busy.hint}
+              label={t(busy.labelKey)}
+              note={t(busy.hintKey)}
               isSelected={whenBusy === busy.whenBusy}
               colors={colors}
               onPress={() => setWhenBusy(busy.whenBusy)}
@@ -356,9 +372,15 @@ export function ScheduleDialog({ client, agentId, colors, onClose }: ScheduleDia
         </View>
         {(failure !== null ? <Text style={{ color: colors.statusDanger, fontSize: 13 }}>{failure}</Text> : null)}
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-          <FooterButton label='Cancel' isPrimary={false} isDisabled={false} colors={colors} onPress={onClose} />
           <FooterButton
-            label={(isSubmitting ? 'Scheduling…' : 'Schedule')}
+            label={t('scheduleDialog.cancel')}
+            isPrimary={false}
+            isDisabled={false}
+            colors={colors}
+            onPress={onClose}
+          />
+          <FooterButton
+            label={(isSubmitting ? t('scheduleDialog.scheduling') : t('scheduleDialog.schedule'))}
             isPrimary
             isDisabled={!canSchedule}
             colors={colors}

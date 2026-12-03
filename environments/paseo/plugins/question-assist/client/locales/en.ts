@@ -1,0 +1,47 @@
+// The plugin's UI text in English, the language every other one falls back to.
+
+/** Every UI message of the plugin, in English. */
+export const EN_MESSAGES = {
+  pill: {
+    title: 'Question context',
+  },
+  settings: {
+    title: 'Question background',
+    sectionTitle: 'Model',
+    modelLabel: 'Model for explanations and follow-up questions',
+    modelHint: 'Used by the AI explanation and the questions you type about an AskUserQuestion, here and in the question-assist pane of Claude Code. An alias uses the newest model of that family.',
+    anotherModel: 'Another model ID',
+    modelIdLabel: 'Model ID',
+    modelIdHint: 'A full model ID, such as claude-sonnet-4-5-20250929. A model the CLI does not know fails when it is called, with the reason shown there.',
+    modelIdRule: 'Enter a model ID of letters, digits and . _ : @ / [ ] -, starting with a letter or digit, within {{maxLength}} characters.',
+    inUse: 'In use: {{model}}',
+    save: 'Save',
+    readFailed: 'Could not read the setting: {{error}}',
+    saveFailed: 'Could not save: {{error}}',
+    fileProblem: 'The setting file could not be used: {{problem}} {{model}} is used until it is fixed.',
+    savedTo: 'Saved to {{file}}. Each call reads it again, so a change applies at once.',
+  },
+  answerRow: {
+    answeredAll_one: 'Answered {{count}} question',
+    answeredAll_other: 'Answered {{count}} questions',
+    answeredSome_one: 'Answered {{answered}} of {{count}} question',
+    answeredSome_other: 'Answered {{answered}} of {{count}} questions',
+    responded: 'Replied instead of choosing',
+    unanswered: 'Not answered · closed without an answer',
+    refused: 'Not answered · refused',
+    cancelled: 'Not answered · cancelled',
+    unreadable: 'Not answered · the result could not be read',
+    noOptionSelected: '(no option selected)',
+    noAnswer: '(no answer)',
+    notes: 'Notes: {{notes}}',
+    preview: 'Preview: {{preview}}',
+    showOtherOptions_one: '{{count}} other option',
+    showOtherOptions_other: '{{count}} other options',
+    showOptions_one: '{{count}} option',
+    showOptions_other: '{{count}} options',
+    hideOtherOptions: 'Hide other options',
+    hideOptions: 'Hide options',
+    showResult: 'Result as the agent received it',
+    hideResult: 'Hide the result',
+  },
+} as const;

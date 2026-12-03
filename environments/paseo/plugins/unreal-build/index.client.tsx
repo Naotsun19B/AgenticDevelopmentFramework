@@ -1,17 +1,20 @@
-import type {
-  PluginButtonContentProps,
-  PluginButtonMenuEntry,
-  PluginButtonRegistration,
-  PluginClientContext,
-  PluginWorkspaceRowBadgeItemProps,
+import {
+  type PluginButtonContentProps,
+  type PluginButtonMenuEntry,
+  type PluginButtonRegistration,
+  type PluginClientContext,
+  type PluginText,
+  type PluginWorkspaceRowBadgeItemProps,
+  useTranslation,
 } from '@getpaseo/plugin/client';
 import { WorkspaceRowBadge } from '@getpaseo/plugin/client/ui';
 import type { ComponentType, ReactElement } from 'react';
 
 import { BuildDetail } from './client/build-detail';
 import { BuildStore, mostPressingFirst, useWorkspaceBuilds } from './client/build-store';
-import { iconOf, isLive, shortLabelOf, toneOf } from './client/build-text';
+import { type Wording, iconOf, isLive, shortLabelOf, toneOf } from './client/build-text';
 import { StopForm, TestForm } from './client/task-forms';
+import { messages } from './client/translations';
 import {
   unrealBuildWatch,
   unrealTaskRun,
@@ -21,25 +24,20 @@ import {
   type UnrealTaskAction,
 } from './shared/contracts';
 
-/** The header button's tooltip, and the badge's toggle in the sidebar's Show menu. */
-const TITLE = 'Unreal Engine';
-
 /** The icon the badge item is listed with, and the header button's icon while no build is shown. */
 const ITEM_ICON = 'Hammer';
-
-/** The header button's label while no build is shown. */
-const IDLE_LABEL = 'Unreal Engine';
 
 /** The badge on a workspace row: the most pressing build of the workspace, or nothing. */
 function buildBadge(store: BuildStore): ComponentType<PluginWorkspaceRowBadgeItemProps> {
   return function UnrealBuildBadge({ workspaceId }: PluginWorkspaceRowBadgeItemProps): ReactElement | null {
+    const { t } = useTranslation(messages);
     const { builds } = useWorkspaceBuilds(store, workspaceId);
     const shown = builds[0];
     if (shown === undefined) {
       return null;
     }
 
-    return <WorkspaceRowBadge icon={iconOf(shown)} label={shortLabelOf(shown)} tone={toneOf(shown)} />;
+    return <WorkspaceRowBadge icon={iconOf(shown)} label={shortLabelOf(shown, t)} tone={toneOf(shown)} />;
   };
 }
 
@@ -53,10 +51,10 @@ function buildPopover(store: BuildStore): ComponentType<PluginButtonContentProps
 /** One header button on screen. */
 interface ShownButton {
   // The handle that updates or removes it.
-  registration: PluginButtonRegistration;
+  registration: PluginButtonRegistration<PluginText>;
 
-  // The label it shows, to skip updates that change nothing.
-  label: string;
+  // The label it shows, as its message key and values, to skip updates that change nothing.
+  labelKey: string;
 
   // The icon it shows.
   icon: string;
@@ -102,6 +100,16 @@ function entriesByWorkspace(snapshot: UnrealBuildSnapshot): Map<string, Workspac
   return grouped;
 }
 
+/** The header button's label: the build's short label, or the idle label while no build is shown. */
+function buttonLabelOf<TText>(build: UnrealBuildState | undefined, word: Wording<TText>): TText {
+  return (build === undefined ? word('header.idleLabel') : shortLabelOf(build, word));
+}
+
+/** What a message says before it is worded, as text that is equal for equal messages. */
+function messageKeyOf(...message: unknown[]): string {
+  return JSON.stringify(message);
+}
+
 /**
  * Shows the UE projects and builds the daemon watches: a badge on each
  * workspace row that has a build, and on each workspace that holds a UE
@@ -121,7 +129,7 @@ export default function contribute(client: PluginClientContext): () => void {
 
   const removeBadge = client.addWorkspaceRowBadgeItem({
     id: 'unreal-build',
-    title: TITLE,
+    title: messages.message('header.title'),
     icon: ITEM_ICON,
     Component: buildBadge(store),
   });
@@ -184,7 +192,10 @@ export default function contribute(client: PluginClientContext): () => void {
   };
 
   // The menu entries of one project; while its build runs, every task gives way to the stop.
-  const projectItems = (project: UnrealProject, build: UnrealBuildState | undefined): PluginButtonMenuEntry[] => {
+  const projectItems = (
+    project: UnrealProject,
+    build: UnrealBuildState | undefined,
+  ): PluginButtonMenuEntry<PluginText>[] => {
     const isBuildLive = (build !== undefined && isLive(build));
 
     return [
@@ -193,14 +204,14 @@ export default function contribute(client: PluginClientContext): () => void {
         {
           kind: 'item',
           id: 'stop',
-          title: 'Cancel Build…',
+          title: messages.message('menu.cancelBuild'),
           icon: 'OctagonX',
           behavior: { kind: 'popover', Content: stopPopover(project) },
         } :
         {
           kind: 'item',
           id: 'build',
-          title: 'Build',
+          title: messages.message('menu.build'),
           icon: 'Hammer',
           behavior: { kind: 'action', onPress: () => run(project, 'build') },
         }
@@ -208,7 +219,7 @@ export default function contribute(client: PluginClientContext): () => void {
       {
         kind: 'item',
         id: 'build-and-launch',
-        title: 'Build and Launch Editor',
+        title: messages.message('menu.buildAndLaunch'),
         icon: 'Play',
         disabled: isBuildLive,
         behavior: { kind: 'action', onPress: () => run(project, 'build-and-launch') },
@@ -216,7 +227,7 @@ export default function contribute(client: PluginClientContext): () => void {
       {
         kind: 'item',
         id: 'launch',
-        title: 'Launch Editor',
+        title: messages.message('menu.launch'),
         icon: 'AppWindow',
         disabled: isBuildLive,
         behavior: { kind: 'action', onPress: () => run(project, 'launch') },
@@ -224,7 +235,7 @@ export default function contribute(client: PluginClientContext): () => void {
       {
         kind: 'item',
         id: 'test',
-        title: 'Run Automation Tests…',
+        title: messages.message('menu.runTests'),
         icon: 'FlaskConical',
         disabled: isBuildLive,
         behavior: { kind: 'popover', Content: testPopover(project) },
@@ -233,7 +244,7 @@ export default function contribute(client: PluginClientContext): () => void {
       {
         kind: 'item',
         id: 'clean',
-        title: 'Clean',
+        title: messages.message('menu.clean'),
         icon: 'Eraser',
         disabled: isBuildLive,
         behavior: { kind: 'action', onPress: () => run(project, 'clean') },
@@ -242,11 +253,11 @@ export default function contribute(client: PluginClientContext): () => void {
   };
 
   // The whole menu of a workspace: one project's entries inline, several projects as submenus.
-  const menuOf = (entries: WorkspaceEntries): PluginButtonMenuEntry[] => {
+  const menuOf = (entries: WorkspaceEntries): PluginButtonMenuEntry<PluginText>[] => {
     const buildOf = (project: UnrealProject): UnrealBuildState | undefined => (
       entries.builds.find((build) => build.projectRoot === project.projectRoot)
     );
-    const items: PluginButtonMenuEntry[] = (
+    const items: PluginButtonMenuEntry<PluginText>[] = (
       entries.projects.length === 1 ?
       projectItems(entries.projects[0], buildOf(entries.projects[0])) :
       entries.projects.map((project, index) => ({
@@ -266,7 +277,7 @@ export default function contribute(client: PluginClientContext): () => void {
       items.push({
         kind: 'item',
         id: 'details',
-        title: 'Build Details and Log',
+        title: messages.message('menu.details'),
         icon: 'ScrollText',
         behavior: { kind: 'popover', Content: DetailPopover },
       });
@@ -282,7 +293,7 @@ export default function contribute(client: PluginClientContext): () => void {
     for (const [workspaceId, entries] of grouped) {
       // The button shows the same build as the badge: the most pressing one.
       const build = mostPressingFirst(entries.builds)[0];
-      const label = (build === undefined ? IDLE_LABEL : shortLabelOf(build));
+      const labelKey = buttonLabelOf(build, messageKeyOf);
       const icon = (build === undefined ? ITEM_ICON : iconOf(build));
       const menuKey = JSON.stringify({
         projects: entries.projects.map((project) => project.projectRoot),
@@ -295,15 +306,20 @@ export default function contribute(client: PluginClientContext): () => void {
         const registration = client.addHeaderButton({
           id: buttonIdOf(workspaceId),
           workspaceId,
-          button: { title: TITLE, label, icon, behavior: { kind: 'menu', items: menuOf(entries) } },
+          button: {
+            title: messages.message('header.title'),
+            label: buttonLabelOf(build, messages.message),
+            icon,
+            behavior: { kind: 'menu', items: menuOf(entries) },
+          },
         });
-        buttons.set(workspaceId, { registration, label, icon, menuKey });
+        buttons.set(workspaceId, { registration, labelKey, icon, menuKey });
         continue;
       }
 
-      if (shown.label !== label || shown.icon !== icon) {
-        shown.registration.update({ label, icon });
-        shown.label = label;
+      if (shown.labelKey !== labelKey || shown.icon !== icon) {
+        shown.registration.update({ label: buttonLabelOf(build, messages.message), icon });
+        shown.labelKey = labelKey;
         shown.icon = icon;
       }
 

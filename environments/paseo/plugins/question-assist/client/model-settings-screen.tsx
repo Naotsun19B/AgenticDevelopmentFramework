@@ -5,7 +5,7 @@
 // this tab only reads and writes that file. Every call reads the file again, so
 // a change applies at once.
 
-import type { PluginClientContext, PluginSurfaceProps } from '@getpaseo/plugin/client';
+import { type PluginClientContext, type PluginSurfaceProps, useTranslation } from '@getpaseo/plugin/client';
 import {
   Loading,
   ScrollView,
@@ -18,6 +18,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { modelSettingRead, modelSettingSave, type ModelSettingState } from '../shared/contracts';
+import { type Translate, messages } from './translations';
 import {
   isModelAlias,
   MAX_MODEL_NAME_LENGTH,
@@ -33,29 +34,16 @@ const CUSTOM_CHOICE = 'custom';
 /** What the select offers: one of the aliases, or a typed model ID. */
 type ModelChoice = ModelAlias | typeof CUSTOM_CHOICE;
 
-/** The select's options, aliases first. */
-const CHOICE_OPTIONS: readonly { label: string; value: ModelChoice }[] = [
-  ...MODEL_ALIASES.map((alias) => ({ label: `${modelLabel(alias)} (${alias})`, value: alias })),
-  { label: 'Another model ID', value: CUSTOM_CHOICE },
-];
+/** The model ID the field shows as an example while it is empty. */
+const MODEL_ID_PLACEHOLDER = 'claude-sonnet-4-5-20250929';
 
-/** The hint under the model select. */
-const CHOICE_HINT = (
-  'Used by the AI explanation and the questions you type about an AskUserQuestion, here and in the ' +
-  'question-assist pane of Claude Code. An alias uses the newest model of that family.'
-);
-
-/** The hint under the model ID field. */
-const MODEL_ID_HINT = (
-  'A full model ID, such as claude-sonnet-4-5-20250929. A model the CLI does not know fails when it is ' +
-  'called, with the reason shown there.'
-);
-
-/** What the save refuses a typed model ID for. */
-const MODEL_ID_RULE = (
-  'Enter a model ID of letters, digits and . _ : @ / [ ] -, starting with a letter or digit, ' +
-  `within ${MAX_MODEL_NAME_LENGTH} characters.`
-);
+/** The select's options in the app's language, aliases first. */
+function choiceOptionsOf(t: Translate): readonly { label: string; value: ModelChoice }[] {
+  return [
+    ...MODEL_ALIASES.map((alias) => ({ label: `${modelLabel(alias)} (${alias})`, value: alias })),
+    { label: t('settings.anotherModel'), value: CUSTOM_CHOICE },
+  ];
+}
 
 /** The message of a failed call. */
 function messageOf(error: unknown): string {
@@ -65,6 +53,7 @@ function messageOf(error: unknown): string {
 /** Makes the settings tab, which reads and saves the setting through `client`. */
 export function modelSettingsScreenOf(client: PluginClientContext): (props: PluginSurfaceProps) => ReactElement {
   return function QuestionAssistSettingsScreen({ theme, layout }: PluginSurfaceProps): ReactElement {
+    const { t } = useTranslation(messages);
     const [setting, setSetting] = useState<ModelSettingState | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [saveError, setSaveError] = useState<string | null>(null);
@@ -101,7 +90,7 @@ export function modelSettingsScreenOf(client: PluginClientContext): (props: Plug
           setIsSaving(false);
         },
         (error: unknown) => {
-          setSaveError(`Could not save: ${messageOf(error)}`);
+          setSaveError(t('settings.saveFailed', { error: messageOf(error) }));
           setIsSaving(false);
         },
       );
@@ -110,7 +99,7 @@ export function modelSettingsScreenOf(client: PluginClientContext): (props: Plug
     const saveTypedModel = (): void => {
       const model = normalizeModelName(typedModel);
       if (model === undefined) {
-        setSaveError(MODEL_ID_RULE);
+        setSaveError(t('settings.modelIdRule', { maxLength: MAX_MODEL_NAME_LENGTH }));
         return;
       }
 
@@ -122,7 +111,7 @@ export function modelSettingsScreenOf(client: PluginClientContext): (props: Plug
     const errorText = { color: theme.colors.statusDanger, fontSize: 13 };
     let body: ReactElement;
     if (loadError !== null) {
-      body = <Text style={errorText}>{`Could not read the setting: ${loadError}`}</Text>;
+      body = <Text style={errorText}>{t('settings.readFailed', { error: loadError })}</Text>;
     } else if (setting === null) {
       body = <Loading />;
     } else {
@@ -132,13 +121,13 @@ export function modelSettingsScreenOf(client: PluginClientContext): (props: Plug
         setting.model
       );
       body = (
-        <SettingsSection title='Model'>
+        <SettingsSection title={t('settings.sectionTitle')}>
           <SettingsSelect<ModelChoice>
-            label='Model for explanations and follow-up questions'
-            hint={CHOICE_HINT}
+            label={t('settings.modelLabel')}
+            hint={t('settings.modelHint')}
             error={(choice === CUSTOM_CHOICE ? null : saveError)}
             value={choice}
-            options={CHOICE_OPTIONS}
+            options={choiceOptionsOf(t)}
             disabled={isSaving}
             onValueChange={(value) => {
               if (value === CUSTOM_CHOICE) {
@@ -155,17 +144,17 @@ export function modelSettingsScreenOf(client: PluginClientContext): (props: Plug
             (
               <>
                 <SettingsInput
-                  label='Model ID'
-                  hint={MODEL_ID_HINT}
+                  label={t('settings.modelIdLabel')}
+                  hint={t('settings.modelIdHint')}
                   initialValue={typedModel}
-                  placeholder='claude-sonnet-4-5-20250929'
+                  placeholder={MODEL_ID_PLACEHOLDER}
                   disabled={isSaving}
                   onChangeText={setTypedModel}
                 />
                 <SettingsAction
-                  label={`In use: ${modelLabel(setting.model)}`}
+                  label={t('settings.inUse', { model: modelLabel(setting.model) })}
                   error={saveError}
-                  actionLabel='Save'
+                  actionLabel={t('settings.save')}
                   disabled={isSaving}
                   onPress={saveTypedModel}
                 />
@@ -177,14 +166,13 @@ export function modelSettingsScreenOf(client: PluginClientContext): (props: Plug
             {(setting.problem !== null ?
               (
                 <Text style={warningText}>
-                  {`The setting file could not be used: ${setting.problem} ` +
-                    `${modelLabel(setting.model)} is used until it is fixed.`}
+                  {t('settings.fileProblem', { problem: setting.problem, model: modelLabel(setting.model) })}
                 </Text>
               ) :
               null
             )}
             <Text style={mutedText}>
-              {`Saved to ${setting.file}. Each call reads it again, so a change applies at once.`}
+              {t('settings.savedTo', { file: setting.file })}
             </Text>
           </View>
         </SettingsSection>

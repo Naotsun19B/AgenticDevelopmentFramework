@@ -3,7 +3,7 @@
 // while the screen is open, and a release by hand behind a confirmation step
 // that warns when the holder may still be working.
 
-import { type PluginHostProps, type PluginScreenProps, useRpc } from '@getpaseo/plugin/client';
+import { type PluginHostProps, type PluginScreenProps, useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { ScrollView, TextInput } from '@getpaseo/plugin/client/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
@@ -29,6 +29,7 @@ import {
   remainingTextOf,
   stateLabelOf,
 } from './lease-text';
+import { messages } from './translations';
 
 /** The theme colours the screen draws with. */
 type ThemeColors = PluginHostProps['theme']['colors'];
@@ -167,9 +168,10 @@ function ConfirmRelease({ chosen, latest, controls, colors }: {
   // The colours to draw with.
   colors: ThemeColors;
 }): ReactElement {
+  const { t } = useTranslation(messages);
   const isStillSame = (latest !== null && isSameLease(latest, chosen.lease));
   const shownLease = (isStillSame && latest !== null ? latest : chosen.lease);
-  const warning = liveHolderWarningOf(shownLease);
+  const warning = liveHolderWarningOf(shownLease, t);
 
   return (
     <View
@@ -183,7 +185,7 @@ function ConfirmRelease({ chosen, latest, controls, colors }: {
       }}
     >
       <Text style={{ color: colors.foreground, fontSize: BASE_FONT_SIZE, fontWeight: '600' }}>
-        {`Release "${chosen.lease.resource}" held by ${holderTextOf(chosen.lease)}?`}
+        {t('confirm.question', { resource: chosen.lease.resource, holder: holderTextOf(chosen.lease, t) })}
       </Text>
       {(
         warning === '' ?
@@ -194,14 +196,13 @@ function ConfirmRelease({ chosen, latest, controls, colors }: {
         isStillSame ?
         null :
         <Text style={{ color: colors.statusWarning, fontSize: SMALL_FONT_SIZE }}>
-          This lease was given back and taken again after you chose it, so the release will be refused. Cancel and
-          choose the lease that is there now.
+          {t('confirm.changedSinceChosen')}
         </Text>
       )}
       <TextInput
         value={controls.reason}
         onChangeText={controls.setReason}
-        placeholder='Reason (optional, recorded in the event log)'
+        placeholder={t('confirm.reasonPlaceholder')}
         autoCapitalize='none'
         autoCorrect={false}
         style={{
@@ -217,14 +218,14 @@ function ConfirmRelease({ chosen, latest, controls, colors }: {
       />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <ActionButton
-          title={(controls.isPending ? 'Releasing…' : 'Release')}
+          title={(controls.isPending ? t('confirm.releasing') : t('confirm.release'))}
           color={colors.statusDanger}
           textColor={colors.accentForeground}
           isDisabled={controls.isPending}
           onPress={controls.confirm}
         />
         <ActionButton
-          title='Cancel'
+          title={t('confirm.cancel')}
           color={colors.surface2}
           textColor={colors.foreground}
           isDisabled={controls.isPending}
@@ -255,6 +256,7 @@ function LeaseRow({ keyView, keyTitle, lease, controls, colors, isCompact }: {
   // True on phones and narrow windows.
   isCompact: boolean;
 }): ReactElement {
+  const { t } = useTranslation(messages);
   const isChosen = (
     controls.chosen !== null &&
     controls.chosen.key === keyView.key &&
@@ -262,9 +264,9 @@ function LeaseRow({ keyView, keyTitle, lease, controls, colors, isCompact }: {
   );
   const mutedText = { color: colors.foregroundMuted, fontSize: SMALL_FONT_SIZE } as const;
   const details = [
-    remainingTextOf(lease),
-    processTextOf(lease),
-    (lease.isHolderSessionLive ? 'session live' : ''),
+    remainingTextOf(lease, t),
+    processTextOf(lease, t),
+    (lease.isHolderSessionLive ? t('lease.sessionLive') : ''),
   ].filter((part) => part !== '');
 
   return (
@@ -276,17 +278,21 @@ function LeaseRow({ keyView, keyTitle, lease, controls, colors, isCompact }: {
               {lease.resource}
             </Text>
             <Text style={{ color: stateColorOf(lease.state, colors), fontSize: SMALL_FONT_SIZE, fontWeight: '600' }}>
-              {stateLabelOf(lease.state)}
+              {stateLabelOf(lease.state, t)}
             </Text>
           </View>
           <Text selectable style={{ color: colors.foreground, fontSize: SMALL_FONT_SIZE }}>
-            {`Holder: ${holderTextOf(lease)}`}
+            {t('lease.holder', { holder: holderTextOf(lease, t) })}
           </Text>
-          {(lease.purpose === '' ? null : <Text style={mutedText}>{`Purpose: ${lease.purpose}`}</Text>)}
+          {(
+            lease.purpose === '' ?
+            null :
+            <Text style={mutedText}>{t('lease.purpose', { purpose: lease.purpose })}</Text>
+          )}
           {(
             lease.projectRoot === null || keyView.kind !== 'shared' ?
             null :
-            <Text selectable style={mutedText}>{`Holder works in ${lease.projectRoot}`}</Text>
+            <Text selectable style={mutedText}>{t('lease.holderWorksIn', { path: lease.projectRoot })}</Text>
           )}
           <Text style={mutedText}>{details.join(' · ')}</Text>
         </View>
@@ -294,7 +300,7 @@ function LeaseRow({ keyView, keyTitle, lease, controls, colors, isCompact }: {
           isChosen ?
           null :
           <ActionButton
-            title='Release…'
+            title={t('lease.release')}
             color={colors.surface2}
             textColor={colors.foreground}
             isDisabled={controls.chosen !== null}
@@ -325,14 +331,16 @@ function KeySection({ keyView, controls, colors, isCompact }: {
   // True on phones and narrow windows.
   isCompact: boolean;
 }): ReactElement {
-  const keyTitle = keyTitleOf(keyView);
-  const presentNames = keyView.presentSessions.map((presence) => (
-    `${presence.name ?? presence.session}${(presence.isLive ? '' : ' (no live record)')}`
-  ));
+  const { t } = useTranslation(messages);
+  const keyTitle = keyTitleOf(keyView, t);
+  const presentNames = keyView.presentSessions.map((presence) => {
+    const name = presence.name ?? presence.session;
+    return (presence.isLive ? name : t('keySection.noLiveRecord', { name }));
+  });
 
   return (
     <View style={{ gap: 4, padding: 12, borderRadius: 8, backgroundColor: colors.surface1 }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>{keyKindLabelOf(keyView)}</Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>{keyKindLabelOf(keyView, t)}</Text>
       <Text selectable style={{ color: colors.foreground, fontSize: BASE_FONT_SIZE, fontWeight: '600' }}>
         {keyTitle}
       </Text>
@@ -340,12 +348,12 @@ function KeySection({ keyView, controls, colors, isCompact }: {
         presentNames.length === 0 ?
         null :
         <Text style={{ color: colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>
-          {`Present: ${presentNames.join(', ')}`}
+          {t('keySection.present', { names: presentNames.join(', ') })}
         </Text>
       )}
       {(
         keyView.leases.length === 0 ?
-        <Text style={{ color: colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>No leases.</Text> :
+        <Text style={{ color: colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>{t('keySection.noLeases')}</Text> :
         keyView.leases.map((lease) => (
           <LeaseRow
             key={lease.resource}
@@ -370,16 +378,17 @@ function SessionsSection({ sessions, colors }: {
   // The colours to draw with.
   colors: ThemeColors;
 }): ReactElement {
+  const { t } = useTranslation(messages);
   const mutedText = { color: colors.foregroundMuted, fontSize: SMALL_FONT_SIZE } as const;
 
   return (
     <View style={{ gap: 6, padding: 12, borderRadius: 8, backgroundColor: colors.surface1 }}>
       <Text style={{ color: colors.foreground, fontSize: BASE_FONT_SIZE, fontWeight: '600' }}>
-        {`Live sessions (${sessions.length})`}
+        {t('sessions.heading', { sessionCount: sessions.length })}
       </Text>
       {(
         sessions.length === 0 ?
-        <Text style={mutedText}>No live session records. Agents that keep none are not listed here.</Text> :
+        <Text style={mutedText}>{t('sessions.empty')}</Text> :
         sessions.map((liveSession) => (
           <View key={liveSession.session} style={{ gap: 2 }}>
             <Text selectable style={{ color: colors.foreground, fontSize: SMALL_FONT_SIZE }}>
@@ -397,6 +406,7 @@ function SessionsSection({ sessions, colors }: {
 
 /** The screen: the leases of every repository and shared resource, and the live sessions. */
 export function LeasesScreen({ theme, layout }: PluginScreenProps): ReactElement {
+  const { t } = useTranslation(messages);
   const colors = theme.colors;
   const readOverview = useRpc(sessionLeasesOverview);
   const releaseLease = useRpc(sessionLeasesRelease);
@@ -419,7 +429,7 @@ export function LeasesScreen({ theme, layout }: PluginScreenProps): ReactElement
     }),
     onSuccess: (result, choice) => {
       setNotice({
-        message: releaseMessageOf(choice.lease, choice.keyTitle, result),
+        message: releaseMessageOf(choice.lease, choice.keyTitle, result, t),
         isReleased: (result.outcome === 'released'),
       });
       setChosen(null);
@@ -428,7 +438,7 @@ export function LeasesScreen({ theme, layout }: PluginScreenProps): ReactElement
     },
     onError: (error, choice) => {
       setNotice({
-        message: `Could not release "${choice.lease.resource}": ${errorTextOf(error)}`,
+        message: t('result.requestFailed', { resource: choice.lease.resource, error: errorTextOf(error) }),
         isReleased: false,
       });
     },
@@ -442,12 +452,12 @@ export function LeasesScreen({ theme, layout }: PluginScreenProps): ReactElement
     }
 
     setNotice({
-      message: `"${chosen.lease.resource}" of ${chosen.keyTitle} is no longer listed; nothing was released.`,
+      message: t('result.noLongerListed', { resource: chosen.lease.resource, keyTitle: chosen.keyTitle }),
       isReleased: false,
     });
     setChosen(null);
     setReason('');
-  }, [chosen, chosenLatest, overview.data, release.isPending]);
+  }, [chosen, chosenLatest, overview.data, release.isPending, t]);
 
   const controls = useMemo<ReleaseControls>(() => ({
     chosen,
@@ -479,10 +489,14 @@ export function LeasesScreen({ theme, layout }: PluginScreenProps): ReactElement
     <ScrollView style={{ flex: 1, backgroundColor: colors.surface0 }} contentContainerStyle={{ padding, gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <Text style={{ flexShrink: 1, color: colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>
-          {(updatedText === '' ? 'Not read yet' : `Updated ${updatedText} · every ${REFRESH_INTERVAL_MS / 1000}s`)}
+          {(
+            updatedText === '' ?
+            t('screen.notReadYet') :
+            t('screen.updated', { time: updatedText, seconds: REFRESH_INTERVAL_MS / 1000 })
+          )}
         </Text>
         <ActionButton
-          title={(overview.isFetching ? 'Refreshing…' : 'Refresh')}
+          title={(overview.isFetching ? t('screen.refreshing') : t('screen.refresh'))}
           color={colors.surface2}
           textColor={colors.foreground}
           isDisabled={overview.isFetching}
@@ -509,16 +523,16 @@ export function LeasesScreen({ theme, layout }: PluginScreenProps): ReactElement
       {(
         overview.isError ?
         <Text selectable style={{ color: colors.statusDanger, fontSize: SMALL_FONT_SIZE }}>
-          {`Could not read the leases: ${errorTextOf(overview.error)}`}
+          {t('screen.readFailed', { error: errorTextOf(overview.error) })}
         </Text> :
         null
       )}
 
-      {(snapshot === undefined && !overview.isError ? <Text style={mutedText}>Loading…</Text> : null)}
+      {(snapshot === undefined && !overview.isError ? <Text style={mutedText}>{t('screen.loading')}</Text> : null)}
 
       {(
         snapshot !== undefined && snapshot.keys.length === 0 ?
-        <Text style={mutedText}>No lease is held and no session has coordinated recently.</Text> :
+        <Text style={mutedText}>{t('screen.empty')}</Text> :
         null
       )}
 
@@ -538,8 +552,11 @@ export function LeasesScreen({ theme, layout }: PluginScreenProps): ReactElement
         snapshot === undefined ?
         null :
         <Text selectable style={mutedText}>
-          {`State: ${snapshot.stateRoot}` +
-            (snapshot.idleKeyCount === 0 ? '' : ` · ${snapshot.idleKeyCount} idle key(s) not shown`)}
+          {(
+            snapshot.idleKeyCount === 0 ?
+            t('screen.stateRoot', { path: snapshot.stateRoot }) :
+            t('screen.stateRootWithIdleKeys', { path: snapshot.stateRoot, count: snapshot.idleKeyCount })
+          )}
         </Text>
       )}
     </ScrollView>

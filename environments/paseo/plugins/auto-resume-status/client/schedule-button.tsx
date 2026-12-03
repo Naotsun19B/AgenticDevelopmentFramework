@@ -16,12 +16,14 @@ import {
   useAgents,
   useComposer,
   useComposers,
+  useTranslation,
 } from '@getpaseo/plugin/client';
 import { Action, useToast } from '@getpaseo/plugin/client/ui';
 import { type ComponentType, type ReactElement, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { ScheduleDialog } from './schedule-dialog';
 import { createScheduleDialogStore, type ScheduleDialogStore } from './schedule-dialog-store';
+import { messages } from './translations';
 
 /** The agents a post can go to: the ones a person works with, not hidden helpers. */
 const AGENT_QUERY = { where: (agent: { background: boolean }) => !agent.background } as const;
@@ -60,6 +62,7 @@ function scheduleButtonOf(
     const [focused] = useComposers({ focused: true });
     const agentRefs = useAgents(AGENT_QUERY);
     const toast = useToast();
+    const { t } = useTranslation(messages);
 
     // This instance's place among the mounted clock buttons; the first one draws the dialog.
     const [hostId] = useState(() => store.nextHostId());
@@ -76,7 +79,7 @@ function scheduleButtonOf(
 
     const open = (): void => {
       if (isBlank) {
-        toast.show('Write the message first, then schedule it.');
+        toast.show(t('scheduleButton.writeFirst'));
         return;
       }
 
@@ -87,7 +90,7 @@ function scheduleButtonOf(
         (candidateId) => client.composers({ agentId: candidateId }),
       );
       if (agentId === null) {
-        toast.error('Could not tell which agent this composer belongs to. Click in the composer and try again.');
+        toast.error(t('scheduleButton.unknownAgent'));
         return;
       }
 
@@ -97,7 +100,7 @@ function scheduleButtonOf(
     return (
       <>
         {(composer.context === 'agent' ?
-          <Action title='Schedule message' icon='Clock' disabled={isBlank} onPress={open} /> :
+          <Action title={t('scheduleButton.title')} icon='Clock' disabled={isBlank} onPress={open} /> :
           null
         )}
         {(isHost && request !== null ?

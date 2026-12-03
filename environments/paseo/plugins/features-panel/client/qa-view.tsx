@@ -1,4 +1,4 @@
-import { useRpc } from '@getpaseo/plugin/client';
+import { useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { Markdown, Modal, TextInput } from '@getpaseo/plugin/client/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactElement } from 'react';
@@ -10,6 +10,7 @@ import { FoldHeader, LinkText, Notice, Pill, useFold } from './common-parts';
 import { formatDateTime } from './feature-queries';
 import { usePanelServices } from './panel-context';
 import type { Tone } from './panel-styles';
+import { type Translate, messages } from './translations';
 import { modelLabel } from './vendored-modules/question-assist/model-setting';
 import { QuestionBackgroundView } from './vendored-modules/question-background/question-background-view';
 
@@ -19,27 +20,27 @@ const SEARCH_DEBOUNCE_MS = 300;
 /** How many questions one search draws on a phone and on a wide window; the rest are reached by narrowing. */
 const PAGE_SIZE = { compact: 60, wide: 200 } as const;
 
-/** The label and tone of each question status. */
-const STATUS_LABELS: Readonly<Record<QaRecord['status'], { label: string; tone: Tone }>> = {
-  open: { label: 'Awaiting answer', tone: 'warning' },
-  answered: { label: 'Answered', tone: 'success' },
-  cancelled: { label: 'Cancelled', tone: 'muted' },
-  stale: { label: 'Ended unanswered', tone: 'muted' },
-};
+/** The message and tone of each question status. */
+const STATUS_LABELS = {
+  open: { key: 'qa.awaitingAnswer', tone: 'warning' },
+  answered: { key: 'qa.answered', tone: 'success' },
+  cancelled: { key: 'qa.cancelled', tone: 'muted' },
+  stale: { key: 'qa.endedUnanswered', tone: 'muted' },
+} as const satisfies Readonly<Record<QaRecord['status'], { key: string; tone: Tone }>>;
 
 /**
  * The title of a record's follow-ups: the model they went to when the log names
  * one model for all of them, else a title that names none (older lines record
  * no model, and the setting may have changed between questions).
  */
-function followUpTitle(followUps: QaRecord['followUps']): string {
+function followUpTitle(followUps: QaRecord['followUps'], t: Translate): string {
   const models = new Set(followUps.map((followUp) => followUp.model));
   const [onlyModel] = models;
   const isOneModel = models.size === 1 && onlyModel !== undefined;
   return (
     isOneModel ?
-    `Questions to ${modelLabel(onlyModel)} (${followUps.length})` :
-    `Follow-up questions (${followUps.length})`
+    t('qa.questionsToModel', { model: modelLabel(onlyModel), count: followUps.length }) :
+    t('qa.followUps', { count: followUps.length })
   );
 }
 
@@ -65,9 +66,10 @@ interface BackgroundModalProps {
  */
 function BackgroundModal({ record, onClose }: BackgroundModalProps): ReactElement {
   const { directory, colors, isCompact } = usePanelServices();
+  const { t } = useTranslation(messages);
   return (
     <Modal
-      title='Question context'
+      title={t('qa.questionContext')}
       open={record !== null}
       onOpenChange={(isOpen) => {
         if (!isOpen) {
@@ -97,6 +99,7 @@ function BackgroundModal({ record, onClose }: BackgroundModalProps): ReactElemen
 /** One AskUserQuestion call: its questions and answers, what it was about, and any explanation. */
 function QaItem({ record }: QaItemProps): ReactElement {
   const { styles, colors, openDocument, showQa } = usePanelServices();
+  const { t } = useTranslation(messages);
   const [isBackgroundOpen, setIsBackgroundOpen] = useState(false);
   const status = STATUS_LABELS[record.status] ?? STATUS_LABELS.answered;
   const explainKey = `qa|${record.id}|explain`;
@@ -106,10 +109,10 @@ function QaItem({ record }: QaItemProps): ReactElement {
   return (
     <View style={[styles.card, { backgroundColor: colors.surface1 }]}>
       <View style={styles.inline}>
-        <Pill label={status.label} tone={status.tone} />
-        <Pill label={(record.kind === 'approval' ? 'Approval' : 'Decision')} />
+        <Pill label={t(status.key)} tone={status.tone} />
+        <Pill label={(record.kind === 'approval' ? t('qa.approval') : t('qa.decision'))} />
         <Text style={styles.muted}>{formatDateTime(record.askedMs)}</Text>
-        <LinkText label='Open context' onPress={() => setIsBackgroundOpen(true)} />
+        <LinkText label={t('qa.openContext')} onPress={() => setIsBackgroundOpen(true)} />
       </View>
       {(isBackgroundOpen ? <BackgroundModal record={record} onClose={() => setIsBackgroundOpen(false)} /> : null)}
       {record.questions.map((question, questionIndex) => (
@@ -148,7 +151,7 @@ function QaItem({ record }: QaItemProps): ReactElement {
       {(record.explanation ?
         (
           <View style={{ gap: 4 }}>
-            <FoldHeader foldKey={explainKey}><Text style={styles.link}>AI explanation</Text></FoldHeader>
+            <FoldHeader foldKey={explainKey}><Text style={styles.link}>{t('qa.aiExplanation')}</Text></FoldHeader>
             {(isExplainOpen ? <Markdown>{record.explanation}</Markdown> : null)}
           </View>
         ) :
@@ -158,15 +161,15 @@ function QaItem({ record }: QaItemProps): ReactElement {
         (
           <View style={{ gap: 4 }}>
             <FoldHeader foldKey={followUpKey}>
-              <Text style={styles.link}>{followUpTitle(record.followUps)}</Text>
+              <Text style={styles.link}>{followUpTitle(record.followUps, t)}</Text>
             </FoldHeader>
             {(isFollowUpOpen ?
               record.followUps.map((followUp, followUpIndex) => (
                 <View key={`${followUpIndex}`} style={{ gap: 2 }}>
-                  <Text style={styles.heading}>{`Q. ${followUp.question}`}</Text>
+                  <Text style={styles.heading}>{t('qa.followUpQuestion', { question: followUp.question })}</Text>
                   <Markdown>{followUp.reply}</Markdown>
                   {(followUp.model !== undefined ?
-                    <Text style={styles.muted}>{`Answered by ${modelLabel(followUp.model)}`}</Text> :
+                    <Text style={styles.muted}>{t('qa.answeredBy', { model: modelLabel(followUp.model) })}</Text> :
                     null
                   )}
                 </View>
@@ -199,6 +202,7 @@ export interface QaViewProps {
 /** The Q&A view: every question asked in this workspace, searchable and grouped by feature. */
 export function QaView({ summary, feature, query, onQueryChange }: QaViewProps): ReactElement {
   const { styles, directory, isCompact, showQa } = usePanelServices();
+  const { t } = useTranslation(messages);
   const search = useRpc(qaSearch);
   const [draftQuery, setDraftQuery] = useState(query);
   const limit = (isCompact ? PAGE_SIZE.compact : PAGE_SIZE.wide);
@@ -219,7 +223,7 @@ export function QaView({ summary, feature, query, onQueryChange }: QaViewProps):
   });
 
   if (!summary.present) {
-    return <Notice text='No Q&A records yet. The question-assist Mod writes them to .claude/question-assist/log/.' />;
+    return <Notice text={t('qa.noRecords')} />;
   }
 
   const records = result.data?.records ?? [];
@@ -235,7 +239,7 @@ export function QaView({ summary, feature, query, onQueryChange }: QaViewProps):
       <TextInput
         value={draftQuery}
         onChangeText={setDraftQuery}
-        placeholder='Filter by words (space-separated words must all match)'
+        placeholder={t('qa.searchPlaceholder')}
         autoCapitalize='none'
         autoCorrect={false}
         style={styles.searchInput}
@@ -243,22 +247,22 @@ export function QaView({ summary, feature, query, onQueryChange }: QaViewProps):
       {(feature !== null ?
         (
           <View style={styles.inline}>
-            <Text style={styles.muted}>{`Feature: ${feature}`}</Text>
-            <LinkText label='× Clear the feature filter' onPress={() => showQa(null)} />
+            <Text style={styles.muted}>{t('qa.featureFilter', { feature })}</Text>
+            <LinkText label={t('qa.clearFeatureFilter')} onPress={() => showQa(null)} />
           </View>
         ) :
         null
       )}
-      {(result.isError ? <Notice text={`Search failed: ${String(result.error)}`} /> : null)}
-      {(result.data !== undefined && matched === 0 ? <Notice text='No matching questions.' /> : null)}
-      {(matched > 0 ? <Text style={styles.muted}>{`${matched} found`}</Text> : null)}
+      {(result.isError ? <Notice text={t('qa.searchFailed', { error: String(result.error) })} /> : null)}
+      {(result.data !== undefined && matched === 0 ? <Notice text={t('qa.noMatches')} /> : null)}
+      {(matched > 0 ? <Text style={styles.muted}>{t('qa.found', { count: matched })}</Text> : null)}
       {Array.from(groups, ([groupFeature, featureRecords]) => (
         <View key={groupFeature} style={{ gap: 8 }}>
-          <Text style={styles.heading}>{groupFeature || 'No feature identified'}</Text>
+          <Text style={styles.heading}>{groupFeature || t('qa.noFeature')}</Text>
           {featureRecords.map((record) => <QaItem key={record.id} record={record} />)}
         </View>
       ))}
-      {(matched > records.length ? <Notice text={`${matched - records.length} more. Narrow them down by search or feature.`} /> : null)}
+      {(matched > records.length ? <Notice text={t('qa.more', { count: matched - records.length })} /> : null)}
     </>
   );
 }

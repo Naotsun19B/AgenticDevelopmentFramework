@@ -1,9 +1,11 @@
+import { useTranslation } from '@getpaseo/plugin/client';
 import { Markdown, ScrollView } from '@getpaseo/plugin/client/ui';
 import type { ReactElement, ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { usePanelServices } from './panel-context';
 import { toneColor, type Tone } from './panel-styles';
+import { messages } from './translations';
 
 /**
  * The tallest an unfolded list grows before it scrolls inside itself, the same cap
@@ -87,10 +89,11 @@ export interface CopyButtonProps {
 /** A button that copies a slash command to paste into an agent's composer. */
 export function CopyButton({ command, label }: CopyButtonProps): ReactElement {
   const { colors, copyCommand } = usePanelServices();
+  const { t } = useTranslation(messages);
   return (
     <Pressable
       accessibilityRole='button'
-      accessibilityLabel={`Copy: ${command}`}
+      accessibilityLabel={t('common.copyCommandLabel', { command })}
       onPress={() => copyCommand(command)}
       style={{ borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: colors.accent }}
     >
@@ -176,6 +179,7 @@ export function ExpandableItem({
   isDimmed = false,
 }: ExpandableItemProps): ReactElement {
   const { styles, isExpanded, toggleExpanded, openDocument } = usePanelServices();
+  const { t } = useTranslation(messages);
   const isOpen = isExpanded(itemKey);
   return (
     <View>
@@ -197,8 +201,8 @@ export function ExpandableItem({
       {(isOpen ?
         (
           <View style={styles.itemDetail}>
-            {(detail ? <Markdown>{detail}</Markdown> : <Text style={styles.muted}>No body text.</Text>)}
-            {(file !== undefined ? <LinkText label='Open the whole document' onPress={() => openDocument(file, line)} /> : null)}
+            {(detail ? <Markdown>{detail}</Markdown> : <Text style={styles.muted}>{t('common.noBodyText')}</Text>)}
+            {(file !== undefined ? <LinkText label={t('common.openWholeDocument')} onPress={() => openDocument(file, line)} /> : null)}
           </View>
         ) :
         null

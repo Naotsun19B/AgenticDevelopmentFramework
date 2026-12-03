@@ -4,6 +4,16 @@
 import type { WorkspaceRowBadgeTone } from '@getpaseo/plugin/client/ui';
 
 import { LIVE_PHASES, type UnrealBuildPhase, type UnrealBuildState } from '../shared/contracts';
+import type { Translate, messages } from './translations';
+
+/** A key of the plugin's messages. */
+type MessageKey = Parameters<typeof messages.message>[0];
+
+/**
+ * Words one message: `t` from `useTranslation` for text a component draws, or
+ * `messages.message` for a label the host keeps and redraws in the app's language.
+ */
+export type Wording<TText> = <TKey extends MessageKey>(...message: Parameters<typeof messages.message<TKey>>) => TText;
 
 /** The Lucide icon of each phase; all of them ship with the Paseo app. */
 const PHASE_ICONS: Readonly<Record<UnrealBuildPhase, string>> = {
@@ -29,17 +39,17 @@ const PHASE_TONES: Readonly<Record<UnrealBuildPhase, WorkspaceRowBadgeTone>> = {
   cancelled: 'muted',
 };
 
-/** The heading of each phase in the popover. */
-const PHASE_HEADINGS: Readonly<Record<UnrealBuildPhase, string>> = {
-  waiting: 'Waiting for the engine',
-  running: 'Building',
-  stalled: 'Progress has stalled',
-  abandoned: 'Running for too long',
-  interrupted: 'Interrupted (the build.py process is gone)',
-  succeeded: 'Build succeeded',
-  failed: 'Build failed',
-  cancelled: 'Build cancelled',
-};
+/** The message of each phase's heading in the popover. */
+const PHASE_HEADING_KEYS = {
+  waiting: 'phase.waiting',
+  running: 'phase.running',
+  stalled: 'phase.stalled',
+  abandoned: 'phase.abandoned',
+  interrupted: 'phase.interrupted',
+  succeeded: 'phase.succeeded',
+  failed: 'phase.failed',
+  cancelled: 'phase.cancelled',
+} as const satisfies Readonly<Record<UnrealBuildPhase, MessageKey>>;
 
 /** The Lucide icon for a build. */
 export function iconOf(build: UnrealBuildState): string {
@@ -52,12 +62,12 @@ export function toneOf(build: UnrealBuildState): WorkspaceRowBadgeTone {
 }
 
 /** The popover heading for a build. */
-export function headingOf(build: UnrealBuildState): string {
+export function headingOf(build: UnrealBuildState, t: Translate): string {
   if (build.phase === 'failed' && build.isHookFailure) {
-    return 'Post-build hook failed';
+    return t('phase.hookFailed');
   }
 
-  return PHASE_HEADINGS[build.phase];
+  return t(PHASE_HEADING_KEYS[build.phase]);
 }
 
 /** Whether the build is still going. */
@@ -70,35 +80,37 @@ export function percentOf(done: number, total: number): number | undefined {
   return (total > 0 ? Math.floor((done / total) * 100) : undefined);
 }
 
-/** The failure words, with the error count when known, such as `Build Failed · 3 errors`. */
-function failedLabelOf(errorCount: number | undefined): string {
-  if (errorCount === undefined) {
-    return 'Build Failed';
-  }
-
-  return `Build Failed · ${errorCount} ${(errorCount === 1 ? 'error' : 'errors')}`;
-}
-
-/** The short label on the badge and the header button, such as `UE Building 42%` or `UE Build Failed · 3 errors`. */
-export function shortLabelOf(build: UnrealBuildState): string {
+/**
+ * The short label on the badge and the header button, such as `UE Building 42%`
+ * or `UE Build Failed · 3 errors`, worded by `word`.
+ */
+export function shortLabelOf<TText>(build: UnrealBuildState, word: Wording<TText>): TText {
   switch (build.phase) {
     case 'running': {
       const percent = (build.progress === undefined ? undefined : percentOf(build.progress.done, build.progress.total));
-      return (percent === undefined ? 'UE Building' : `UE Building ${percent}%`);
+      return (percent === undefined ? word('shortLabel.building') : word('shortLabel.buildingPercent', { percent }));
     }
     case 'waiting':
-      return 'UE Waiting for Engine';
+      return word('shortLabel.waiting');
     case 'stalled':
-      return 'UE Build Stalled';
+      return word('shortLabel.stalled');
     case 'abandoned':
     case 'interrupted':
-      return 'UE Build Interrupted';
+      return word('shortLabel.interrupted');
     case 'succeeded':
-      return 'UE Build Succeeded';
+      return word('shortLabel.succeeded');
     case 'failed':
-      return `UE ${(build.isHookFailure ? 'Post-Build Hook Failed' : failedLabelOf(build.errorCount))}`;
+      if (build.isHookFailure) {
+        return word('shortLabel.hookFailed');
+      }
+
+      return (
+        build.errorCount === undefined ?
+        word('shortLabel.failed') :
+        word('shortLabel.failedWithErrors', { count: build.errorCount })
+      );
     case 'cancelled':
-      return 'UE Build Cancelled';
+      return word('shortLabel.cancelled');
   }
 }
 

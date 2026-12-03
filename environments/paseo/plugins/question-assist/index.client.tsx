@@ -1,4 +1,9 @@
-import type { PluginButtonContentProps, PluginButtonRegistration, PluginClientContext } from '@getpaseo/plugin/client';
+import type {
+  PluginButtonContentProps,
+  PluginButtonRegistration,
+  PluginClientContext,
+  PluginText,
+} from '@getpaseo/plugin/client';
 import type { ComponentType, ReactElement } from 'react';
 import { View } from 'react-native';
 
@@ -11,17 +16,15 @@ import {
   buildAnswerRow,
 } from './client/answer-row';
 import { modelSettingsScreenOf } from './client/model-settings-screen';
+import { messages } from './client/translations';
 import { QuestionBackgroundView } from './client/vendored-modules/question-background/question-background-view';
 import { pendingQuestionsWatch, type PendingQuestion } from './shared/contracts';
 
-/** The pill's label and tooltip. */
-const PILL_TITLE = 'Question context';
+/** The pill's label and tooltip, shown in the app's language. */
+const PILL_TITLE = messages.message('pill.title');
 
 /** The pill's Lucide icon. */
 const PILL_ICON = 'MessageCircleQuestion';
-
-/** The settings tab's title under Settings > Plugins. */
-const SETTINGS_TITLE = 'Question background';
 
 /** The settings tab's Lucide icon. */
 const SETTINGS_ICON = 'MessageCircleQuestion';
@@ -36,7 +39,7 @@ const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
 /** One pill on screen. */
 interface ShownPill {
   // The handle that updates or removes it.
-  registration: PluginButtonRegistration;
+  registration: PluginButtonRegistration<PluginText>;
 
   // The permission request it currently shows.
   requestId: string;
@@ -77,7 +80,7 @@ function backgroundPopover(pending: PendingQuestion): ComponentType<PluginButton
 export default function contribute(client: PluginClientContext): () => void {
   const removeSettings = client.addSettingsScreen({
     id: 'question-assist',
-    title: SETTINGS_TITLE,
+    title: messages.message('settings.title'),
     icon: SETTINGS_ICON,
     Component: modelSettingsScreenOf(client),
   });

@@ -2,12 +2,13 @@
 // are tried, each movable and removable, and the defined peers not yet in the
 // list, each added at the end with one press.
 
-import type { PluginSurfaceProps } from '@getpaseo/plugin/client';
+import { type PluginSurfaceProps, useTranslation } from '@getpaseo/plugin/client';
 import { Icon } from '@getpaseo/plugin/client/ui';
 import type { ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { PeerDefinitionView } from '../shared/contracts';
+import { type Translate, messages } from './translations';
 
 /** The theme colours the tab draws with. */
 export type ThemeColors = PluginSurfaceProps['theme']['colors'];
@@ -52,26 +53,26 @@ function IconButton({ colors, icon, label, isDisabled, onPress }: {
 }
 
 /** What is said under a chosen peer's name: its harness, and why it cannot take the use's requests. */
-function peerNotes(peer: PeerDefinitionView | undefined, mode: string | null): string[] {
+function peerNotes(peer: PeerDefinitionView | undefined, mode: string | null, t: Translate): string[] {
   if (peer === undefined) {
-    return ['not defined'];
+    return [t('list.notDefined')];
   }
 
   if (peer.problem !== '') {
     return [peer.problem];
   }
 
-  const notes = [(peer.harness !== null ? `harness ${peer.harness}` : 'no harness')];
+  const notes = [(peer.harness !== null ? t('list.harness', { harness: peer.harness }) : t('list.noHarness'))];
   if (mode === 'read' && peer.readArguments === null) {
-    notes.push('takes no read requests');
+    notes.push(t('list.noReadRequests'));
   }
 
   if (mode === 'write' && peer.writeArguments === null) {
-    notes.push('takes no write requests');
+    notes.push(t('list.noWriteRequests'));
   }
 
   if (!peer.isFound) {
-    notes.push('command not found');
+    notes.push(t('list.commandNotFound'));
   }
 
   return notes;
@@ -114,17 +115,16 @@ export interface PeerListEditorProps {
 export function PeerListEditor(
   { peers, chosen, mode, isDisabled, colors, onChange }: PeerListEditorProps,
 ): ReactElement {
+  const { t } = useTranslation(messages);
   const addable = peers.filter((peer) => peer.problem === '' && !chosen.includes(peer.name));
   return (
     <View style={{ gap: 4 }}>
       {chosen.length === 0 && (
-        <Text style={{ color: colors.foregroundMuted, fontSize: ROW_FONT_SIZE }}>
-          No peer: these requests go nowhere.
-        </Text>
+        <Text style={{ color: colors.foregroundMuted, fontSize: ROW_FONT_SIZE }}>{t('list.empty')}</Text>
       )}
       {chosen.map((peerName, index) => {
         const peer = peers.find((candidate) => candidate.name === peerName);
-        const notes = peerNotes(peer, mode);
+        const notes = peerNotes(peer, mode, t);
         // Only the harness is said of a peer that can take the use's requests.
         const isUsable = (peer !== undefined && peer.problem === '' && notes.length === 1);
         const noteColor = (isUsable ? colors.foregroundMuted : colors.statusWarning);
@@ -138,21 +138,21 @@ export function PeerListEditor(
             <IconButton
               colors={colors}
               icon='ArrowUp'
-              label={`Try ${peerName} earlier`}
+              label={t('list.moveEarlier', { peer: peerName })}
               isDisabled={isDisabled || index === 0}
               onPress={() => onChange(moved(chosen, index, -1))}
             />
             <IconButton
               colors={colors}
               icon='ArrowDown'
-              label={`Try ${peerName} later`}
+              label={t('list.moveLater', { peer: peerName })}
               isDisabled={isDisabled || index === chosen.length - 1}
               onPress={() => onChange(moved(chosen, index, 1))}
             />
             <IconButton
               colors={colors}
               icon='X'
-              label={`Remove ${peerName}`}
+              label={t('list.remove', { peer: peerName })}
               isDisabled={isDisabled}
               onPress={() => onChange(chosen.filter((name) => name !== peerName))}
             />
@@ -165,7 +165,7 @@ export function PeerListEditor(
             <Pressable
               key={peer.name}
               accessibilityRole='button'
-              accessibilityLabel={`Add ${peer.name}`}
+              accessibilityLabel={t('list.add', { peer: peer.name })}
               disabled={isDisabled}
               onPress={() => onChange([...chosen, peer.name])}
               style={{

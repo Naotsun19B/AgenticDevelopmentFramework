@@ -1,20 +1,15 @@
 // The popover of a pill that holds more than one offer: every offer in full, the
 // recommended one marked, and a press on a row that sends it.
 
-import type { PluginHostProps } from '@getpaseo/plugin/client';
+import { type PluginHostProps, useTranslation } from '@getpaseo/plugin/client';
 import type { ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { CommandOffer } from '../shared/contracts';
+import { messages } from './translations';
 
 /** The theme colours the popover draws with. */
 type ThemeColors = PluginHostProps['theme']['colors'];
-
-/** The mark on the recommended row. */
-const RECOMMENDED_MARK = 'Recommended';
-
-/** The line above the rows. */
-const HEADING = 'Next commands';
 
 /** One row: the offer's lines in full, wrapped, and a press that sends them. */
 function OfferRow({ offer, colors, onPress }: {
@@ -22,6 +17,7 @@ function OfferRow({ offer, colors, onPress }: {
   colors: ThemeColors;
   onPress: () => void;
 }): ReactElement {
+  const { t } = useTranslation(messages);
   return (
     <Pressable
       accessibilityRole='button'
@@ -37,7 +33,7 @@ function OfferRow({ offer, colors, onPress }: {
       }}
     >
       {(offer.isRecommended ?
-        <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '600' }}>{RECOMMENDED_MARK}</Text> :
+        <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '600' }}>{t('offerList.recommended')}</Text> :
         null
       )}
       {offer.lines.map((line, lineIndex) => (
@@ -55,9 +51,10 @@ export function OfferList({ offers, colors, onSend }: {
   colors: ThemeColors;
   onSend: (offer: CommandOffer) => void;
 }): ReactElement {
+  const { t } = useTranslation(messages);
   return (
     <View style={{ gap: 8 }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{HEADING}</Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{t('offerList.heading')}</Text>
       {offers.map((offer) => (
         <OfferRow key={offer.label} offer={offer} colors={colors} onPress={() => onSend(offer)} />
       ))}

@@ -1,13 +1,18 @@
-import type { PluginButtonContentProps, PluginButtonRegistration, PluginClientContext } from '@getpaseo/plugin/client';
+import type {
+  PluginButtonContentProps,
+  PluginButtonRegistration,
+  PluginClientContext,
+  PluginText,
+} from '@getpaseo/plugin/client';
 import { ScrollView } from '@getpaseo/plugin/client/ui';
 import type { ComponentType, ReactElement } from 'react';
 import { View } from 'react-native';
 
 import { StatusView, pillLabelOf } from './client/status-view';
+import { messages } from './client/translations';
 import { type LrAgentStatus, lrStatusWatch } from './shared/contracts';
 
-/** The pill's tooltip and Lucide icon. */
-const PILL_TITLE = 'Lightweight Router';
+/** The pill's Lucide icon. */
 const PILL_ICON = 'Route';
 
 /**
@@ -20,7 +25,7 @@ const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
 /** One pill on screen. */
 interface ShownPill {
   // The handle that updates or removes it.
-  registration: PluginButtonRegistration;
+  registration: PluginButtonRegistration<PluginText>;
 
   // The status it shows, as JSON, to update it only on a change.
   key: string;
@@ -41,13 +46,13 @@ function statusPopover(status: LrAgentStatus): ComponentType<PluginButtonContent
 
 /** The pill's look and popover for one agent's status. */
 function buttonOf(status: LrAgentStatus): {
-  title: string;
+  title: PluginText;
   label: string;
   icon: string;
   behavior: { kind: 'popover'; Content: ComponentType<PluginButtonContentProps> };
 } {
   return {
-    title: PILL_TITLE,
+    title: messages.message('pill.title'),
     label: pillLabelOf(status),
     icon: PILL_ICON,
     behavior: { kind: 'popover', Content: statusPopover(status) },

@@ -2,12 +2,14 @@ import type {
   PluginButtonContentProps,
   PluginButtonRegistration,
   PluginClientContext,
+  PluginText,
 } from '@getpaseo/plugin/client';
 import { ScrollView } from '@getpaseo/plugin/client/ui';
 import type { ComponentType, ReactElement } from 'react';
 import { View } from 'react-native';
 
 import { OfferList } from './client/offer-list';
+import { messages } from './client/translations';
 import { type AgentCommandOffers, type CommandOffer, commandOfferRun, commandOffersWatch } from './shared/contracts';
 
 /** The Lucide icon of a pill that sends one offer. */
@@ -19,16 +21,13 @@ const CLEAR_FIRST_ICON = 'RotateCcw';
 /** The Lucide icon of a pill that opens the list of offers. */
 const LIST_ICON = 'ListChecks';
 
-/** The words before the number of offers on a pill that opens the list. */
-const LIST_LABEL = 'Next commands';
-
 /** The popover's size on a wide window; on a phone the host shows it as a sheet. */
 const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
 
 /** The pill shown for one agent. */
 interface ShownPill {
   // The handle that removes it.
-  registration: PluginButtonRegistration;
+  registration: PluginButtonRegistration<PluginText>;
 
   // The offers it shows, as JSON, to redraw it only on a change.
   key: string;
@@ -101,7 +100,7 @@ export default function contribute(client: PluginClientContext): () => void {
       } :
       {
         title: agent.offers.map((offer) => offer.label).join('\n'),
-        label: `${LIST_LABEL} (${agent.offers.length})`,
+        label: messages.message('pill.listLabel', { offerCount: agent.offers.length }),
         icon: LIST_ICON,
         behavior: { kind: 'popover' as const, Content: popoverOf(agent) },
       }

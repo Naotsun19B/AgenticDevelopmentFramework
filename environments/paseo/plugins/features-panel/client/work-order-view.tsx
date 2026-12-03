@@ -1,3 +1,4 @@
+import { useTranslation } from '@getpaseo/plugin/client';
 import type { ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -5,6 +6,7 @@ import type { WorkOrder, WorkOrderEntry, WorkOrderId, WorkOrderStage, WorkOrderS
 import { CopyButton, FoldHeader, LinkText, Notice, Pill, ProgressBar, useFold } from './common-parts';
 import { workOrderText } from './feature-queries';
 import { usePanelServices } from './panel-context';
+import { messages } from './translations';
 
 /** Props of {@link IdChips}. */
 interface IdChipsProps {
@@ -71,15 +73,16 @@ interface NextStepsProps {
 /** The next moves across stages, each with the command that takes it up. */
 function NextSteps({ order, file }: NextStepsProps): ReactElement {
   const { styles } = usePanelServices();
+  const { t } = useTranslation(messages);
   const steps = (order.stages ?? []).flatMap((stage) => stage.steps.filter((step) => step.isNext));
   return (
     <View style={styles.card}>
       <View style={styles.inline}>
-        <Text style={styles.cardTitle}>Next step</Text>
+        <Text style={styles.cardTitle}>{t('workOrder.nextStep')}</Text>
         {(order.currentStage ? <Text style={styles.muted}>{order.currentStage}</Text> : null)}
       </View>
       {(steps.length === 0 ?
-        <Notice text='Every stage of the work order is done.' /> :
+        <Notice text={t('workOrder.allStagesDone')} /> :
         steps.map((step) => (
           <OrderLine
             key={`${step.line}`}
@@ -87,10 +90,14 @@ function NextSteps({ order, file }: NextStepsProps): ReactElement {
             file={file}
             tags={(
               <View style={styles.inline}>
-                {(step.parallel ? <Pill label='Parallel OK' /> : null)}
+                {(step.parallel ? <Pill label={t('workOrder.parallel')} /> : null)}
                 {(step.feature ?
-                  <Pill label='In progress' tone='accent' /> :
-                  (step.command ? <CopyButton command={step.command} /> : <Text style={styles.muted}>Check it off by hand when done</Text>)
+                  <Pill label={t('workOrder.inProgress')} tone='accent' /> :
+                  (
+                    step.command ?
+                    <CopyButton command={step.command} /> :
+                    <Text style={styles.muted}>{t('workOrder.checkByHand')}</Text>
+                  )
                 )}
               </View>
             )}
@@ -119,14 +126,15 @@ interface StageCardProps {
 /** One stage: its progress, and its lines when unfolded. A finished stage starts folded. */
 function StageCard({ stage, isCurrent, file, directory }: StageCardProps): ReactElement {
   const { styles } = usePanelServices();
+  const { t } = useTranslation(messages);
   const isDone = stage.total > 0 && stage.ticked >= stage.total;
   const foldKey = `${directory}|order|${stage.title}`;
   const isOpen = useFold(foldKey, !isDone);
   return (
     <View style={styles.card}>
       <FoldHeader foldKey={foldKey} isOpenByDefault={!isDone}>
-        <Text style={[styles.heading, { flexShrink: 1 }]}>{stage.title || '(untitled stage)'}</Text>
-        {(isCurrent ? <Pill label='Current' tone='warning' /> : null)}
+        <Text style={[styles.heading, { flexShrink: 1 }]}>{stage.title || t('workOrder.untitledStage')}</Text>
+        {(isCurrent ? <Pill label={t('workOrder.current')} tone='warning' /> : null)}
         <Text style={styles.identifier}>{`${stage.ticked}/${stage.total}`}</Text>
       </FoldHeader>
       <ProgressBar percent={(stage.total > 0 ? Math.round((stage.ticked / stage.total) * 100) : 0)} />
@@ -140,8 +148,8 @@ function StageCard({ stage, isCurrent, file, directory }: StageCardProps): React
               !step.checked && (step.parallel || step.feature) ?
               (
                 <View style={styles.inline}>
-                  {(step.parallel ? <Pill label='Parallel OK' /> : null)}
-                  {(step.feature ? <Pill label='In progress' tone='accent' /> : null)}
+                  {(step.parallel ? <Pill label={t('workOrder.parallel')} /> : null)}
+                  {(step.feature ? <Pill label={t('workOrder.inProgress')} tone='accent' /> : null)}
                 </View>
               ) :
               null
@@ -150,7 +158,7 @@ function StageCard({ stage, isCurrent, file, directory }: StageCardProps): React
         )) :
         null
       )}
-      {(isOpen && stage.condition ? <Text style={styles.muted}>{`To move on: ${stage.condition}`}</Text> : null)}
+      {(isOpen && stage.condition ? <Text style={styles.muted}>{t('workOrder.toMoveOn', { condition: stage.condition })}</Text> : null)}
     </View>
   );
 }
@@ -199,15 +207,10 @@ export interface WorkOrderViewProps {
  */
 export function WorkOrderView({ order }: WorkOrderViewProps): ReactElement {
   const { styles, directory, openDocument } = usePanelServices();
+  const { t } = useTranslation(messages);
   const file = order.file;
   if (!order.present || file === undefined) {
-    return (
-      <Notice
-        text={
-          '.ai-work/Knowledge/WorkOrder.md is missing. Order the D-### / B-### items with /workflow:plan-work-order to see the work order here.'
-        }
-      />
-    );
+    return <Notice text={t('workOrder.missing')} />;
   }
 
   const stages = order.stages ?? [];
@@ -215,7 +218,7 @@ export function WorkOrderView({ order }: WorkOrderViewProps): ReactElement {
   return (
     <>
       <NextSteps order={order} file={file} />
-      {(stages.length === 0 ? <Notice text='The work order section has no stages.' /> : null)}
+      {(stages.length === 0 ? <Notice text={t('workOrder.noStages')} /> : null)}
       {stages.map((stage) => (
         <StageCard
           key={`${stage.line}`}
@@ -226,15 +229,15 @@ export function WorkOrderView({ order }: WorkOrderViewProps): ReactElement {
         />
       ))}
       <AsideCard
-        title='Unplaced'
+        title={t('workOrder.unplaced')}
         entries={order.unplaced ?? []}
-        emptyText='Every item has a place.'
+        emptyText={t('workOrder.everyItemPlaced')}
         file={file}
       />
-      {(outside.length > 0 ? <AsideCard title='Outside the order' entries={outside} emptyText='' file={file} /> : null)}
+      {(outside.length > 0 ? <AsideCard title={t('workOrder.outsideOrder')} entries={outside} emptyText='' file={file} /> : null)}
       <View style={styles.inline}>
-        <LinkText label='Open WorkOrder.md' onPress={() => openDocument(file)} />
-        <Text style={styles.muted}>· Reorder with</Text>
+        <LinkText label={t('workOrder.openWorkOrder')} onPress={() => openDocument(file)} />
+        <Text style={styles.muted}>{t('workOrder.reorderWith')}</Text>
         <CopyButton command='/workflow:plan-work-order' />
       </View>
     </>

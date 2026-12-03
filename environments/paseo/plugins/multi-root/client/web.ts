@@ -23,6 +23,24 @@ interface DesktopDialogBridge {
   open?: (options: DialogOpenOptions) => Promise<unknown>;
 }
 
+/** Why the system's folder dialog gave no folder: it is missing here, or it answered something other than a path. */
+export type FolderDialogFailure = 'unavailable' | 'not-a-path';
+
+/**
+ * A failure of the system's folder dialog. The message is for logs only; the
+ * caller words the failure in the app's language from `failure`.
+ */
+export class FolderDialogError extends Error {
+  /** What went wrong. */
+  readonly failure: FolderDialogFailure;
+
+  constructor(failure: FolderDialogFailure) {
+    super(`The system folder dialog failed: ${failure}`);
+    this.name = 'FolderDialogError';
+    this.failure = failure;
+  }
+}
+
 /** The desktop bridge's dialog, or null outside the desktop app. */
 function desktopDialogOf(): DesktopDialogBridge | null {
   if (Platform.OS !== 'web') {
@@ -45,7 +63,7 @@ export function canPickFolderNatively(): boolean {
 export async function pickFolderNatively(): Promise<string | null> {
   const open = desktopDialogOf()?.open;
   if (typeof open !== 'function') {
-    throw new Error('The system folder dialog is only available in the desktop app');
+    throw new FolderDialogError('unavailable');
   }
 
   const selection = await open({ directory: true, multiple: false, createDirectory: true });
@@ -57,5 +75,5 @@ export async function pickFolderNatively(): Promise<string | null> {
     return selection;
   }
 
-  throw new Error('The folder dialog answered something other than a path');
+  throw new FolderDialogError('not-a-path');
 }

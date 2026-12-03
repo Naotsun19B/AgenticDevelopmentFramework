@@ -3,12 +3,10 @@ import { SidebarRow } from '@getpaseo/plugin/client/ui';
 import type { ReactElement } from 'react';
 
 import { LeasesScreen } from './client/leases-screen';
+import { messages } from './client/translations';
 
 /** The screen's ID, which the sidebar row opens. */
 const SCREEN_ID = 'leases';
-
-/** The screen's title and the sidebar row's label. */
-const TITLE = 'Session leases';
 
 /** The sidebar row's icon (Lucide). */
 const ICON = 'Lock';
@@ -30,8 +28,10 @@ function LeasesSidebarRow({ currentScreen, openScreen }: PluginSidebarItemProps)
  * it is closed.
  */
 export default function contribute(client: PluginClientContext): () => void {
-  const removeScreen = client.addScreen({ id: SCREEN_ID, title: TITLE, Component: LeasesScreen });
-  const removeSidebarItem = client.addSidebarHeaderItem({ id: SCREEN_ID, title: TITLE, Component: LeasesSidebarRow });
+  // The screen's title and the sidebar row's label.
+  const title = messages.message('screen.title');
+  const removeScreen = client.addScreen({ id: SCREEN_ID, title, Component: LeasesScreen });
+  const removeSidebarItem = client.addSidebarHeaderItem({ id: SCREEN_ID, title, Component: LeasesSidebarRow });
   return () => {
     void removeSidebarItem();
     void removeScreen();

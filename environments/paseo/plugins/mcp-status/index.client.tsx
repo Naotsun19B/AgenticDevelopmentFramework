@@ -1,11 +1,10 @@
-import type { PluginButtonRegistration, PluginClientContext } from '@getpaseo/plugin/client';
+import type { PluginButtonRegistration, PluginClientContext, PluginText } from '@getpaseo/plugin/client';
 
 import { mcpPopoverOf } from './client/mcp-popover';
+import { messages } from './client/translations';
 import { mcpPillAgentsWatch } from './shared/contracts';
 
-/** The pill's tooltip, label and Lucide icon. */
-const PILL_TITLE = 'MCP servers';
-const PILL_LABEL = 'MCP';
+/** The pill's Lucide icon. */
 const PILL_ICON = 'Plug';
 
 /** A pill ID for an agent: the app accepts only lowercase letters, digits and hyphens. */
@@ -20,7 +19,7 @@ function pillIdOf(agentId: string): string {
  */
 export default function contribute(client: PluginClientContext): () => void {
   // The pill of each agent, by agent ID.
-  const pills = new Map<string, PluginButtonRegistration>();
+  const pills = new Map<string, PluginButtonRegistration<PluginText>>();
 
   const subscription = client.subscribe(mcpPillAgentsWatch, {}, (event) => {
     const listed = new Set<string>();
@@ -35,8 +34,8 @@ export default function contribute(client: PluginClientContext): () => void {
         workspaceId,
         agentId,
         button: {
-          title: PILL_TITLE,
-          label: PILL_LABEL,
+          title: messages.message('pill.title'),
+          label: messages.message('pill.label'),
           icon: PILL_ICON,
           behavior: { kind: 'popover', Content: mcpPopoverOf(client, agentId) },
         },

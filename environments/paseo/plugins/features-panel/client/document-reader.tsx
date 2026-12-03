@@ -1,4 +1,4 @@
-import { useRpc } from '@getpaseo/plugin/client';
+import { useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { Loading, Markdown, Modal } from '@getpaseo/plugin/client/ui';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
@@ -6,6 +6,7 @@ import { Text, View } from 'react-native';
 
 import { documentRead } from '../shared/contracts';
 import { usePanelServices } from './panel-context';
+import { type Translate, messages } from './translations';
 import { clickProps } from './web';
 
 /** Props of {@link DocumentReader}. */
@@ -33,10 +34,10 @@ function fileName(file: string): string {
  * `file:///F:/dir/Tasks.md#L42` opens that file's tab at line 42. Spaces and
  * brackets in the path are escaped so the link survives Markdown.
  */
-function fileTabLink(path: string, line: number | undefined): string {
+function fileTabLink(path: string, line: number | undefined, t: Translate): string {
   const url = `file:///${encodeURI(path.replace(/\\/g, '/')).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
   const hasLine = (line !== undefined && line >= 0);
-  const label = (hasLine ? `Open the md at line ${line + 1}` : 'Open the md');
+  const label = (hasLine ? t('reader.openFileAtLine', { line: line + 1 }) : t('reader.openFile'));
   return `[${label}](${url}${(hasLine ? `#L${line + 1}` : '')})`;
 }
 
@@ -47,6 +48,7 @@ function fileTabLink(path: string, line: number | undefined): string {
  */
 export function DocumentReader({ file, line, onClose }: DocumentReaderProps): ReactElement {
   const { styles, directory } = usePanelServices();
+  const { t } = useTranslation(messages);
   const read = useRpc(documentRead);
   const result = useQuery({
     queryKey: ['features.document', directory, file],
@@ -66,13 +68,13 @@ export function DocumentReader({ file, line, onClose }: DocumentReaderProps): Re
     >
       <Modal.Content>
         {(result.isPending ? <Loading /> : null)}
-        {(result.isError ? <Text style={styles.notice}>{`Could not open: ${String(result.error)}`}</Text> : null)}
+        {(result.isError ? <Text style={styles.notice}>{t('reader.openFailed', { error: String(result.error) })}</Text> : null)}
         {(result.data !== undefined ?
           (
             // The file tab opens behind the modal, so the modal closes once the link
             // is pressed. The View hugs the link so a press beside it does not count.
             <View style={{ alignSelf: 'flex-start' }} {...clickProps(onClose)}>
-              <Markdown>{fileTabLink(result.data.path, line)}</Markdown>
+              <Markdown>{fileTabLink(result.data.path, line, t)}</Markdown>
             </View>
           ) :
           null
@@ -85,7 +87,7 @@ export function DocumentReader({ file, line, onClose }: DocumentReaderProps): Re
           ) :
           null
         )}
-        {(result.data?.isTruncated ? <Text style={styles.muted}>Truncated because it is long.</Text> : null)}
+        {(result.data?.isTruncated ? <Text style={styles.muted}>{t('reader.truncated')}</Text> : null)}
       </Modal.Content>
     </Modal>
   );

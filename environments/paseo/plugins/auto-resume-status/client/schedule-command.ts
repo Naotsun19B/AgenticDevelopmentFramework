@@ -7,18 +7,13 @@ import type { PluginClientContext } from '@getpaseo/plugin/client';
 
 import { type ScheduledPostWhenBusy, scheduledPostCreate } from '../shared/contracts';
 import { localUtcOffsetMinutes } from './schedule-time';
+import { messages } from './translations';
 
 /** The command's name, typed after the slash. */
 const COMMAND_NAME = 'schedule';
 
-/** The arguments as the autocomplete row shows them. */
-const ARGUMENT_HINT = '<time> [--interrupt] <message>';
-
 /** The flag, right after the time, that makes the post interrupt a running turn. */
 const INTERRUPT_FLAG = '--interrupt';
-
-/** The error shown when the arguments lack a time or a message. */
-const USAGE = `Usage: /${COMMAND_NAME} ${ARGUMENT_HINT} (time: 15:00, 30m, 2h, 1h30m or reset)`;
 
 /** A `/schedule` command's arguments, split. */
 export interface ScheduleArgs {
@@ -56,8 +51,8 @@ export function parseScheduleArgs(args: string): ScheduleArgs | null {
 export function registerScheduleCommand(client: PluginClientContext): () => void {
   const remove = client.addSlashCommand({
     name: COMMAND_NAME,
-    description: 'Send a message to this agent later',
-    argumentHint: ARGUMENT_HINT,
+    description: messages.message('scheduleCommand.description'),
+    argumentHint: messages.message('scheduleCommand.argumentHint'),
     context: 'agent',
     async onSubmit({ args, agent, rpc, composers }) {
       // Paseo cleared the composer already; give the command back so the person can fix it.
@@ -72,7 +67,13 @@ export function registerScheduleCommand(client: PluginClientContext): () => void
       try {
         const parsed = parseScheduleArgs(args);
         if (parsed === null) {
-          throw new Error(USAGE);
+          // The error shown when the arguments lack a time or a message.
+          const usage = client.i18n.t(
+            messages,
+            'scheduleCommand.usage',
+            { command: COMMAND_NAME, argumentHint: client.i18n.t(messages, 'scheduleCommand.argumentHint') },
+          );
+          throw new Error(usage);
         }
 
         const result = await rpc(scheduledPostCreate, {
@@ -83,7 +84,8 @@ export function registerScheduleCommand(client: PluginClientContext): () => void
           utcOffsetMinutes: localUtcOffsetMinutes(),
         });
         if (!result.isScheduled) {
-          throw new Error(`Could not schedule: ${result.reason ?? 'unknown reason'}`);
+          const reason = result.reason ?? client.i18n.t(messages, 'common.unknownReason');
+          throw new Error(client.i18n.t(messages, 'common.couldNotSchedule', { reason }));
         }
       } catch (error: unknown) {
         restore();

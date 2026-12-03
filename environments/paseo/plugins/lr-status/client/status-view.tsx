@@ -2,31 +2,37 @@
 // verdicts, each with what it means, for a host that cannot show the Mod's
 // status line.
 
-import type { PluginHostProps } from '@getpaseo/plugin/client';
+import { type PluginHostProps, useTranslation } from '@getpaseo/plugin/client';
 import type { ReactElement } from 'react';
 import { Text, View } from 'react-native';
 
 import type { LrAgentStatus, LrGuardStatus, LrRouteStatus } from '../shared/contracts';
+import { type Translate, messages } from './translations';
 
 /** The theme colours the popover draws with. */
 type ThemeColors = PluginHostProps['theme']['colors'];
 
-/** What each guard block means, in the words the person sees. */
-const GUARD_BLOCK_TEXT: Readonly<Record<string, string>> = {
-  ask: 'Blocked: the turn was about to end on a question in prose (asked again through AskUserQuestion)',
-  declare: 'Blocked: the turn was about to end on an announcement (made to act before ending)',
-};
+/** The message that says what each guard block means, in the words the person sees. */
+const GUARD_BLOCK_KEYS = {
+  ask: 'guard.blockedAsk',
+  declare: 'guard.blockedDeclare',
+} as const;
 
-/** What each recommended route means. */
-const ROUTE_TEXT: Readonly<Record<string, string>> = {
-  'primary': 'The main model handles it as is',
-  'read-only': 'A read-only investigation is enough',
-  'source-explorer': 'UE source research can go to a subagent',
-  'impl-worker': 'The implementation can go to a worker',
-  'verify': 'The build and test checks can be delegated',
-  'ask-user': 'A decision for the user',
-  'no-action': 'Nothing needs doing',
-};
+/** The message that says what each recommended route means. */
+const ROUTE_KEYS = {
+  'primary': 'route.primary',
+  'read-only': 'route.readOnly',
+  'source-explorer': 'route.sourceExplorer',
+  'impl-worker': 'route.implWorker',
+  'verify': 'route.verify',
+  'ask-user': 'route.askUser',
+  'no-action': 'route.noAction',
+} as const;
+
+/** Whether a value is one of the keys of a table. */
+function isKeyOf<TTable extends object>(table: TTable, key: string): key is Extract<keyof TTable, string> {
+  return Object.prototype.hasOwnProperty.call(table, key);
+}
 
 /** The pill's short label, such as "LR primary · pass". */
 export function pillLabelOf(status: LrAgentStatus): string {
@@ -42,10 +48,10 @@ export function pillLabelOf(status: LrAgentStatus): string {
   return (parts.length === 0 ? 'LR idle' : `LR ${parts.join(' · ')}`);
 }
 
-/** A local clock time, such as 14:05:32. */
-function clockOf(isoTime: string): string {
+/** A local clock time, such as 14:05:32, in the app's language. */
+function clockOf(isoTime: string, locale: string): string {
   const time = new Date(isoTime);
-  return (Number.isNaN(time.getTime()) ? '' : time.toLocaleTimeString());
+  return (Number.isNaN(time.getTime()) ? '' : time.toLocaleTimeString(locale));
 }
 
 /** One verdict: a heading, the status line as Claude Code shows it, and what it means. */
@@ -56,11 +62,12 @@ function VerdictBlock({ heading, line, at, meaning, colors }: {
   meaning: string;
   colors: ThemeColors;
 }): ReactElement {
+  const { locale } = useTranslation(messages);
   return (
     <View style={{ gap: 4 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
         <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '600' }}>{heading}</Text>
-        <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{clockOf(at)}</Text>
+        <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{clockOf(at, locale)}</Text>
       </View>
       <Text style={{ color: colors.foreground, fontSize: 13 }}>{meaning}</Text>
       <Text selectable style={{ color: colors.foregroundMuted, fontFamily: 'monospace', fontSize: 11 }}>{line}</Text>
@@ -69,41 +76,44 @@ function VerdictBlock({ heading, line, at, meaning, colors }: {
 }
 
 /** What a routing verdict means. */
-function routeMeaning(route: LrRouteStatus): string {
+function routeMeaning(route: LrRouteStatus, t: Translate): string {
   const confidence = (
     route.confidence === null ?
-    'the classifier failed, so the default' :
-    `confidence ${route.confidence.toFixed(2)}`
+    t('route.classifierFailed') :
+    t('route.confidence', { confidence: route.confidence.toFixed(2) })
   );
-  return `${ROUTE_TEXT[route.route] ?? route.route} (${confidence}). Recorded only; the main model is not steered (shadow)`;
+  const routeText = (isKeyOf(ROUTE_KEYS, route.route) ? t(ROUTE_KEYS[route.route]) : route.route);
+  return t('route.meaning', { route: routeText, confidence });
 }
 
 /** What a turn-ending verdict means. */
-function guardMeaning(guard: LrGuardStatus): string {
-  const decidedBy = (guard.source === 'model' ? 'Decided by Haiku' : 'Low confidence, so decided by regex');
-  const verdict = (
-    guard.block === null ?
-    'The last sentence is fine; the turn was allowed to end' :
-    (GUARD_BLOCK_TEXT[guard.block] ?? `Blocked (${guard.block})`)
-  );
-  return `${verdict}. ${decidedBy}`;
+function guardMeaning(guard: LrGuardStatus, t: Translate): string {
+  const decidedBy = (guard.source === 'model' ? t('guard.decidedByModel') : t('guard.decidedByRegex'));
+  let verdict: string;
+  if (guard.block === null) {
+    verdict = t('guard.allowed');
+  } else if (isKeyOf(GUARD_BLOCK_KEYS, guard.block)) {
+    verdict = t(GUARD_BLOCK_KEYS[guard.block]);
+  } else {
+    verdict = t('guard.blockedOther', { block: guard.block });
+  }
+
+  return t('guard.meaning', { verdict, decidedBy });
 }
 
 /** The popover: the agent's latest routing and turn-ending verdicts. */
 export function StatusView({ status, colors }: { status: LrAgentStatus; colors: ThemeColors }): ReactElement {
+  const { t } = useTranslation(messages);
   return (
     <View style={{ gap: 14 }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
-        lightweight-router (LR) is a Mod that judges each Claude turn with a cheap model (Haiku). This shows what
-        Claude Desktop shows in its status line.
-      </Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{t('status.intro')}</Text>
       {(status.idle !== undefined ?
         (
           <VerdictBlock
-            heading='Settings'
+            heading={t('status.settingsHeading')}
             line={status.idle.line}
             at={status.idle.at}
-            meaning='The mode, whether the turn-end guard is on, and the model that judges'
+            meaning={t('status.settingsMeaning')}
             colors={colors}
           />
         ) :
@@ -112,10 +122,10 @@ export function StatusView({ status, colors }: { status: LrAgentStatus; colors: 
       {(status.route !== undefined ?
         (
           <VerdictBlock
-            heading='Routing'
+            heading={t('status.routingHeading')}
             line={status.route.line}
             at={status.route.at}
-            meaning={routeMeaning(status.route)}
+            meaning={routeMeaning(status.route, t)}
             colors={colors}
           />
         ) :
@@ -124,10 +134,10 @@ export function StatusView({ status, colors }: { status: LrAgentStatus; colors: 
       {(status.guard !== undefined ?
         (
           <VerdictBlock
-            heading='Turn-end guard'
+            heading={t('status.turnEndGuardHeading')}
             line={status.guard.line}
             at={status.guard.at}
-            meaning={guardMeaning(status.guard)}
+            meaning={guardMeaning(status.guard, t)}
             colors={colors}
           />
         ) :

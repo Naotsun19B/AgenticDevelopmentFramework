@@ -2,12 +2,13 @@
 // side into the framework's user data area, and the row redraws from the
 // snapshot the daemon sends back.
 
-import type { PluginSurfaceProps } from '@getpaseo/plugin/client';
+import { type PluginSurfaceProps, useTranslation } from '@getpaseo/plugin/client';
 import { ScrollView, SettingsSection, SettingsSwitch } from '@getpaseo/plugin/client/ui';
 import { type ReactElement, useState } from 'react';
 import { View } from 'react-native';
 
 import type { ProviderStatusSettings } from '../shared/contracts';
+import { messages } from './translations';
 
 /** What saving a change answers: the settings as saved, and why the save failed, if it did. */
 export interface SaveOutcome {
@@ -27,26 +28,29 @@ export function settingsScreenOf(
   save: (settings: ProviderStatusSettings) => Promise<SaveOutcome>,
 ): (props: PluginSurfaceProps) => ReactElement {
   return function ProviderStatusSettingsScreen({ theme, layout }: PluginSurfaceProps): ReactElement {
+    const { t } = useTranslation(messages);
     const settings = useSettings();
     const [isSaving, setIsSaving] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+
+    // Why the last save failed, worded at drawing so it follows the app's language; null when it succeeded.
+    const [saveFailure, setSaveFailure] = useState<string | null>(null);
 
     const update = (changes: Partial<ProviderStatusSettings>): void => {
       setIsSaving(true);
       void save({ ...settings, ...changes }).then((outcome) => {
         setIsSaving(false);
-        setError(outcome.reason === null ? null : `Could not save: ${outcome.reason}`);
+        setSaveFailure(outcome.reason);
       });
     };
 
     return (
       <ScrollView style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
         <View style={{ padding: (layout.compact ? 16 : 24), gap: 16 }}>
-          <SettingsSection title='Sidebar row'>
+          <SettingsSection title={t('settings.sidebarRowSection')}>
             <SettingsSwitch
-              label='Show the Fable weekly gauge'
-              hint="Adds Claude's weekly window for the Fable model to the row, next to the session and weekly windows."
-              error={error}
+              label={t('settings.showFableWeekly')}
+              hint={t('settings.showFableWeeklyHint')}
+              error={(saveFailure === null ? null : t('settings.saveFailed', { reason: saveFailure }))}
               value={settings.showClaudeFableWeekly}
               disabled={isSaving}
               onValueChange={(value) => update({ showClaudeFableWeekly: value })}

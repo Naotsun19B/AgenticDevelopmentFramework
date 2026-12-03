@@ -1,8 +1,9 @@
-import type { PluginTimelineItemProps } from '@getpaseo/plugin/client';
+import { type PluginTimelineItemProps, useTranslation } from '@getpaseo/plugin/client';
 import { type ReactElement, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
 
+import { type Translate, messages } from './translations';
 import { resultTextOf, summarizeAnswers } from './vendored-modules/question-assist/answer-summary';
 import type { QaAnsweredQuestion, QaCallEnd, QaOption } from './vendored-modules/question-assist/types';
 
@@ -51,15 +52,13 @@ export type AnswerRow = z.infer<typeof answerRowSchema>;
 /** The data of one question of a row. */
 type AnswerRowQuestion = AnswerRow['questions'][number];
 
-/** Why a call was not answered, by outcome; the answered outcomes need no reason. */
-const NOT_ANSWERED_REASONS: Record<AnswerRow['outcome'], string> = {
-  answered: '',
-  responded: '',
-  unanswered: 'closed without an answer',
-  refused: 'refused',
-  cancelled: 'cancelled',
-  unreadable: 'the result could not be read',
-};
+/** The headline message of each outcome that was not answered, saying why. */
+const NOT_ANSWERED_KEYS = {
+  unanswered: 'answerRow.unanswered',
+  refused: 'answerRow.refused',
+  cancelled: 'answerRow.cancelled',
+  unreadable: 'answerRow.unreadable',
+} as const satisfies Readonly<Record<Exclude<AnswerRow['outcome'], 'answered' | 'responded'>, string>>;
 
 /** Cuts text to a maximum length, ending it with an ellipsis when cut. */
 function clip(text: string, maxLength: number): string {
@@ -116,23 +115,23 @@ export function buildAnswerRow(
 }
 
 /** The muted summary beside the tool name. */
-function headlineOf(row: AnswerRow): string {
+function headlineOf(row: AnswerRow, t: Translate): string {
   if (row.outcome === 'answered') {
     const answeredCount = row.questions.filter((question) => question.isAnswered).length;
     const questionCount = row.questions.length;
 
     return (
       answeredCount === questionCount ?
-      `Answered ${questionCount} question${(questionCount === 1 ? '' : 's')}` :
-      `Answered ${answeredCount} of ${questionCount} questions`
+      t('answerRow.answeredAll', { count: questionCount }) :
+      t('answerRow.answeredSome', { answered: answeredCount, count: questionCount })
     );
   }
 
   if (row.outcome === 'responded') {
-    return 'Replied instead of choosing';
+    return t('answerRow.responded');
   }
 
-  return `Not answered · ${NOT_ANSWERED_REASONS[row.outcome]}`;
+  return t(NOT_ANSWERED_KEYS[row.outcome]);
 }
 
 /** The props of one question's block. */
@@ -152,11 +151,19 @@ interface QuestionBlockProps {
  * answer, the notes and the preview, and the options not picked behind a press.
  */
 function QuestionBlock({ question, isRowAnswered, colors }: QuestionBlockProps): ReactElement {
+  const { t } = useTranslation(messages);
   const [isExpanded, setIsExpanded] = useState(false);
   const hasAnswer = (question.chosen.length > 0 || question.freeText !== '');
   const otherCount = question.others.length;
-  const otherNoun = (isRowAnswered ? 'other option' : 'option');
   const detailStyle = { color: colors.foregroundMuted, paddingLeft: 16 };
+
+  // An answered row folds the options not picked; an unanswered one folds them all.
+  const showOptionsText = (
+    isRowAnswered ?
+    t('answerRow.showOtherOptions', { count: otherCount }) :
+    t('answerRow.showOptions', { count: otherCount })
+  );
+  const hideOptionsText = (isRowAnswered ? t('answerRow.hideOtherOptions') : t('answerRow.hideOptions'));
 
   return (
     <View style={{ gap: 2, paddingLeft: 16 }}>
@@ -184,18 +191,18 @@ function QuestionBlock({ question, isRowAnswered, colors }: QuestionBlockProps):
       {(isRowAnswered && !hasAnswer ?
         (
           <Text style={{ color: colors.foregroundMuted, paddingLeft: 16 }}>
-            {(question.isAnswered ? '(no option selected)' : '(no answer)')}
+            {(question.isAnswered ? t('answerRow.noOptionSelected') : t('answerRow.noAnswer'))}
           </Text>
         ) :
         null
       )}
       {(question.notes === '' ?
         null :
-        <Text selectable style={detailStyle}>{`Notes: ${question.notes}`}</Text>
+        <Text selectable style={detailStyle}>{t('answerRow.notes', { notes: question.notes })}</Text>
       )}
       {(question.preview === '' ?
         null :
-        <Text selectable style={detailStyle}>{`Preview: ${question.preview}`}</Text>
+        <Text selectable style={detailStyle}>{t('answerRow.preview', { preview: question.preview })}</Text>
       )}
       {(otherCount > 0 ?
         (
@@ -205,11 +212,7 @@ function QuestionBlock({ question, isRowAnswered, colors }: QuestionBlockProps):
             style={{ paddingLeft: 16 }}
           >
             <Text style={{ color: colors.accent }}>
-              {(
-                isExpanded ?
-                `▾ Hide ${otherNoun}s` :
-                `▸ ${otherCount} ${otherNoun}${(otherCount === 1 ? '' : 's')}`
-              )}
+              {(isExpanded ? `▾ ${hideOptionsText}` : `▸ ${showOptionsText}`)}
             </Text>
           </Pressable>
         ) :
@@ -233,6 +236,7 @@ function QuestionBlock({ question, isRowAnswered, colors }: QuestionBlockProps):
  * so nothing is lost when the result could not be read.
  */
 export function AnswerRowView({ item, theme }: PluginTimelineItemProps<AnswerRow>): ReactElement {
+  const { t } = useTranslation(messages);
   const [isResultShown, setIsResultShown] = useState(false);
   const row = item.data;
   const { colors } = theme;
@@ -248,7 +252,7 @@ export function AnswerRowView({ item, theme }: PluginTimelineItemProps<AnswerRow
     <View style={{ gap: 4, paddingVertical: 4 }}>
       <Text style={{ color: colors.foreground }} numberOfLines={1}>
         <Text style={{ fontWeight: '600' }}>{`? ${QUESTION_TOOL}`}</Text>
-        <Text style={{ color: headlineColor }}>{`  ${headlineOf(row)}`}</Text>
+        <Text style={{ color: headlineColor }}>{`  ${headlineOf(row, t)}`}</Text>
       </Text>
       {(row.response === '' ?
         null :
@@ -269,7 +273,7 @@ export function AnswerRowView({ item, theme }: PluginTimelineItemProps<AnswerRow
             style={{ paddingLeft: 16 }}
           >
             <Text style={{ color: colors.accent }}>
-              {(isResultShown ? '▾ Hide the result' : '▸ Result as the agent received it')}
+              {(isResultShown ? `▾ ${t('answerRow.hideResult')}` : `▸ ${t('answerRow.showResult')}`)}
             </Text>
           </Pressable>
         ) :

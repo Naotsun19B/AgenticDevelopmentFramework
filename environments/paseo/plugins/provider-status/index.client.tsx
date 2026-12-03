@@ -1,11 +1,17 @@
 import type { PluginCleanup } from '@getpaseo/plugin';
-import type { PluginClientContext, PluginSidebarItemProps } from '@getpaseo/plugin/client';
+import {
+  type PluginClientContext,
+  type PluginSidebarItemProps,
+  type PluginText,
+  useTranslation,
+} from '@getpaseo/plugin/client';
 import { SidebarRow } from '@getpaseo/plugin/client/ui';
 import { type ReactElement, useMemo, useSyncExternalStore } from 'react';
 
 import { arrangeReports, resolvePinnedUsage } from './client/pinned';
 import { providerDetailsOf } from './client/provider-details';
 import { type SaveOutcome, settingsScreenOf } from './client/settings-screen';
+import { messages } from './client/translations';
 import { UsageLine, UsageLineContext } from './client/usage-line';
 import {
   DEFAULT_SETTINGS,
@@ -19,8 +25,7 @@ import {
 /** The start of each provider row's ID; the usage source's ID follows. */
 const ITEM_ID_PREFIX = 'provider-status-';
 
-/** The settings tab's title and icon under Settings > Plugins. */
-const SETTINGS_TITLE = 'Provider status';
+/** The settings tab's icon under Settings > Plugins. */
 const SETTINGS_ICON = 'Gauge';
 
 /** The latest snapshot and the components drawing it, shared by the row, its popover and the settings tab. */
@@ -57,8 +62,8 @@ function itemIdOf(sourceId: string): string {
 }
 
 /** A provider row's title in Settings > Sidebar, where the user shows or hides it. */
-function itemTitleOf(sourceLabel: string): string {
-  return `${sourceLabel} status`;
+function itemTitleOf(sourceLabel: string): PluginText {
+  return messages.message('sidebar.itemTitle', { source: sourceLabel });
 }
 
 /** One provider's sidebar footer row and the details it opens. */
@@ -78,14 +83,17 @@ function providerItem(
   const ProviderDetails = providerDetailsOf(() => useSnapshot(store), refresh, sourceId);
 
   return function ProviderStatusRow({ openPopover, theme }: PluginSidebarItemProps): ReactElement | null {
+    const { t, locale } = useTranslation(messages);
     const snapshot = useSnapshot(store);
     const sources = useMemo(
       () => resolvePinnedUsage(
         snapshot.reports.filter((report) => report.sourceId === sourceId),
         snapshot.statuses,
         snapshot.settings,
+        t,
+        locale,
       ),
-      [snapshot.reports, snapshot.statuses, snapshot.settings],
+      [snapshot.reports, snapshot.statuses, snapshot.settings, t, locale],
     );
     const lineInput = useMemo(() => ({ theme, sources }), [theme, sources]);
 
@@ -156,7 +164,7 @@ export default function contribute(client: PluginClientContext): () => void {
 
   const removeSettings = client.addSettingsScreen({
     id: 'provider-status',
-    title: SETTINGS_TITLE,
+    title: messages.message('settings.title'),
     icon: SETTINGS_ICON,
     Component: settingsScreenOf(() => useSnapshot(store).settings, save),
   });

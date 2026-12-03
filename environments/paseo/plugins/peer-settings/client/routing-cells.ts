@@ -2,6 +2,7 @@
 // use asked from one harness, and whether they can reach any peer at all.
 
 import type { HarnessOverrideView, PeerDefinitionView, UseView } from '../shared/contracts';
+import type { Translate } from './translations';
 
 /** The values that apply to the requests of a use asked from one harness. */
 export interface EffectiveCell {
@@ -58,8 +59,8 @@ export function isStuckOnSameHarness(
 }
 
 /** The cell's values in one line, for a cell that follows the use's default. */
-export function cellSummary(cell: EffectiveCell): string {
-  const peerText = (cell.peerNames.length > 0 ? cell.peerNames.join(' → ') : 'no peer');
-  const permissionText = (cell.allowsSameHarness ? 'same harness allowed' : 'same harness denied');
-  return `${peerText}; ${permissionText}`;
+export function cellSummary(cell: EffectiveCell, t: Translate): string {
+  const peerText = (cell.peerNames.length > 0 ? cell.peerNames.join(' → ') : t('cell.noPeer'));
+  const permissionText = (cell.allowsSameHarness ? t('cell.sameHarnessAllowed') : t('cell.sameHarnessDenied'));
+  return t('cell.summary', { peers: peerText, permission: permissionText });
 }

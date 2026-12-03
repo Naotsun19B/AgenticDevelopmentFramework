@@ -3,7 +3,7 @@
 // the VS Code unreal-task-bar does, with a force stop offered when a shared
 // build has not ended in time).
 
-import { type PluginHostProps, useRpc } from '@getpaseo/plugin/client';
+import { type PluginHostProps, useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
@@ -17,6 +17,7 @@ import {
 } from '../shared/contracts';
 import { type BuildStore, useWorkspaceBuilds } from './build-store';
 import { isLive } from './build-text';
+import { messages } from './translations';
 
 /** The theme colours the forms draw with. */
 type ThemeColors = PluginHostProps['theme']['colors'];
@@ -30,11 +31,8 @@ const STOP_GRACE_MS = 30 * 1000;
  */
 const FORM_SIZE = { width: 380 } as const;
 
-/** What a force stop costs, said before one is offered. */
-const FORCE_STOP_WARNING = (
-  'Force stop ends the build process tree from outside. Its lease stays until it expires, ' +
-  'so builds in other sessions may wait up to 20 minutes.'
-);
+/** The pattern the test form's empty field shows as an example. */
+const TEST_PATTERN_EXAMPLE = 'Project.Feature';
 
 /** A button of the forms. */
 function FormButton({ title, color, textColor, isDisabled, onPress }: {
@@ -86,6 +84,7 @@ interface FormProps {
 
 /** Asks for a test name pattern, then starts the automation tests in a terminal. */
 export function TestForm({ workspaceId, project, colors, isCompact, close }: FormProps): ReactElement {
+  const { t } = useTranslation(messages);
   const readPattern = useRpc(unrealTestPattern);
   const runTask = useRpc(unrealTaskRun);
   const savedPattern = useQuery({
@@ -114,17 +113,21 @@ export function TestForm({ workspaceId, project, colors, isCompact, close }: For
   return (
     <View style={[(isCompact ? { flex: 1 } : FORM_SIZE), { backgroundColor: colors.surface0, padding: 16, gap: 10 }]}>
       <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '600' }}>
-        {project.projectName} — Run Automation Tests
+        {t('test.heading', { project: project.projectName })}
       </Text>
-      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>Test name pattern (prefix match; separate several with commas)</Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{t('test.patternHint')}</Text>
       <TextInput
-        accessibilityLabel="Test name pattern"
+        accessibilityLabel={t('test.patternLabel')}
         value={shownPattern}
         onChangeText={setPattern}
         onSubmitEditing={start}
         autoCapitalize="none"
         autoCorrect={false}
-        placeholder={(savedPattern.isLoading ? 'Loading…' : 'e.g. Project.Feature')}
+        placeholder={(
+          savedPattern.isLoading ?
+          t('common.loading') :
+          t('test.patternExample', { example: TEST_PATTERN_EXAMPLE })
+        )}
         placeholderTextColor={colors.foregroundMuted}
         style={{
           color: colors.foreground,
@@ -139,9 +142,9 @@ export function TestForm({ workspaceId, project, colors, isCompact, close }: For
       />
       {failure !== '' && <Text style={{ color: colors.statusDanger, fontSize: 12 }}>{failure}</Text>}
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-        <FormButton title="Cancel" color={colors.surface2} textColor={colors.foreground} onPress={close} />
+        <FormButton title={t('common.cancel')} color={colors.surface2} textColor={colors.foreground} onPress={close} />
         <FormButton
-          title="Run"
+          title={t('test.run')}
           color={colors.accent}
           textColor={colors.accentForeground}
           isDisabled={isStarting || shownPattern.trim() === ''}
@@ -169,6 +172,7 @@ type StopStage =
 
 /** Confirms, then stops the project's running build. */
 export function StopForm({ store, workspaceId, project, colors, isCompact, close }: FormProps): ReactElement {
+  const { t } = useTranslation(messages);
   const stopBuild = useRpc(unrealBuildStop);
   const { builds } = useWorkspaceBuilds(store, workspaceId);
   const build = builds.find((candidate) => candidate.projectRoot === project.projectRoot);
@@ -211,11 +215,11 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
   const mutedText = { color: colors.foregroundMuted, fontSize: 12 } as const;
   const selection = (build?.target === undefined || build.target === '' ? 'UE' : build.target);
   const closeButton = (
-    <FormButton title="Close" color={colors.surface2} textColor={colors.foreground} onPress={close} />
+    <FormButton title={t('common.close')} color={colors.surface2} textColor={colors.foreground} onPress={close} />
   );
   const forceButton = (
     <FormButton
-      title="Force stop"
+      title={t('stop.forceStop')}
       color={colors.statusDanger}
       textColor={colors.accentForeground}
       onPress={() => send(true)}
@@ -224,21 +228,23 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
 
   let body: ReactElement;
   if (stage.kind === 'failed') {
-    body = <Text style={{ color: colors.statusDanger, fontSize: 13 }}>Could not cancel: {stage.message}</Text>;
+    body = (
+      <Text style={{ color: colors.statusDanger, fontSize: 13 }}>{t('stop.failed', { error: stage.message })}</Text>
+    );
   } else if (stage.kind === 'done' || (stage.kind !== 'sending' && !isBuildLive)) {
     const hasStopped = (stage.kind === 'requested' || (stage.kind === 'done' && stage.outcome === 'ended'));
-    body = <Text style={bodyText}>{(hasStopped ? 'The build was cancelled.' : 'The build is no longer running.')}</Text>;
+    body = <Text style={bodyText}>{(hasStopped ? t('stop.cancelled') : t('stop.notRunning'))}</Text>;
   } else if (stage.kind === 'requested') {
     const isOverdue = (nowMs - stage.atMs >= STOP_GRACE_MS);
     body = (
       <View style={{ gap: 8 }}>
-        <Text style={bodyText}>Stop requested. Waiting for build.py to release its lease and exit…</Text>
+        <Text style={bodyText}>{t('stop.requested')}</Text>
         {isOverdue && (
           <View style={{ gap: 8 }}>
             <Text style={{ color: colors.statusWarning, fontSize: 13 }}>
-              Still running after {STOP_GRACE_MS / 1000} seconds.
+              {t('stop.stillRunning', { count: (STOP_GRACE_MS / 1000) })}
             </Text>
-            <Text style={mutedText}>{FORCE_STOP_WARNING}</Text>
+            <Text style={mutedText}>{t('stop.forceWarning')}</Text>
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>{forceButton}</View>
           </View>
         )}
@@ -247,8 +253,8 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
   } else if (stage.kind === 'needs-force') {
     body = (
       <View style={{ gap: 8 }}>
-        <Text style={bodyText}>The build.py running this build is an older version that cannot read stop requests.</Text>
-        <Text style={mutedText}>{FORCE_STOP_WARNING}</Text>
+        <Text style={bodyText}>{t('stop.olderBuildPy')}</Text>
+        <Text style={mutedText}>{t('stop.forceWarning')}</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>{forceButton}</View>
       </View>
     );
@@ -256,17 +262,17 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
     body = (
       <View style={{ gap: 8 }}>
         <Text style={mutedText}>
-          {(
-            build?.isShared === true ?
-            'This build holds the lease, and other sessions may be waiting for it. ' +
-              'build.py is asked to stop and release the lease; sessions that joined it rebuild on their own.' :
-            'Ends the build process tree (the same way Visual Studio and Rider stop a build).'
-          )}
+          {(build?.isShared === true ? t('stop.explainShared') : t('stop.explainLocal'))}
         </Text>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-          <FormButton title="Cancel" color={colors.surface2} textColor={colors.foreground} onPress={close} />
           <FormButton
-            title="Cancel build"
+            title={t('common.cancel')}
+            color={colors.surface2}
+            textColor={colors.foreground}
+            onPress={close}
+          />
+          <FormButton
+            title={t('stop.confirm')}
             color={colors.statusDanger}
             textColor={colors.accentForeground}
             isDisabled={stage.kind === 'sending'}
@@ -282,7 +288,7 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
   return (
     <View style={[(isCompact ? { flex: 1 } : FORM_SIZE), { backgroundColor: colors.surface0, padding: 16, gap: 10 }]}>
       <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '600' }}>
-        Cancel the build of {project.projectName} — {selection}
+        {t('stop.heading', { project: project.projectName, selection })}
       </Text>
       {body}
       {isFinal && <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>{closeButton}</View>}

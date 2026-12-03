@@ -1,6 +1,7 @@
 import type { PluginClientContext } from '@getpaseo/plugin/client';
 
 import { FoldersPanel } from './client/folders-panel';
+import { messages } from './client/translations';
 import { watchOpenOnCreate } from './client/vendored-modules/open-on-create/open-on-create';
 
 /** The panel's ID, which the Command Center item opens. */
@@ -15,7 +16,7 @@ const PANEL_ID = 'folders';
 export default function contribute(client: PluginClientContext): () => void {
   const removePanel = client.addWorkspacePanel({
     id: PANEL_ID,
-    title: 'Folders',
+    title: messages.message('panel.title'),
     icon: 'FolderTree',
     locations: ['explorer'],
     Component: FoldersPanel,
@@ -23,7 +24,7 @@ export default function contribute(client: PluginClientContext): () => void {
 
   const removeCommand = client.addCommandCenterItem({
     id: 'open-folders',
-    title: 'Folders: Add folder to workspace',
+    title: messages.message('command.openFolders'),
     icon: 'FolderTree',
     context: 'workspace',
     onSelect({ openPanel }) {

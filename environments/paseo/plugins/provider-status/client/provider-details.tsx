@@ -3,7 +3,7 @@
 // balances and free-form lines, worded as Paseo's own Usage modal words them,
 // and a Refresh that asks every source and status page for a fresh reading.
 
-import type { PluginPopoverProps } from '@getpaseo/plugin/client';
+import { type PluginPopoverProps, useTranslation } from '@getpaseo/plugin/client';
 import { ExternalLink, Icon, Markdown, ScrollView } from '@getpaseo/plugin/client/ui';
 import { type ReactElement, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -22,9 +22,11 @@ import {
   formatAmount,
   formatPercent,
   formatResetLabel,
+  statusTextOf,
   usedPercentOf,
   windowToneOf,
 } from './pinned';
+import { type Translate, messages } from './translations';
 import { stateColorOf, StatusLamp, type UsageTheme, UsageMeter, UsageSourceIcon } from './usage-line';
 
 /**
@@ -62,10 +64,18 @@ function WindowRow({ theme, usageWindow, isRetained, nowMs }: {
   // The time the countdown counts from.
   nowMs: number;
 }): ReactElement {
+  const { t, locale } = useTranslation(messages);
   const usedPercent = usedPercentOf(usageWindow);
-  const resetLabel = formatResetLabel(usageWindow.resetsAt, isRetained, nowMs);
-  const value = (usedPercent === null ? null : `${formatPercent(usedPercent)} used`);
-  const trailing = [value, resetLabel].filter((part) => part !== null).join(' · ');
+  const resetLabel = formatResetLabel(usageWindow.resetsAt, isRetained, nowMs, t);
+  let trailing = resetLabel ?? '';
+  if (usedPercent !== null) {
+    const percent = formatPercent(usedPercent, locale);
+    trailing = (
+      resetLabel === null ?
+      t('window.used', { percent }) :
+      t('window.usedAndReset', { percent, reset: resetLabel })
+    );
+  }
 
   return (
     <View style={{ gap: 4 }}>
@@ -95,20 +105,20 @@ function WindowRow({ theme, usageWindow, isRetained, nowMs }: {
 }
 
 /** A balance's amounts in words: `$12.50 left of $50.00`. */
-function balanceTextOf(balance: UsageBalanceReading): string {
+function balanceTextOf(balance: UsageBalanceReading, t: Translate, locale: string): string {
   const amountOf = (value: number | null | undefined): string | null => (
-    value === undefined || value === null ? null : formatAmount(value, balance.unit)
+    value === undefined || value === null ? null : formatAmount(value, balance.unit, locale)
   );
   const remaining = amountOf(balance.remaining);
   const used = amountOf(balance.used);
   const limit = amountOf(balance.limit);
 
   if (remaining !== null) {
-    return (limit === null ? `${remaining} left` : `${remaining} left of ${limit}`);
+    return (limit === null ? t('balance.left', { remaining }) : t('balance.leftOf', { remaining, limit }));
   }
 
   if (used !== null) {
-    return (limit === null ? `${used} used` : `${used} used of ${limit}`);
+    return (limit === null ? t('balance.used', { used }) : t('balance.usedOf', { used, limit }));
   }
 
   return (limit === null ? '' : limit);
@@ -145,7 +155,8 @@ function StatusSection({ theme, status }: {
   // The status to draw.
   status: ProviderStatusView;
 }): ReactElement {
-  const stateText = (status.elapsedText === null ? status.stateLabel : `${status.stateLabel} · ${status.elapsedText}`);
+  const { t } = useTranslation(messages);
+  const stateText = statusTextOf(status, t);
   return (
     <View
       style={{
@@ -161,8 +172,10 @@ function StatusSection({ theme, status }: {
           {stateText}
         </Text>
         <View style={{ marginLeft: 'auto' }}>
-          <ExternalLink href={status.statusPageUrl} accessibilityLabel='Open the status page'>
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>Status page</Text>
+          <ExternalLink href={status.statusPageUrl} accessibilityLabel={t('details.openStatusPage')}>
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>
+              {t('details.statusPage')}
+            </Text>
           </ExternalLink>
         </View>
       </View>
@@ -185,8 +198,9 @@ function ReportCard({ theme, report, status, nowMs }: {
   // The time the countdowns count from.
   nowMs: number;
 }): ReactElement {
-  const updated = formatAgo(report.successfulAt, nowMs);
-  const footer = (updated === null ? 'No successful update' : `Updated ${updated}`);
+  const { t, locale } = useTranslation(messages);
+  const updated = formatAgo(report.successfulAt, nowMs, t);
+  const footer = (updated === null ? t('details.noSuccessfulUpdate') : t('details.updated', { ago: updated }));
   const problemColor = (report.status === 'error' ? theme.colors.statusDanger : theme.colors.statusWarning);
 
   return (
@@ -203,7 +217,7 @@ function ReportCard({ theme, report, status, nowMs }: {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <UsageSourceIcon svg={report.icon} size={CARD_ICON_SIZE} color={theme.colors.foreground} />
         <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: BASE_FONT_SIZE }}>
-          {accountNameOf(report)}
+          {accountNameOf(report, t)}
         </Text>
         {(
           report.planLabel === null ?
@@ -234,7 +248,7 @@ function ReportCard({ theme, report, status, nowMs }: {
         />
       ))}
       {report.balances.map((balance) => (
-        <LabeledLine key={balance.id} theme={theme} label={balance.label} value={balanceTextOf(balance)} />
+        <LabeledLine key={balance.id} theme={theme} label={balance.label} value={balanceTextOf(balance, t, locale)} />
       ))}
       {report.details.map((detail) => (
         <LabeledLine key={detail.id} theme={theme} label={detail.label} value={detail.value} />
@@ -276,6 +290,7 @@ export function providerDetailsOf(
   sourceId: string,
 ): (props: PluginPopoverProps) => ReactElement {
   return function ProviderDetails({ theme, layout }: PluginPopoverProps): ReactElement {
+    const { t } = useTranslation(messages);
     const view = useView();
     const [refreshState, setRefreshState] = useState<RefreshState>('idle');
     const nowMs = Date.now();
@@ -289,13 +304,13 @@ export function providerDetailsOf(
 
     let status: string | null = null;
     if (view.error !== null) {
-      status = `Unable to load usage: ${view.error}`;
+      status = t('details.loadFailed', { error: view.error });
     } else if (refreshState === 'failed') {
-      status = 'Refresh failed';
+      status = t('details.refreshFailed');
     } else if (view.fetchedAt === null) {
-      status = 'Loading usage...';
+      status = t('details.loading');
     } else if (reports.length === 0) {
-      status = 'No usage data';
+      status = t('details.noData');
     }
 
     return (
@@ -303,18 +318,18 @@ export function providerDetailsOf(
         <ScrollView contentContainerStyle={{ padding: (layout.compact ? 16 : 12), gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Text style={{ color: theme.colors.foreground, fontSize: BASE_FONT_SIZE, fontWeight: '600' }}>
-              {(reports.length > 0 ? reports[0].sourceLabel : 'Provider')}
+              {(reports.length > 0 ? reports[0].sourceLabel : t('details.providerFallback'))}
             </Text>
             <Pressable
               accessibilityRole='button'
-              accessibilityLabel='Refresh'
+              accessibilityLabel={t('details.refresh')}
               disabled={refreshState === 'pending'}
               onPress={onRefresh}
               style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4 }}
             >
               <Icon name='RefreshCw' size={SMALL_FONT_SIZE} color={theme.colors.foregroundMuted} />
               <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>
-                {(refreshState === 'pending' ? 'Refreshing...' : 'Refresh')}
+                {(refreshState === 'pending' ? t('details.refreshing') : t('details.refresh'))}
               </Text>
             </Pressable>
           </View>

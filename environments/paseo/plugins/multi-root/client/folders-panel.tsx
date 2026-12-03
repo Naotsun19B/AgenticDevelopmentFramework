@@ -7,6 +7,7 @@ import {
   useRpc,
   useSubscription,
   useTabState,
+  useTranslation,
 } from '@getpaseo/plugin/client';
 import { Icon, Markdown, ScrollView, TextInput } from '@getpaseo/plugin/client/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,7 +26,8 @@ import {
   rootsWatch,
   type RootView,
 } from '../shared/contracts';
-import { canPickFolderNatively, pickFolderNatively } from './web';
+import { type Translate, messages } from './translations';
+import { canPickFolderNatively, FolderDialogError, pickFolderNatively } from './web';
 
 /** The app's theme, as the host hands it to a panel. */
 type PanelTheme = PluginWorkspacePanelProps['theme'];
@@ -172,6 +174,7 @@ function FolderChildren({ services, folder, depth }: {
   depth: number;
 }): ReactElement {
   const { theme, workspaceId } = services;
+  const { t } = useTranslation(messages);
   const list = useRpc(folderList);
   const listing = useQuery({
     queryKey: folderQueryKey(workspaceId, folder),
@@ -182,12 +185,16 @@ function FolderChildren({ services, folder, depth }: {
   const noteStyle = { paddingLeft: notePadding, color: theme.colors.foregroundMuted, fontSize: ROW_FONT_SIZE } as const;
 
   if (listing.data === undefined) {
-    const message = (listing.error === null ? 'Loading...' : `Could not read this folder: ${listing.error.message}`);
+    const message = (
+      listing.error === null ?
+      t('common.loading') :
+      t('tree.readFolderFailed', { message: listing.error.message })
+    );
     return <Text style={noteStyle}>{message}</Text>;
   }
 
   if (listing.data.entries.length === 0) {
-    return <Text style={noteStyle}>(empty)</Text>;
+    return <Text style={noteStyle}>{t('tree.emptyFolder')}</Text>;
   }
 
   return (
@@ -243,6 +250,7 @@ function RootNode({ services, root, isEditing, onMove, onRemove, onToggle }: {
   onToggle: () => void;
 }): ReactElement {
   const { theme, tabState } = services;
+  const { t } = useTranslation(messages);
   const isOpen = !tabState.collapsedRoots.includes(root.path);
   const chevron = (isOpen ? 'ChevronDown' : 'ChevronRight');
   return (
@@ -266,16 +274,16 @@ function RootNode({ services, root, isEditing, onMove, onRemove, onToggle }: {
               fontWeight: '700',
             }}
           >
-            {(root.isMissing ? `${root.name} (not found)` : root.name)}
+            {(root.isMissing ? t('tree.rootNotFound', { name: root.name }) : root.name)}
           </Text>
         </Pressable>
         {(
           isEditing && !root.isPrimary ?
           (
             <>
-              <IconButton theme={theme} icon='ArrowUp' label='Move up' onPress={() => onMove(-1)} />
-              <IconButton theme={theme} icon='ArrowDown' label='Move down' onPress={() => onMove(1)} />
-              <IconButton theme={theme} icon='X' label='Remove folder from workspace' onPress={onRemove} />
+              <IconButton theme={theme} icon='ArrowUp' label={t('tree.moveUp')} onPress={() => onMove(-1)} />
+              <IconButton theme={theme} icon='ArrowDown' label={t('tree.moveDown')} onPress={() => onMove(1)} />
+              <IconButton theme={theme} icon='X' label={t('tree.removeRoot')} onPress={onRemove} />
             </>
           ) :
           null
@@ -301,8 +309,12 @@ function parentFolderOf(folder: string): string {
   return (parent === '' ? (folder.startsWith('/') ? '/' : folder) : parent);
 }
 
-/** The message of a thrown value. */
-function messageOf(error: unknown): string {
+/** The message of a thrown value; a folder dialog failure is worded in the app's language. */
+function messageOf(error: unknown, t: Translate): string {
+  if (error instanceof FolderDialogError) {
+    return (error.failure === 'unavailable' ? t('addForm.dialogUnavailable') : t('addForm.dialogNotAPath'));
+  }
+
   return (error instanceof Error ? error.message : String(error));
 }
 
@@ -351,6 +363,7 @@ function FolderBrowser({ theme, browsePath, onNavigate }: {
   // Shows another folder.
   onNavigate: (folder: string) => void;
 }): ReactElement {
+  const { t } = useTranslation(messages);
   const browse = useRpc(folderBrowse);
   const listing = useQuery({
     queryKey: ['multi-root-browse', browsePath],
@@ -360,13 +373,17 @@ function FolderBrowser({ theme, browsePath, onNavigate }: {
   const noteStyle = { color: theme.colors.foregroundMuted, fontSize: ROW_FONT_SIZE } as const;
   // A folder that cannot be read still leads up, to the top, so a mistyped path is not a dead end.
   const parent = (listing.error !== null ? '' : (listing.data?.parent ?? null));
-  const loadingNote = (listing.error === null ? 'Loading...' : `Could not read: ${listing.error.message}`);
+  const loadingNote = (
+    listing.error === null ?
+    t('common.loading') :
+    t('browser.readFailed', { message: listing.error.message })
+  );
   const isEmpty = (listing.data !== undefined && listing.data.folders.length === 0);
 
   return (
     <View style={{ gap: 4, borderRadius: 6, borderWidth: 1, borderColor: theme.colors.border, padding: 6 }}>
       <Text numberOfLines={1} style={{ color: theme.colors.foreground, fontSize: ROW_FONT_SIZE, fontWeight: '600' }}>
-        {(browsePath === '' ? 'Drives' : (listing.data?.path ?? browsePath))}
+        {(browsePath === '' ? t('browser.drives') : (listing.data?.path ?? browsePath))}
       </Text>
       <ScrollView style={{ maxHeight: BROWSER_MAX_HEIGHT }}>
         {(
@@ -375,7 +392,7 @@ function FolderBrowser({ theme, browsePath, onNavigate }: {
           (
             <Pressable
               accessibilityRole='button'
-              accessibilityLabel='Up'
+              accessibilityLabel={t('browser.up')}
               onPress={() => onNavigate(parent)}
               style={rowStyle}
             >
@@ -385,7 +402,7 @@ function FolderBrowser({ theme, browsePath, onNavigate }: {
           )
         )}
         {(listing.data === undefined ? <Text style={noteStyle}>{loadingNote}</Text> : null)}
-        {(isEmpty ? <Text style={noteStyle}>(no subfolders)</Text> : null)}
+        {(isEmpty ? <Text style={noteStyle}>{t('browser.noSubfolders')}</Text> : null)}
         {(listing.data?.folders ?? []).map((entry) => (
           <Pressable
             key={entry.path}
@@ -423,6 +440,7 @@ function AddRootForm({ theme, workspaceId, startFolder, onDone }: {
   // Closes the form.
   onDone: () => void;
 }): ReactElement {
+  const { t } = useTranslation(messages);
   const add = useRpc(rootAdd);
   const [folder, setFolder] = useState('');
   const [reason, setReason] = useState<string | null>(null);
@@ -447,7 +465,7 @@ function AddRootForm({ theme, workspaceId, startFolder, onDone }: {
 
         setReason(result.reason);
       })
-      .catch((error: unknown) => setReason(messageOf(error)))
+      .catch((error: unknown) => setReason(messageOf(error, t)))
       .finally(() => setIsAdding(false));
   };
 
@@ -478,7 +496,7 @@ function AddRootForm({ theme, workspaceId, startFolder, onDone }: {
         setReason(null);
         addFolder(picked);
       })
-      .catch((error: unknown) => setReason(messageOf(error)));
+      .catch((error: unknown) => setReason(messageOf(error, t)));
   };
 
   return (
@@ -490,7 +508,7 @@ function AddRootForm({ theme, workspaceId, startFolder, onDone }: {
           setReason(null);
         }}
         onSubmitEditing={() => addFolder(folder)}
-        placeholder='Absolute path of the folder to add (e.g. F:\Projects\Shared)'
+        placeholder={t('addForm.pathPlaceholder')}
         placeholderTextColor={theme.colors.foregroundMuted}
         autoFocus
         autoCapitalize='none'
@@ -513,13 +531,21 @@ function AddRootForm({ theme, workspaceId, startFolder, onDone }: {
       )}
       {(browsePath === null ? null : <FolderBrowser theme={theme} browsePath={browsePath} onNavigate={navigate} />)}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-        <TextButton theme={theme} label={(browsePath === null ? 'Browse...' : 'Hide browser')} onPress={openBrowser} />
-        {(canPickNatively ? <TextButton theme={theme} label='System dialog...' onPress={pickNatively} /> : null)}
-        <View style={{ flex: 1 }} />
-        <TextButton theme={theme} label='Cancel' onPress={onDone} />
         <TextButton
           theme={theme}
-          label={(isAdding ? 'Adding...' : 'Add')}
+          label={(browsePath === null ? t('addForm.browse') : t('addForm.hideBrowser'))}
+          onPress={openBrowser}
+        />
+        {(
+          canPickNatively ?
+          <TextButton theme={theme} label={t('addForm.systemDialog')} onPress={pickNatively} /> :
+          null
+        )}
+        <View style={{ flex: 1 }} />
+        <TextButton theme={theme} label={t('addForm.cancel')} onPress={onDone} />
+        <TextButton
+          theme={theme}
+          label={(isAdding ? t('addForm.adding') : t('addForm.add'))}
           isPrimary
           isDisabled={isAdding}
           onPress={() => addFolder(folder)}
@@ -534,6 +560,7 @@ function AddRootForm({ theme, workspaceId, startFolder, onDone }: {
  * the roots, above one tree of all the roots.
  */
 export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelProps): ReactElement {
+  const { t } = useTranslation(messages);
   const [rootsView, setRootsView] = useState<RootsView | null>(null);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const [isAdding, setIsAdding] = useState(false);
@@ -571,30 +598,30 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
         }}
       >
         <Text style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: 12 }}>
-          {`${roots.length} ${(roots.length === 1 ? 'root' : 'roots')}`}
+          {t('toolbar.rootCount', { count: roots.length })}
         </Text>
         <IconButton
           theme={theme}
           icon='FolderPlus'
-          label='Add folder to workspace'
+          label={t('toolbar.addFolder')}
           onPress={() => setIsAdding(true)}
         />
         <IconButton
           theme={theme}
           icon='RefreshCw'
-          label='Refresh'
+          label={t('toolbar.refresh')}
           onPress={() => void queryClient.invalidateQueries({ queryKey: ['multi-root', workspaceId] })}
         />
         <IconButton
           theme={theme}
           icon='ListCollapse'
-          label='Collapse all'
+          label={t('toolbar.collapseAll')}
           onPress={() => setTabState({ expanded: [], collapsedRoots: roots.map((root) => root.path) })}
         />
         <IconButton
           theme={theme}
           icon={(isEditing ? 'Check' : 'Pencil')}
-          label={(isEditing ? 'Done' : 'Reorder or remove folders')}
+          label={(isEditing ? t('toolbar.doneEditing') : t('toolbar.editRoots'))}
           onPress={() => setIsEditing(!isEditing)}
         />
       </View>

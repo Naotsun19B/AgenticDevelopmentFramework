@@ -3,7 +3,7 @@
 // the routing peer.py printed after the change, so it never shows a value the
 // file does not hold.
 
-import { type PluginSurfaceProps, useRpc } from '@getpaseo/plugin/client';
+import { type PluginSurfaceProps, useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { Loading, ScrollView, SettingsSection, SettingsSwitch } from '@getpaseo/plugin/client/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactElement, type ReactNode, useState } from 'react';
@@ -20,6 +20,7 @@ import {
 } from '../shared/contracts';
 import { PeerListEditor, type ThemeColors } from './peer-list-editor';
 import { cellSummary, effectiveCell, isStuckOnSameHarness } from './routing-cells';
+import { type Translate, messages } from './translations';
 
 /** The query key of the routing. */
 const ROUTING_QUERY_KEY = ['peer-settings', 'routing'] as const;
@@ -32,6 +33,12 @@ const NOTE_FONT_SIZE = 12;
 
 /** The text size of a use's heading inside a section. */
 const USE_TITLE_FONT_SIZE = 14;
+
+/** The peer pack's settings skill that creates the settings. */
+const INIT_SKILL = 'init';
+
+/** The command the settings skill runs to create the settings. */
+const INIT_COMMAND = 'peer.py init';
 
 /** What the tab passes down to each block. */
 interface BlockServices {
@@ -48,9 +55,27 @@ interface BlockServices {
   send: (change: RoutingChange) => void;
 }
 
+/** The direction of a use's requests in words, or an empty string when it is not known. */
+function modeText(mode: string | null, t: Translate): string {
+  if (mode === null) {
+    return '';
+  }
+
+  if (mode === 'read') {
+    return t('use.readRequests');
+  }
+
+  if (mode === 'write') {
+    return t('use.writeRequests');
+  }
+
+  return t('use.otherRequests', { mode });
+}
+
 /** A use's heading: its name and what it is for. */
 function UseHeading({ use, colors }: { use: UseView; colors: ThemeColors }): ReactElement {
-  const details = [use.description, (use.mode !== null ? `${use.mode} requests` : '')].filter((text) => text !== '');
+  const { t } = useTranslation(messages);
+  const details = [use.description, modeText(use.mode, t)].filter((text) => text !== '');
   return (
     <View style={{ gap: 2 }}>
       <Text style={{ color: colors.foreground, fontSize: USE_TITLE_FONT_SIZE, fontWeight: '600' }}>{use.name}</Text>
@@ -73,12 +98,13 @@ function UseBox({ colors, children }: { colors: ThemeColors; children: ReactNode
 /** The default of one use: its switch, its peers, and its permission for the same harness. */
 function UseDefaultBlock({ services, use }: { services: BlockServices; use: UseView }): ReactElement {
   const { peers, isDisabled, colors, send } = services;
+  const { t } = useTranslation(messages);
   return (
     <UseBox colors={colors}>
       <UseHeading use={use} colors={colors} />
       <SettingsSwitch
-        label='On'
-        hint='Off sends these requests to no peer, whatever is set below and per harness.'
+        label={t('use.enabledLabel')}
+        hint={t('use.enabledHint')}
         value={use.enabled}
         disabled={isDisabled}
         onValueChange={(value) => send({ use: use.name, enabled: value })}
@@ -92,8 +118,8 @@ function UseDefaultBlock({ services, use }: { services: BlockServices; use: UseV
         onChange={(names) => send({ use: use.name, peer: names })}
       />
       <SettingsSwitch
-        label='Allow a peer of the asking harness'
-        hint='Asking your own kind is not a second view, so this is off unless you turn it on.'
+        label={t('use.allowSameHarnessLabel')}
+        hint={t('use.allowSameHarnessHint')}
         value={use.allowSameHarness}
         disabled={isDisabled}
         onValueChange={(value) => send({ use: use.name, allowSameHarness: value })}
@@ -114,6 +140,7 @@ function HarnessCellBlock({ services, use, harness }: {
   harness: string;
 }): ReactElement {
   const { peers, isDisabled, colors, send } = services;
+  const { t } = useTranslation(messages);
   const cell = effectiveCell(use, harness);
   const isFollowingDefault = (cell.override === null);
   const isStuck = isStuckOnSameHarness(peers, harness, cell);
@@ -132,8 +159,8 @@ function HarnessCellBlock({ services, use, harness }: {
     <UseBox colors={colors}>
       <UseHeading use={use} colors={colors} />
       <SettingsSwitch
-        label="Follow the use's default"
-        hint={(isFollowingDefault ? cellSummary(cell) : 'Off: the values below apply to requests from this harness.')}
+        label={t('cell.followLabel')}
+        hint={(isFollowingDefault ? cellSummary(cell, t) : t('cell.followOffHint'))}
         value={isFollowingDefault}
         disabled={isDisabled}
         onValueChange={follow}
@@ -141,9 +168,7 @@ function HarnessCellBlock({ services, use, harness }: {
       {!isFollowingDefault && (
         <View style={{ gap: 8 }}>
           {cell.isPeerFromUse && (
-            <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>
-              The peers come from the use's default until you change them here.
-            </Text>
+            <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>{t('cell.peersFromUse')}</Text>
           )}
           <PeerListEditor
             peers={peers}
@@ -154,8 +179,8 @@ function HarnessCellBlock({ services, use, harness }: {
             onChange={(names) => send({ use: use.name, harness, peer: names })}
           />
           <SettingsSwitch
-            label={`Allow a peer of ${harness}`}
-            hint={(cell.isSameHarnessFromUse ? "From the use's default until you change it here." : undefined)}
+            label={t('cell.allowHarnessLabel', { harness })}
+            hint={(cell.isSameHarnessFromUse ? t('cell.sameHarnessFromUse') : undefined)}
             value={cell.allowsSameHarness}
             disabled={isDisabled}
             onValueChange={(value) => send({ use: use.name, harness, allowSameHarness: value })}
@@ -163,10 +188,7 @@ function HarnessCellBlock({ services, use, harness }: {
         </View>
       )}
       {isStuck && (
-        <Text style={{ color: colors.statusWarning, fontSize: NOTE_FONT_SIZE }}>
-          {`Every listed peer belongs to ${harness} and a peer of ${harness} is not allowed, ` +
-            `so requests from ${harness} find no peer.`}
-        </Text>
+        <Text style={{ color: colors.statusWarning, fontSize: NOTE_FONT_SIZE }}>{t('cell.stuck', { harness })}</Text>
       )}
     </UseBox>
   );
@@ -174,16 +196,18 @@ function HarnessCellBlock({ services, use, harness }: {
 
 /** One defined peer, shown and not edited. */
 function PeerDefinitionRow({ peer, colors }: { peer: PeerDefinitionView; colors: ThemeColors }): ReactElement {
+  const { t } = useTranslation(messages);
+  const none = t('peer.none');
+  const command = (peer.startedWith.length > 0 ? peer.startedWith.join(' ') : t('peer.noCommand'));
   const lines = (
     peer.problem !== '' ?
     [peer.problem] :
     [
-      `harness: ${peer.harness ?? 'none'}`,
-      `started with: ${(peer.startedWith.length > 0 ? peer.startedWith.join(' ') : 'no command')}` +
-        (peer.isFound ? '' : ' (not found)'),
-      `read: ${(peer.readArguments !== null ? peer.readArguments.join(' ') : 'none')}`,
-      `write: ${(peer.writeArguments !== null ? peer.writeArguments.join(' ') : 'none')}`,
-      `last message: ${peer.lastMessage ?? 'none'}`,
+      t('peer.harness', { harness: peer.harness ?? none }),
+      (peer.isFound ? t('peer.startedWith', { command }) : t('peer.startedWithNotFound', { command })),
+      t('peer.read', { arguments: (peer.readArguments !== null ? peer.readArguments.join(' ') : none) }),
+      t('peer.write', { arguments: (peer.writeArguments !== null ? peer.writeArguments.join(' ') : none) }),
+      t('peer.lastMessage', { lastMessage: peer.lastMessage ?? none }),
     ]
   );
   return (
@@ -199,13 +223,13 @@ function PeerDefinitionRow({ peer, colors }: { peer: PeerDefinitionView; colors:
 }
 
 /** Why the settings cannot be changed, or null when they can. */
-function lockedReason(routing: PeerRouting): string | null {
+function lockedReason(routing: PeerRouting, t: Translate): string | null {
   if (!routing.settings.exists) {
-    return "There are no peer settings yet. Create them with the peer pack's settings skill: init (peer.py init).";
+    return t('screen.noSettings', { skill: INIT_SKILL, command: INIT_COMMAND });
   }
 
   if (!routing.settings.canBeWritten) {
-    return `The peer settings cannot be read (${routing.settings.problem}). Fix the file; it is never overwritten.`;
+    return t('screen.unreadableSettings', { problem: routing.settings.problem });
   }
 
   return null;
@@ -213,9 +237,10 @@ function lockedReason(routing: PeerRouting): string | null {
 
 /** A line of text that reloads the routing when pressed. */
 function ReloadLink({ colors, onPress }: { colors: ThemeColors; onPress: () => void }): ReactElement {
+  const { t } = useTranslation(messages);
   return (
-    <Pressable accessibilityRole='button' accessibilityLabel='Reload the peer settings' onPress={onPress}>
-      <Text style={{ color: colors.accent, fontSize: NOTE_FONT_SIZE }}>Reload</Text>
+    <Pressable accessibilityRole='button' accessibilityLabel={t('screen.reloadLabel')} onPress={onPress}>
+      <Text style={{ color: colors.accent, fontSize: NOTE_FONT_SIZE }}>{t('screen.reload')}</Text>
     </Pressable>
   );
 }
@@ -231,14 +256,11 @@ function ReadFailure({ reason, colors, onReload }: {
   // Reads the routing again.
   onReload: () => void;
 }): ReactElement {
+  const { t } = useTranslation(messages);
   return (
     <View style={{ gap: 8 }}>
-      <Text style={{ color: colors.statusDanger, fontSize: BODY_FONT_SIZE }}>
-        {`The peer settings could not be read: ${reason}`}
-      </Text>
-      <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>
-        The peer pack has to be installed for this tab to work.
-      </Text>
+      <Text style={{ color: colors.statusDanger, fontSize: BODY_FONT_SIZE }}>{t('screen.readFailed', { reason })}</Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>{t('screen.packRequired')}</Text>
       <ReloadLink colors={colors} onPress={onReload} />
     </View>
   );
@@ -247,11 +269,13 @@ function ReadFailure({ reason, colors, onReload }: {
 /** The tab: the routing by use and by asking harness, and the peers as they are defined. */
 export function PeerSettingsScreen({ theme, layout }: PluginSurfaceProps): ReactElement {
   const colors = theme.colors;
+  const { t } = useTranslation(messages);
   const readRouting = useRpc(peerRoutingRead);
   const changeRouting = useRpc(peerRoutingChange);
   const queryClient = useQueryClient();
   const routingQuery = useQuery({ queryKey: ROUTING_QUERY_KEY, queryFn: () => readRouting({}) });
   const [isSaving, setIsSaving] = useState(false);
+  // Why the last change was not saved, or null when it was; worded when drawn, so it follows the app's language.
   const [changeError, setChangeError] = useState<string | null>(null);
 
   const reload = (): void => {
@@ -267,11 +291,11 @@ export function PeerSettingsScreen({ theme, layout }: PluginSurfaceProps): React
           queryClient.setQueryData(ROUTING_QUERY_KEY, answer);
         }
 
-        setChangeError((answer.reason === null ? null : `Not saved: ${answer.reason}`));
+        setChangeError(answer.reason);
         setIsSaving(false);
       },
       (error: unknown) => {
-        setChangeError(`Not saved: ${(error instanceof Error ? error.message : String(error))}`);
+        setChangeError((error instanceof Error ? error.message : String(error)));
         setIsSaving(false);
       },
     );
@@ -292,7 +316,7 @@ export function PeerSettingsScreen({ theme, layout }: PluginSurfaceProps): React
     );
   }
 
-  const locked = lockedReason(routing);
+  const locked = lockedReason(routing, t);
   const services: BlockServices = {
     peers: routing.peers,
     isDisabled: (isSaving || locked !== null),
@@ -305,27 +329,26 @@ export function PeerSettingsScreen({ theme, layout }: PluginSurfaceProps): React
       <View style={{ padding, gap: 16 }}>
         <View style={{ gap: 4 }}>
           <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }} selectable={true}>
-            {`Settings: ${routing.settings.path}`}
+            {t('screen.settingsPath', { path: routing.settings.path })}
           </Text>
           {locked !== null && (
             <Text style={{ color: colors.statusWarning, fontSize: BODY_FONT_SIZE }}>{locked}</Text>
           )}
           {changeError !== null && (
-            <Text style={{ color: colors.statusDanger, fontSize: BODY_FONT_SIZE }}>{changeError}</Text>
+            <Text style={{ color: colors.statusDanger, fontSize: BODY_FONT_SIZE }}>
+              {t('screen.notSaved', { reason: changeError })}
+            </Text>
           )}
           <ReloadLink colors={colors} onPress={reload} />
         </View>
-        <SettingsSection title='Default of each use'>
+        <SettingsSection title={t('screen.defaultsHeading')}>
           <View style={{ gap: 12 }}>
-            <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>
-              Applies to requests from every harness that has no values of its own below. Peers are tried in
-              order; the first that can take the request does.
-            </Text>
+            <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>{t('screen.defaultsNote')}</Text>
             {routing.uses.map((use) => <UseDefaultBlock key={use.name} services={services} use={use} />)}
           </View>
         </SettingsSection>
         {routing.harnesses.map((harness) => (
-          <SettingsSection key={harness} title={`Requests from ${harness}`}>
+          <SettingsSection key={harness} title={t('screen.harnessHeading', { harness })}>
             <View style={{ gap: 12 }}>
               {routing.uses.map((use) => (
                 <HarnessCellBlock key={use.name} services={services} use={use} harness={harness} />
@@ -334,17 +357,15 @@ export function PeerSettingsScreen({ theme, layout }: PluginSurfaceProps): React
           </SettingsSection>
         ))}
         {routing.harnesses.length === 0 && (
-          <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>
-            No peer names a harness, so there is nothing to set per asking harness.
-          </Text>
+          <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>{t('screen.noHarness')}</Text>
         )}
-        <SettingsSection title='Peers'>
+        <SettingsSection title={t('screen.peersHeading')}>
           <View style={{ gap: 8 }}>
-            <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>
-              Shown only. Change a peer's command or arguments in the settings file.
-            </Text>
+            <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>{t('screen.peersNote')}</Text>
             {routing.peers.length === 0 && (
-              <Text style={{ color: colors.foregroundMuted, fontSize: BODY_FONT_SIZE }}>No peer is defined.</Text>
+              <Text style={{ color: colors.foregroundMuted, fontSize: BODY_FONT_SIZE }}>
+                {t('screen.noPeerDefined')}
+              </Text>
             )}
             {routing.peers.map((peer) => <PeerDefinitionRow key={peer.name} peer={peer} colors={colors} />)}
           </View>

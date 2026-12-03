@@ -2,7 +2,7 @@
 // its progress, what it waits for, its errors and the end of its log. It only
 // reads; the menu's other entries start and stop builds.
 
-import { type PluginHostProps, useRpc } from '@getpaseo/plugin/client';
+import { type PluginHostProps, useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { ScrollView } from '@getpaseo/plugin/client/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactElement } from 'react';
@@ -11,6 +11,7 @@ import { Text, View } from 'react-native';
 import { unrealBuildLogTail, type UnrealBuildState } from '../shared/contracts';
 import { type BuildStore, useWorkspaceBuilds } from './build-store';
 import { elapsedNowMs, formatClock, headingOf, isLive, percentOf, selectionOf } from './build-text';
+import { messages } from './translations';
 
 /** The theme colours the popover draws with. */
 type ThemeColors = PluginHostProps['theme']['colors'];
@@ -23,6 +24,9 @@ const SHOWN_ERROR_LIMIT = 10;
 
 /** How many log lines the popover shows. */
 const SHOWN_LOG_LINES = 30;
+
+/** The log file whose end the popover shows. */
+const LOG_FILE_NAME = 'last-build.log';
 
 /**
  * The popover's size on a wide window; on a phone the host shows it as a sheet.
@@ -90,6 +94,7 @@ function ProgressBar({ share, colors }: { share: number; colors: ThemeColors }):
 
 /** The end of a build's log, refetched while the build is live. */
 function LogTail({ build, colors }: { build: UnrealBuildState; colors: ThemeColors }): ReactElement {
+  const { t } = useTranslation(messages);
   const readTail = useRpc(unrealBuildLogTail);
   const isBuildLive = isLive(build);
   const tail = useQuery({
@@ -100,18 +105,20 @@ function LogTail({ build, colors }: { build: UnrealBuildState; colors: ThemeColo
 
   let body = '';
   if (tail.isError) {
-    body = `Could not read the log: ${String(tail.error)}`;
+    body = t('log.readFailed', { error: String(tail.error) });
   } else if (tail.data === undefined) {
-    body = 'Loading…';
+    body = t('common.loading');
   } else if (tail.data.lines.length === 0) {
-    body = 'No log yet';
+    body = t('log.empty');
   } else {
     body = tail.data.lines.slice(-SHOWN_LOG_LINES).join('\n');
   }
 
   return (
     <View style={{ gap: 4 }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>End of the log (last-build.log)</Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+        {t('log.heading', { fileName: LOG_FILE_NAME })}
+      </Text>
       <View style={{ backgroundColor: colors.surface1, borderRadius: 6, padding: 8 }}>
         <Text selectable style={{ color: colors.foreground, fontFamily: 'monospace', fontSize: 11 }}>{body}</Text>
       </View>
@@ -125,6 +132,7 @@ function BuildCard({ build, receivedAtMs, colors }: {
   receivedAtMs: number;
   colors: ThemeColors;
 }): ReactElement {
+  const { t } = useTranslation(messages);
   const isBuildLive = isLive(build);
   const nowMs = useNow(isBuildLive);
   const elapsed = formatClock(elapsedNowMs(build, receivedAtMs, nowMs));
@@ -138,22 +146,34 @@ function BuildCard({ build, receivedAtMs, colors }: {
   );
   const mutedText = { color: colors.foregroundMuted, fontSize: 12 } as const;
   const bodyText = { color: colors.foreground, fontSize: 13 } as const;
+  const engineVersion = (build.engine === '' ? '' : t('detail.engineVersion', { version: build.engine }));
+  const errorCount = build.errorCount ?? 0;
+  const problemCounts = (
+    build.warningCount === undefined ?
+    '' :
+    t('detail.problemCounts', {
+      errors: t('detail.errorCount', { count: errorCount }),
+      warnings: t('detail.warningCount', { count: build.warningCount }),
+    })
+  );
 
   return (
     <View style={{ gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
         <Text style={{ color: headingColor(build, colors), fontSize: 15, fontWeight: '600', flexShrink: 1 }}>
-          {build.projectName} — {headingOf(build)}
+          {t('detail.heading', { project: build.projectName, phase: headingOf(build, t) })}
         </Text>
-        <Text style={mutedText}>{(isBuildLive ? 'Elapsed' : 'Took')} {elapsed}</Text>
+        <Text style={mutedText}>
+          {(isBuildLive ? t('detail.elapsed', { time: elapsed }) : t('detail.took', { time: elapsed }))}
+        </Text>
       </View>
       <Text style={mutedText}>
-        {[selectionOf(build), (build.engine === '' ? '' : `UE ${build.engine}`)].filter((part) => part !== '').join(' · ')}
+        {[selectionOf(build), engineVersion].filter((part) => part !== '').join(' · ')}
       </Text>
 
       {(build.phase === 'running' || build.phase === 'stalled') && (
         (progress === undefined || percent === undefined) ?
-        <Text style={bodyText}>Preparing (UnrealBuildTool has not counted its actions yet)</Text> :
+        <Text style={bodyText}>{t('detail.preparing')}</Text> :
         <View style={{ gap: 4 }}>
           <ProgressBar share={progress.done / progress.total} colors={colors} />
           <Text style={bodyText}>{percent}%  [{progress.done}/{progress.total}]</Text>
@@ -163,22 +183,30 @@ function BuildCard({ build, receivedAtMs, colors }: {
 
       {build.phase === 'waiting' && (
         <View style={{ gap: 4 }}>
-          <Text style={bodyText}>Another build is using the engine: {holder?.purpose || 'unknown'}</Text>
+          <Text style={bodyText}>
+            {t('detail.engineHeldBy', { purpose: (holder?.purpose || t('detail.unknownPurpose')) })}
+          </Text>
           {holder?.progress !== undefined && holderPercent !== undefined && (
             <View style={{ gap: 4 }}>
               <ProgressBar share={holder.progress.done / holder.progress.total} colors={colors} />
               <Text style={mutedText}>
-                Earlier build {holderPercent}%  [{holder.progress.done}/{holder.progress.total}]
+                {t('detail.earlierBuildProgress', {
+                  percent: holderPercent,
+                  done: holder.progress.done,
+                  total: holder.progress.total,
+                })}
               </Text>
             </View>
           )}
-          <Text style={mutedText}>Compiling starts when the earlier build finishes.</Text>
+          <Text style={mutedText}>{t('detail.startsAfterEarlier')}</Text>
         </View>
       )}
 
       {build.phase === 'failed' && build.errors.length > 0 && (
         <View style={{ gap: 2 }}>
-          <Text style={mutedText}>{build.errorCount ?? build.errors.length} error(s) (first {SHOWN_ERROR_LIMIT} shown)</Text>
+          <Text style={mutedText}>
+            {t('detail.errorsShown', { count: (build.errorCount ?? build.errors.length), limit: SHOWN_ERROR_LIMIT })}
+          </Text>
           {build.errors.slice(0, SHOWN_ERROR_LIMIT).map((line, index) => (
             <Text key={index} selectable style={{ color: colors.statusDanger, fontFamily: 'monospace', fontSize: 11 }}>
               {line}
@@ -187,9 +215,7 @@ function BuildCard({ build, receivedAtMs, colors }: {
         </View>
       )}
 
-      {build.warningCount !== undefined && (
-        <Text style={mutedText}>{build.errorCount ?? 0} error(s) · {build.warningCount} warning(s)</Text>
-      )}
+      {problemCounts !== '' && <Text style={mutedText}>{problemCounts}</Text>}
 
       {build.phase !== 'waiting' && <LogTail build={build} colors={colors} />}
     </View>
@@ -198,6 +224,7 @@ function BuildCard({ build, receivedAtMs, colors }: {
 
 /** Every build of the workspace, live first. */
 export function BuildDetail({ store, workspaceId, colors, isCompact }: BuildDetailProps): ReactElement {
+  const { t } = useTranslation(messages);
   const { builds, receivedAtMs } = useWorkspaceBuilds(store, workspaceId);
 
   return (
@@ -205,7 +232,7 @@ export function BuildDetail({ store, workspaceId, colors, isCompact }: BuildDeta
       <ScrollView contentContainerStyle={{ padding: (isCompact ? 16 : 12), gap: 4 }}>
         {(
           builds.length === 0 ?
-          <Text style={{ color: colors.foregroundMuted }}>No UE builds to show.</Text> :
+          <Text style={{ color: colors.foregroundMuted }}>{t('detail.empty')}</Text> :
           builds.map((build) => (
             <BuildCard key={build.projectRoot} build={build} receivedAtMs={receivedAtMs} colors={colors} />
           ))

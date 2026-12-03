@@ -1,9 +1,18 @@
+import { useTranslation } from '@getpaseo/plugin/client';
 import type { ReactElement } from 'react';
 import { Text, View } from 'react-native';
 
 import { ExpandableItem, Notice, Pill } from './common-parts';
 import type { AttentionRow } from './feature-queries';
 import { usePanelServices } from './panel-context';
+import { messages } from './translations';
+
+/** The message that names each reason a row waits for a person. */
+const ATTENTION_REASON_KEYS = {
+  held: 'attention.onHold',
+  fail: 'attention.fail',
+  manual: 'attention.manualCheck',
+} as const;
 
 /** Props of {@link AttentionView}. */
 export interface AttentionViewProps {
@@ -14,8 +23,9 @@ export interface AttentionViewProps {
 /** The 要確認 view: every held decision and failing, manual or held item, by feature. */
 export function AttentionView({ rows }: AttentionViewProps): ReactElement {
   const { styles } = usePanelServices();
+  const { t } = useTranslation(messages);
   if (rows.length === 0) {
-    return <Notice text='Nothing is waiting for a human decision.' />;
+    return <Notice text={t('attention.nothingWaiting')} />;
   }
 
   const byFeature = new Map<string, AttentionRow[]>();
@@ -35,7 +45,7 @@ export function AttentionView({ rows }: AttentionViewProps): ReactElement {
               itemKey={`attention|${row.key}`}
               identifier={row.identifier}
               text={row.text}
-              trailing={<Pill label={row.reason} tone={row.tone} />}
+              trailing={<Pill label={t(ATTENTION_REASON_KEYS[row.reason])} tone={row.tone} />}
               detail={row.detail}
               file={row.file}
               line={row.line}

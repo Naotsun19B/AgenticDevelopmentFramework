@@ -1,21 +1,20 @@
-import type { PluginButtonRegistration, PluginClientContext } from '@getpaseo/plugin/client';
+import type { PluginButtonRegistration, PluginClientContext, PluginText } from '@getpaseo/plugin/client';
 
 import { createFeaturesPanel } from './client/features-panel';
 import { QaPanel } from './client/qa-panel';
 import { requestQaFeature } from './client/qa-request';
+import { messages } from './client/translations';
 import { watchOpenOnCreate } from './client/vendored-modules/open-on-create/open-on-create';
 import { aiWorkPresence } from './shared/contracts';
 
 /** The panel's ID, shared by its registration and everything that opens it. */
 const PANEL_ID = 'features';
 
-/** The panel's title and Lucide icon. */
-const PANEL_TITLE = 'Features';
+/** The panel's Lucide icon. */
 const PANEL_ICON = 'LayoutList';
 
-/** The Q&A panel's ID, title and Lucide icon. */
+/** The Q&A panel's ID and Lucide icon. */
 const QA_PANEL_ID = 'qa-history';
-const QA_PANEL_TITLE = 'Q&A';
 const QA_PANEL_ICON = 'MessagesSquare';
 
 /** How many workspaces one page of the listing asks for. */
@@ -55,13 +54,13 @@ export default function contribute(client: PluginClientContext): () => void {
 
   client.addWorkspacePanel({
     id: PANEL_ID,
-    title: PANEL_TITLE,
+    title: messages.message('panel.featuresTitle'),
     icon: PANEL_ICON,
     Component: createFeaturesPanel(openQa),
   });
   client.addCommandCenterItem({
     id: 'open-features',
-    title: 'Open the Features panel',
+    title: messages.message('commands.openFeatures'),
     icon: PANEL_ICON,
     keywords: ['features', 'ai-work', 'workorder', '機能'],
     context: 'workspace',
@@ -72,14 +71,14 @@ export default function contribute(client: PluginClientContext): () => void {
 
   client.addWorkspacePanel({
     id: QA_PANEL_ID,
-    title: QA_PANEL_TITLE,
+    title: messages.message('panel.qaTitle'),
     icon: QA_PANEL_ICON,
     locations: ['explorer'],
     Component: QaPanel,
   });
   client.addCommandCenterItem({
     id: 'open-qa-history',
-    title: 'Open the Q&A history',
+    title: messages.message('commands.openQa'),
     icon: QA_PANEL_ICON,
     keywords: ['qa', 'q&a', 'question', 'history', 'askuserquestion'],
     context: 'workspace',
@@ -94,10 +93,10 @@ export default function contribute(client: PluginClientContext): () => void {
   });
 
   // The Features button of each workspace with an .ai-work folder, by workspace ID.
-  const featuresButtons = new Map<string, PluginButtonRegistration>();
+  const featuresButtons = new Map<string, PluginButtonRegistration<PluginText>>();
 
   // The Q&A button of each workspace with a Q&A log, by workspace ID.
-  const qaButtons = new Map<string, PluginButtonRegistration>();
+  const qaButtons = new Map<string, PluginButtonRegistration<PluginText>>();
 
   // The pending refresh, so a burst of workspace updates refreshes once.
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -107,9 +106,9 @@ export default function contribute(client: PluginClientContext): () => void {
 
   // Adds the buttons `wanted` lists and removes the rest.
   const syncButtons = (
-    buttons: Map<string, PluginButtonRegistration>,
+    buttons: Map<string, PluginButtonRegistration<PluginText>>,
     wanted: ReadonlySet<string>,
-    addButton: (workspaceId: string) => PluginButtonRegistration,
+    addButton: (workspaceId: string) => PluginButtonRegistration<PluginText>,
   ): void => {
     for (const workspaceId of wanted) {
       if (!buttons.has(workspaceId)) {
@@ -161,7 +160,7 @@ export default function contribute(client: PluginClientContext): () => void {
       id: buttonIdOf('features', workspaceId),
       workspaceId,
       button: {
-        title: PANEL_TITLE,
+        title: messages.message('panel.featuresTitle'),
         icon: PANEL_ICON,
         behavior: {
           kind: 'action',
@@ -176,7 +175,7 @@ export default function contribute(client: PluginClientContext): () => void {
       id: buttonIdOf('qa', workspaceId),
       workspaceId,
       button: {
-        title: QA_PANEL_TITLE,
+        title: messages.message('panel.qaTitle'),
         icon: QA_PANEL_ICON,
         behavior: {
           kind: 'action',
