@@ -64,16 +64,20 @@ function scheduleButtonOf(
     const toast = useToast();
     const { t } = useTranslation(messages);
 
-    // This instance's place among the mounted clock buttons; the first one draws the dialog.
+    // This instance among the mounted clock buttons. The pressed one draws the dialog; see the store.
     const [hostId] = useState(() => store.nextHostId());
+    const isInFocusedComposer = (focused !== undefined && focused === composer);
     useEffect(() => {
-      store.addHost(hostId);
+      store.addHost(hostId, false);
       return () => {
         store.removeHost(hostId);
       };
     }, [hostId]);
+    useEffect(() => {
+      store.setHostFocus(hostId, isInFocusedComposer);
+    }, [hostId, isInFocusedComposer]);
 
-    const isHost = useSyncExternalStore(store.subscribe, () => store.isHost(hostId));
+    const isDrawer = useSyncExternalStore(store.subscribe, () => store.isDrawer(hostId));
     const request = useSyncExternalStore(store.subscribe, store.request);
     const isBlank = (composer.prompt.trim() === '');
 
@@ -94,7 +98,7 @@ function scheduleButtonOf(
         return;
       }
 
-      store.open(agentId);
+      store.open(agentId, hostId);
     };
 
     return (
@@ -103,7 +107,7 @@ function scheduleButtonOf(
           <Action title={t('scheduleButton.title')} icon='Clock' disabled={isBlank} onPress={open} /> :
           null
         )}
-        {(isHost && request !== null ?
+        {(isDrawer && request !== null ?
           (
             <ScheduleDialog
               key={request.agentId}
