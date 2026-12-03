@@ -1,0 +1,8 @@
+{
+  "id": "work-item-title",
+  "name": "Work item titles",
+  "description": "Renames an agent after the work item a workflow skill starts on: when a person's message opens with /workflow:<skill> or $workflow:<skill> and its arguments name a B-### or D-### (or an existing feature), the agent takes that as its name, whatever its provider. The title comes from the workflow pack's work_item_title.py, run through the launcher. Turn the plugin off to keep the names Paseo gives.",
+  "requirements": {
+    "paseo": ">=0.18.1"
+  }
+}

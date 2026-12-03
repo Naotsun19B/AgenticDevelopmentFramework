@@ -23,7 +23,7 @@
 | `promote-memory` | エージェントのメモリ機能に溜まった知識を、承認されたものだけ長く読まれる場所へ移す（§4） |
 
 - 役割: `task-planner`（`Tasks.md` の作成）、`check-planner`（`Checks.md` の作成）、`impl-worker`（担当タスクの実装と、判断の記録）。
-- スクリプト: `decisions_registry.py`（台帳と作業順の読み書き。`work_order.py` と `markdown_regions.py` を使う）、`understanding_sync.py`（認識同期の記録）、`render_behavior_html.py`（`Behavior.md` の HTML 化）、`delegation.py`（§3）、`memory_inventory.py`（§4）、`ai_work_parser.js`（`.ai-work/` を読んで一覧にする。表示側の拡張が使う）。
+- スクリプト: `decisions_registry.py`（台帳と作業順の読み書き。`work_order.py` と `markdown_regions.py` を使う）、`understanding_sync.py`（認識同期の記録）、`render_behavior_html.py`（`Behavior.md` の HTML 化）、`delegation.py`（§3）、`memory_inventory.py`（§4）、`work_item_title.py`（セッションの題名。§6）、`ai_work_parser.js`（`.ai-work/` を読んで一覧にする。表示側の拡張が使う）。
 - 参照文書（`references/`）: `round-model.md`（ラウンドの進め方、停止の基準、完了報告の書式）、`behavior-doc.md`（文書の役割と連鎖更新）、`understanding-sync.md`、`routes.md`（規模のルート）、`grilling.md`（質問の組み立て方）、`delegation.md`（§3）。`templates/` は `init` が展開するテンプレートで、`draft-spec` と `plan-work-order` も読む。
 
 ## 2. このパックが置くファイル
@@ -97,8 +97,17 @@ UE プロジェクトでエディタを操作する作業（`手段: UAIP` の�
 - ユーザーへの質問は、質問用のツールがあるハーネスではそのツールで、無いハーネスでは選択肢を応答の本文に示して回答を受ける。
 - 完了報告の「次の推奨コマンド」は、そのハーネスでのスキルの呼び出し形で書かれる。会話を空にするコマンドは `/clear` と書いてあり、名前が違うハーネスでは読み替える。
 - 役割 `impl-worker` と各スキルに許可するツールの一覧、役割の権限の扱いは、ハーネスの層（`harnesses/<harness>/overlays/workflow.json`）にある。
-- 次の 2 つは Claude Code だけが持つ仕組みに頼るので、Claude Code の層（`harnesses/claude/extensions/workflow/`）にある。ほかのハーネスでは働かない。
-  - **セッションの題名**: スキルの引数にある B-### / D-### や機能名を、セッションの題名にする（Paseo の中では、エージェントの名前も変える）。
+- **セッションの題名**: スキルの引数にある B-### / D-### や機能名を、セッションやエージェントの名前にする。題名を決めるのは `work_item_title.py` の 1 か所で、それを見せる側が呼ぶ。
+  - 呼ぶ側は、ハーネスごとに違うスキルの呼び出しの書き方（`/workflow:decide`、`$workflow:decide`）を外し、スキル名と、その後ろの文字列だけを渡す。
+
+    ```bash
+    python work_item_title.py --skill=decide --cwd=<セッションの作業ディレクトリ> --arguments="D-034"
+    ```
+
+    答えは 1 行の JSON で、`{"title": "D-034"}` か、名前を変えないときの `{"title": null}`。番号の無い機能名は、その機能のフォルダ（`.ai-work/Features/<機能名>/`）があるときだけ題名になる。
+  - Claude Code では、プロンプトの送信時のフック（`harnesses/claude/extensions/workflow/`）が、Claude Code だけが持つ出力でセッションの題名にする。ほかのハーネスのセッションの題名は変わらない。
+  - Paseo では、Paseo プラグイン `work-item-title`（`environments/paseo/plugins/work-item-title/`）が、どの種類のエージェントでも、エージェントの名前を変える。Claude Code のフックは Paseo のエージェントの名前を変えない（二重に変えないため）。プラグインを止めれば、Paseo の名前は変わらない。
+- 次は Claude Code だけが持つ仕組みに頼るので、Claude Code の層（`harnesses/claude/extensions/workflow/`）にある。ほかのハーネスでは働かない。
   - **worker の文脈の見張り**: `impl-worker` の文脈が大きくなったら、区切りのよいところで引き継ぎを書いて返すよう知らせる。知らせが無いハーネスでは、worker は文脈の大きさを知らないまま続ける。
 - 書き込み前の規約チェック（code-style パックの Claude Code 向けの拡張）が無いハーネスでは、規約を読まずに書いても止められない。そのため、スタイルの機械判定はどのハーネスでも省略しない手順にしてある。
 

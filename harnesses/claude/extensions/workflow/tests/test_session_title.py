@@ -1,8 +1,15 @@
 """The session title hook names sessions after the item a workflow command works on.
 
-These tests run the hook as Claude Code does: a subprocess that receives the hook
-input on stdin and answers on stdout. The Paseo variables are removed from the
-environment unless a test sets them, so no test renames the agent running it.
+The hook recognises the `/workflow:` command and leaves the title itself to the
+pack's `work_item_title.py`, whose own tests cover which arguments give which
+title. These tests check what the hook adds: the command recognition, the
+output Claude Code reads, and that it no longer renames the Paseo agent.
+
+The hook finds the pack script where the generated plugin puts it, in
+`scripts/` beside `hooks/`. Each test therefore lays out that part of the
+plugin in a temporary directory, from the hook and the pack script in this
+repository, and runs the hook as Claude Code does: a subprocess that receives
+the hook input on stdin and answers on stdout.
 
 Run from the repository root:
 
@@ -13,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,43 +29,35 @@ import unittest
 from pathlib import Path
 from typing import Final
 
+# The repository root, five levels above this tests directory.
+REPOSITORY_ROOT: Final = Path(__file__).resolve().parents[5]
+
 # The hook under test, in the extension's hooks directory beside this tests directory.
-SCRIPT_PATH: Final = Path(__file__).resolve().parent.parent / "hooks" / "session_title.py"
+HOOK_SOURCE_PATH: Final = Path(__file__).resolve().parent.parent / "hooks" / "session_title.py"
 
-# Upper bound for the detached Paseo rename to leave its trace, in seconds.
-PASEO_WAIT_SECONDS: Final = 10.0
+# The pack script the hook asks for the title.
+TITLE_SCRIPT_SOURCE_PATH: Final = REPOSITORY_ROOT / "plugins" / "workflow" / "scripts" / "work_item_title.py"
 
-# Prompts whose arguments carry an item number, each with the title the hook must set.
-ITEM_NUMBER_CASES: Final = (
-    ("/workflow:discuss-draft B-012", "B-012"),
-    ("/workflow:discuss-draft B-012 --lite keep it small", "B-012"),
+# How long a test waits for a Paseo CLI the hook must not start, in seconds.
+PASEO_WAIT_SECONDS: Final = 2.0
+
+# Prompts with a workflow command that names an item, each with the title the hook must set.
+TITLED_PROMPTS: Final = (
     ("/workflow:decide D-034", "D-034"),
-    ("/workflow:decide C:\\Projects\\Sample D-7", "D-7"),
-    ("/workflow:draft-spec F:\\Epic Games\\Sample B-120", "B-120"),
-    ("/workflow:quick-fix B-003 fix the typo", "B-003"),
-    ("/workflow:implement C:\\Projects\\Sample B-015-EffectBadgeUnification", "B-015"),
-    ("/workflow:test C:\\Projects\\Sample\\.ai-work\\Features\\B-015-EffectBadge", "B-015"),
     ("  /workflow:make-report B-015-EffectBadge\n", "B-015"),
     ("/workflow:discuss-draft B-078 / B-082", "B-078 / B-082"),
-    ("/workflow:discuss-draft B-128 / B-123 / B-131 bundle them", "B-128 / B-123 / B-131"),
-    ("/workflow:discuss-draft B-078, B-082", "B-078 / B-082"),
-    ("/workflow:discuss-draft B-078 B-082 --full", "B-078 / B-082"),
-    ("/workflow:discuss-draft B-078 / B-078", "B-078"),
-    ("/workflow:discuss-draft B-078 as decided in the review, see D-012", "B-078"),
+    ("/workflow:implement C:\\Projects\\Sample B-015-EffectBadgeUnification", "B-015"),
 )
 
-# Prompts that name no item: free text, other commands and features that do not exist.
+# Prompts the hook leaves alone: no workflow command at its head, or one that names no item.
 UNTITLED_PROMPTS: Final = (
     "/workflow:discuss-draft make the export faster",
-    "/workflow:implement C:\\NoSuchProject UnknownFeature",
     "/workflow:status B-012",
-    "/workflow:plan-work-order put B-012 first",
-    "/workflow:init",
     "/workflow:decide",
     "please run /workflow:decide D-034",
     "/workflow:decideD-034",
+    "$workflow:decide D-034",
     "/git-workflow:commit B-012",
-    "/workflow:decide XD-034",
     "",
 )
 
@@ -69,23 +69,38 @@ def hook_environment(extra_variables: dict[str, str] | None = None) -> dict[str,
     return environment
 
 
-def make_feature(project_root: Path, feature_name: str) -> Path:
-    """Create a feature directory and return it."""
-    feature_directory = project_root / ".ai-work" / "Features" / feature_name
-    feature_directory.mkdir(parents=True)
-    return feature_directory
-
-
 class SessionTitleHookTestCase(unittest.TestCase):
-    """Runs the hook as a subprocess, with an empty directory for the files a test needs."""
+    """Lays out the hook and the pack script as the generated plugin does, and runs the hook."""
 
     def setUp(self) -> None:
-        """Create an empty directory for the files of one test."""
+        """Copy the hook and the pack script into a temporary plugin directory."""
         temporary_directory = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temporary_directory.cleanup)
 
-        # Temporary directory a test uses as a project root or as a place for the fake Paseo CLI.
+        # Temporary directory for the plugin layout and the files a test needs.
         self.work_directory = Path(temporary_directory.name).resolve()
+
+        # Root of the plugin layout, holding hooks/ and scripts/.
+        self.plugin_root = self.work_directory / "plugin"
+
+        # The copy of the hook that the tests run.
+        self.hook_path = self.plugin_root / "hooks" / "session_title.py"
+
+        self.hook_path.parent.mkdir(parents=True)
+        shutil.copyfile(HOOK_SOURCE_PATH, self.hook_path)
+        (self.plugin_root / "scripts").mkdir()
+        shutil.copyfile(TITLE_SCRIPT_SOURCE_PATH, self.plugin_root / "scripts" / "work_item_title.py")
+
+    def run_hook_raw(self, raw_input: bytes, extra_variables: dict[str, str] | None = None) -> bytes:
+        """Run the hook with raw stdin and return its stdout."""
+        completed_process = subprocess.run(
+            [sys.executable, str(self.hook_path)],
+            input=raw_input,
+            capture_output=True,
+            env=hook_environment(extra_variables),
+            check=True,
+        )
+        return completed_process.stdout
 
     def run_hook(
         self,
@@ -98,63 +113,33 @@ class SessionTitleHookTestCase(unittest.TestCase):
         if cwd is not None:
             hook_input["cwd"] = str(cwd)
 
-        completed_process = subprocess.run(
-            [sys.executable, str(SCRIPT_PATH)],
-            input=json.dumps(hook_input).encode("utf-8"),
-            capture_output=True,
-            env=hook_environment(extra_variables),
-            check=True,
-        )
-        output = completed_process.stdout.decode("utf-8").strip()
+        output = self.run_hook_raw(json.dumps(hook_input).encode("utf-8"), extra_variables).decode("utf-8").strip()
         if not output:
             return None
 
-        hook_output = json.loads(output)["hookSpecificOutput"]
-        self.assertEqual(hook_output["hookEventName"], "UserPromptSubmit")
-        return hook_output["sessionTitle"]
+        hook_output = json.loads(output)
+        self.assertEqual(set(hook_output), {"hookSpecificOutput"})
+        self.assertEqual(hook_output["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+        return hook_output["hookSpecificOutput"]["sessionTitle"]
 
 
 class TitleTests(SessionTitleHookTestCase):
     """The title the hook sets for a prompt."""
 
-    def test_item_number_becomes_the_title(self) -> None:
-        """The first B or D number in the arguments is the title, whatever surrounds it."""
-        for prompt, expected_title in ITEM_NUMBER_CASES:
+    def test_workflow_command_sets_the_title_the_pack_script_gives(self) -> None:
+        """A `/workflow:` command at the head of the prompt is titled by the pack script."""
+        for prompt, expected_title in TITLED_PROMPTS:
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.run_hook(prompt), expected_title)
 
-    def test_feature_without_number_is_named_after_its_directory(self) -> None:
-        """A feature with no number is titled by its directory name when that directory exists."""
-        make_feature(self.work_directory, "EffectBadgeUnification")
+    def test_session_directory_reaches_the_pack_script(self) -> None:
+        """The cwd of the hook input lets the pack script find a feature directory."""
+        (self.work_directory / ".ai-work" / "Features" / "ExportPanel").mkdir(parents=True)
 
-        self.assertEqual(
-            self.run_hook(f"/workflow:implement {self.work_directory} EffectBadgeUnification"),
-            "EffectBadgeUnification",
-        )
-        self.assertEqual(
-            self.run_hook(f'/workflow:test "{self.work_directory}" EffectBadgeUnification'),
-            "EffectBadgeUnification",
-        )
-        self.assertEqual(
-            self.run_hook("/workflow:plan-tasks EffectBadgeUnification", cwd=self.work_directory),
-            "EffectBadgeUnification",
-        )
-
-    def test_feature_path_names_the_feature(self) -> None:
-        """A full path to a feature directory gives the feature name."""
-        feature_directory = make_feature(self.work_directory, "ExportPanel")
-
-        self.assertEqual(self.run_hook(f"/workflow:plan-checks {feature_directory}"), "ExportPanel")
-
-    def test_root_with_spaces_is_skipped_before_the_feature_name(self) -> None:
-        """An unquoted root with spaces is not mistaken for the feature name."""
-        project_root = self.work_directory / "Epic Games" / "Sample"
-        make_feature(project_root, "ExportPanel")
-
-        self.assertEqual(self.run_hook(f"/workflow:implement {project_root} ExportPanel"), "ExportPanel")
+        self.assertEqual(self.run_hook("/workflow:plan-tasks ExportPanel", cwd=self.work_directory), "ExportPanel")
 
     def test_title_is_kept_when_nothing_names_an_item(self) -> None:
-        """Free text, other commands and unknown features leave the session name alone."""
+        """Other commands, other notations and commands without an item leave the session name alone."""
         for prompt in UNTITLED_PROMPTS:
             with self.subTest(prompt=prompt):
                 self.assertIsNone(self.run_hook(prompt, cwd=self.work_directory))
@@ -163,58 +148,33 @@ class TitleTests(SessionTitleHookTestCase):
         """Input that is not a JSON object produces no output and no error."""
         for raw_input in (b"not json", b"[1, 2]", b'{"prompt": 3}'):
             with self.subTest(raw_input=raw_input):
-                completed_process = subprocess.run(
-                    [sys.executable, str(SCRIPT_PATH)],
-                    input=raw_input,
-                    capture_output=True,
-                    env=hook_environment(),
-                    check=True,
-                )
-                self.assertEqual(completed_process.stdout, b"")
+                self.assertEqual(self.run_hook_raw(raw_input), b"")
+
+    def test_missing_pack_script_leaves_the_title_alone(self) -> None:
+        """Without the pack script beside the hook, the hook prints nothing and does not fail."""
+        (self.plugin_root / "scripts" / "work_item_title.py").unlink()
+
+        self.assertIsNone(self.run_hook("/workflow:decide D-034"))
 
 
-class PaseoRenameTests(SessionTitleHookTestCase):
-    """The rename of the Paseo agent that runs the session."""
+class PaseoTests(SessionTitleHookTestCase):
+    """The hook leaves the Paseo agent's name to Paseo."""
 
-    def run_hook_in_paseo(self, prompt: str) -> tuple[str | None, str]:
-        """Run the hook with a fake Paseo CLI and return the title and the CLI arguments."""
+    @unittest.skipIf(sys.platform != "win32", "the fake Paseo CLI is a .cmd script")
+    def test_paseo_cli_is_not_started(self) -> None:
+        """Even inside Paseo, the hook only sets the session title and starts no Paseo CLI."""
         trace_path = self.work_directory / "paseo-arguments.txt"
         fake_cli_path = self.work_directory / "paseo.cmd"
         fake_cli_path.write_text(f'@echo %*> "{trace_path}"\r\n', encoding="utf-8")
-
         paseo_variables = {"PASEO_CLI": str(fake_cli_path), "PASEO_AGENT_ID": "agent-1234"}
-        title = self.run_hook(prompt, extra_variables=paseo_variables)
+
+        self.assertEqual(self.run_hook("/workflow:decide D-034", extra_variables=paseo_variables), "D-034")
 
         deadline = time.monotonic() + PASEO_WAIT_SECONDS
         while not trace_path.exists() and time.monotonic() < deadline:
             time.sleep(0.1)
 
-        return title, trace_path.read_text(encoding="utf-8").strip()
-
-    @unittest.skipIf(sys.platform != "win32", "the fake Paseo CLI is a .cmd script")
-    def test_paseo_agent_is_renamed(self) -> None:
-        """Inside Paseo, the agent named by PASEO_AGENT_ID gets the same title."""
-        title, paseo_arguments = self.run_hook_in_paseo("/workflow:decide D-034")
-
-        self.assertEqual(title, "D-034")
-        self.assertEqual(paseo_arguments, "agent update agent-1234 --name D-034")
-
-    @unittest.skipIf(sys.platform != "win32", "the fake Paseo CLI is a .cmd script")
-    def test_paseo_receives_a_title_with_several_items_as_one_argument(self) -> None:
-        """A title with spaces reaches the Paseo CLI quoted, as a single name."""
-        title, paseo_arguments = self.run_hook_in_paseo("/workflow:discuss-draft B-078 / B-082")
-
-        self.assertEqual(title, "B-078 / B-082")
-        self.assertEqual(paseo_arguments, 'agent update agent-1234 --name "B-078 / B-082"')
-
-    def test_paseo_is_not_called_outside_paseo(self) -> None:
-        """Without PASEO_AGENT_ID the title is still set and no CLI is started."""
-        missing_cli_path = self.work_directory / "missing.cmd"
-
-        self.assertEqual(
-            self.run_hook("/workflow:decide D-034", extra_variables={"PASEO_CLI": str(missing_cli_path)}),
-            "D-034",
-        )
+        self.assertFalse(trace_path.exists())
 
 
 if __name__ == "__main__":
