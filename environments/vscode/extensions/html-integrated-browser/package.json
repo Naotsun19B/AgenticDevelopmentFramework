@@ -29,7 +29,7 @@
 						"filenamePattern": "*.htm"
 					}
 				],
-				"priority": "option"
+				"priority": "default"
 			}
 		]
 	}

@@ -10,9 +10,10 @@
 // It is the same command as the Explorer context menu entry, and it accepts the
 // file URI directly.
 //
-// Routing double-click here needs the association as well, because the editor is
-// registered with priority "option" so the plain text editor stays reachable:
-//   "workbench.editorAssociations": { "*.html": "Naotsun.htmlIntegratedBrowser" }
+// The editor is registered with priority "default", so VS Code routes a
+// double-click here without any setting in the user's settings.json. The plain
+// text editor stays reachable through "Open With…", and a user who would rather
+// have it by default sets "workbench.editorAssociations" to "default" for *.html.
 
 const vscode = require('vscode');
 

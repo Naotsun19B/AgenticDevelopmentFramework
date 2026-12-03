@@ -16,10 +16,10 @@ from typing import Any, Final
 from desired_states import VscodeTarget
 from environments import PASEO_ENVIRONMENT, VSCODE_ENVIRONMENT, PaseoPlugin
 from generators import SUPPORTED_HARNESSES
-from locations import ROOT_PASEO, ROOT_VSCODE, Locations
-from packs import Repository
+from locations import ROOT_PASEO, ROOT_VSCODE, VSCODE_USER_LAYERS_DIRECTORY, Locations
+from packs import Repository, RepositoryError
 from registrars import read_json_object
-from vscode_sources import EMPTY_SOURCES, VscodeSources, resolve_vscode_profile
+from vscode_sources import EMPTY_SOURCES, VscodeSources, load_user_layers, resolve_vscode_profile
 
 # Key of the selection file that lists the harnesses to deploy to.
 _KEY_HARNESSES: Final = "harnesses"
@@ -80,7 +80,8 @@ class Selection:
     # IDs of the Paseo plugins to deploy.
     paseo_plugin_names: tuple[str, ...] = ()
 
-    # Profile layer to deploy to VS Code. Empty when nothing is deployed to VS Code.
+    # Profile layer to deploy to VS Code, with the user's own layer of the same name.
+    # Empty when nothing is deployed to VS Code.
     vscode_layer: str = ""
 
     # Name of the VS Code profile that gets the layer. Empty for the default profile.
@@ -201,14 +202,23 @@ def selected_vscode_target(
     selection: Selection,
     locations: Locations,
 ) -> VscodeTarget | None:
-    """Return what the selection puts into which VS Code profile, or None when it names no layer."""
+    """Return what the selection puts into which VS Code profile, or None when it names no layer.
+
+    The repository layers give the extensions; the user's own layers, read
+    from the user data area, give the settings and keybindings, if any.
+    """
     if not selection.vscode_layer:
         return None
+
+    try:
+        user_layers = load_user_layers(locations.adf_path(VSCODE_USER_LAYERS_DIRECTORY), vscode_sources)
+    except RepositoryError as error:
+        raise SelectionError(str(error)) from error
 
     return VscodeTarget(
         profile_name=selection.vscode_profile,
         profile_directory=_vscode_profile_directory(selection.vscode_profile, locations),
-        profile=resolve_vscode_profile(vscode_sources, selection.vscode_layer),
+        profile=resolve_vscode_profile(vscode_sources, selection.vscode_layer, user_layers),
     )
 
 

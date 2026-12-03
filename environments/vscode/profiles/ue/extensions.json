@@ -1,5 +1,5 @@
 {
-	"description": "Unreal Engine C++ work. Layered on top of common.",
+	"description": "Unreal Engine C++ work. Layered on top of common. Extensions only, like common.",
 	"marketplace": [
 		{
 			"id": "ms-vscode.cpptools",

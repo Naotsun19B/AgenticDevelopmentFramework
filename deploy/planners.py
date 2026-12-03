@@ -9,6 +9,10 @@ same for every kind of managed thing:
 - Something owned that is no longer desired is removed.
 - Something that is in the way but not owned is a conflict. A plan with
   conflicts is never applied: the tool does not overwrite what it did not write.
+
+The one exception is the settings and keybindings of VS Code. They are the
+user's own, so one the tool no longer deploys is released: it leaves the
+record and stays in the profile as it is.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ from typing import Final, Protocol
 
 from desired_states import DesiredState, JsonKey, JsonListItem, Registration, TextBlock
 from json_documents import JsonDocument, JsonDocumentError, load_json_document
-from locations import Locations
+from locations import ROOT_VSCODE, Locations
 from records import InstallRecord, content_hash
 from text_blocks import TextDocumentError, load_text_document
 
@@ -30,6 +34,12 @@ ACTION_UPDATE: Final = "update"
 
 # The managed thing is owned but no longer desired and will be removed.
 ACTION_REMOVE: Final = "remove"
+
+# Roots whose keys and list items are released instead of removed when they are no longer desired. The
+# VS Code settings and keybindings belong to the user: the values come from the user's own layers, or
+# were written by a version of the tool that still deployed settings of its own, so taking them out
+# would take away what the user relies on. Released ones leave the record and stay in the file.
+_RELEASED_ROOTS: Final = frozenset((ROOT_VSCODE,))
 
 
 class RegistrationInspector(Protocol):
@@ -150,6 +160,7 @@ def build_plan(
     documents = _DocumentCache(locations, conflicts)
     json_key_operations = _plan_json_keys(desired_state, owned_record, documents, conflicts, warnings)
     json_list_operations = _plan_json_lists(desired_state, owned_record, documents, warnings)
+    warnings.extend(_released_warnings(desired_state, owned_record, locations))
     text_block_operations = _plan_text_blocks(desired_state, owned_record, locations, conflicts, warnings)
     return Plan(
         file_operations=tuple(file_operations),
@@ -272,7 +283,7 @@ def _plan_json_keys(
         json_key_operations.append(JsonKeyOperation(ACTION_ADD, json_key))
 
     for identity, owned_key in owned_keys.items():
-        if identity in desired_identities:
+        if identity in desired_identities or owned_key.root_key in _RELEASED_ROOTS:
             continue
 
         document = documents.document_of(owned_key.root_key, owned_key.file_path)
@@ -307,7 +318,7 @@ def _plan_json_lists(
             json_list_operations.append(JsonListOperation(ACTION_ADD, list_item))
 
     for list_item in owned_record.json_list_items:
-        if list_item in desired_state.json_list_items:
+        if list_item in desired_state.json_list_items or list_item.root_key in _RELEASED_ROOTS:
             continue
 
         document = documents.document_of(list_item.root_key, list_item.file_path)
@@ -319,6 +330,36 @@ def _plan_json_lists(
         json_list_operations.append(JsonListOperation(ACTION_REMOVE, list_item))
 
     return json_list_operations
+
+
+def _released_warnings(desired_state: DesiredState, owned_record: InstallRecord, locations: Locations) -> list[str]:
+    """Return one sentence for each shared file in which owned keys or list items are released.
+
+    The file is not read: releasing changes nothing in it, and a file the
+    user has since given comments would otherwise count as a conflict.
+    """
+    desired_identities = {_key_identity(json_key) for json_key in desired_state.json_keys}
+    released_keys: dict[tuple[str, str], list[str]] = {}
+    for json_key in owned_record.json_keys:
+        if json_key.root_key in _RELEASED_ROOTS and _key_identity(json_key) not in desired_identities:
+            file_key = (json_key.root_key, json_key.file_path)
+            released_keys.setdefault(file_key, []).append(".".join(json_key.key_path))
+
+    released_item_counts: dict[tuple[str, str], int] = {}
+    for list_item in owned_record.json_list_items:
+        if list_item.root_key in _RELEASED_ROOTS and list_item not in desired_state.json_list_items:
+            file_key = (list_item.root_key, list_item.file_path)
+            released_item_counts[file_key] = released_item_counts.get(file_key, 0) + 1
+
+    released_warnings = [
+        f"{locations.path_of(*file_key)}: no longer deployed and left as the user's own: {', '.join(key_labels)}"
+        for file_key, key_labels in sorted(released_keys.items())
+    ]
+    released_warnings.extend(
+        f"{locations.path_of(*file_key)}: {item_count} item(s) no longer deployed and left as the user's own"
+        for file_key, item_count in sorted(released_item_counts.items())
+    )
+    return released_warnings
 
 
 def _plan_text_blocks(

@@ -93,6 +93,11 @@ VSCODE_CHECK_DIRECTORY: Final = "state/deploy/check/vscode"
 # Files the user keeps on this machine for the things that are built here, relative to the framework root.
 ASSETS_DIRECTORY: Final = "assets"
 
+# The user's own VS Code profile layers, one folder per layer of the repository, relative to the framework root.
+# They carry the settings and keybindings the user wants deployed. The folders are the user's: the tool reads
+# them and never writes them.
+VSCODE_USER_LAYERS_DIRECTORY: Final = "config/vscode"
+
 # Rules the user wants every session of every harness to follow, relative to the framework root.
 # The file is the user's: the tool reads it and never writes it.
 KNOWLEDGE_RULES_PATH: Final = "knowledge/rules.md"

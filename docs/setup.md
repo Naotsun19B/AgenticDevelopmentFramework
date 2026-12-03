@@ -15,7 +15,7 @@ ADF をこの PC へ入れる、新しい版へ上げる、壊れたときに直
 | Node.js（`node`、`npm`、`npx`） | `node` はパックの `.js` / `.ts` のスクリプトの実行、`npm` は Paseo プラグインの依存の導入と型チェック、`npx` は VS Code 拡張のパッケージ | パックのテスト（`node --test` に `.ts` を直接渡す）を走らせるには、TypeScript をそのまま実行できる版が要る |
 | ハーネスの CLI（`claude`、`codex`） | マーケットプレイスの登録とプラグインの導入 | 導入対象に選ぶハーネスの分だけ |
 | Paseo（使う場合） | Paseo プラグインの読み込み | デーモンが動いていて、プラグインが有効（`pluginsEnabled`）になっていること。ツールはこの設定を書き換えない |
-| VS Code（使う場合） | 拡張の導入と、プロファイルの設定 | 1.70 以降（拡張が求める版）。`code` コマンドが呼べること。配備先のプロファイルは、先に VS Code で作っておく |
+| VS Code（使う場合） | 拡張の導入。設定とキーバインドは、利用者が自分のレイヤーを置いたときだけ（`deploy.md` §4.6） | 1.70 以降（拡張が求める版）。`code` コマンドが呼べること。配備先のプロファイルは、先に VS Code で作っておく |
 
 - Paseo プラグインの依存の導入（`npm install`）と、拡張のパッケージ（`npx` が `@vscode/vsce` を取得する）は、ネットワークを使う。
 - 上のコマンドが検索パスに無い、または検索パス上のものがラッパーになっている場合は、選択ファイルの `commands` に実体を書く（§2.2）。
@@ -63,7 +63,7 @@ python deploy/adf_deploy.py init
 | `packs` | 導入するパック | `plugins/`、`harnesses/<harness>/packs/`、`environments/<environment>/packs/` のフォルダ名。ハーネスに結び付くパックは、そのハーネスにだけ入る |
 | `skills` | 導入する単体スキル | `skills/` のフォルダ名 |
 | `environments.paseo.plugins` | 導入する Paseo プラグインの ID | `environments/paseo/plugins/` のフォルダ名 |
-| `environments.vscode.layer` | VS Code へ配備するプロファイルのレイヤー。空なら VS Code には何もしない | `environments/vscode/profiles/` のフォルダ名（`common` は土台で、ほかのレイヤーはその上へ重なる） |
+| `environments.vscode.layer` | VS Code へ配備するプロファイルのレイヤー。レイヤーが決めるのは入れる拡張だけで、設定とキーバインドは配らない。自分の設定とキーバインドも配備したいときは、同じ名前のフォルダを `~/.adf/config/vscode/` に置く（`deploy.md` §4.6）。空なら VS Code には何もしない | `environments/vscode/profiles/` のフォルダ名（`common` は土台で、ほかのレイヤーはその上へ重なる） |
 | `environments.vscode.profile` | 配備先の VS Code のプロファイルの表示名。空なら既定のプロファイル | VS Code で作ったプロファイルの名前 |
 | `commands` | ツールが呼ぶコマンドの起動方法（`claude`、`codex`、`paseo`、`npm`、`code`、`vsce`）。文字列のリストで書く | 書かなければ検索パスから探す |
 
@@ -167,8 +167,8 @@ python deploy/adf_deploy.py status
 |---|---|---|
 | `exists with other content and was not written by this tool` | 書き込み先に、ツールが書いたのではない、内容の違うファイルがある | 中身を確かめ、要るなら別の場所へ移し、要らなければ消す。内容が同じファイルは衝突にならず、そのまま所有物として記録される |
 | `a directory is in the way of a file the deploy would write` | ファイルを書く場所にフォルダがある | フォルダを移すか消す |
-| `is set to ... and was not written by this tool` | 設定するキーに、別の値が入っている | ツールの値でよければ、そのキーを消してから適用する。自分の値を残すなら、そのキーを配るもの（VS Code のレイヤーなど）を選択から外すか、正本の側の値を変える |
-| `cannot be read as JSON, so it is left untouched` | 設定ファイルが JSON として読めない（コメント付きの VS Code の設定を含む） | 構文を直す。コメント付きの設定は、コメントを消すか、そのプロファイルを対象から外す |
+| `is set to ... and was not written by this tool` | 設定するキーに、別の値が入っている | ツールの値でよければ、そのキーを消してから適用する。自分の値を残すなら、そのキーを配るもの（VS Code の利用者のレイヤーなど）から外すか、配る側の値を変える |
+| `cannot be read as JSON, so it is left untouched` | 設定ファイルが JSON として読めない（コメント付きの VS Code の設定を含む） | 構文を直す。コメント付きの VS Code の設定は、コメントを消すか、そのファイルへ配備する利用者のレイヤーのファイルを外す |
 | `the block '...' exists and was not written by this tool` | 指示ファイルに、記録に無い同名の管理ブロックがある | ブロック（目印の 2 行と、その間）を消してから適用する（§6 の「指示ファイルを複数の PC で同期している場合」） |
 | `the markers of the block '...' do not form one pair` | 管理ブロックの目印が 1 組になっていない | §4.5 |
 | `already has plugin ... enabled; disable it before deploying a plugin of the same name` | 同じ名前のプラグインが、別のマーケットプレイスから有効になっている | 古い方を、そのハーネスの手順で無効にする。両方を有効にすると、明示的な呼び出しが黙って効かなくなる |
@@ -210,7 +210,8 @@ python deploy/adf_deploy.py status
 | ハーネスを外す | `harnesses` から消す | そのハーネスの生成物、登録、設定のキー、管理ブロックが消える。ハーネスを 1 つも選ばなくなると、ランチャーも消える |
 | Paseo プラグインを足す・外す | `environments.paseo.plugins` を変える | 外すと、登録を消し、フォルダを依存ごと削除する |
 | VS Code へ配備する | `environments.vscode.layer` にレイヤー名、`profile` にプロファイル名 | プロファイルは先に VS Code で作る。無ければ `VS Code has no profile named ...` と出て終了コード 2 で終わる |
-| VS Code から外す | `layer` を空にする | このリポジトリの拡張と、ツールが入れた設定・キーバインドが外れる。マーケットプレイスから入れた拡張は外さない（`deploy.md` §4.6） |
+| VS Code へ自分の設定・キーバインドも配備する | 選択ファイルは変えない。`~/.adf/config/vscode/<レイヤー名>/` に `settings.json`、`keybindings.json`、`extensions.json`（マーケットプレイスの拡張だけ）を置く | フォルダの名前は、このリポジトリのレイヤーと同じにする。`common` はどのレイヤーでも入る（`deploy.md` §4.6） |
+| VS Code から外す | `layer` を空にする | このリポジトリの拡張が外れる。ツールが入れた設定とキーバインドは、プロファイルに残し、ツールの管理から外す。マーケットプレイスから入れた拡張は外さない（`deploy.md` §4.6） |
 | 配備先のプロファイルを変える | `profile` を変える | 前のプロファイルから外し、新しいプロファイルへ入れる |
 
 ### 3.4 知識のファイルを変えたとき
@@ -331,7 +332,7 @@ A deploy did not finish. Run 'apply' to complete it or 'rollback' to go back.
 |---|---|
 | 選択ファイル（`~/.adf/config/deploy.json`） | 次の `apply` がその内容に従う。JSON として読めないと `error: ... cannot be read as JSON` で終了コード 2、正本に無い名前を書くと `the selection names an unknown ...` で終了コード 1。どちらも何も書かない |
 | パックの設定（`~/.adf/config/<pack>.json`） | ツールは関わらない。読めないファイルをどう扱うかはパックごとに違う（既定値で動くもの、機能を止めるもの）。パックの `README.md` を見る |
-| ハーネスや VS Code の設定のうち、ツールが入れたキー | 選択に残っている間は、次の `apply` が警告を出して元の値へ戻す。選択から外したあとは、警告を出して手を付けない（変えた値が残るので、要らなければ手で消す） |
+| ハーネスや VS Code の設定のうち、ツールが入れたキー | 選択に残っている間は、次の `apply` が警告を出して元の値へ戻す。選択から外したあとは、警告を出して手を付けない（変えた値が残るので、要らなければ手で消す）。VS Code の設定とキーバインドは、配備しなくなると、変えていなくても残る（`deploy.md` §4.6） |
 | ツールが足したリストの項目（Codex のフック、VS Code のキーバインド） | 中身を変えると、ツールの項目ではなくなる。次の `apply` が、元の項目を末尾にもう 1 つ足す。変えた方は残るので、手で消す |
 | 設定ファイルの、ツールが入れたもの以外 | 関わらない。ただし、ファイルが JSON として読めなくなると衝突になる（§2.7） |
 | `~/.adf/dist/`、`~/.adf/bin/` の生成物、ハーネスの下に置いた役割や単体スキル | 次の `apply` が、警告を出して上書きする。直したい内容は正本に入れる |
@@ -398,13 +399,14 @@ cp -r ~/.adf/config ~/.adf/knowledge D:/Backup/adf/
    python deploy/adf_deploy.py uninstall
    ```
 
-   生成物、設定のキーと項目、管理ブロック、ハーネス・Paseo・VS Code への登録が外れる。途中で止まったら、原因を直して `uninstall` をやり直す。
+   生成物、設定のキーと項目（VS Code の設定とキーバインドを除く）、管理ブロック、ハーネス・Paseo・VS Code への登録が外れる。途中で止まったら、原因を直して `uninstall` をやり直す。
 3. `uninstall` が残すものを、要らなければ手で片付ける。
 
    | 残るもの | 片付け方 |
    |---|---|
    | `~/.adf/`（`config`、`knowledge`、`assets`、`secrets`、`state`） | フォルダごと消す。消すと `rollback` で `uninstall` を取り消せなくなる |
    | マーケットプレイスから入れた VS Code の拡張 | 要らなければ VS Code で外す |
+   | ツールが VS Code のプロファイルへ入れた設定とキーバインド | 利用者のものとして残る。要らなければ VS Code で消す |
    | 手で書き換えていたキーや管理ブロック（`uninstall` が `warning ... is left alone` と出したもの） | 該当するファイルを開いて消す |
    | 指示ファイルと設定ファイルそのもの | 利用者のものなので残る。ツールが入れた部分だけが消えている |
    | スキルがプロジェクトの中に作ったファイル | プロジェクトごとに判断する |
@@ -471,7 +473,7 @@ node --import ./tests/support/resolve-ts.mjs --test plugins/<pack>/tests/<name>.
 - **検索パス上のコマンドがラッパーになっている場合**: ツールがプラグイン操作のたびにラッパーの処理を走らせてしまう。選択ファイルの `commands` に実体を書く（`deploy.md` §3）。パックが外部のコマンドを起動する場合の指定は、パックの設定に別にある（パックの `README.md`）。
 - **`python` という名前で Python が呼べない場合**: フックなどがランチャーを起動できない。`python3` しか無い環境では、`python` で呼べるようにする。
 - **Paseo が止まっている、またはプラグインが無効の場合**: Paseo プラグインを読み込む適用は、何も書かずに止まる（`the Paseo daemon is not running` / `plugins are turned off on the Paseo daemon`）。Paseo を起動し、プラグインを有効にしてからやり直す。
-- **VS Code の設定がコメント付きの場合**: `settings.json` や `keybindings.json` にコメントがあると、JSON として読めず衝突になる。
+- **VS Code の設定がコメント付きの場合**: 利用者のレイヤーで設定かキーバインドを配備するとき、配備先の `settings.json` や `keybindings.json` にコメントがあると、JSON として読めず衝突になる。配備しないファイルは読まない。
 - **Codex が読む指示の量には上限がある**（既定で 32 KiB。自分で書いた分も含む）。ルールと知識の合計がその半分を超えると、適用が `note` で知らせる。指示ファイルが上限を超えると、超えた分は読まれない。`knowledge/rules.md` を短くするか、教訓の本文へ移す。
 - **Windows で `.sh` のスクリプトが動かない場合**: ランチャーは `git` コマンドの隣にある Git 付属のシェルを使う。別のシェルを使うときは、環境変数 `ADF_BASH` に指定する（`deploy.md` §5）。
 - **POSIX では、生成物に実行権限が付かない。** ランチャー経由の実行（`.py` はランチャーのプロセスで、`.sh` はシェルに渡して実行する）には影響しないが、スクリプトが隣のスクリプトを直接実行する箇所（`git-workflow` にある）は、権限が無いので失敗する。

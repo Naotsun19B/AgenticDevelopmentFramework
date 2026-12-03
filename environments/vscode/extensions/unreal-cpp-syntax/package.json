@@ -1,7 +1,7 @@
 {
 	"name": "unreal-cpp-syntax",
 	"displayName": "Unreal C++ Reflection Syntax",
-	"description": "Colours Unreal Engine reflection macros and their specifiers in C++, matching Rider's Visual Assist Dark scheme.",
+	"description": "Gives Unreal Engine reflection macros and their specifiers in C++ scopes of their own, which the colour theme colours.",
 	"version": "0.1.1",
 	"publisher": "Naotsun",
 	"private": true,

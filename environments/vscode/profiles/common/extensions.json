@@ -1,21 +1,13 @@
 {
-	"description": "Applies to every VS Code profile that is deployed.",
+	"description": "Applies to every VS Code profile that is deployed. Extensions only: settings and keybindings are the user's, kept in the user's own layer of the same name.",
 	"marketplace": [
 		{
 			"id": "anthropic.claude-code",
-			"why": "Primary agent."
+			"why": "The Claude Code harness, one of the two harnesses the packs are generated for."
 		},
 		{
 			"id": "openai.chatgpt",
-			"why": "Secondary agent (Codex): review, mechanical changes, independent tasks."
-		},
-		{
-			"id": "intellsmi.comment-translate",
-			"why": "Alt+Shift+T replaces a selection with its translation; Alt+Shift+S shows it. Sends the selected text to Google, so hover translation is off by default in the settings."
-		},
-		{
-			"id": "rokoroku.vscode-theme-darcula",
-			"why": "Darcula is the parent scheme of Rider's Visual Assist Dark, which the token colours in settings.json are lifted from."
+			"why": "The Codex harness, the other harness the packs are generated for."
 		},
 		{
 			"id": "ms-python.python",

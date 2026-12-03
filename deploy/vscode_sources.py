@@ -4,17 +4,26 @@ An extension is a folder under ``environments/vscode/extensions/`` with the
 ``package.json`` VS Code asks for. Like a Paseo plugin it declares in
 ``imports.json`` what it takes from elsewhere.
 
-A profile layer is a folder under ``environments/vscode/profiles/`` and says
-what a VS Code profile gets:
+A profile layer of the repository is a folder under
+``environments/vscode/profiles/`` and names the extensions a VS Code profile
+gets, and nothing else:
+
+    extensions.json    {"marketplace": [{"id": ...}], "local": [{"id": ...}]}
+
+What an extension needs to work it declares in its own manifest, so the
+repository deploys no settings. Settings and keybindings are the user's: a user
+who wants some deployed keeps them in a layer of their own, in the user data
+area under the name of the repository layer it goes with:
 
     settings.json      settings, one owned entry per top-level key
     keybindings.json   keybinding rules, one owned entry each
-    extensions.json    {"marketplace": [{"id": ...}], "local": [{"id": ...}]}
+    extensions.json    {"marketplace": [{"id": ...}]}
 
-The layer named ``common`` is the base of every other layer. Laying a layer
-over it merges objects key by key, joins lists and replaces single values. The
-layer files may carry ``//`` comments, which is where the reasons for a setting
-are written down: the deployed files are plain JSON and keep none.
+The layer named ``common`` is the base of every other layer, in the repository
+and among the user's layers alike. Laying a layer over it merges objects key by
+key, joins lists and replaces single values. Every layer file may carry ``//``
+comments, which is where the reasons for a setting are written down: the
+deployed files are plain JSON and keep none.
 """
 
 from __future__ import annotations
@@ -39,14 +48,17 @@ VSCODE_PROFILES_SOURCE: Final = f"{ENVIRONMENTS_DIRECTORY}/{VSCODE_ENVIRONMENT}/
 # Layer every other layer is laid over.
 BASE_LAYER: Final = "common"
 
-# File of a layer that holds its settings.
+# File of a layer that holds its settings. Only a layer of the user has one.
 _SETTINGS_FILE: Final = "settings.json"
 
-# File of a layer that holds its keybinding rules.
+# File of a layer that holds its keybinding rules. Only a layer of the user has one.
 _KEYBINDINGS_FILE: Final = "keybindings.json"
 
 # File of a layer that lists its extensions.
 _EXTENSIONS_FILE: Final = "extensions.json"
+
+# Files a layer of the repository must not have: what they carry is the user's to choose.
+_USER_ONLY_FILES: Final = (_SETTINGS_FILE, _KEYBINDINGS_FILE)
 
 # Key of the extension list of a layer that names the extensions taken from the marketplace.
 _KEY_MARKETPLACE: Final = "marketplace"
@@ -97,21 +109,21 @@ class VscodeExtension:
 
 @dataclass(frozen=True)
 class VscodeLayer:
-    """One profile layer as its files describe it."""
+    """One profile layer as its files describe it, of the repository or of the user."""
 
-    # Folder name under the profile layers.
+    # Folder name of the layer.
     name: str
 
-    # Settings of the layer, keyed by setting name.
+    # Settings of the layer, keyed by setting name. Always empty for a layer of the repository.
     settings: dict[str, Any]
 
-    # Keybinding rules of the layer, in the order of the file.
+    # Keybinding rules of the layer, in the order of the file. Always empty for a layer of the repository.
     keybindings: tuple[Any, ...]
 
     # IDs of the extensions the layer takes from the marketplace.
     marketplace_ids: tuple[str, ...]
 
-    # IDs of the extensions the layer takes from the sources.
+    # IDs of the extensions the layer takes from the sources. Always empty for a layer of the user.
     local_ids: tuple[str, ...]
 
 
@@ -130,13 +142,13 @@ class VscodeSources:
 class VscodeProfile:
     """What one layer, laid over the base layer, puts into a VS Code profile."""
 
-    # Settings, keyed by setting name.
+    # Settings, keyed by setting name. They come from the user's layers only.
     settings: dict[str, Any]
 
-    # Keybinding rules, base layer first.
+    # Keybinding rules, base layer first. They come from the user's layers only.
     keybindings: tuple[Any, ...]
 
-    # IDs of the extensions taken from the marketplace.
+    # IDs of the extensions taken from the marketplace, those of the repository first.
     marketplace_ids: tuple[str, ...]
 
     # The extensions built from the sources.
@@ -158,6 +170,41 @@ def load_vscode_sources(repository_root: Path) -> VscodeSources:
             _load_layer(layer_directory) for layer_directory in _folders_of(repository_root / VSCODE_PROFILES_SOURCE)
         ),
     )
+
+
+def load_user_layers(layers_directory: Path, sources: VscodeSources) -> tuple[VscodeLayer, ...]:
+    """Load the user's own profile layers, one folder each below a folder that may not exist.
+
+    A layer of the user goes with the repository layer of the same name, so a
+    folder of another name is refused rather than left unread: a misspelt name
+    would otherwise drop the user's settings without a word. The extensions of
+    this repository are chosen with the repository layer, so a user layer
+    names marketplace extensions only.
+    """
+    repository_layer_names = {layer.name for layer in sources.layers}
+    user_layers: list[VscodeLayer] = []
+    for layer_directory in _folders_of(layers_directory):
+        if layer_directory.name not in repository_layer_names:
+            raise RepositoryError(
+                f"{layer_directory}: there is no VS Code profile layer named '{layer_directory.name}' "
+                f"in the repository ({VSCODE_PROFILES_SOURCE}) for this folder to go with"
+            )
+
+        user_layer = _load_layer(layer_directory)
+        if user_layer.local_ids:
+            raise RepositoryError(
+                f"{layer_directory / _EXTENSIONS_FILE}: '{_KEY_LOCAL}' is chosen with the layer of the repository; "
+                f"a layer of the user names '{_KEY_MARKETPLACE}' extensions only"
+            )
+
+        if not all(_is_keybinding_rule(keybinding) for keybinding in user_layer.keybindings):
+            raise RepositoryError(
+                f"{layer_directory / _KEYBINDINGS_FILE}: every rule must be an object with 'key' and 'command'"
+            )
+
+        user_layers.append(user_layer)
+
+    return tuple(user_layers)
 
 
 def validate_vscode_sources(repository_root: Path, sources: VscodeSources) -> list[Finding]:
@@ -194,28 +241,42 @@ def validate_vscode_sources(repository_root: Path, sources: VscodeSources) -> li
                     source_error(f"{location}/{_EXTENSIONS_FILE}", f"'{local_id}' has no sources among the extensions")
                 )
 
-        for keybinding in layer.keybindings:
-            if not isinstance(keybinding, dict) or "key" not in keybinding or "command" not in keybinding:
+        for file_name in _USER_ONLY_FILES:
+            if (repository_root / location / file_name).exists():
                 findings.append(
                     source_error(
-                        f"{location}/{_KEYBINDINGS_FILE}",
-                        "every rule must be an object with 'key' and 'command'",
+                        f"{location}/{file_name}",
+                        "a layer of the repository lists extensions only; settings and keybindings belong in "
+                        "the user's own layer of the same name in the user data area",
                     )
                 )
 
     return findings
 
 
-def resolve_vscode_profile(sources: VscodeSources, layer_name: str) -> VscodeProfile:
-    """Return what a layer puts into VS Code once it is laid over the base layer."""
-    layers_by_name = {layer.name: layer for layer in sources.layers}
+def resolve_vscode_profile(
+    sources: VscodeSources,
+    layer_name: str,
+    user_layers: tuple[VscodeLayer, ...] = (),
+) -> VscodeProfile:
+    """Return what a layer puts into VS Code once it is laid over the base layer.
+
+    The extensions come from the repository layers and then from the user's
+    layers of the same names. The settings and the keybindings come from the
+    user's layers alone.
+    """
     chain_names = ((BASE_LAYER,) if layer_name == BASE_LAYER else (BASE_LAYER, layer_name))
+    repository_layers_by_name = {layer.name: layer for layer in sources.layers}
+    user_layers_by_name = {layer.name: layer for layer in user_layers}
+    chain = [
+        *(repository_layers_by_name[chain_name] for chain_name in chain_names),
+        *(user_layers_by_name[chain_name] for chain_name in chain_names if chain_name in user_layers_by_name),
+    ]
     settings: dict[str, Any] = {}
     keybindings: list[Any] = []
     marketplace_ids: list[str] = []
     local_ids: list[str] = []
-    for chain_name in chain_names:
-        layer = layers_by_name[chain_name]
+    for layer in chain:
         settings = _merged(settings, layer.settings)
         keybindings.extend(keybinding for keybinding in layer.keybindings if keybinding not in keybindings)
         marketplace_ids.extend(_new_ids(marketplace_ids, layer.marketplace_ids))
@@ -307,6 +368,11 @@ def _listed_ids(file_path: Path, extension_lists: dict[str, Any], key: str) -> t
         raise RepositoryError(f"{file_path}: '{key}' must be a list of objects with an 'id'")
 
     return tuple(entry["id"] for entry in entries)
+
+
+def _is_keybinding_rule(keybinding: Any) -> bool:
+    """Return whether an entry of a keybindings file is a rule VS Code can read."""
+    return isinstance(keybinding, dict) and "key" in keybinding and "command" in keybinding
 
 
 def _text_of(container: dict[str, Any], key: str) -> str:

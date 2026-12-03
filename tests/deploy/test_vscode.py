@@ -12,6 +12,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -39,6 +40,7 @@ from locations import (  # noqa: E402
     VSCODE_CHECK_DIRECTORY,
     VSCODE_EXTENSIONS_DIRECTORY,
     VSCODE_INSTALLED_PATH,
+    VSCODE_USER_LAYERS_DIRECTORY,
     Locations,
     resolve_locations,
 )
@@ -57,6 +59,7 @@ from vscode_registrars import VscodeRegistrar  # noqa: E402
 from vscode_sources import (  # noqa: E402
     VSCODE_EXTENSIONS_SOURCE,
     VSCODE_PROFILES_SOURCE,
+    load_user_layers,
     load_vscode_sources,
     read_commented_json,
     resolve_vscode_profile,
@@ -82,11 +85,16 @@ _SOURCE_VERSION: Final = "1.2.0"
 _PROFILE_NAME: Final = "Work"
 _PROFILE_FOLDER: Final = "abc123"
 
-# Registration names of the extension and of the two marketplace extensions in that profile.
+# Registration names of the extension and of the three marketplace extensions in that profile: two from the
+# layers of the repository, one from the user's layer.
 _EXTENSION_REGISTRATION: Final = f"{_EXTENSION_ID}@{_PROFILE_NAME}"
-_MARKETPLACE_REGISTRATIONS: Final = (f"Vendor.Tool@{_PROFILE_NAME}", f"other.pack@{_PROFILE_NAME}")
+_MARKETPLACE_REGISTRATIONS: Final = (
+    f"Vendor.Tool@{_PROFILE_NAME}",
+    f"other.pack@{_PROFILE_NAME}",
+    f"user.theme@{_PROFILE_NAME}",
+)
 
-# Settings file of the base layer. The comments and the address inside a string must both survive the reading.
+# Settings file of the user's base layer. The comments and the address inside a string must both survive the reading.
 _COMMON_SETTINGS: Final = b"""// Settings of every profile.
 {
 \t// Width of a tab.
@@ -105,7 +113,10 @@ def _write_json(file_path: Path, content: Any) -> None:
 
 
 def _write_repository(root: Path) -> None:
-    """Create a repository with one pack, one VS Code extension that takes a file from it, and two layers."""
+    """Create a repository with one pack, one VS Code extension that takes a file from it, and two layers.
+
+    The layers of the repository list extensions only.
+    """
     pack_directory = root / "plugins" / "tracker"
     _write_json(pack_directory / "plugin.json", {"name": "tracker", "version": "1.0.0"})
     (pack_directory / "core").mkdir()
@@ -122,17 +133,25 @@ def _write_repository(root: Path) -> None:
     _write_json(extension_directory / "imports.json", {"imports": extension_imports})
 
     common_directory = root / VSCODE_PROFILES_SOURCE / "common"
-    common_directory.mkdir(parents=True)
-    (common_directory / "settings.json").write_bytes(_COMMON_SETTINGS)
-    _write_json(common_directory / "keybindings.json", [{"key": "ctrl+e", "command": "open"}])
     common_extensions = {"marketplace": [{"id": "Vendor.Tool", "why": "needed"}], "local": [{"id": _EXTENSION_ID}]}
     _write_json(common_directory / "extensions.json", common_extensions)
 
     engine_directory = root / VSCODE_PROFILES_SOURCE / "engine"
+    _write_json(engine_directory / "extensions.json", {"marketplace": [{"id": "vendor.tool"}, {"id": "other.pack"}]})
+
+
+def _write_user_layers(layers_directory: Path) -> None:
+    """Create the user's own layers that go with the two layers of the repository."""
+    common_directory = layers_directory / "common"
+    common_directory.mkdir(parents=True)
+    (common_directory / "settings.json").write_bytes(_COMMON_SETTINGS)
+    _write_json(common_directory / "keybindings.json", [{"key": "ctrl+e", "command": "open"}])
+
+    engine_directory = layers_directory / "engine"
     engine_settings = {"editor.tabSize": 2, "files.exclude": {"**/b": True}, "list.items": ["two"]}
     _write_json(engine_directory / "settings.json", engine_settings)
     _write_json(engine_directory / "keybindings.json", [{"key": "f5", "command": "build", "when": "editorFocus"}])
-    _write_json(engine_directory / "extensions.json", {"marketplace": [{"id": "vendor.tool"}, {"id": "other.pack"}]})
+    _write_json(engine_directory / "extensions.json", {"marketplace": [{"id": "user.theme"}, {"id": "OTHER.pack"}]})
 
 
 class FakeVscode:
@@ -211,6 +230,10 @@ class VscodeTestCase(unittest.TestCase):
         # Roots below a temporary user home, so that nothing real is touched.
         self.locations: Locations = resolve_locations({}, self.sandbox / "home")
 
+        # Folder of the user's own layers, which carry the settings and keybindings.
+        self.user_layers_directory = self.locations.adf_path(VSCODE_USER_LAYERS_DIRECTORY)
+        _write_user_layers(self.user_layers_directory)
+
         # Stand-in for the VS Code command line and the packager.
         self.tools = FakeVscode()
 
@@ -273,27 +296,60 @@ class SourceTests(VscodeTestCase):
 
     def test_comments_are_dropped_and_strings_are_kept(self) -> None:
         """A layer file may carry comments; two slashes inside a string are not one."""
-        settings_path = self.repository.root / VSCODE_PROFILES_SOURCE / "common" / "settings.json"
-        settings = read_commented_json(settings_path)
+        settings = read_commented_json(self.user_layers_directory / "common" / "settings.json")
         self.assertEqual(settings["editor.tabSize"], 4)
         self.assertEqual(settings["help.address"], "https://example.invalid/help")
 
     def test_unreadable_layer_file_is_an_error(self) -> None:
         """A layer file that is not JSON stops the load instead of counting as empty."""
-        settings_path = self.repository.root / VSCODE_PROFILES_SOURCE / "common" / "settings.json"
-        settings_path.write_bytes(b"{ not json }\n")
+        extensions_path = self.repository.root / VSCODE_PROFILES_SOURCE / "common" / "extensions.json"
+        extensions_path.write_bytes(b"{ not json }\n")
         with self.assertRaises(RepositoryError):
             load_vscode_sources(self.repository.root)
 
+    def test_unreadable_user_layer_file_is_a_selection_error(self) -> None:
+        """A file of the user's layer that is not JSON stops the deploy instead of dropping the user's settings."""
+        (self.user_layers_directory / "engine" / "settings.json").write_bytes(b"{ not json }\n")
+        with self.assertRaises(SelectionError):
+            self.desired()
+
     def test_layer_is_laid_over_the_base_layer(self) -> None:
         """Objects merge key by key, lists are joined, single values are replaced, and nothing is named twice."""
-        profile = resolve_vscode_profile(load_vscode_sources(self.repository.root), "engine")
+        sources = load_vscode_sources(self.repository.root)
+        profile = resolve_vscode_profile(sources, "engine", load_user_layers(self.user_layers_directory, sources))
         self.assertEqual(profile.settings["editor.tabSize"], 2)
         self.assertEqual(profile.settings["files.exclude"], {"**/a": True, "**/b": True})
         self.assertEqual(profile.settings["list.items"], ["one", "two"])
         self.assertEqual([keybinding["key"] for keybinding in profile.keybindings], ["ctrl+e", "f5"])
-        self.assertEqual(profile.marketplace_ids, ("Vendor.Tool", "other.pack"))
+        self.assertEqual(profile.marketplace_ids, ("Vendor.Tool", "other.pack", "user.theme"))
         self.assertEqual([extension.extension_id for extension in profile.extensions], [_EXTENSION_ID])
+
+    def test_repository_layers_alone_give_extensions_only(self) -> None:
+        """Without layers of the user, a profile gets the extensions of the repository and no setting at all."""
+        profile = resolve_vscode_profile(load_vscode_sources(self.repository.root), "engine")
+        self.assertEqual(profile.settings, {})
+        self.assertEqual(profile.keybindings, ())
+        self.assertEqual(profile.marketplace_ids, ("Vendor.Tool", "other.pack"))
+
+    def test_user_layer_without_a_repository_layer_is_refused(self) -> None:
+        """A folder of the user whose name no layer of the repository has is named instead of left unread."""
+        _write_json(self.user_layers_directory / "Engine2" / "settings.json", {"editor.tabSize": 3})
+        with self.assertRaises(SelectionError) as raised:
+            self.desired()
+
+        self.assertIn("Engine2", str(raised.exception))
+
+    def test_user_layer_with_local_extensions_is_refused(self) -> None:
+        """The extensions of the repository are chosen with its layer, not with the user's."""
+        _write_json(self.user_layers_directory / "common" / "extensions.json", {"local": [{"id": _EXTENSION_ID}]})
+        with self.assertRaises(SelectionError):
+            self.desired()
+
+    def test_user_layer_with_a_broken_rule_is_refused(self) -> None:
+        """A keybinding rule of the user without a command is refused before anything is planned."""
+        _write_json(self.user_layers_directory / "engine" / "keybindings.json", [{"key": "f5"}])
+        with self.assertRaises(SelectionError):
+            self.desired()
 
     def test_extension_carries_its_sources_and_its_imports(self) -> None:
         """A generated extension holds its own files and what it takes from a pack, but not the import list."""
@@ -321,19 +377,27 @@ class SourceTests(VscodeTestCase):
         self.assertEqual(validate_vscode_sources(self.repository.root, sources), [])
 
     def test_broken_sources_are_reported(self) -> None:
-        """A wrong name, a version that cannot be counted up, an unknown extension and a broken rule are reported."""
+        """A wrong name, a version that cannot be counted up, an unknown extension and settings are reported."""
         extension_directory = self.repository.root / VSCODE_EXTENSIONS_SOURCE / _EXTENSION_NAME
         _write_json(extension_directory / "package.json", {"name": "other", "version": "1.2"})
         engine_directory = self.repository.root / VSCODE_PROFILES_SOURCE / "engine"
-        _write_json(engine_directory / "keybindings.json", [{"key": "f5"}])
+        _write_json(engine_directory / "settings.json", {})
+        _write_json(engine_directory / "keybindings.json", [])
         sources = load_vscode_sources(self.repository.root)
-        messages = [finding.message for finding in validate_vscode_sources(self.repository.root, sources)]
-        self.assertEqual(len(messages), 5)
+        findings = validate_vscode_sources(self.repository.root, sources)
+        messages = [finding.message for finding in findings]
+        self.assertEqual(len(messages), 6)
         self.assertTrue(any("equal to the folder name" in message for message in messages))
         self.assertTrue(any("no 'publisher'" in message for message in messages))
         self.assertTrue(any("three numbers" in message for message in messages))
         self.assertTrue(any("no sources among the extensions" in message for message in messages))
-        self.assertTrue(any("'key' and 'command'" in message for message in messages))
+        extensions_only_locations = sorted(
+            finding.location for finding in findings if "lists extensions only" in finding.message
+        )
+        self.assertEqual(
+            extensions_only_locations,
+            [f"{VSCODE_PROFILES_SOURCE}/engine/keybindings.json", f"{VSCODE_PROFILES_SOURCE}/engine/settings.json"],
+        )
 
 
 class SelectionTests(VscodeTestCase):
@@ -391,9 +455,26 @@ class DeployTests(VscodeTestCase):
             [
                 (REGISTRATION_VSCODE_MARKETPLACE_EXTENSION, _MARKETPLACE_REGISTRATIONS[0]),
                 (REGISTRATION_VSCODE_MARKETPLACE_EXTENSION, _MARKETPLACE_REGISTRATIONS[1]),
+                (REGISTRATION_VSCODE_MARKETPLACE_EXTENSION, _MARKETPLACE_REGISTRATIONS[2]),
                 (REGISTRATION_VSCODE_EXTENSION, _EXTENSION_REGISTRATION),
             ],
         )
+
+    def test_without_user_layers_no_setting_is_deployed(self) -> None:
+        """Without layers of the user, the profile gets extensions and its settings files are not touched."""
+        shutil.rmtree(self.user_layers_directory)
+        self.profile_directory.mkdir(parents=True)
+        settings_text = '{\n\t// mine\n\t"editor.tabSize": 8\n}\n'
+        (self.profile_directory / "settings.json").write_text(settings_text, encoding="utf-8", newline="\n")
+        desired_state = self.desired()
+        self.assertEqual(desired_state.json_keys, ())
+        self.assertEqual(desired_state.json_list_items, ())
+
+        self.deploy(desired_state)
+
+        self.assertEqual((self.profile_directory / "settings.json").read_text(encoding="utf-8"), settings_text)
+        self.assertFalse((self.profile_directory / "keybindings.json").exists())
+        self.assertEqual(self.installed_version(), _SOURCE_VERSION)
 
     def test_deploy_fills_the_profile_and_keeps_what_the_user_wrote(self) -> None:
         """Settings and rules are merged into the user's files, and the extensions are installed."""
@@ -410,7 +491,7 @@ class DeployTests(VscodeTestCase):
         self.assertEqual([keybinding["key"] for keybinding in keybindings], ["f1", "ctrl+e", "f5"])
         self.assertEqual(
             self.tools.installed[_PROFILE_NAME],
-            {"Vendor.Tool": "9.9.9", "other.pack": "9.9.9", _EXTENSION_ID: _SOURCE_VERSION},
+            {"Vendor.Tool": "9.9.9", "other.pack": "9.9.9", "user.theme": "9.9.9", _EXTENSION_ID: _SOURCE_VERSION},
         )
         self.assertTrue(all("--profile Work" in call for call in self.tools.calls if call.startswith("code-cli")))
         self.assertFalse(self.locations.adf_path(f"{VSCODE_CHECK_DIRECTORY}/{_EXTENSION_NAME}").exists())
@@ -423,21 +504,60 @@ class DeployTests(VscodeTestCase):
         self.assertEqual(len(plan.conflicts), 1)
         self.assertIn("editor.tabSize", plan.conflicts[0])
 
-    def test_dropped_setting_and_rule_are_removed(self) -> None:
-        """What the layer no longer names leaves the profile; what the user wrote stays."""
+    def test_dropped_setting_and_rule_are_released(self) -> None:
+        """What the layers no longer name stays in the profile as the user's own, and the tool stops owning it."""
         _write_json(self.profile_directory / "settings.json", {"window.zoomLevel": 1})
         self.deploy(self.desired())
-        engine_directory = self.repository.root / VSCODE_PROFILES_SOURCE / "engine"
-        _write_json(engine_directory / "settings.json", {})
-        _write_json(engine_directory / "keybindings.json", [])
-        common_directory = self.repository.root / VSCODE_PROFILES_SOURCE / "common"
-        _write_json(common_directory / "settings.json", {"editor.tabSize": 4})
+        deployed_settings = self.profile_settings()
+        deployed_keybindings = json.loads((self.profile_directory / "keybindings.json").read_text(encoding="utf-8"))
+        _write_json(self.user_layers_directory / "engine" / "settings.json", {})
+        _write_json(self.user_layers_directory / "engine" / "keybindings.json", [])
+        _write_json(self.user_layers_directory / "common" / "settings.json", {"editor.tabSize": 4})
 
-        self.deploy(self.desired())
+        plan = self.deploy(self.desired())
 
-        self.assertEqual(self.profile_settings(), {"window.zoomLevel": 1, "editor.tabSize": 4})
+        self.assertEqual([operation.json_key.key_path for operation in plan.json_key_operations], [("editor.tabSize",)])
+        self.assertEqual(plan.json_list_operations, ())
+        self.assertEqual(len(plan.warnings), 2)
+        self.assertIn("files.exclude", plan.warnings[0])
+        self.assertIn("1 item(s)", plan.warnings[1])
+        self.assertEqual(self.profile_settings(), {**deployed_settings, "editor.tabSize": 4})
         keybindings = json.loads((self.profile_directory / "keybindings.json").read_text(encoding="utf-8"))
-        self.assertEqual(keybindings, [{"key": "ctrl+e", "command": "open"}])
+        self.assertEqual(keybindings, deployed_keybindings)
+        owned_record = load_record(self.locations.adf_path(RECORD_PATH))
+        self.assertEqual([json_key.key_path for json_key in owned_record.json_keys], [("editor.tabSize",)])
+        self.assertEqual(len(owned_record.json_list_items), 1)
+
+    def test_released_setting_is_the_users_to_change(self) -> None:
+        """A released setting may be changed without a conflict, and naming it again with its value takes it back."""
+        self.deploy(self.desired())
+        shutil.rmtree(self.user_layers_directory)
+        self.deploy(self.desired())
+        self.assertEqual(load_record(self.locations.adf_path(RECORD_PATH)).json_keys, ())
+
+        _write_json(self.profile_directory / "settings.json", {**self.profile_settings(), "editor.tabSize": 3})
+        self.assertEqual(self.plan(self.desired()).change_count, 0)
+
+        _write_user_layers(self.user_layers_directory)
+        _write_json(self.user_layers_directory / "engine" / "settings.json", {"editor.tabSize": 3})
+        _write_json(self.user_layers_directory / "common" / "settings.json", {})
+        plan = self.deploy(self.desired())
+        self.assertEqual(plan.change_count, 0)
+        owned_keys = [json_key.key_path for json_key in load_record(self.locations.adf_path(RECORD_PATH)).json_keys]
+        self.assertEqual(owned_keys, [("editor.tabSize",)])
+
+    def test_dropping_the_layer_releases_the_settings(self) -> None:
+        """Taking VS Code out of the selection leaves the settings and keybindings in the profile."""
+        self.deploy(self.desired())
+        deployed_settings = self.profile_settings()
+        self.selection = Selection((), (), (), dict(_COMMANDS))
+
+        plan = self.deploy(self.desired())
+
+        self.assertEqual(plan.json_key_operations, ())
+        self.assertEqual(plan.json_list_operations, ())
+        self.assertEqual(self.profile_settings(), deployed_settings)
+        self.assertIsNone(self.installed_version())
 
 
 class RegistrarTests(VscodeTestCase):
@@ -499,7 +619,10 @@ class RegistrarTests(VscodeTestCase):
 
         self.deploy(self.desired())
 
-        self.assertEqual(self.tools.installed[_PROFILE_NAME], {"Vendor.Tool": "9.9.9", "other.pack": "9.9.9"})
+        self.assertEqual(
+            self.tools.installed[_PROFILE_NAME],
+            {"Vendor.Tool": "9.9.9", "other.pack": "9.9.9", "user.theme": "9.9.9"},
+        )
         self.assertFalse(self.locations.adf_path(f"{VSCODE_EXTENSIONS_DIRECTORY}/{_EXTENSION_NAME}").exists())
         recorded = json.loads(self.locations.adf_path(VSCODE_INSTALLED_PATH).read_text(encoding="utf-8"))
         self.assertEqual(recorded["extensions"], {})
