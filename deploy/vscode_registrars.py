@@ -213,10 +213,18 @@ class VscodeRegistrar:
             return
 
         extension_id, profile_name = split_vscode_registration_name(registration.name)
-        if extension_id.lower() in self._installed(profile_name):
+        recorded_extensions = self._recorded_extensions()
+        # VS Code compares extension IDs without regard to case. When only the case of the ID changed,
+        # the same extension was installed again under the new spelling, and uninstalling the old one
+        # would take that out.
+        is_installed_again = any(
+            recorded_name != registration.name and
+            _is_same_extension(recorded_name, registration.name)
+            for recorded_name in recorded_extensions
+        )
+        if not is_installed_again and extension_id.lower() in self._installed(profile_name):
             self._run_vscode(["--uninstall-extension", extension_id], profile_name)
 
-        recorded_extensions = self._recorded_extensions()
         if recorded_extensions.pop(registration.name, None) is not None:
             self._save_recorded_extensions(recorded_extensions)
 
@@ -369,6 +377,13 @@ def _extension_name(registration: Registration) -> str:
     extension_id, _profile_name = split_vscode_registration_name(registration.name)
     _publisher, _separator, extension_name = extension_id.partition(".")
     return extension_name
+
+
+def _is_same_extension(first_name: str, second_name: str) -> bool:
+    """Return whether two registration names are one extension of one profile, as VS Code compares them."""
+    first_id, first_profile = split_vscode_registration_name(first_name)
+    second_id, second_profile = split_vscode_registration_name(second_name)
+    return (first_id.lower() == second_id.lower() and first_profile == second_profile)
 
 
 def _check_directory(locations: Locations, extension_name: str) -> Path:

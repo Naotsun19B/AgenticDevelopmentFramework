@@ -165,13 +165,21 @@ class FakeVscode:
             install_target = arguments[arguments.index("--install-extension") + 1]
             if install_target.endswith(".vsix"):
                 packaged = json.loads(Path(install_target).read_text(encoding="utf-8"))
+                self._forget(profile_extensions, packaged["id"])
                 profile_extensions[packaged["id"]] = packaged["version"]
             else:
+                self._forget(profile_extensions, install_target)
                 profile_extensions[install_target] = "9.9.9"
         elif "--uninstall-extension" in arguments:
-            del profile_extensions[arguments[arguments.index("--uninstall-extension") + 1]]
+            self._forget(profile_extensions, arguments[arguments.index("--uninstall-extension") + 1])
 
         return (0, "")
+
+    @staticmethod
+    def _forget(profile_extensions: dict[str, str], extension_id: str) -> None:
+        """Drop an extension from a profile, matching its ID without regard to case as VS Code does."""
+        for listed_id in [listed_id for listed_id in profile_extensions if listed_id.lower() == extension_id.lower()]:
+            del profile_extensions[listed_id]
 
     def _run_packager(self, arguments: list[str], working_directory: Path | None) -> tuple[int, str]:
         """Write a package that names the extension and the version of the folder it was run in."""
@@ -495,6 +503,25 @@ class RegistrarTests(VscodeTestCase):
         self.assertFalse(self.locations.adf_path(f"{VSCODE_EXTENSIONS_DIRECTORY}/{_EXTENSION_NAME}").exists())
         recorded = json.loads(self.locations.adf_path(VSCODE_INSTALLED_PATH).read_text(encoding="utf-8"))
         self.assertEqual(recorded["extensions"], {})
+
+    def test_publisher_spelled_with_other_case_keeps_the_extension(self) -> None:
+        """A publisher whose case alone changed reinstalls the extension, and the old spelling does not take it out."""
+        self.deploy(self.desired())
+        renamed_id = f"{_PUBLISHER.capitalize()}.{_EXTENSION_NAME}"
+        extension_directory = self.repository.root / VSCODE_EXTENSIONS_SOURCE / _EXTENSION_NAME
+        package = {"name": _EXTENSION_NAME, "publisher": _PUBLISHER.capitalize(), "version": _SOURCE_VERSION}
+        _write_json(extension_directory / "package.json", package)
+        common_directory = self.repository.root / VSCODE_PROFILES_SOURCE / "common"
+        common_extensions = {"marketplace": [{"id": "Vendor.Tool", "why": "needed"}], "local": [{"id": renamed_id}]}
+        _write_json(common_directory / "extensions.json", common_extensions)
+
+        self.deploy(self.desired())
+
+        self.assertEqual(self.tools.installed[_PROFILE_NAME].get(renamed_id), "1.2.1")
+        self.assertEqual(self.tools.calls.count(f"code-cli --uninstall-extension {_EXTENSION_ID} --profile Work"), 0)
+        recorded = json.loads(self.locations.adf_path(VSCODE_INSTALLED_PATH).read_text(encoding="utf-8"))
+        self.assertEqual(list(recorded["extensions"]), [f"{renamed_id}@{_PROFILE_NAME}"])
+        self.assertEqual(self.plan(self.desired()).change_count, 0)
 
     def test_redirected_user_directory_is_handed_to_vscode(self) -> None:
         """A VS Code user directory that is not the usual one is named in every VS Code command."""
