@@ -26,3 +26,23 @@ const DECLARE_MESSAGE =
 export function blockMessage(block: GuardBlock, sentence: string): string {
   return (block === 'ask' ? ASK_MESSAGE : DECLARE_MESSAGE).replace('{sentence}', sentence);
 }
+
+// One stop is sent back once: the next stop arrives marked as already sent back,
+// and every guard lets it through. So a stop that two guards refuse has to carry
+// both reasons in the one answer, or the second reason is never said.
+//
+// Measured on Claude Code: a command hook's reason also reaches the agent on its
+// own, so the agent may read it twice here. A hooks module's reason reaches the
+// agent only through this answer, and dropping it would lose it.
+
+/**
+ * The one answer to a stop that the hooks beneath, this guard, or both refuse.
+ * Returns undefined when neither refuses.
+ */
+export function combinedBlock(beneath: string | undefined, own: string | undefined): string | undefined {
+  if (beneath === undefined || own === undefined) {
+    return beneath ?? own;
+  }
+
+  return `${beneath}\n\n${own}`;
+}

@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'claude-code/testing';
 
-import { blockMessage } from '../lib/block-messages';
+import { blockMessage, combinedBlock } from '../lib/block-messages';
 import { haikuClosing } from '../lib/haiku-provider';
 import { CLOSING_SYSTEM_PROMPT } from '../lib/vendored-modules/lightweight-router/closing-prompt';
 import {
@@ -67,5 +67,17 @@ describe('the wording that sends the agent back', () => {
     const message = blockMessage('declare', '続けてビルドを実行します');
     expect(message).toContain('"続けてビルドを実行します"');
     expect(message).toContain('nothing is running that would wake the session');
+  });
+});
+
+describe('one answer for a stop that two guards refuse', () => {
+  test('both reasons are kept, the one from beneath first', () => {
+    expect(combinedBlock('reason beneath', 'own reason')).toBe('reason beneath\n\nown reason');
+  });
+
+  test('a single reason is passed on unchanged, and none stays none', () => {
+    expect(combinedBlock('reason beneath', undefined)).toBe('reason beneath');
+    expect(combinedBlock(undefined, 'own reason')).toBe('own reason');
+    expect(combinedBlock(undefined, undefined)).toBe(undefined);
   });
 });

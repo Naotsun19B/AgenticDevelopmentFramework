@@ -91,7 +91,7 @@ import {
 } from '../lib/routing-policy'
 import { primaryFallback } from '../lib/schema'
 import { cacheKey, goalExcerpt, pushRecentAction, resultExcerpt, type RoutingInput } from '../lib/snapshot'
-import { blockMessage } from '../lib/block-messages';
+import { blockMessage, combinedBlock } from '../lib/block-messages';
 import { classifyClosing as askClassifier } from '../lib/vendored-modules/lightweight-router/closing-classifier';
 import {
   type ClosingInput,
@@ -921,17 +921,16 @@ export const register: Register = on => {
       }
     }
 
+    // The hooks beneath always run: answering without them would skip the
+    // notification, the auto commit and the other packs' stop guards.
     const below = await next(e)
-    if (below.block !== undefined) {
-      return below
-    }
-
     const judged = await judging
     if (judged === null || judged.verdict.block === null) {
       return below
     }
 
-    return { ...below, block: blockMessage(judged.verdict.block, judged.sentence) }
+    // A stop the hooks beneath also refuse is answered once, with both reasons.
+    return { ...below, block: combinedBlock(below.block, blockMessage(judged.verdict.block, judged.sentence)) }
   })
 
   on('command.run', { command: 'lr-guard' }, async ($, e) => {

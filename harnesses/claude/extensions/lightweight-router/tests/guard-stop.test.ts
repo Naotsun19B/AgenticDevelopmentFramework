@@ -302,13 +302,29 @@ test('a guard turned off in the shared settings judges nothing', async ($, on) =
   expect(world.requests.length).toBe(0);
 });
 
-test('a block from the settings hooks beneath is kept as it is', async ($, on) => {
+test('a stop the hooks beneath also refuse is answered once, with both reasons', async ($, on) => {
   const world = installWorld(on);
   await start($, world);
   world.answer = { kind: 'label', label: 'asks_user_decision', probability: 0.99 };
   world.beneath = { block: 'blocked beneath' };
 
-  expect((await stop($, QUESTION_REPLY)).block).toBe('blocked beneath');
+  const result = await stop($, QUESTION_REPLY);
+
+  expect(result.block?.startsWith('blocked beneath\n\n')).toBe(true);
+  expect(result.block).toContain('このまま進めますか');
+  expect(result.block).toContain('asks the user to decide');
+  expect(lastRecord(world).block).toBe('ask');
+});
+
+test('a block from the hooks beneath is kept as it is when the guard has nothing to add', async ($, on) => {
+  const world = installWorld(on);
+  await start($, world);
+  world.answer = { kind: 'label', label: 'report_or_other', probability: 0.99 };
+  world.beneath = { block: 'blocked beneath' };
+
+  expect((await stop($, REPORT_REPLY)).block).toBe('blocked beneath');
+  // A stop already sent back is not judged, whoever sent it back.
+  expect((await stop($, QUESTION_REPLY, { stop_hook_active: true })).block).toBe('blocked beneath');
 });
 
 test('the values tuned in the shared settings reach the classifier and the gate', async ($, on) => {
