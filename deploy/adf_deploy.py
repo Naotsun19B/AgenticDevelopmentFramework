@@ -42,6 +42,7 @@ from duplicates import find_duplicates
 from environments import PaseoPlugin, load_paseo_plugins, validate_paseo_plugins
 from generators import SUPPORTED_HARNESSES, build_artifacts, compare_with_directory, write_artifacts
 from json_documents import JsonDocumentError
+from knowledge_files import KnowledgeError, load_knowledge_files
 from locations import PENDING_RECORD_PATH, RECORD_PATH, ROOT_KEYS, SELECTION_PATH, Locations, resolve_locations
 from packs import Repository, RepositoryError, load_repository
 from paseo_registrars import PaseoRegistrar
@@ -163,6 +164,7 @@ def main(arguments: list[str] | None = None) -> int:
         SelectionError,
         RecordError,
         JsonDocumentError,
+        KnowledgeError,
         TextDocumentError,
         RegistrationError,
         ApplyError,
@@ -365,6 +367,7 @@ def _desired_state_of(sources: _Sources, selection: Selection, locations: Locati
         launcher_source,
         selected_paseo_plugins(sources.paseo_plugins, selection),
         selected_vscode_target(sources.vscode_sources, selection, locations),
+        load_knowledge_files(locations),
     )
 
 

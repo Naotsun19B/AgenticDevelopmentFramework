@@ -93,6 +93,14 @@ VSCODE_CHECK_DIRECTORY: Final = "state/deploy/check/vscode"
 # Files the user keeps on this machine for the things that are built here, relative to the framework root.
 ASSETS_DIRECTORY: Final = "assets"
 
+# Rules the user wants every session of every harness to follow, relative to the framework root.
+# The file is the user's: the tool reads it and never writes it.
+KNOWLEDGE_RULES_PATH: Final = "knowledge/rules.md"
+
+# Index of the lessons the user keeps for sessions to read when they need one, relative to the framework root.
+# The file is the user's: the tool reads it and never writes it.
+KNOWLEDGE_LESSON_INDEX_PATH: Final = "knowledge/lessons/index.md"
+
 # What the last deploy replaced, kept for one rollback, relative to the framework root.
 PREVIOUS_DIRECTORY: Final = "state/deploy/previous"
 

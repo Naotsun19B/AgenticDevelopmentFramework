@@ -32,6 +32,7 @@ from generators import (
     hooks_of,
 )
 from imports import PluginImport, missing_local_imports
+from knowledge_files import KnowledgeFile
 from locations import (
     ASSETS_DIRECTORY,
     DIST_DIRECTORY,
@@ -122,14 +123,24 @@ _RULES_BLOCK_NOTICE: Final = (
     "<!-- Rules of the installed packs, written by the deploy tool. Change the packs, not this block. -->"
 )
 
+# Name of the block that carries the user's own knowledge. It is apart from the rules of the packs,
+# so that a reader sees whose text each block holds.
+_KNOWLEDGE_BLOCK_NAME: Final = "KNOWLEDGE"
+
+# First line of that block, which tells a reader where the content comes from.
+_KNOWLEDGE_BLOCK_NOTICE: Final = (
+    "<!-- Knowledge the user keeps in the user data area, written by the deploy tool. "
+    "Change the files there, not this block. -->"
+)
+
 # Start of a line with which the Claude Code instruction file imports another file.
 _CLAUDE_IMPORT_PREFIX: Final = "@"
 
-# Bytes of instructions Codex reads by default. The rules share them with the user's own text.
+# Bytes of instructions Codex reads by default. The blocks share them with the user's own text.
 _CODEX_INSTRUCTION_BYTES: Final = 32 * 1024
 
-# Size of the rules block from which a deploy points out how much of that room it takes.
-_CODEX_RULES_NOTE_BYTES: Final = _CODEX_INSTRUCTION_BYTES // 2
+# Size of the blocks of one instruction file from which a deploy points out how much of that room they take.
+_CODEX_BLOCKS_NOTE_BYTES: Final = _CODEX_INSTRUCTION_BYTES // 2
 
 # Number of path parts of a generated rule file: marketplace/plugins/<pack>/rules/<rule>.md.
 _RULE_PATH_PART_COUNT: Final = 5
@@ -250,20 +261,22 @@ def build_desired_state(
     launcher_source: bytes,
     paseo_plugins: tuple[PaseoPlugin, ...] = (),
     vscode_target: VscodeTarget | None = None,
+    knowledge_files: tuple[KnowledgeFile, ...] = (),
 ) -> DesiredState:
     """Build the desired state for the given packs and skills on the given harnesses.
 
     The Paseo plugins and what VS Code gets are deployed whether or not a
     harness is selected: they carry copies of what they take from the packs
     and reach the pack scripts through the launcher, which is only there
-    when a harness is selected.
+    when a harness is selected. The user's knowledge goes to the harnesses
+    that get packs or skills.
     """
     has_harness_content = bool(harnesses) and bool(repository.packs or repository.standalone_skills)
     if not has_harness_content and not paseo_plugins and vscode_target is None:
         return EMPTY_STATE
 
     harness_state = (
-        _harness_state(repository, harnesses, locations, launcher_source)
+        _harness_state(repository, harnesses, locations, launcher_source, knowledge_files)
         if has_harness_content
         else EMPTY_STATE
     )
@@ -361,8 +374,9 @@ def _harness_state(
     harnesses: tuple[str, ...],
     locations: Locations,
     launcher_source: bytes,
+    knowledge_files: tuple[KnowledgeFile, ...],
 ) -> DesiredState:
-    """Build what the packs and the standalone skills leave on the machine for the given harnesses."""
+    """Build what the packs, the standalone skills and the user's knowledge leave for the given harnesses."""
     files: dict[tuple[str, str], bytes] = {(ROOT_ADF, LAUNCHER_PATH): launcher_source}
     for relative_path, content in build_runtime_artifacts(repository).items():
         files[(ROOT_ADF, f"{RUNTIME_PACKS_DIRECTORY}/{relative_path}")] = content
@@ -389,18 +403,25 @@ def _harness_state(
             elif repository.packs:
                 files[(ROOT_ADF, f"{DIST_DIRECTORY}/{harness}/{relative_path}")] = content
 
+        harness_blocks = [
+            text_block
+            for text_block in (
+                (_rules_block(harness, generation_result.artifacts, locations) if repository.packs else None),
+                _knowledge_block(harness, knowledge_files, locations),
+            )
+            if text_block is not None
+        ]
+        text_blocks.extend(harness_blocks)
+        blocks_size = sum(len(text_block.content.encode("utf-8")) for text_block in harness_blocks)
+        if harness == CODEX_DIALECT.harness and blocks_size > _CODEX_BLOCKS_NOTE_BYTES:
+            notes.append(
+                f"codex: the rules of the packs and the user's knowledge take {blocks_size} bytes of the "
+                f"instruction file, of which Codex reads {_CODEX_INSTRUCTION_BYTES} by default; "
+                "what lies beyond is cut off"
+            )
+
         if not repository.packs:
             continue
-
-        rules_block = _rules_block(harness, generation_result.artifacts, locations)
-        if rules_block is not None:
-            text_blocks.append(rules_block)
-            block_size = len(rules_block.content.encode("utf-8"))
-            if harness == CODEX_DIALECT.harness and block_size > _CODEX_RULES_NOTE_BYTES:
-                notes.append(
-                    f"codex: the rules of the packs take {block_size} bytes of the instruction file, "
-                    f"of which Codex reads {_CODEX_INSTRUCTION_BYTES} by default; what lies beyond is cut off"
-                )
 
         marketplace_directory = locations.adf_path(f"{DIST_DIRECTORY}/{harness}/{_MARKETPLACE_DIRECTORY}")
         if harness == CLAUDE_DIALECT.harness:
@@ -453,6 +474,36 @@ def _rules_block(harness: str, artifacts: dict[str, bytes], locations: Locations
         root_key=_HARNESS_ROOTS[harness],
         file_path=_INSTRUCTION_FILES[harness],
         name=_RULES_BLOCK_NAME,
+        content="\n".join(block_lines),
+    )
+
+
+def _knowledge_block(
+    harness: str,
+    knowledge_files: tuple[KnowledgeFile, ...],
+    locations: Locations,
+) -> TextBlock | None:
+    """Return the block that makes every session of a harness read the knowledge the user keeps.
+
+    Claude Code imports the user's files, so what they say can change without
+    another deploy. Codex gets their text, so a change reaches it with the
+    next deploy. Without knowledge there is no block.
+    """
+    if not knowledge_files:
+        return None
+
+    block_lines = [_KNOWLEDGE_BLOCK_NOTICE]
+    for knowledge_file in knowledge_files:
+        if harness == CLAUDE_DIALECT.harness:
+            knowledge_path = locations.adf_path(knowledge_file.relative_path)
+            block_lines.append(_CLAUDE_IMPORT_PREFIX + _home_relative_path(locations, knowledge_path))
+        else:
+            block_lines.extend(("", knowledge_file.text))
+
+    return TextBlock(
+        root_key=_HARNESS_ROOTS[harness],
+        file_path=_INSTRUCTION_FILES[harness],
+        name=_KNOWLEDGE_BLOCK_NAME,
         content="\n".join(block_lines),
     )
 

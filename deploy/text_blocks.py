@@ -20,6 +20,12 @@ _BEGIN_MARKER_FORMAT: Final = "<!-- BEGIN ADF {name} -->"
 # Marker line that closes the block of the given name.
 _END_MARKER_FORMAT: Final = "<!-- END ADF {name} -->"
 
+# Starts of the two marker lines, whatever the name of the block.
+_MARKER_PREFIXES: Final = (
+    _BEGIN_MARKER_FORMAT.partition("{name}")[0],
+    _END_MARKER_FORMAT.partition("{name}")[0],
+)
+
 # Line ending of a file the tool creates, and of the content it is given.
 _LINE_FEED: Final = "\n"
 
@@ -120,6 +126,15 @@ class TextDocument:
             raise TextDocumentError(f"{self.path}: the markers of the block '{name}' do not form one pair")
 
         return (begin_indexes[0], end_indexes[0])
+
+
+def is_marker_line(line: str) -> bool:
+    """Return whether a line reads as a marker of some block.
+
+    Content that carries such a line cannot be put into a block: it would
+    close the block early or open another one inside it.
+    """
+    return line.strip().startswith(_MARKER_PREFIXES)
 
 
 def load_text_document(path: Path) -> TextDocument:

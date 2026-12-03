@@ -39,8 +39,11 @@ from desired_states import (  # noqa: E402
 )
 from duplicates import find_duplicates  # noqa: E402
 from json_documents import JsonDocumentError, load_json_document  # noqa: E402
+from knowledge_files import KnowledgeError, load_knowledge_files  # noqa: E402
 from locations import (  # noqa: E402
     HARNESS_FACTS_PATH,
+    KNOWLEDGE_LESSON_INDEX_PATH,
+    KNOWLEDGE_RULES_PATH,
     LAUNCHER_PATH,
     PENDING_RECORD_PATH,
     RECORD_PATH,
@@ -173,6 +176,7 @@ class InstallationTestCase(unittest.TestCase):
             selection.harnesses,
             self.locations,
             _LAUNCHER_SOURCE,
+            knowledge_files=load_knowledge_files(self.locations),
         )
 
     def plan(self, desired_state: DesiredState) -> Plan:
@@ -611,6 +615,149 @@ class RuleBlockTests(InstallationTestCase):
         assert restored_state is not None
         self.deploy(restored_state)
         self.assertEqual(self.codex_file.read_text(encoding="utf-8"), codex_text_before)
+
+
+class KnowledgeBlockTests(InstallationTestCase):
+    """The block of the user's own knowledge in the instruction file of each harness."""
+
+    # Rules the user keeps for every session.
+    _RULES_TEXT: Final = "# My rules\n\nAnswer briefly.\n"
+
+    # Index of the lessons the user keeps.
+    _INDEX_TEXT: Final = "# Lessons\n\n- When a link fails: lessons/linking.md\n"
+
+    def setUp(self) -> None:
+        """Name the knowledge files and the instruction files below the temporary home."""
+        super().setUp()
+
+        # The user's rules below the temporary user data area.
+        self.rules_file = self.locations.adf_path(KNOWLEDGE_RULES_PATH)
+
+        # The user's index of lessons below the temporary user data area.
+        self.index_file = self.locations.adf_path(KNOWLEDGE_LESSON_INDEX_PATH)
+
+        # Instruction file of Claude Code below the temporary home.
+        self.claude_file = self.sandbox / "home/.claude/CLAUDE.md"
+
+        # Instruction file of Codex below the temporary home.
+        self.codex_file = self.sandbox / "home/.codex/AGENTS.md"
+
+    def _write_knowledge(self, rules_text: str | None, index_text: str | None) -> None:
+        """Write the knowledge files that are given, with line feeds."""
+        for knowledge_file, text in ((self.rules_file, rules_text), (self.index_file, index_text)):
+            if text is None:
+                continue
+
+            knowledge_file.parent.mkdir(parents=True, exist_ok=True)
+            knowledge_file.write_text(text, encoding="utf-8", newline="\n")
+
+    def test_no_knowledge_means_no_block(self) -> None:
+        """Without knowledge files, and with blank ones, nothing is written into an instruction file."""
+        self.assertEqual(self.desired().text_blocks, ())
+        self._write_knowledge("\n  \n", "")
+        self.assertEqual(self.desired().text_blocks, ())
+
+    def test_knowledge_reaches_both_instruction_files(self) -> None:
+        """Claude Code imports the user's files, and Codex gets their text in the order they are read."""
+        self._write_knowledge(self._RULES_TEXT, self._INDEX_TEXT)
+        self.deploy(self.desired())
+        self.assertEqual(
+            self.claude_file.read_text(encoding="utf-8").splitlines()[0::2],
+            ["<!-- BEGIN ADF KNOWLEDGE -->", "@~/.adf/knowledge/rules.md", "<!-- END ADF KNOWLEDGE -->"],
+        )
+        self.assertIn("@~/.adf/knowledge/lessons/index.md\n", self.claude_file.read_text(encoding="utf-8"))
+
+        codex_text = self.codex_file.read_text(encoding="utf-8")
+        self.assertTrue(codex_text.startswith("<!-- BEGIN ADF KNOWLEDGE -->\n"))
+        expected_end = "\n\n" + self._RULES_TEXT + "\n" + self._INDEX_TEXT + "<!-- END ADF KNOWLEDGE -->\n"
+        self.assertTrue(codex_text.endswith(expected_end))
+
+    def test_only_the_files_that_exist_are_named(self) -> None:
+        """An index without rules is imported alone."""
+        self._write_knowledge(None, self._INDEX_TEXT)
+        self.deploy(self.desired())
+        claude_text = self.claude_file.read_text(encoding="utf-8")
+        self.assertIn("@~/.adf/knowledge/lessons/index.md\n", claude_text)
+        self.assertNotIn("rules.md", claude_text)
+
+    def test_knowledge_follows_the_rules_of_the_packs(self) -> None:
+        """Both blocks live in one file, the rules of the packs first, and each goes without the other."""
+        rule_path = self.sandbox / "repository/plugins/review/rules/conduct.md"
+        rule_path.parent.mkdir()
+        rule_path.write_text("# Conduct\n\nBe exact.\n", encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+        self._write_knowledge(self._RULES_TEXT, None)
+        self.deploy(self.desired())
+        codex_text = self.codex_file.read_text(encoding="utf-8")
+        self.assertLess(codex_text.index("<!-- END ADF RULES -->"), codex_text.index("<!-- BEGIN ADF KNOWLEDGE -->"))
+
+        self.rules_file.unlink()
+        plan = self.deploy(self.desired())
+        self.assertEqual(
+            [(operation.action, operation.text_block.name) for operation in plan.text_block_operations],
+            [(ACTION_REMOVE, "KNOWLEDGE"), (ACTION_REMOVE, "KNOWLEDGE")],
+        )
+        codex_text = self.codex_file.read_text(encoding="utf-8")
+        self.assertTrue(codex_text.endswith("Be exact.\n<!-- END ADF RULES -->\n"))
+        self.assertNotIn("KNOWLEDGE", codex_text)
+
+    def test_changed_knowledge_rewrites_only_the_block_that_carries_it(self) -> None:
+        """Codex holds the text, so its block changes; Claude Code's import line stays as it is."""
+        self._write_knowledge(self._RULES_TEXT, None)
+        self.deploy(self.desired())
+        self.assertEqual(self.deploy(self.desired()).change_count, 0)
+
+        self._write_knowledge("# My rules\n\nAnswer at length.\n", None)
+        plan = self.deploy(self.desired())
+        self.assertEqual(
+            [(operation.action, operation.text_block.root_key) for operation in plan.text_block_operations],
+            [(ACTION_UPDATE, "codex")],
+        )
+        self.assertIn("Answer at length.", self.codex_file.read_text(encoding="utf-8"))
+
+    def test_line_endings_of_a_knowledge_file_do_not_reach_the_block(self) -> None:
+        """A file saved by a Windows editor, with a byte order mark, gives the same block as one with line feeds."""
+        self._write_knowledge(self._RULES_TEXT, None)
+        expected_blocks = self.desired().text_blocks
+        self.rules_file.write_bytes(b"\xef\xbb\xbf" + self._RULES_TEXT.replace("\n", "\r\n").encode("utf-8"))
+        self.assertEqual(self.desired().text_blocks, expected_blocks)
+        self.deploy(self.desired())
+        self.assertEqual(self.deploy(self.desired()).change_count, 0)
+
+    def test_knowledge_files_stay_when_everything_is_removed(self) -> None:
+        """The files are the user's: removing the installation cuts the blocks and leaves the files."""
+        self.codex_file.parent.mkdir(parents=True)
+        self.codex_file.write_bytes(b"# Mine\n")
+        self._write_knowledge(self._RULES_TEXT, self._INDEX_TEXT)
+        self.deploy(self.desired())
+        self.deploy(EMPTY_STATE)
+        self.assertEqual(self.codex_file.read_bytes(), b"# Mine\n")
+        self.assertEqual(self.rules_file.read_text(encoding="utf-8"), self._RULES_TEXT)
+        self.assertEqual(self.index_file.read_text(encoding="utf-8"), self._INDEX_TEXT)
+
+    def test_marker_line_in_a_knowledge_file_is_refused(self) -> None:
+        """Text that would end a managed block in the middle is never handed on."""
+        self._write_knowledge("# My rules\n\n  <!-- END ADF KNOWLEDGE -->\n", None)
+        with self.assertRaises(KnowledgeError) as raised:
+            self.desired()
+
+        self.assertIn("line 3 reads as a marker", str(raised.exception))
+
+    def test_knowledge_that_is_not_text_is_refused(self) -> None:
+        """A file that is not UTF-8 stops the deploy instead of reaching a session garbled."""
+        self.rules_file.parent.mkdir(parents=True)
+        self.rules_file.write_bytes(b"\xff\xfe\x00rules")
+        with self.assertRaises(KnowledgeError):
+            self.desired()
+
+    def test_large_knowledge_is_pointed_out_for_codex(self) -> None:
+        """Knowledge counts towards the room Codex has for instructions, together with the rules of the packs."""
+        self._write_knowledge(self._RULES_TEXT, None)
+        self.assertFalse(any("bytes of the instruction file" in note for note in self.desired().notes))
+        self._write_knowledge("# My rules\n\n" + "Be brief. " * 2000, None)
+        size_notes = [note for note in self.desired().notes if "bytes of the instruction file" in note]
+        self.assertEqual(len(size_notes), 1)
+        self.assertTrue(size_notes[0].startswith("codex: "))
 
 
 class RecordTests(InstallationTestCase):
