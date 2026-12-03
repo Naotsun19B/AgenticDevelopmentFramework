@@ -15,6 +15,7 @@ const vscode = require('vscode');
 
 const { StatusClient } = require('./vendored-modules/service-status/status/statusClient');
 const { evaluate } = require('./vendored-modules/service-status/status/officialState');
+const { CLAUDE_PROVIDER } = require('./vendored-modules/service-status/providers/index');
 const { LocalHealthTracker, emptySnapshot } = require('./vendored-modules/service-status/local/localHealthTracker');
 const { HookServer } = require('./vendored-modules/service-status/local/hookServer');
 const hookInstaller = require('./vendored-modules/service-status/local/hookInstaller');
@@ -38,7 +39,7 @@ class Monitor {
         const version = (context.extension && context.extension.packageJSON && context.extension.packageJSON.version) || '0.0.0';
         this.version = version;
 
-        this.client = new StatusClient({ userAgent: 'claude-status-monitor-vscode/' + version });
+        this.client = new StatusClient({ feed: CLAUDE_PROVIDER.feed, userAgent: 'claude-status-monitor-vscode/' + version });
         this.coordinator = new StateCoordinator({ logger: this.logger });
         this.bar = new StatusBarController();
 
@@ -106,7 +107,7 @@ class Monitor {
 
     render() {
         const now = Date.now();
-        const official = this.client.lastSummary ? evaluate(this.client.lastSummary) : null;
+        const official = this.client.lastSummary ? evaluate(this.client.lastSummary, CLAUDE_PROVIDER) : null;
 
         const view = this.coordinator.resolve({
             official,

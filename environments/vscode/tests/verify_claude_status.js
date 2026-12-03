@@ -92,6 +92,7 @@ require.cache['vscode'] = {
 
 const { parseSummary } = require(path.join(CORE, 'status/statusParser.js'));
 const officialState = require(path.join(CORE, 'status/officialState.js'));
+const { CLAUDE_PROVIDER } = require(path.join(CORE, 'providers/index.js'));
 const { formatElapsed } = require(path.join(CORE, 'ui/elapsedFormatter.js'));
 const { classifyFailure } = require(path.join(CORE, 'local/localTypes.js'));
 const { LocalHealthTracker, emptySnapshot } = require(path.join(CORE, 'local/localHealthTracker.js'));
@@ -179,16 +180,16 @@ if (parsed.incidents[0].updates[0].id !== 'u2') {
     ok('incident updates come back newest first');
 }
 
-if (!officialState.isRelevantComponent('Claude Code')
-    || !officialState.isRelevantComponent('Claude API (api.anthropic.com)')
-    || officialState.isRelevantComponent('claude.ai')
-    || officialState.isRelevantComponent('Claude Cowork')) {
+if (!CLAUDE_PROVIDER.isRelevantComponent('Claude Code')
+    || !CLAUDE_PROVIDER.isRelevantComponent('Claude API (api.anthropic.com)')
+    || CLAUDE_PROVIDER.isRelevantComponent('claude.ai')
+    || CLAUDE_PROVIDER.isRelevantComponent('Claude Cowork')) {
     fail('relevant-component matching is wrong');
 } else {
     ok('only Claude Code and Claude API count as relevant');
 }
 
-const official = officialState.evaluate(parsed);
+const official = officialState.evaluate(parsed, CLAUDE_PROVIDER);
 if (official.state !== 'partial_outage') {
     fail('the worst relevant component did not win: ' + official.state);
 } else {
@@ -217,7 +218,7 @@ monitoringSummary.incidents = [Object.assign({}, summaryFixture.incidents[0], {
     status: 'monitoring',
     components: [{ id: 'c1', name: 'Claude Code', status: 'operational' }],
 })];
-if (officialState.evaluate(parseSummary(monitoringSummary)).state !== 'monitoring') {
+if (officialState.evaluate(parseSummary(monitoringSummary), CLAUDE_PROVIDER).state !== 'monitoring') {
     fail('an open incident over healthy components is not reported as Monitoring');
 } else {
     ok('open incident + healthy components = Monitoring');
@@ -227,7 +228,7 @@ if (officialState.evaluate(parseSummary(monitoringSummary)).state !== 'monitorin
 const unknownEnum = JSON.parse(JSON.stringify(summaryFixture));
 unknownEnum.components = [{ id: 'c1', name: 'Claude Code', status: 'lightly_haunted' }];
 unknownEnum.incidents = [];
-if (officialState.evaluate(parseSummary(unknownEnum)).state !== 'operational') {
+if (officialState.evaluate(parseSummary(unknownEnum), CLAUDE_PROVIDER).state !== 'operational') {
     fail('an unrecognised component status turned the bar red');
 } else {
     ok('an unrecognised component status is treated as operational');
@@ -364,7 +365,7 @@ const idleClient = { consecutiveFailures: 0, lastSuccessAt: NOW, lastAttemptFail
 const detection = { enabled: true, listener: 'owner', hookInstalled: true, hookReason: null, port: 47899 };
 const activeLocal = { active: true, startedAt: NOW - 60000, lastFailureAt: NOW, sessionCount: 1, errorType: 'overloaded', errorDetails: '529 Overloaded', lastAssistantMessage: null, updatedAt: NOW };
 const idleLocal = emptySnapshot(NOW);
-const operational = officialState.evaluate(parseSummary({ components: [{ id: 'c', name: 'Claude Code', status: 'operational' }], incidents: [], scheduled_maintenances: [], status: {} }));
+const operational = officialState.evaluate(parseSummary({ components: [{ id: 'c', name: 'Claude Code', status: 'operational' }], incidents: [], scheduled_maintenances: [], status: {} }), CLAUDE_PROVIDER);
 
 const precedence = [
     [{ official: operational, client: idleClient, local: idleLocal, detection }, 'operational', 'AC-01 nothing wrong'],
@@ -407,7 +408,7 @@ if (operationalText !== '$(check) Claude: Operational') {
     ok('status bar renders as "' + operationalText + '"');
 }
 
-const tooltip = buildTooltipMarkdown(outageView, official.startedAt + 58 * 60 * 1000);
+const tooltip = buildTooltipMarkdown(outageView, official.startedAt + 58 * 60 * 1000, CLAUDE_PROVIDER);
 const tooltipWants = [
     'Claude Status',
     'Partial Outage',
@@ -428,7 +429,7 @@ if (tooltipMissing.length > 0) {
 }
 
 const suspectedTooltip = buildTooltipMarkdown(
-    coordinator.resolve({ official: operational, client: idleClient, local: activeLocal, detection }), NOW);
+    coordinator.resolve({ official: operational, client: idleClient, local: activeLocal, detection }), NOW, CLAUDE_PROVIDER);
 if (suspectedTooltip.indexOf('No active incidents') < 0 || suspectedTooltip.indexOf('has not reported an official incident yet') < 0) {
     fail('the suspected-issue tooltip does not explain itself');
 } else {
@@ -439,7 +440,7 @@ const disabledTooltip = buildTooltipMarkdown(
     coordinator.resolve({
         official: operational, client: idleClient, local: idleLocal,
         detection: { enabled: true, listener: 'port_conflict', hookInstalled: false, hookReason: null, port: 47899 },
-    }), NOW);
+    }), NOW, CLAUDE_PROVIDER);
 if (disabledTooltip.indexOf('Local 529 detection: Listener unavailable') < 0
     || disabledTooltip.indexOf('Port 47899 is already in use') < 0) {
     fail('the port conflict is not reported in the tooltip');

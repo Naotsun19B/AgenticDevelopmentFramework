@@ -2,7 +2,10 @@
 
 const vscode = require('vscode');
 
-const { STATUS_PAGE_URL } = require('../vendored-modules/service-status/status/statusTypes');
+const { CLAUDE_PROVIDER } = require('../vendored-modules/service-status/providers/index');
+
+/** The page the "open status page" command opens. */
+const STATUS_PAGE_URL = CLAUDE_PROVIDER.statusPageUrl;
 
 /** Wire the four palette entries to the monitor.
  *

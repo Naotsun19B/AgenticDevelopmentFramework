@@ -19,7 +19,10 @@ const { test } = require('node:test');
 
 const CORE = path.join(__dirname, '..', 'core');
 const { parseSummary } = require(path.join(CORE, 'status/statusParser.js'));
+const { parseFeed } = require(path.join(CORE, 'status/feeds.js'));
 const officialState = require(path.join(CORE, 'status/officialState.js'));
+const { CLAUDE_PROVIDER, CODEX_PROVIDER, providerOf } = require(path.join(CORE, 'providers/index.js'));
+const { buildTooltipMarkdown } = require(path.join(CORE, 'ui/tooltipBuilder.js'));
 const { formatElapsed } = require(path.join(CORE, 'ui/elapsedFormatter.js'));
 const { classifyFailure } = require(path.join(CORE, 'local/localTypes.js'));
 const { LocalHealthTracker, emptySnapshot } = require(path.join(CORE, 'local/localHealthTracker.js'));
@@ -95,16 +98,16 @@ if (parsed.incidents[0].updates[0].id !== 'u2') {
     ok('incident updates come back newest first');
 }
 
-if (!officialState.isRelevantComponent('Claude Code')
-    || !officialState.isRelevantComponent('Claude API (api.anthropic.com)')
-    || officialState.isRelevantComponent('claude.ai')
-    || officialState.isRelevantComponent('Claude Cowork')) {
+if (!CLAUDE_PROVIDER.isRelevantComponent('Claude Code')
+    || !CLAUDE_PROVIDER.isRelevantComponent('Claude API (api.anthropic.com)')
+    || CLAUDE_PROVIDER.isRelevantComponent('claude.ai')
+    || CLAUDE_PROVIDER.isRelevantComponent('Claude Cowork')) {
     fail('relevant-component matching is wrong');
 } else {
     ok('only Claude Code and Claude API count as relevant');
 }
 
-const official = officialState.evaluate(parsed);
+const official = officialState.evaluate(parsed, CLAUDE_PROVIDER);
 if (official.state !== 'partial_outage') {
     fail('the worst relevant component did not win: ' + official.state);
 } else {
@@ -133,7 +136,7 @@ monitoringSummary.incidents = [Object.assign({}, summaryFixture.incidents[0], {
     status: 'monitoring',
     components: [{ id: 'c1', name: 'Claude Code', status: 'operational' }],
 })];
-if (officialState.evaluate(parseSummary(monitoringSummary)).state !== 'monitoring') {
+if (officialState.evaluate(parseSummary(monitoringSummary), CLAUDE_PROVIDER).state !== 'monitoring') {
     fail('an open incident over healthy components is not reported as Monitoring');
 } else {
     ok('open incident + healthy components = Monitoring');
@@ -143,10 +146,101 @@ if (officialState.evaluate(parseSummary(monitoringSummary)).state !== 'monitorin
 const unknownEnum = JSON.parse(JSON.stringify(summaryFixture));
 unknownEnum.components = [{ id: 'c1', name: 'Claude Code', status: 'lightly_haunted' }];
 unknownEnum.incidents = [];
-if (officialState.evaluate(parseSummary(unknownEnum)).state !== 'operational') {
+if (officialState.evaluate(parseSummary(unknownEnum), CLAUDE_PROVIDER).state !== 'operational') {
     fail('an unrecognised component status turned the bar red');
 } else {
     ok('an unrecognised component status is treated as operational');
+}
+
+// An incident that names no components does not count for Claude, whose page
+// always names them.
+const componentless = JSON.parse(JSON.stringify(summaryFixture));
+componentless.components.forEach((component) => { component.status = 'operational'; });
+componentless.incidents = [Object.assign({}, summaryFixture.incidents[0], { components: [] })];
+if (officialState.evaluate(parseSummary(componentless), CLAUDE_PROVIDER).state !== 'operational') {
+    fail('a component-less incident counted for a provider without an incident rule');
+} else {
+    ok('a component-less incident does not count for Claude');
+}
+
+section('provider definitions and feeds');
+
+if (providerOf('claude') !== CLAUDE_PROVIDER || providerOf('codex') !== CODEX_PROVIDER || providerOf('nobody') !== null) {
+    fail('providerOf does not find the definitions by ID');
+} else {
+    ok('providerOf finds each definition and answers null for an unknown ID');
+}
+
+// The shape status.openai.com's incidents.json has: no components, no started_at.
+const incidentListFixture = {
+    page: { id: 'p', name: 'OpenAI', url: '', updated_at: '' },
+    incidents: [
+        {
+            id: 'o-codex', name: 'Elevated errors with Codex thread creation', status: 'investigating', impact: 'major',
+            created_at: '2026-08-24T14:00:00Z', updated_at: '', resolved_at: null,
+            incident_updates: [{ id: 'ou1', status: 'investigating', body: 'Looking into it.', created_at: '2026-08-24T14:01:00Z' }],
+        },
+        {
+            id: 'o-api', name: 'Slow Responses API', status: 'identified', impact: 'minor',
+            created_at: '2026-08-24T13:00:00Z', updated_at: '', resolved_at: null, incident_updates: [],
+        },
+        {
+            id: 'o-voice', name: 'Voice mode unavailable', status: 'investigating', impact: 'critical',
+            created_at: '2026-08-24T12:00:00Z', updated_at: '', resolved_at: null, incident_updates: [],
+        },
+        {
+            id: 'o-done', name: 'Codex was down', status: 'resolved', impact: 'critical',
+            created_at: '2026-08-23T12:00:00Z', updated_at: '', resolved_at: '2026-08-23T13:00:00Z', incident_updates: [],
+        },
+    ],
+};
+
+const codexSummary = parseFeed(CODEX_PROVIDER.feed.kind, incidentListFixture);
+if (codexSummary.incidents.length !== 4 || codexSummary.components.length !== 0 || codexSummary.maintenances.length !== 0) {
+    fail('the incident list parser did not keep the incidents alone');
+} else {
+    ok('the incident list parses into a summary with incidents only');
+}
+
+const codexOfficial = officialState.evaluate(codexSummary, CODEX_PROVIDER);
+if (codexOfficial.state !== 'partial_outage') {
+    fail('a major component-less Codex incident did not read as Partial Outage: ' + codexOfficial.state);
+} else {
+    ok('a component-less incident is as bad as its impact (major -> Partial Outage)');
+}
+if (!codexOfficial.primaryIncident || codexOfficial.primaryIncident.id !== 'o-codex') {
+    fail('the Codex primary incident is wrong: ' + (codexOfficial.primaryIncident && codexOfficial.primaryIncident.id));
+} else {
+    ok('the most severe relevant incident is primary, not the critical unrelated one');
+}
+if (codexOfficial.incidents.length !== 2 || codexOfficial.unrelatedIncidents.length !== 1) {
+    fail('the Codex relevant / unrelated split by name is wrong: ' + codexOfficial.incidents.length + ' / ' + codexOfficial.unrelatedIncidents.length);
+} else {
+    ok('Codex incidents are told apart by name; resolved ones are dropped');
+}
+if (codexOfficial.startedAt !== Date.parse('2026-08-24T14:00:00Z')) {
+    fail('the elapsed origin of a list without started_at is not created_at');
+} else {
+    ok('without started_at the elapsed time is measured from created_at');
+}
+
+const quietList = { incidents: [Object.assign({}, incidentListFixture.incidents[0], { impact: 'none' })] };
+if (officialState.evaluate(parseFeed('statuspage-incidents', quietList), CODEX_PROVIDER).state !== 'monitoring') {
+    fail('an open incident of impact none did not read as Monitoring');
+} else {
+    ok('an open component-less incident of impact none reads as Monitoring');
+}
+
+let unknownKindThrew = false;
+try {
+    parseFeed('no-such-kind', {});
+} catch (error) {
+    unknownKindThrew = true;
+}
+if (!unknownKindThrew) {
+    fail('an unknown feed kind was read without complaint');
+} else {
+    ok('an unknown feed kind is refused');
 }
 
 section('elapsed formatting');
@@ -280,7 +374,7 @@ const idleClient = { consecutiveFailures: 0, lastSuccessAt: NOW, lastAttemptFail
 const detection = { enabled: true, listener: 'owner', hookInstalled: true, hookReason: null, port: 47899 };
 const activeLocal = { active: true, startedAt: NOW - 60000, lastFailureAt: NOW, sessionCount: 1, errorType: 'overloaded', errorDetails: '529 Overloaded', lastAssistantMessage: null, updatedAt: NOW };
 const idleLocal = emptySnapshot(NOW);
-const operational = officialState.evaluate(parseSummary({ components: [{ id: 'c', name: 'Claude Code', status: 'operational' }], incidents: [], scheduled_maintenances: [], status: {} }));
+const operational = officialState.evaluate(parseSummary({ components: [{ id: 'c', name: 'Claude Code', status: 'operational' }], incidents: [], scheduled_maintenances: [], status: {} }), CLAUDE_PROVIDER);
 
 const precedence = [
     [{ official: operational, client: idleClient, local: idleLocal, detection }, 'operational', 'AC-01 nothing wrong'],
@@ -306,6 +400,39 @@ if (outageView.elapsedFrom !== official.startedAt) {
     fail('the official incident did not supply the elapsed origin');
 } else {
     ok('during an official incident the elapsed origin is the official started_at');
+}
+
+section('tooltip wording');
+
+const claudeView = coordinator.resolve({ official, client: idleClient, local: activeLocal, detection });
+const claudeMarkdown = buildTooltipMarkdown(claudeView, NOW, CLAUDE_PROVIDER);
+if (claudeMarkdown.indexOf('**Claude Status**') !== 0 || claudeMarkdown.indexOf('Local 529 detection: Enabled') < 0) {
+    fail('the Claude tooltip lost its heading or its local detection line');
+} else {
+    ok('the Claude tooltip keeps its heading and local detection line');
+}
+
+const codexView = coordinator.resolve({ official: codexOfficial, client: idleClient });
+if (codexView.local !== null || codexView.state !== 'partial_outage') {
+    fail('a provider without local detection did not resolve to a view without local: ' + JSON.stringify(codexView.local));
+} else {
+    ok('a provider without local detection resolves with local: null');
+}
+const codexMarkdown = buildTooltipMarkdown(codexView, NOW, CODEX_PROVIDER);
+if (codexMarkdown.indexOf('**Codex Status**') !== 0 || codexMarkdown.indexOf('529') >= 0 || codexMarkdown.indexOf('Voice mode unavailable') < 0) {
+    fail('the Codex tooltip is worded wrong: ' + codexMarkdown);
+} else {
+    ok('the Codex tooltip names Codex, says nothing of local detection, and lists the unrelated incident');
+}
+
+const codexQuiet = coordinator.resolve({
+    official: officialState.evaluate(parseFeed('statuspage-incidents', { incidents: [] }), CODEX_PROVIDER),
+    client: idleClient,
+});
+if (buildTooltipMarkdown(codexQuiet, NOW, CODEX_PROVIDER).indexOf('No active incidents affecting Codex or the OpenAI API.') < 0) {
+    fail('the operational Codex tooltip does not name its scope');
+} else {
+    ok('the operational tooltip names the provider\'s scope');
 }
 
 for (const [name, failures] of failuresBySection) {

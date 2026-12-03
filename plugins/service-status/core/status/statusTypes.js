@@ -1,16 +1,13 @@
 'use strict';
 
-/** Shapes and vocabulary of the Statuspage summary document.
+/** Shapes and vocabulary of the Statuspage documents.
  *
  * Only the fields this extension actually reads are described. Statuspage is
  * free to add fields and to invent new enum values, so every consumer treats an
  * unrecognised value as "no worse than operational" rather than as an error -
  * an unknown component status must never be the thing that turns the status bar
- * red.
+ * red. Where each provider's documents live is in providers/.
  */
-
-const SUMMARY_URL = 'https://status.claude.com/api/v2/summary.json';
-const STATUS_PAGE_URL = 'https://status.claude.com/';
 
 /** Component status -> how bad it is. Anything not listed ranks as operational. */
 const COMPONENT_SEVERITY = {
@@ -36,6 +33,26 @@ const IMPACT_PRIORITY = {
     minor: 1,
     major: 2,
     critical: 3,
+};
+
+/** Incident impact -> the severity it stands for when the incident names no
+ * components, so there is no component status to read the severity from. An
+ * impact of `none` ranks as operational: the incident is still open, which
+ * reads as Monitoring.
+ */
+const IMPACT_SEVERITY = {
+    none: 0,
+    minor: 2,
+    major: 3,
+    critical: 4,
+};
+
+/** Severity -> the display state it produces; the inverse of COMPONENT_SEVERITY. */
+const SEVERITY_DISPLAY_STATE = {
+    1: 'maintenance',
+    2: 'degraded_performance',
+    3: 'partial_outage',
+    4: 'major_outage',
 };
 
 /** An incident in one of these states is over and is ignored. */
@@ -78,10 +95,10 @@ const CLOSED_INCIDENT_STATUSES = new Set(['resolved', 'postmortem', 'completed']
  */
 
 module.exports = {
-    SUMMARY_URL,
-    STATUS_PAGE_URL,
     COMPONENT_SEVERITY,
     COMPONENT_DISPLAY_STATE,
     IMPACT_PRIORITY,
+    IMPACT_SEVERITY,
+    SEVERITY_DISPLAY_STATE,
     CLOSED_INCIDENT_STATUSES,
 };

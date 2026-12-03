@@ -42,15 +42,20 @@ class StateCoordinator {
 
     /** Build the single object the whole UI renders from.
      *
+     * A provider without local detection passes no `local` and no `detection`;
+     * the view then carries `local: null` and only the official reading counts.
+     *
      * @param {{
      *   official: import('../status/officialState').OfficialSnapshot|null,
      *   client: object,
-     *   local: object,
-     *   detection: {enabled: boolean, listener: string, hookInstalled: boolean, hookReason: string|null, port: number},
+     *   local?: object|null,
+     *   detection?: {enabled: boolean, listener: string, hookInstalled: boolean, hookReason: string|null, port: number}|null,
      * }} input
      */
     resolve(input) {
-        const { official, client, local, detection } = input;
+        const { official, client } = input;
+        const local = input.local || null;
+        const detection = input.detection || null;
         const officialUnavailable = client.consecutiveFailures >= FAILURES_BEFORE_UNKNOWN;
 
         let state;
@@ -61,7 +66,7 @@ class StateCoordinator {
             state = official.state;
             elapsedFrom = official.startedAt;
             source = 'official';
-        } else if (local.active) {
+        } else if (local && local.active) {
             state = 'suspected_issue';
             elapsedFrom = local.startedAt;
             source = 'local';
@@ -91,15 +96,19 @@ class StateCoordinator {
                 consecutiveFailures: client.consecutiveFailures,
                 lastErrorMessage: client.lastErrorMessage,
             },
-            local: {
-                snapshot: local,
-                detectionLabel: describeLocalDetection(detection),
-                listener: detection.listener,
-                hookInstalled: detection.hookInstalled,
-                hookReason: detection.hookReason,
-                port: detection.port,
-                enabled: detection.enabled,
-            },
+            local: (
+                local && detection
+                    ? {
+                        snapshot: local,
+                        detectionLabel: describeLocalDetection(detection),
+                        listener: detection.listener,
+                        hookInstalled: detection.hookInstalled,
+                        hookReason: detection.hookReason,
+                        port: detection.port,
+                        enabled: detection.enabled,
+                    }
+                    : null
+            ),
         };
 
         if (this.logger && state !== this.lastState) {

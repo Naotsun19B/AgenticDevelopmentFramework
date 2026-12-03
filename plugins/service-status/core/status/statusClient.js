@@ -1,6 +1,7 @@
 'use strict';
 
-/** Reads status.claude.com and keeps track of how the last few reads went.
+/** Reads one provider's status document and keeps track of how the last few
+ * reads went.
  *
  * Built on node:https rather than fetch so the extension keeps working on the
  * older VS Code builds the manifest still allows, and so the timeout applies to
@@ -14,8 +15,7 @@
 const https = require('https');
 const { URL } = require('url');
 
-const { parseSummary } = require('./statusParser');
-const { SUMMARY_URL } = require('./statusTypes');
+const { parseFeed } = require('./feeds');
 
 const DEFAULT_TIMEOUT_MS = 10000;
 const MAX_REDIRECTS = 5;
@@ -104,10 +104,11 @@ function requestJson(url, options) {
 
 class StatusClient {
     /**
-     * @param {{url?: string, timeoutMs?: number, userAgent: string}} options
+     * @param {{feed: import('../providers/index').StatusFeed, timeoutMs?: number, userAgent: string}} options
      */
     constructor(options) {
-        this.url = options.url || SUMMARY_URL;
+        this.url = options.feed.url;
+        this.feedKind = options.feed.kind;
         this.timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
         this.userAgent = options.userAgent;
 
@@ -136,7 +137,7 @@ class StatusClient {
                 userAgent: this.userAgent,
                 redirectsLeft: MAX_REDIRECTS,
             });
-            this.lastSummary = parseSummary(raw);
+            this.lastSummary = parseFeed(this.feedKind, raw);
             this.lastSuccessAt = Date.now();
             this.consecutiveFailures = 0;
             this.lastErrorMessage = null;

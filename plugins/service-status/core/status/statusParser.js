@@ -116,4 +116,22 @@ function parseSummary(raw) {
     };
 }
 
-module.exports = { parseSummary, parseTime };
+/**
+ * The incident list (incidents.json) in the summary's shape. The list carries
+ * no components and no maintenances, so both come back empty and every incident
+ * is left to the provider to judge by its name.
+ *
+ * @param {unknown} raw the decoded incidents.json body
+ * @returns {StatusSummary}
+ */
+function parseIncidentList(raw) {
+    const body = raw && typeof raw === 'object' ? raw : {};
+    return {
+        components: [],
+        incidents: asArray(body.incidents).map(parseIncident).filter(Boolean),
+        maintenances: [],
+        status: { indicator: 'none', description: '' },
+    };
+}
+
+module.exports = { parseSummary, parseIncidentList, parseTime };

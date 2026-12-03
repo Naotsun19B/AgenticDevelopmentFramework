@@ -58,7 +58,7 @@ function titleCase(value) {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function describeIncident(incident, now) {
+function describeIncident(incident, now, provider) {
     const lines = [];
     lines.push('**' + escapeMarkdown(incident.name) + '**');
 
@@ -68,7 +68,7 @@ function describeIncident(incident, now) {
         facts.push('Started: ' + formatTimestamp(incident.startedAt, now));
         facts.push('Elapsed: ' + formatElapsed(now - incident.startedAt));
     }
-    const affected = affectedRelevantNames(incident);
+    const affected = affectedRelevantNames(incident, provider);
     if (affected.length > 0) {
         facts.push('Affected: ' + affected.map(escapeMarkdown).join(', '));
     }
@@ -83,7 +83,7 @@ function describeIncident(incident, now) {
     return lines.join('\n\n');
 }
 
-function officialSection(view, now) {
+function officialSection(view, now, provider) {
     const official = view.official;
     const snapshot = official.snapshot;
 
@@ -95,7 +95,7 @@ function officialSection(view, now) {
 
     if (snapshot.incidents.length === 0 && snapshot.maintenances.length === 0) {
         if (snapshot.state === 'operational') {
-            return 'No active incidents affecting Claude Code or Claude API.';
+            return 'No active incidents affecting ' + provider.scopeLabel + '.';
         }
         // A component can be marked down without an incident record behind it.
         // Naming the components is all the detail there is to give.
@@ -109,7 +109,7 @@ function officialSection(view, now) {
 
     const blocks = [];
     for (const incident of snapshot.incidents) {
-        blocks.push(describeIncident(incident, now));
+        blocks.push(describeIncident(incident, now, provider));
     }
     for (const maintenance of snapshot.maintenances) {
         const facts = ['**' + escapeMarkdown(maintenance.name) + '**', 'Maintenance in progress'];
@@ -122,6 +122,9 @@ function officialSection(view, now) {
 }
 
 function localSection(view, now) {
+    if (!view.local) {
+        return null;
+    }
     const local = view.local.snapshot;
     if (!local.active) {
         return null;
@@ -166,6 +169,11 @@ function footerSection(view, now) {
         }
     }
 
+    // A provider without local detection has nothing more to say here.
+    if (!view.local) {
+        return lines.join('  \n');
+    }
+
     lines.push('Local 529 detection: ' + view.local.detectionLabel);
     if (view.local.listener === 'port_conflict') {
         lines.push('Local Detection Unavailable: Port ' + view.local.port + ' is already in use.');
@@ -181,21 +189,22 @@ function footerSection(view, now) {
 /**
  * @param {object} view the object StateCoordinator.resolve produced
  * @param {number} now epoch ms
+ * @param {import('../providers/index').StatusProvider} provider whose status the view shows
  * @returns {string} markdown for a MarkdownString
  */
-function buildTooltipMarkdown(view, now) {
+function buildTooltipMarkdown(view, now, provider) {
     const at = typeof now === 'number' ? now : Date.now();
     const meta = describe(view.state);
     const mark = STATE_MARKS[view.state] || '';
 
-    const heading = ['**Claude Status**'];
+    const heading = ['**' + escapeMarkdown(provider.label) + ' Status**'];
     const stateLine = (mark ? mark + ' ' : '') + '**' + meta.label + '**'
         + (meta.timed && view.elapsedFrom ? ' · ' + formatElapsed(at - view.elapsedFrom) : '');
     heading.push(stateLine);
 
     const sections = [heading.join('\n\n')];
 
-    const official = officialSection(view, at);
+    const official = officialSection(view, at, provider);
     if (official) {
         sections.push(official);
     }
@@ -209,7 +218,7 @@ function buildTooltipMarkdown(view, now) {
     // that the elapsed time in the bar is Anthropic's, not ours.
     const snapshot = view.official.snapshot;
     if (view.source === 'official' && snapshot && snapshot.primaryIncident
-        && snapshot.primaryIncident.startedAt && view.local.snapshot.startedAt) {
+        && snapshot.primaryIncident.startedAt && view.local && view.local.snapshot.startedAt) {
         sections.push([
             'Local 529 first observed: ' + formatTimestamp(view.local.snapshot.startedAt, at),
             'Official incident started: ' + formatTimestamp(snapshot.primaryIncident.startedAt, at),
@@ -221,7 +230,10 @@ function buildTooltipMarkdown(view, now) {
         sections.push('Elsewhere on the status page: ' + names.join('; ') + '.');
     }
 
-    sections.push(footerSection(view, at));
+    const footer = footerSection(view, at);
+    if (footer) {
+        sections.push(footer);
+    }
 
     return sections.join('\n\n---\n\n');
 }

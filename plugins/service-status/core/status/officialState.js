@@ -5,11 +5,12 @@
  *
  * Two decisions live here and nowhere else:
  *
- *   - which components this extension cares about. status.claude.com covers
- *     claude.ai and Claude Cowork as well, and an outage confined to those does
- *     not stop Claude Code from working, so it must not turn the bar yellow. It
- *     is still worth naming in the tooltip, which is why the unrelated
- *     incidents are carried through rather than dropped.
+ *   - which part of the page the tool cares about. The provider's definition
+ *     says which components and which component-less incidents matter. An
+ *     outage elsewhere on the page (claude.ai, for Claude Code) does not stop
+ *     the tool from working, so it must not turn the bar yellow. It is still
+ *     worth naming in the tooltip, which is why the unrelated incidents are
+ *     carried through rather than dropped.
  *
  *   - which incident represents the whole situation. The bar has room for one
  *     state and one elapsed time, so several concurrent incidents have to
@@ -20,19 +21,12 @@ const {
     COMPONENT_SEVERITY,
     COMPONENT_DISPLAY_STATE,
     IMPACT_PRIORITY,
+    IMPACT_SEVERITY,
+    SEVERITY_DISPLAY_STATE,
     CLOSED_INCIDENT_STATUSES,
 } = require('./statusTypes');
 
-/** Does this component name gate Claude Code?
- *
- * Exact-match on the two names the page uses today, with a substring allowance
- * for the API entry because it is written as "Claude API (api.anthropic.com)"
- * and the parenthetical has changed before.
- */
-function isRelevantComponent(name) {
-    const value = String(name || '').toLowerCase().trim();
-    return value === 'claude code' || value.includes('claude api');
-}
+/** @typedef {import('../providers/index').StatusProvider} StatusProvider */
 
 function severityOf(status) {
     const rank = COMPONENT_SEVERITY[status];
@@ -46,19 +40,42 @@ function impactRank(impact) {
     return typeof rank === 'number' ? rank : 0;
 }
 
+/** The severity an incident's impact stands for, when it names no components. */
+function impactSeverityOf(impact) {
+    const rank = IMPACT_SEVERITY[impact];
+    return typeof rank === 'number' ? rank : 0;
+}
+
 function isOpen(entity) {
     return !CLOSED_INCIDENT_STATUSES.has(entity.status);
+}
+
+/** Does this incident touch the part of the page the provider cares about?
+ *
+ * An incident that names components is judged by them. One that names none
+ * (a page whose incident list carries no components) is judged by the
+ * provider's own rule, and never counts when the provider has none.
+ */
+function isRelevantIncident(incident, provider) {
+    if (incident.components.length > 0) {
+        return incident.components.some((component) => provider.isRelevantComponent(component.name));
+    }
+    return typeof provider.isRelevantIncident === 'function' && provider.isRelevantIncident(incident);
 }
 
 /** How bad an incident is, judged only by the components we care about.
  *
  * An incident that also lists claude.ai as major_outage is not thereby more
- * severe for our purposes, so the unrelated components are skipped.
+ * severe for our purposes, so the unrelated components are skipped. An
+ * incident that names no components is as bad as its impact says.
  */
-function relevantSeverityOf(incident) {
+function relevantSeverityOf(incident, provider) {
+    if (incident.components.length === 0) {
+        return impactSeverityOf(incident.impact);
+    }
     let worst = 0;
     for (const component of incident.components) {
-        if (isRelevantComponent(component.name)) {
+        if (provider.isRelevantComponent(component.name)) {
             worst = Math.max(worst, severityOf(component.status));
         }
     }
@@ -66,20 +83,22 @@ function relevantSeverityOf(incident) {
 }
 
 /** Severity, then impact, then age - oldest wins the tie (spec 11). */
-function comparePrimary(a, b) {
-    const bySeverity = relevantSeverityOf(b) - relevantSeverityOf(a);
-    if (bySeverity !== 0) {
-        return bySeverity;
-    }
-    const byImpact = impactRank(b.impact) - impactRank(a.impact);
-    if (byImpact !== 0) {
-        return byImpact;
-    }
-    // Missing timestamps sort last so a dated incident is preferred as primary,
-    // its started_at being what the elapsed time is measured from.
-    const left = a.startedAt === null ? Number.MAX_SAFE_INTEGER : a.startedAt;
-    const right = b.startedAt === null ? Number.MAX_SAFE_INTEGER : b.startedAt;
-    return left - right;
+function comparePrimaryFor(provider) {
+    return (a, b) => {
+        const bySeverity = relevantSeverityOf(b, provider) - relevantSeverityOf(a, provider);
+        if (bySeverity !== 0) {
+            return bySeverity;
+        }
+        const byImpact = impactRank(b.impact) - impactRank(a.impact);
+        if (byImpact !== 0) {
+            return byImpact;
+        }
+        // Missing timestamps sort last so a dated incident is preferred as primary,
+        // its started_at being what the elapsed time is measured from.
+        const left = a.startedAt === null ? Number.MAX_SAFE_INTEGER : a.startedAt;
+        const right = b.startedAt === null ? Number.MAX_SAFE_INTEGER : b.startedAt;
+        return left - right;
+    };
 }
 
 /**
@@ -95,37 +114,51 @@ function comparePrimary(a, b) {
 
 /**
  * @param {import('./statusTypes').StatusSummary} summary
+ * @param {StatusProvider} provider whose page the summary was read from
  * @returns {OfficialSnapshot}
  */
-function evaluate(summary) {
-    const relevantComponents = summary.components.filter((component) => isRelevantComponent(component.name));
+function evaluate(summary, provider) {
+    const relevantComponents = summary.components.filter((component) => provider.isRelevantComponent(component.name));
 
+    let worstSeverity = 0;
     let worstStatus = 'operational';
     for (const component of relevantComponents) {
-        if (severityOf(component.status) > severityOf(worstStatus)) {
+        if (severityOf(component.status) > worstSeverity) {
+            worstSeverity = severityOf(component.status);
             worstStatus = component.status;
         }
     }
 
     const openIncidents = summary.incidents.filter(isOpen);
-    const incidents = openIncidents.filter((incident) => incident.components.some((component) => isRelevantComponent(component.name)));
+    const incidents = openIncidents.filter((incident) => isRelevantIncident(incident, provider));
     const unrelatedIncidents = openIncidents.filter((incident) => !incidents.includes(incident));
 
+    // An incident that names no components carries the only word on how bad it
+    // is, so it stands in for the component status the page does not give.
+    let worstState = (worstSeverity > 0 ? COMPONENT_DISPLAY_STATE[worstStatus] || 'degraded_performance' : null);
+    for (const incident of incidents) {
+        const severity = (incident.components.length === 0 ? impactSeverityOf(incident.impact) : 0);
+        if (severity > worstSeverity) {
+            worstSeverity = severity;
+            worstState = SEVERITY_DISPLAY_STATE[severity] || 'degraded_performance';
+        }
+    }
+
     const maintenances = summary.maintenances.filter(
-        (entry) => entry.status === 'in_progress' && entry.components.some((component) => isRelevantComponent(component.name))
+        (entry) => entry.status === 'in_progress' && entry.components.some((component) => provider.isRelevantComponent(component.name))
     );
 
-    const ranked = incidents.slice().sort(comparePrimary);
+    const ranked = incidents.slice().sort(comparePrimaryFor(provider));
     const primaryIncident = ranked.length > 0 ? ranked[0] : null;
 
     let state;
-    if (severityOf(worstStatus) > 0) {
-        state = COMPONENT_DISPLAY_STATE[worstStatus] || 'degraded_performance';
+    if (worstSeverity > 0) {
+        state = worstState;
     } else if (primaryIncident) {
-        // The components are back but the incident is still open - Anthropic is
-        // watching it. This is the case spec 10 calls out for `monitoring`, and
-        // an incident still under investigation with healthy components reads
-        // the same way from here.
+        // The components are back but the incident is still open - the provider
+        // is watching it. This is the case spec 10 calls out for `monitoring`,
+        // and an incident still under investigation with healthy components
+        // reads the same way from here.
         state = 'monitoring';
     } else if (maintenances.length > 0) {
         state = 'maintenance';
@@ -152,18 +185,19 @@ function evaluate(summary) {
 }
 
 /** Names of the components an incident affects that we actually watch. */
-function affectedRelevantNames(incident) {
+function affectedRelevantNames(incident, provider) {
     return incident.components
-        .filter((component) => isRelevantComponent(component.name))
+        .filter((component) => provider.isRelevantComponent(component.name))
         .map((component) => component.name);
 }
 
 module.exports = {
     evaluate,
-    isRelevantComponent,
+    isRelevantIncident,
     relevantSeverityOf,
     affectedRelevantNames,
     severityOf,
     impactRank,
-    comparePrimary,
+    impactSeverityOf,
+    comparePrimaryFor,
 };
