@@ -92,11 +92,11 @@ python deploy/adf_deploy.py apply            # 導入する
 |---|---|
 | [agent-guards](plugins/agent-guards/README.md) | エージェントの既知の失敗をその場で止める（推測したパスへの待機、応答と質問の言語の崩れ） |
 | [auto-resume](plugins/auto-resume/README.md) | API の一時的なエラーや利用上限で止まったターンを再開する。チャットの予約投稿 |
-| code-review | 設計書とコードの多観点レビュー。第二意見を反証役の役割か別のエージェントから得る |
+| [code-review](plugins/code-review/README.md) | 設計書とコードの多観点レビュー。第二意見を反証役の役割か別のエージェントから得る |
 | [code-style](plugins/code-style/README.md) | コードスタイルの Profile をプロジェクトへ展開し、実装・監査・修正で同じ規約を使う |
 | [command-buttons](plugins/command-buttons/README.md) | 次に勧めるコマンドの書式を決め、押せるボタンにする |
 | [dotdir-autosync](plugins/dotdir-autosync/README.md) | Git で管理している設定フォルダを、ターンの終了時にコミット・push する。秘密情報は外す |
-| git-workflow | staged の内容だけのコミット、リポジトリの初期化、GitHub の issue と PR の操作 |
+| [git-workflow](plugins/git-workflow/README.md) | staged の内容だけのコミット、リポジトリの初期化、GitHub の issue と PR の操作 |
 | [lightweight-router](plugins/lightweight-router/README.md) | ターン終了ガードと、次の手の書式の検査。ルーティング判定は記録と表示だけ |
 | [lore-workflow](plugins/lore-workflow/README.md) | UEFN の Lore の作業フロー（除外設定、コミット、状態、sync / push、Git への書き出し）と Verse のスタイル検査 |
 | [mcp-status](plugins/mcp-status/README.md) | MCP サーバーへの接続を確かめる |
@@ -104,11 +104,11 @@ python deploy/adf_deploy.py apply            # 導入する
 | [peer](plugins/peer/README.md) | 別のエージェントや CLI に、提供者を名指しせずに第二意見（読み取り専用）や作業を頼む |
 | [peer-message-view](plugins/peer-message-view/README.md) | セッション間メッセージを、宛先・本文・配達の結果として描き直す |
 | [question-assist](plugins/question-assist/README.md) | エージェントの質問を検査し、背景を示し、質問と回答を記録する |
-| service-status | モデル提供元の障害状況（公式のステータスページと、手元で観測した過負荷）を監視する |
+| [service-status](plugins/service-status/README.md) | モデル提供元の障害状況（公式のステータスページと、手元で観測した過負荷）を監視する |
 | [session-coordination](plugins/session-coordination/README.md) | 同じリポジトリを触るセッションの協調（ビルド・git index・エディタのリース、エンジン窓） |
 | [unreal-plugin-release](plugins/unreal-plugin-release/README.md) | UE プラグインを複数のエンジン版でビルドし、zip 化・アップロード・版の更新を行う |
 | [unreal-toolbox](plugins/unreal-toolbox/README.md) | UE の開発支援（ビルド、AutomationTest、エンジンソースの調査、API の履歴、Clang 向けの検査） |
-| video-edit | 台本から公開準備までの動画編集のパイプライン |
+| [video-edit](plugins/video-edit/README.md) | 台本から公開準備までの動画編集のパイプライン |
 | [workflow](plugins/workflow/README.md) | 設計 → 実装 → テスト → 完了処理を、プロジェクトの `.ai-work/` の文書で進める |
 
 Claude Code の画面に結び付くパック: [subagent-monitor](harnesses/claude/packs/subagent-monitor/README.md)、[work-status-band](harnesses/claude/packs/work-status-band/README.md)。
