@@ -399,6 +399,12 @@ node --import ./tests/support/resolve-ts.mjs --test plugins/<pack>/tests/<name>.
 node --import ./harnesses/claude/tests/support/resolve-ts.mjs --test harnesses/claude/extensions/<pack>/tests/<name>.test.ts
 ```
 
+ハーネスの層のモジュール（`harnesses/<harness>/core/<pack>/`）のテストは、`harnesses/<harness>/tests/<pack>/` に置く。パックの `core/` と同じく、ハーネスも開発環境も起動せずに走るようにする（ホームフォルダや環境変数は引数で差し替える）。
+
+```bash
+node --import ./tests/support/resolve-ts.mjs --test harnesses/<harness>/tests/<pack>/<name>.test.ts
+```
+
 `tests/repository` は、正本全体が検証を通ることと、追跡対象のファイルに個人や PC を特定する情報（ホームディレクトリのパス、メールアドレス、個人の禁止語）が無いことを確かめる。禁止語は `~/.adf/config/publication-denylist.txt` に 1 行 1 語で書く（個人のファイルなのでリポジトリには置かない）。
 
 ## 8. 開発環境の拡張
