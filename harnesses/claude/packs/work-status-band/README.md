@@ -16,7 +16,7 @@ UE ▓▓▓▓▓░░░░░ 51% [612/1180] Compile Foo.cpp · 4m12s │ 5h
 | 部分 | 情報源 | 表示 |
 |---|---|---|
 | UE ビルド | `<プロジェクト>/Saved/UnrealToolbox/last-build.json` と `build-progress.json`、`last-build.log` の更新時刻（`unreal-toolbox` パックの `build.py` が書く） | 実行中はバーと `[done/total] action`、経過時間。別のビルドがエンジンを使っている間は「waiting for engine」と保持者の進み具合。進捗もログも 10 分動かなければ（進捗の行が出る前でも）「no progress」、240 分を超えたら「process may have died」。完了後は成功・失敗（エラー数、ビルド後フックの失敗）・取り消しを `keepResultSeconds` の間だけ出す |
-| Claude の利用量 | ユーザーデータ領域の `state/usage/claude.json`（無ければ Claude Code のステータスラインのキャッシュ） | 5h / 7d の使用率とリセット時刻。30 分より古い値は暗くして `(stale)` を付ける |
+| Claude の利用量 | ユーザーデータ領域の `state/usage/claude.json`（無ければ出さない） | 5h / 7d の使用率とリセット時刻。30 分より古い値は暗くして `(stale)` を付ける |
 | Codex の利用量 | ユーザーデータ領域の `state/usage/codex.json` | 同上（`cx` の後ろ）。自分では取得しない |
 
 ビルドの状態の読み取りは、`unreal-toolbox` パックの `core/build-status.js` を取り込んで使う。Paseo の `unreal-build` と VS Code の拡張 `unreal-build-progress` も同じものを取り込むので、同じ記録は同じ状態になる（判定の基準は `unreal-toolbox` の README §2.4）。
