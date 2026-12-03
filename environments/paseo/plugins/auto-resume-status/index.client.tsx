@@ -3,6 +3,9 @@ import { ScrollView } from '@getpaseo/plugin/client/ui';
 import type { ComponentType, ReactElement } from 'react';
 import { View } from 'react-native';
 
+import { registerScheduleButton } from './client/schedule-button';
+import { registerScheduleCommand } from './client/schedule-command';
+import { registerScheduledPostsPills } from './client/scheduled-posts-pills';
 import { StatusView, pillLabelOf } from './client/status-view';
 import { type ResumeAgentStatus, resumeCancel, resumeStatusWatch } from './shared/contracts';
 
@@ -29,8 +32,14 @@ interface ShownPill {
  * Keeps one pill above the composer of each agent whose session is waiting for
  * a resume after an API error, or was given up on. The daemon sends the
  * whole list on every change, so each event adds, updates and removes pills.
+ * Also schedules messages to an agent: a clock button in its composer, the
+ * `/schedule` command, and a "Scheduled N" pill that lists and cancels them.
  */
 export default function contribute(client: PluginClientContext): () => void {
+  const stopScheduleButton = registerScheduleButton(client);
+  const stopScheduleCommand = registerScheduleCommand(client);
+  const stopScheduledPills = registerScheduledPostsPills(client);
+
   // The pill of each agent, by agent ID.
   const pills = new Map<string, ShownPill>();
 
@@ -93,5 +102,8 @@ export default function contribute(client: PluginClientContext): () => void {
       shown.registration.remove();
     }
     pills.clear();
+    stopScheduledPills();
+    stopScheduleCommand();
+    stopScheduleButton();
   };
 }

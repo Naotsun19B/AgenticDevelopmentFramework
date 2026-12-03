@@ -3,6 +3,14 @@
     {
       "to": "server/vendored-modules/auto-resume",
       "from": "pack:auto-resume/core"
+    },
+    {
+      "to": "server/vendored-modules/auto-resume-providers/claude/provider-profile.ts",
+      "from": "harness:claude/core/auto-resume/provider-profile.ts"
+    },
+    {
+      "to": "server/vendored-modules/auto-resume-providers/codex/provider-profile.ts",
+      "from": "harness:codex/core/auto-resume/provider-profile.ts"
     }
   ]
 }
