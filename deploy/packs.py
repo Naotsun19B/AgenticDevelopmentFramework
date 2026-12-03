@@ -79,6 +79,11 @@ FACTS_RECORDS_DIRECTORY: Final = "recordsDirectory"
 # Kind of tool of a hook that applies to the tools of MCP servers.
 HOOK_TOOL_MCP: Final = "mcp"
 
+# Harnesses that have each neutral hook event only some harnesses have. An event that is not listed
+# exists in every harness. A hook on an event a harness lacks is left out for it. Codex runs no hook
+# when a turn dies on an API error.
+HOOK_EVENT_HARNESSES: Final = {"turn-failure": ("claude",)}
+
 # Directory of the files only one harness can use, below the harness directory, one folder per pack.
 HARNESS_EXTENSIONS_DIRECTORY: Final = "extensions"
 
@@ -375,6 +380,11 @@ def _load_extensions(harnesses_root: Path) -> dict[str, dict[str, Path]]:
     }
 
 
+def has_hook_event(harness: str, hook: HookDefinition) -> bool:
+    """Return whether a harness has the event a hook runs on."""
+    return harness in HOOK_EVENT_HARNESSES.get(hook.event, (harness,))
+
+
 def packs_of(repository: Repository, harness: str) -> tuple[Pack, ...]:
     """Return the packs that are generated for a harness.
 
@@ -391,7 +401,8 @@ def _is_generated_for(repository: Repository, pack: Pack, harness: str) -> bool:
         return pack.harness == harness
 
     has_rules = any((pack.directory / RULES_DIRECTORY).glob("*.md"))
-    has_agent_content = bool(pack.skills or pack.roles or pack.hooks or has_rules)
+    has_hooks = any(has_hook_event(harness, hook) for hook in pack.hooks)
+    has_agent_content = bool(pack.skills or pack.roles or has_hooks or has_rules)
     return has_agent_content or pack.name in repository.extensions.get(harness, {})
 
 

@@ -35,6 +35,7 @@ from packs import (
     Skill,
     extension_files,
     overlay_manifest,
+    has_hook_event,
     packs_of,
 )
 from placeholders import (
@@ -63,13 +64,14 @@ _CLAUDE_MODELS: Final = {"high": "opus", "standard": "sonnet", "fast": "haiku"}
 # Claude Code tools granted to a role whose access is read-only.
 _CLAUDE_READ_ONLY_TOOLS: Final = "Read, Grep, Glob"
 
-# Harness event name for each neutral hook event (the same in Claude Code and Codex).
+# Harness event name for each neutral hook event (the same in every harness that has the event).
 HOOK_EVENTS: Final = {
     "before-tool": "PreToolUse",
     "after-tool": "PostToolUse",
     "session-start": "SessionStart",
     "prompt-submit": "UserPromptSubmit",
     "stop": "Stop",
+    "turn-failure": "StopFailure",
 }
 
 # Tool matcher of each harness for each neutral kind of tool that names fixed tools. A harness that
@@ -328,9 +330,10 @@ def _rule_files(pack: Pack, dialect: Dialect) -> dict[str, bytes]:
 def hooks_of(harness: str, pack: Pack) -> tuple[HookDefinition, ...]:
     """Return the hooks of a pack that a harness can run, in file order.
 
-    A hook limited to a kind of tool the harness has no matcher for is left out.
+    A hook on an event the harness lacks, or limited to a kind of tool the
+    harness has no matcher for, is left out.
     """
-    return tuple(hook for hook in pack.hooks if _has_matcher(harness, hook))
+    return tuple(hook for hook in pack.hooks if has_hook_event(harness, hook) and _has_matcher(harness, hook))
 
 
 def _has_matcher(harness: str, hook: HookDefinition) -> bool:
@@ -340,11 +343,18 @@ def _has_matcher(harness: str, hook: HookDefinition) -> bool:
 
 def _left_out_hooks_note(harness: str, pack: Pack) -> str | None:
     """Return the note about the hooks of a pack that a harness cannot run, or None when it runs them all."""
-    left_out_names = [hook.name for hook in pack.hooks if not _has_matcher(harness, hook)]
-    if not left_out_names:
-        return None
+    without_event = [hook.name for hook in pack.hooks if not has_hook_event(harness, hook)]
+    without_matcher = [
+        hook.name for hook in pack.hooks if has_hook_event(harness, hook) and not _has_matcher(harness, hook)
+    ]
+    reasons = []
+    if without_event:
+        reasons.append(f"hooks {without_event} are left out; the harness has no such event")
 
-    return f"{harness}: pack {pack.name}: hooks {left_out_names} are left out; the harness has no such kind of tool"
+    if without_matcher:
+        reasons.append(f"hooks {without_matcher} are left out; the harness has no such kind of tool")
+
+    return (f"{harness}: pack {pack.name}: {'; '.join(reasons)}" if reasons else None)
 
 
 def hook_matcher(harness: str, hook: HookDefinition) -> str:

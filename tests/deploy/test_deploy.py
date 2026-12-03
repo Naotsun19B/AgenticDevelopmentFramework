@@ -433,6 +433,32 @@ class GenerationTests(unittest.TestCase):
         self.assertTrue(any("hooks ['ending'] are registered at user level" in note for note in codex_notes))
         self.assertTrue(any("hooks ['questions'] are left out" in note for note in codex_notes))
 
+    def test_hook_on_an_event_a_harness_lacks_is_left_out_for_it(self) -> None:
+        """A hook on a failed turn runs where the harness reports one, and is named where it does not."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "scripts").mkdir()
+        (pack_directory / "scripts" / "report.py").write_text("print('report')\n", encoding="utf-8")
+        (pack_directory / "hooks").mkdir()
+        failure_hook = {"name": "failures", "event": "turn-failure", "runtime": "python", "script": "scripts/report.py"}
+        hooks_file_text = json.dumps({"hooks": [failure_hook]})
+        (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
+        manifest = json.loads(json.dumps(_MANIFEST))
+        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        repository = load_repository(self._root)
+        self.assertEqual(validate_repository(repository), [])
+        claude_artifacts = build_artifacts(repository, "claude").artifacts
+        hook_groups = json.loads(claude_artifacts["marketplace/plugins/sample/hooks/hooks.json"])["hooks"]
+        self.assertEqual(list(hook_groups), ["StopFailure"])
+        self.assertNotIn("matcher", hook_groups["StopFailure"][0])
+
+        self.assertEqual(hooks_of("codex", repository.packs[0]), ())
+        codex_notes = build_artifacts(repository, "codex").notes
+        left_out_note = "hooks ['failures'] are left out; the harness has no such event"
+        self.assertTrue(any(left_out_note in note for note in codex_notes))
+        self.assertFalse(any("are registered at user level" in note for note in codex_notes))
+
     def test_reference_documents_are_generated_for_each_harness(self) -> None:
         """A shared document is written into every plugin in that harness's notation, and texts name its path."""
         pack_directory = self._root / "plugins" / "sample"
