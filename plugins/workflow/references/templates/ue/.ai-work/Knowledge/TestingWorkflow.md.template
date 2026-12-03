@@ -1,0 +1,118 @@
+# TestingWorkflow.md（テスト実行ワークフロー）
+> 状態: 初期化
+
+このプロジェクトでは UE Editor / Runtime 側の挙動を含むテストを段階的に実行する。
+`workflow:test` から呼び出されるテスト実施フローの「正」を定義する。
+
+---
+
+## ⚠️ 実機テストの帰属ルール（最重要）
+
+**実機テストは `workflow:implement`（Tasks.md）では実施しない。**
+
+| スキル | 役割 | 実機テストを行うか |
+|---|---|---|
+| `workflow:implement` | コードの実装・ビルド検証 | **しない** |
+| `workflow:test` | Checks.md に基づくテスト実行 | **する** |
+
+実装が完了したら `workflow:test <Checks.md のパス>` を別途実行してテストを行うこと。
+Tasks.md の「実機テスト」タスクには **Checks.md への誘導のみ** を記載し、Tasks.md 内でテスト実行ツールを起動してはならない。
+
+**帰属は手段ではなく目的で決める。** UAIP を使う作業でも、アセットの作成・グラフの編集・レベルへの配置・設定の変更のように**結果が成果物として残るもの**は実装であり、`workflow:implement` が行う（Tasks.md の `手段: UAIP`）。ここで扱うのは、その成果物が設計どおりに振る舞うかの検証だけ。
+
+---
+
+## テストの種別
+
+| 種別 | 実行者 | 対象 |
+|---|---|---|
+| `コマンド実行` | AI（シェル） | ビルド、AutomationTest の CLI 実行、シェルで完結する検証 |
+| `コード確認` | AI（ファイルの読み取りと検索） | ファイル存在・クラス定義・シグネチャの静的検査 |
+| `UAIP実行` | AI（MCP） | エディタ起動後に UAIP MCP ツールで完結するもの（**UAIP プラグインがインストールされている場合のみ**） |
+| `手動確認` | ユーザー | UI 外観・UX など人間の目視判断が必要なもの |
+
+---
+
+## workflow:test 実行時のワークフロー
+
+### フェーズ順
+
+1. **AI 実行フェーズ**: `コマンド実行` + `コード確認`（外部の作業者への移譲の `test` 分野が有効なら外部の作業者、そうでなければ作業中のエージェント自身が実行する。切り替えは `workflow:set-delegation`）
+2. **UAIP 実行フェーズ**（UAIP がある場合のみ）: `UAIP実行` ＋ `手動確認` のうち UAIP コマンドで検証できるもの
+3. **ユーザー確認フェーズ**: 残りの `手動確認`（視覚確認・UX のみ）
+
+---
+
+## AutomationTest の実行
+
+UE の AutomationTest は `unreal-toolbox:run-automation-test` スキル経由で実行する。
+
+### 基本フロー
+
+1. ビルドが成功していることを確認（`unreal-toolbox:build` 実行済みであること）
+2. `unreal-toolbox:run-automation-test` でテストを実行
+3. 失敗があれば結果レポートから原因を分類して報告する
+
+### CLI で実行する場合（参考）
+
+`unreal-toolbox:run-automation-test` が使えない環境では、以下のコマンドで直接実行できる:
+
+```bash
+# TODO: プロジェクト固有のテストコマンドラインを記入する
+"<EngineDir>/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" \
+  "<ProjectDir>/<Project>.uproject" \
+  -ExecCmds="Automation RunTests <TestFilter>; Quit" \
+  -unattended -nopause -testexit="Automation Test Queue Empty" \
+  -log -nullrhi -ReportOutputPath="<OutputPath>"
+```
+
+---
+
+## UAIP プラグインがインストールされている場合
+
+**判定方法**: 次の両方を満たせば UAIP が使える。
+- `UnrealAIIntegrationPlatform.uplugin` がプロジェクトの `Plugins/` 配下、またはエンジン（`.uproject` の `EngineAssociation` から解決）の `Engine/Plugins/` 配下（`Marketplace/` を含む）に存在する
+- エンジン側にある場合は、`.uproject` の `Plugins` に `"Name": "UnrealAIIntegrationPlatform", "Enabled": true` がある（エンジンプラグインは既定で無効）
+
+UAIP がある場合は、エディタ挙動を伴うテストを以下のように扱う:
+
+### UAIP 実行に転換するテスト
+
+以下を**すべて**満たす `手動確認` テストは `UAIP 実行` に転換し、AI が自動実行する:
+
+- UE Editor が起動している状態で検証する
+- UAIP の MCP ツール（`uaip_execute`）で UAIP コマンドを送信して完結する
+- レスポンス（`Success` / `ErrorCode` / `Artifacts`）で期待結果を検証できる
+- 主観的な UX 判断が不要（「ノードの出現」「アセットの存在」「位置」など客観的な視覚確認は `CaptureActiveWindowImage` / `CaptureViewportImage` ＋ AI 読み取りで UAIP 実行に転換すること）
+
+### UAIP 実行フェーズの実施手順
+
+詳細は UAIP のガイド（特に `usage.md` / `verification-patterns.md`。置き場所はユーザーの共通ルールが示す）を参照。
+プロジェクト固有の手順をここに追記する場合は以下を埋める:
+
+- エディタ起動方法: <!-- TODO: launch_editor.py のパス等があれば記述 -->
+- セッション ID 規約: <!-- TODO: 例: `test-<feature-id>` -->
+- 必要な Capability の付与方法: <!-- TODO: SafetyPolicy ini の設定パスがあれば記述 -->
+
+### 禁止事項
+
+- **MCP 問題時の HTTP フォールバック禁止**: MCP がスタック・切断した場合でも、`curl` や `uaip:exec` 等で HTTP に直接フォールバックしない。ユーザーへ報告する
+- **プロセスキル禁止**: エディタが応答しなくなっても `taskkill` / `Stop-Process` / `kill` は使わない。他プロジェクトのエディタを誤って終了させる危険がある
+
+---
+
+## UAIP プラグインがない場合
+
+`UAIP 実行` 種別は使わない。エディタ挙動を伴うテストはすべて `手動確認` としてユーザーに依頼する。
+
+将来 UAIP を導入したら、`手動確認` の中で UAIP 実行に転換可能なものを順次転換していく。
+
+---
+
+## workflow:plan-checks 実行時の追加指示
+
+test-planner サブエージェントはプロジェクトの指示ファイル（`AGENTS.md` / `CLAUDE.md`）を読まないため、Agent へのプロンプトに以下を明記すること:
+
+- このプロジェクトでは `UAIP 実行` 種別が使える（UAIP がある場合）
+- エディタ依存の統合テストは `手動確認` ではなく `UAIP 実行` として生成する
+- 客観的な視覚確認（ノード位置・アセット存在等）は `Capture*Image` ＋ AI 読み取りで UAIP 実行にする

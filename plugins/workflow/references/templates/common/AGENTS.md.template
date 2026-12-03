@@ -1,0 +1,63 @@
+# AGENTS.md（プロジェクト憲法）
+> 状態: 初期化
+
+## このプロジェクト
+{{ONE_LINE_DESCRIPTION}}
+
+## ゴール（機能要件）
+<!-- TODO: このプロジェクトで達成すべき機能要件を列挙する -->
+- TODO: 要件1
+- TODO: 要件2
+
+## スコープ境界
+### In Scope
+<!-- TODO: このプロジェクトで扱う範囲を列挙する -->
+- TODO
+
+### Out of Scope
+<!-- TODO: 意図的に扱わない範囲を列挙する。ここを書いておくと将来の判断がブレない -->
+- TODO
+
+## 対応プラットフォーム
+<!-- TODO: 対応 OS / プラットフォーム / 配布形態を明記する -->
+- TODO
+
+## 実装方針
+<!-- TODO: 主言語・主要フレームワーク・設計上のクセを記述する -->
+- TODO
+
+## 絶対に守ること（最重要）
+<!-- TODO: 違反したら即修正する強制ルールを列挙する。例: 依存方向、レイヤ境界、命名規則の核 -->
+1. TODO
+2. TODO
+
+## よくある落とし穴（要注意）
+<!-- TODO: 作業中に踏みやすい罠を蓄積していく。実際に踏んだら追記する -->
+- TODO
+
+## 作業開始プロトコル
+新しいタスクを始める前に必ず確認する:
+1. `.ai-work/Knowledge/Overview.md` を読む（全体像を把握）
+2. `.ai-work/Knowledge/ModuleMap.md` を読む（存在する場合。責務・依存方向を確認）
+3. `.ai-work/Features/` に進行中の関連ドキュメントがないか確認する
+   - 機能の現在の仕様は `Behavior.md`、初期設計の経緯は `Architecture.md`
+   - 記述が食い違う場合の優先順位: `Behavior.md` > `Tasks.md` / `Checks.md` > `Architecture.md`
+4. `.ai-work/Knowledge/DecisionsTbd.md` で関連する未確定事項（D-###）を、`.ai-work/Knowledge/Backlog.md` で関連する未着手の作業（B-###）を確認する
+
+## リリース前チェック
+リリース・公開前に `.ai-work/Knowledge/ReleaseChecklist.md` を全項目通すこと。
+
+---
+
+## ドキュメント（作業前に読む）
+**必須（毎回）**
+- 全体フロー → `.ai-work/Knowledge/Overview.md`
+- 全体構成 → `.ai-work/Knowledge/ModuleMap.md`（存在する場合）
+
+**状況に応じて**
+- 用語に迷ったとき → `.ai-work/Knowledge/Terminology.md`
+- 設計判断が必要なとき（未確定の論点 D-###） → `.ai-work/Knowledge/DecisionsTbd.md`（決めるときは `workflow:decide D-###`）
+- やることは決まっているが未着手の作業（B-###） → `.ai-work/Knowledge/Backlog.md`
+- 過去の決定の確認（決定済み一覧） → `.ai-work/Knowledge/Archives/DecisionsArchive.md`
+- ファイル配置の確認 → `.ai-work/Knowledge/RepositoryLayout.md`
+- 設計決定記録 → `.ai-work/ADRs/*.md`

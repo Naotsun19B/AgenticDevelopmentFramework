@@ -1,0 +1,88 @@
+# workflow
+
+設計 → 実装 → テスト → 完了処理を、プロジェクトの `.ai-work/` に置く文書で進めるパック。進み具合はチェックボックス（`Tasks.md` / `Checks.md`）で、判断は判断ログ（`Decisions.md`）と ADR で、まだ決めていないこととこれからやることは台帳（`DecisionsTbd.md` / `Backlog.md`）と作業順（`WorkOrder.md`）で管理する。会話ではなくファイルが状態を持つので、スキルの間で会話を空にしても続きから進められる。
+
+## 1. 構成
+
+| スキル | 内容 |
+|---|---|
+| `init` | プロジェクトに `AGENTS.md` と `.ai-work/` の骨格を展開する |
+| `discuss-draft` | 要求を整理して調査し、規模のルート（Full / Lite / Direct）を決めて最初の文書を作る |
+| `finalize-draft` | ドラフトと回答を統合し、設計書（`Architecture.md`）と振る舞い仕様書（`Behavior.md`）を作る |
+| `plan-tasks` / `plan-checks` | 設計書から、実装タスク（`Tasks.md`）とテスト項目（`Checks.md`）を作る |
+| `implement` | lead として worker にタスクを委譲し、ビルドとスタイルを確かめながら実装する |
+| `test` | `Checks.md` に沿ってテストし、失敗は原因を調べてから直す |
+| `sync-understanding` | 合意した内容と人の認識を、短い確認でそろえる |
+| `make-report` | 完了処理（ADR への昇格、台帳と作業順の更新、中間文書の削除） |
+| `quick-fix` | 小さな修正を、`Notes.md` 1 枚で実装からテストまで 1 回で行う |
+| `decide` | 未決事項（D-###）を、実装を伴わずに決めて ADR に固定する |
+| `draft-spec` | 横断仕様（`.ai-work/Specs/`）を起草・改訂する |
+| `plan-work-order` | 作業順（`WorkOrder.md`）を組む・組み直す |
+| `status` | 進行中の機能の現在地を表示する（読み取りのみ） |
+| `set-delegation` | 作業を外部の作業者へ渡すかを表示・変更する（§3） |
+
+- 役割: `task-planner`（`Tasks.md` の作成）、`check-planner`（`Checks.md` の作成）、`impl-worker`（担当タスクの実装と、判断の記録）。
+- スクリプト: `decisions_registry.py`（台帳と作業順の読み書き。`work_order.py` と `markdown_regions.py` を使う）、`understanding_sync.py`（認識同期の記録）、`render_behavior_html.py`（`Behavior.md` の HTML 化）、`delegation.py`（§3）、`ai_work_parser.js`（`.ai-work/` を読んで一覧にする。表示側の拡張が使う）。
+- 参照文書（`references/`）: `round-model.md`（ラウンドの進め方、停止の基準、完了報告の書式）、`behavior-doc.md`（文書の役割と連鎖更新）、`understanding-sync.md`、`routes.md`（規模のルート）、`grilling.md`（質問の組み立て方）、`delegation.md`（§3）。`templates/` は `init` が展開するテンプレートで、`draft-spec` と `plan-work-order` も読む。
+
+## 2. このパックが置くファイル
+
+| 場所 | 内容 |
+|---|---|
+| `<プロジェクト>/AGENTS.md` | プロジェクト指示ファイル（`init` が作る。既存の指示ファイルがあれば並置しない） |
+| `<プロジェクト>/.ai-work/Knowledge/` | 概要、用語、台帳（`DecisionsTbd.md` / `Backlog.md`）、作業順、アーカイブ |
+| `<プロジェクト>/.ai-work/ADRs/` | 決定の記録 |
+| `<プロジェクト>/.ai-work/Features/<機能名>/` | 進行中の機能の文書。完了処理で削除する |
+| `<プロジェクト>/.ai-work/Specs/` | 横断仕様（選んだプロジェクトだけ） |
+| `<ユーザーデータ領域>/config/workflow.json` | 外部への移譲の設定（§3） |
+
+ユーザーデータ領域は、環境変数 `ADF_HOME` が指すディレクトリ。既定ではホームディレクトリの `.adf`。
+
+台帳と `Understanding.md` は、スクリプト経由でだけ書き換える（番号の採番と整合の検査をスクリプトが行うため）。
+
+## 3. 外部への移譲
+
+一部の作業は、いま動いているエージェントとは別のエージェント（外部の作業者）へ渡せる。渡すかどうかは利用者が決め、`set-delegation` スキルで変える。**何も設定していなければ、どの分野も渡さない。**
+
+| 分野 | 渡す作業 |
+|---|---|
+| `build` | `implement` の、UE 以外のプロジェクトのビルド検証と最小修正 |
+| `test` | `test` の、コマンド実行とコード確認の項目 |
+| `fix` | `test` の、範囲が明確な 1〜2 ファイルの小修正 |
+
+- 判定は `delegation.py worker <分野> --host <ハーネス>` が行い、`external <名前>` と答えたときだけ渡す。外部の作業者は、自分と同じ種類のエージェントからは使われない。コマンドが見つからないとき・失敗したときは、自分の側で行う。
+- 外部の作業者は、プロジェクトのフォルダの外へ書き込めない状態で起動される。
+- レビューの第二意見（`discuss-draft` と `finalize-draft`）は、この設定ではなく code-review パックの設定に従う。
+
+## 4. ほかのパックとの関係
+
+このパックは単独で動く。次は、相手のパックが導入されているときだけ働く。
+
+| 相手 | 使う場面 | 無いとき |
+|---|---|---|
+| code-review | 設計のレビュー（`design-critic` と第二意見） | 自己レビューで代える |
+| code-style | 実装とテストのあとの、スタイルの機械判定と監査 | 判定を飛ばし、未検証と報告する |
+| git-workflow | 完了処理のあとのコミットの案内 | 案内だけが意味を持たなくなる |
+| unreal-toolbox | UE プロジェクトのビルド、AutomationTest、エンジンソースの調査 | UE プロジェクトのビルド検証とテストを委譲できない |
+| unreal-plugin-release | `VersioningPolicy.md` を読むスキルの案内 | 案内だけが意味を持たなくなる |
+
+UE プロジェクトでエディタを操作する作業（`手段: UAIP` のタスク、UAIP を使うテスト項目）は、UAIP の MCP サーバーが接続されている場合だけ行う。
+
+## 5. ハーネスによる違い
+
+- ユーザーへの質問は、質問用のツールがあるハーネスではそのツールで、無いハーネスでは選択肢を応答の本文に示して回答を受ける。
+- 完了報告の「次の推奨コマンド」は、そのハーネスでのスキルの呼び出し形で書かれる。会話を空にするコマンドは `/clear` と書いてあり、名前が違うハーネスでは読み替える。
+- 役割 `impl-worker` と各スキルに許可するツールの一覧、役割の権限の扱いは、ハーネスの層（`harnesses/<harness>/overlays/workflow.json`）にある。
+- 次の 2 つは Claude Code だけが持つ仕組みに頼るので、Claude Code の層（`harnesses/claude/extensions/workflow/`）にある。ほかのハーネスでは働かない。
+  - **セッションの題名**: スキルの引数にある B-### / D-### や機能名を、セッションの題名にする（Paseo の中では、エージェントの名前も変える）。
+  - **worker の文脈の見張り**: `impl-worker` の文脈が大きくなったら、区切りのよいところで引き継ぎを書いて返すよう知らせる。知らせが無いハーネスでは、worker は文脈の大きさを知らないまま続ける。
+- 書き込み前の規約チェック（code-style パックの Claude Code 向けの拡張）が無いハーネスでは、規約を読まずに書いても止められない。そのため、スタイルの機械判定はどのハーネスでも省略しない手順にしてある。
+
+## 6. テスト
+
+```bash
+python -m unittest discover -s plugins/workflow/tests
+python -m unittest discover -s harnesses/claude/extensions/workflow/tests
+```
+
+どちらも、ハーネスも外部の作業者も起動せずに走る。`test_understanding_sync.py` は一時フォルダに Git リポジトリを作るので、`git` が要る。

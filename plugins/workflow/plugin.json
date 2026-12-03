@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "workflow",
+  "version": "2.0.0",
+  "description": "設計→実装→テスト→完了処理の開発ワークフロースキル群（チェックボックス駆動の進捗管理と ADR / 未決事項レジストリ / 作業順連携 / 任意の横断仕様の起草・改訂）",
+  "license": "MIT",
+  "keywords": [
+    "workflow",
+    "design",
+    "adr"
+  ],
+  "extensions": {
+    "local.adf": {
+      "roles": [
+        "check-planner",
+        "impl-worker",
+        "task-planner"
+      ],
+      "optionalPacks": [
+        "code-review",
+        "code-style",
+        "git-workflow",
+        "unreal-plugin-release",
+        "unreal-toolbox"
+      ]
+    }
+  }
+}

@@ -1,0 +1,54 @@
+# Overview.md
+> 状態: 初期化
+
+本ファイルは、本プロジェクトの全体像を短く固定し、AI エージェント（および開発者）が迷わないための補助資料。
+確定要件・スコープ境界はルート `AGENTS.md`（旧名 `CLAUDE.md`）を正とする。
+
+---
+
+## 1. 目的（1行）
+{{ONE_LINE_DESCRIPTION}}
+
+---
+
+## 2. 重要な前提（要点）
+<!-- TODO: プロジェクトの大前提を箇条書きで。「これを忘れたら設計が崩れる」レベルのもの -->
+- TODO
+
+---
+
+## 3. コア概念（何が"正"か）
+<!-- TODO: プロジェクト固有の中心概念を「名前: 定義」形式で並べる。Terminology.md と整合させる -->
+- TODO
+
+---
+
+## 4. 全体フロー
+<!-- TODO: 入力 → 処理 → 出力の流れを ASCII 図 or 箇条書きで -->
+```
+TODO: フロー図
+```
+
+---
+
+## 5. フェーズ計画
+<!-- TODO: マイルストーン or フェーズ分割。なければ「単発プロジェクト」と明記 -->
+- TODO
+
+---
+
+## 6. モジュール分割（参照導線）
+- モジュール全体図: `.ai-work/Knowledge/ModuleMap.md`（存在する場合）
+- 用語: `.ai-work/Knowledge/Terminology.md`
+- 未確定事項（判断）: `.ai-work/Knowledge/DecisionsTbd.md`
+- 未着手の作業: `.ai-work/Knowledge/Backlog.md`
+- モジュール詳細: `.ai-work/Knowledge/Modules/*.md`（存在する場合）
+
+---
+
+## 7. AI エージェントに作業させるときの読む順（推奨）
+1) ルート `AGENTS.md`（確定要件・スコープ境界。旧名 `CLAUDE.md`）
+2) `.ai-work/Knowledge/Overview.md`（全体フローと"正"の概念）
+3) `.ai-work/Knowledge/ModuleMap.md`（責務・依存方向。存在する場合）
+4) 作業対象の `.ai-work/Knowledge/Modules/<Module>.md`（存在する場合）
+5) 判断が必要なら `.ai-work/Knowledge/DecisionsTbd.md`、着手する作業を選ぶなら `.ai-work/Knowledge/Backlog.md`

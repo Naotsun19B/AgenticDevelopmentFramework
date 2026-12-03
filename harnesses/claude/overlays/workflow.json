@@ -1,0 +1,112 @@
+{
+  "skills": {
+    "decide": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Write, Agent, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] D-###"
+      }
+    },
+    "discuss-draft": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Write, Agent, AskUserQuestion",
+        "argument-hint": "[機能名 | B-###] [--full | --lite | --direct] [要求の概要（自由記述）]"
+      }
+    },
+    "draft-spec": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [B-### | 仕様書の番号と名前（例: 02-GraphEditing。B-### が無ければ起票する）]"
+      }
+    },
+    "finalize-draft": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+      }
+    },
+    "implement": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+      }
+    },
+    "init": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Bash, AskUserQuestion, Glob",
+        "argument-hint": "[プロジェクトルートの絶対パス（省略時はカレント）]"
+      }
+    },
+    "make-report": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Write, Edit, Bash, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+      }
+    },
+    "plan-checks": {
+      "frontmatter": {
+        "allowed-tools": "Glob, Grep, Agent, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]（機能ディレクトリの絶対パス 1 つでも可）"
+      }
+    },
+    "plan-tasks": {
+      "frontmatter": {
+        "allowed-tools": "Glob, Grep, Agent, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]（機能ディレクトリの絶対パス 1 つでも可）"
+      }
+    },
+    "plan-work-order": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [要望（自由記述。例: 未配置だけ / 段階を組み直す / P3 を順序の外へ）]"
+      }
+    },
+    "quick-fix": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名 | B-###] [要求の概要（自由記述）]"
+      }
+    },
+    "set-delegation": {
+      "frontmatter": {
+        "allowed-tools": "Bash",
+        "argument-hint": "[status | set <self | name> | enable <area>... | disable <area>...]"
+      }
+    },
+    "status": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash",
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名（省略時: 全機能）]"
+      }
+    },
+    "sync-understanding": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Edit, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+      }
+    },
+    "test": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+      }
+    }
+  },
+  "roles": {
+    "check-planner": {
+      "frontmatter": {
+        "tools": "Read, Grep, Glob, Write, Edit"
+      }
+    },
+    "impl-worker": {
+      "frontmatter": {
+        "tools": "Read, Edit, Write, Grep, Glob, Bash, Agent, mcp__uaip__uaip_execute, mcp__uaip__uaip_get_editor_status, mcp__uaip__uaip_list_commands, mcp__uaip__uaip_describe_command, mcp__uaip__uaip_query_capabilities, mcp__uaip-UAIPPlugin__uaip_execute, mcp__uaip-UAIPPlugin__uaip_get_editor_status, mcp__uaip-UAIPPlugin__uaip_list_commands, mcp__uaip-UAIPPlugin__uaip_describe_command, mcp__uaip-UAIPPlugin__uaip_query_capabilities",
+        "permissionMode": "bypassPermissions"
+      }
+    },
+    "task-planner": {
+      "frontmatter": {
+        "tools": "Read, Grep, Glob, Write, Edit"
+      }
+    }
+  }
+}
