@@ -290,13 +290,17 @@ harnesses/<harness>/core/<pack>/   # 表示側が複製して使う、そのハ�
 ## 7. テスト
 
 - パックのテストは `plugins/<pack>/tests/` に置き、ハーネスも開発環境も起動せずに走るようにする。
-- Python は `unittest`、TypeScript は Node 標準のテストランナー（`node:test` と `node:assert`）を使う。
+- Python は `unittest`、TypeScript と JavaScript は Node 標準のテストランナー（`node:test` と `node:assert`）を使う。
+- `core/`（§2.5）のモジュールは、表示側に埋め込まれる前に、ここで単体として確かめる。表示側のテストは、それに加えて、埋め込んだあとの結び付きを確かめる。
+- `core/` の TypeScript が、拡張子なしの相対パスでほかのモジュールを import している場合（バンドラーが受け付ける書き方）は、`tests/support/resolve-ts.mjs` を読み込ませて走らせる。
 
 ```bash
 python -m unittest discover -s tests/deploy
 python -m unittest discover -s tests/repository
 python -m unittest discover -s plugins/<pack>/tests
 node --test plugins/<pack>/tests/<name>.test.ts
+node --test plugins/<pack>/tests/<name>.test.js
+node --import ./tests/support/resolve-ts.mjs --test plugins/<pack>/tests/<name>.test.ts
 ```
 
 ハーネス固有の拡張（§3.3）のテストは、そのハーネスのテスト機構で走らせる。Claude Code の拡張モジュールは、生成したプラグインのフォルダで `claude plugin test .` を実行する。純粋な関数だけを確かめるテストは、ハーネスが提供するテスト用モジュールを差し替えれば Node 標準のランナーでも走る。

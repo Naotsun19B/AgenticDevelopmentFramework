@@ -1,0 +1,313 @@
+'use strict';
+
+// Tests of the service status core on its own: the reduction of the official
+// status summary, the elapsed-time text, the rules that tell a local overload
+// from other failures, the health tracker and the precedence between the two
+// signals. They use only Node's built-in test runner and need no editor, no
+// harness and no network.
+//
+// Run from the repository root:
+//
+//   node --test plugins/service-status/tests/core.test.js
+//
+// The checks run top to bottom and share their fixtures, so each one reports
+// through fail() and every section becomes one test at the end.
+
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { test } = require('node:test');
+
+const CORE = path.join(__dirname, '..', 'core');
+const { parseSummary } = require(path.join(CORE, 'status/statusParser.js'));
+const officialState = require(path.join(CORE, 'status/officialState.js'));
+const { formatElapsed } = require(path.join(CORE, 'ui/elapsedFormatter.js'));
+const { classifyFailure } = require(path.join(CORE, 'local/localTypes.js'));
+const { LocalHealthTracker, emptySnapshot } = require(path.join(CORE, 'local/localHealthTracker.js'));
+const { StateCoordinator } = require(path.join(CORE, 'state/stateCoordinator.js'));
+
+// What went wrong in each section, in the order the sections ran.
+const failuresBySection = new Map();
+let currentSection = '';
+
+/** Starts a section; the failures that follow belong to it. */
+function section(name) {
+    currentSection = name;
+    failuresBySection.set(name, []);
+}
+
+const fail = (message) => failuresBySection.get(currentSection).push(message);
+const ok = () => {};
+
+section('official state reducer');
+
+const NOW = Date.parse('2026-08-24T15:00:00Z');
+const summaryFixture = {
+    page: { id: 'p', name: 'Claude', url: '', time_zone: 'UTC', updated_at: '' },
+    components: [
+        { id: 'c1', name: 'Claude Code', status: 'partial_outage' },
+        { id: 'c2', name: 'Claude API (api.anthropic.com)', status: 'degraded_performance' },
+        { id: 'c3', name: 'claude.ai', status: 'major_outage' },
+        { id: 'c4', name: 'Claude Cowork', status: 'operational', extra_field_we_do_not_know: 1 },
+    ],
+    incidents: [
+        {
+            id: 'i-old', name: 'Elevated errors for multiple models', status: 'identified', impact: 'major',
+            started_at: '2026-08-24T14:06:39Z', created_at: '2026-08-24T14:07:00Z', updated_at: '',
+            components: [{ id: 'c1', name: 'Claude Code', status: 'partial_outage' }],
+            incident_updates: [
+                { id: 'u1', status: 'investigating', body: 'We are investigating.', created_at: '2026-08-24T14:07:00Z', updated_at: '' },
+                { id: 'u2', status: 'identified', body: 'We have identified the cause.', created_at: '2026-08-24T14:27:45Z', display_at: '2026-08-24T14:27:45Z', updated_at: '' },
+            ],
+        },
+        {
+            id: 'i-mild', name: 'Slower responses', status: 'investigating', impact: 'minor',
+            started_at: '2026-08-24T13:00:00Z', created_at: '2026-08-24T13:00:00Z', updated_at: '',
+            components: [{ id: 'c2', name: 'Claude API (api.anthropic.com)', status: 'degraded_performance' }],
+            incident_updates: [],
+        },
+        {
+            id: 'i-other', name: 'claude.ai sign-in problems', status: 'investigating', impact: 'critical',
+            started_at: '2026-08-24T12:00:00Z', created_at: '2026-08-24T12:00:00Z', updated_at: '',
+            components: [{ id: 'c3', name: 'claude.ai', status: 'major_outage' }],
+            incident_updates: [],
+        },
+        {
+            id: 'i-done', name: 'Already fixed', status: 'resolved', impact: 'major',
+            started_at: '2026-08-23T09:00:00Z', created_at: '2026-08-23T09:00:00Z', updated_at: '',
+            resolved_at: '2026-08-23T10:00:00Z',
+            components: [{ id: 'c1', name: 'Claude Code', status: 'operational' }],
+            incident_updates: [],
+        },
+    ],
+    scheduled_maintenances: [],
+    status: { indicator: 'major', description: 'Partial outage' },
+};
+
+const parsed = parseSummary(summaryFixture);
+if (parsed.components.length !== 4 || parsed.incidents.length !== 4) {
+    fail('the parser lost entries: ' + parsed.components.length + ' components, ' + parsed.incidents.length + ' incidents');
+} else {
+    ok('parser keeps every component and incident, unknown fields and all');
+}
+if (parsed.incidents[0].updates[0].id !== 'u2') {
+    fail('incident updates are not sorted newest first');
+} else {
+    ok('incident updates come back newest first');
+}
+
+if (!officialState.isRelevantComponent('Claude Code')
+    || !officialState.isRelevantComponent('Claude API (api.anthropic.com)')
+    || officialState.isRelevantComponent('claude.ai')
+    || officialState.isRelevantComponent('Claude Cowork')) {
+    fail('relevant-component matching is wrong');
+} else {
+    ok('only Claude Code and Claude API count as relevant');
+}
+
+const official = officialState.evaluate(parsed);
+if (official.state !== 'partial_outage') {
+    fail('the worst relevant component did not win: ' + official.state);
+} else {
+    ok('worst relevant component decides the state (claude.ai major outage ignored)');
+}
+if (!official.primaryIncident || official.primaryIncident.id !== 'i-old') {
+    fail('the wrong incident was chosen as primary: ' + (official.primaryIncident && official.primaryIncident.id));
+} else {
+    ok('primary incident is the most severe one, not the highest-impact unrelated one');
+}
+if (official.incidents.length !== 2 || official.unrelatedIncidents.length !== 1) {
+    fail('relevant / unrelated split is wrong: ' + official.incidents.length + ' / ' + official.unrelatedIncidents.length);
+} else {
+    ok('resolved incidents dropped, unrelated ones kept aside for the tooltip');
+}
+if (official.startedAt !== Date.parse('2026-08-24T14:06:39Z')) {
+    fail('elapsed is not measured from the official started_at');
+} else {
+    ok('elapsed is measured from the official started_at');
+}
+
+// A component back to operational with the incident still open is Monitoring.
+const monitoringSummary = JSON.parse(JSON.stringify(summaryFixture));
+monitoringSummary.components.forEach((component) => { component.status = 'operational'; });
+monitoringSummary.incidents = [Object.assign({}, summaryFixture.incidents[0], {
+    status: 'monitoring',
+    components: [{ id: 'c1', name: 'Claude Code', status: 'operational' }],
+})];
+if (officialState.evaluate(parseSummary(monitoringSummary)).state !== 'monitoring') {
+    fail('an open incident over healthy components is not reported as Monitoring');
+} else {
+    ok('open incident + healthy components = Monitoring');
+}
+
+// An enum value we have never seen must not read as an outage.
+const unknownEnum = JSON.parse(JSON.stringify(summaryFixture));
+unknownEnum.components = [{ id: 'c1', name: 'Claude Code', status: 'lightly_haunted' }];
+unknownEnum.incidents = [];
+if (officialState.evaluate(parseSummary(unknownEnum)).state !== 'operational') {
+    fail('an unrecognised component status turned the bar red');
+} else {
+    ok('an unrecognised component status is treated as operational');
+}
+
+section('elapsed formatting');
+
+const elapsedCases = [
+    [0, '00m'],
+    [8 * 60 * 1000, '08m'],
+    [24 * 60 * 1000, '24m'],
+    [(60 + 12) * 60 * 1000, '1h 12m'],
+    [(2 * 60 + 4) * 60 * 1000, '2h 04m'],
+    [(2 * 24 + 3) * 60 * 60 * 1000, '2d 03h'],
+];
+let elapsedOk = true;
+for (const [input, expected] of elapsedCases) {
+    if (formatElapsed(input) !== expected) {
+        fail('formatElapsed(' + input + ') = ' + formatElapsed(input) + ', expected ' + expected);
+        elapsedOk = false;
+    }
+}
+if (elapsedOk) ok('elapsed formatting matches every documented shape');
+
+section('local 529 classing');
+
+const classCases = [
+    [{ error: 'overloaded' }, 'immediate', 'overloaded on its own'],
+    [{ error: 'unknown', error_details: 'API Error: 529 Overloaded' }, 'immediate', '529 in the details'],
+    [{ error: 'server_error' }, 'generic', 'a bare server_error'],
+    [{ error: 'rate_limit' }, 'ignored', 'a rate limit'],
+    [{ error: 'billing_error' }, 'ignored', 'a billing error'],
+    [{ error: 'authentication_failed' }, 'ignored', 'an auth failure'],
+    [{ error: 'unknown' }, 'ignored', 'a bare unknown'],
+    [{ error: 'rate_limit', error_details: 'retry after 529 seconds' }, 'ignored', 'a rate limit is never overridden by its text'],
+    [{ error: 'server_error', error_details: 'upstream returned 1529 bytes' }, 'generic', 'a digit run containing 529'],
+];
+let classOk = true;
+for (const [payload, expected, label] of classCases) {
+    const actual = classifyFailure(payload);
+    if (actual !== expected) {
+        fail('classifyFailure: ' + label + ' -> ' + actual + ', expected ' + expected);
+        classOk = false;
+    }
+}
+if (classOk) ok('local failure classification matches spec 20.1 - 20.3');
+
+section('health tracker');
+
+function newTracker() {
+    return new LocalHealthTracker({ ttlMinutes: 15, onChange: () => {} });
+}
+
+let tracker = newTracker();
+let t = NOW;
+tracker.handleEvent({ session_id: 's1', hook_event_name: 'StopFailure', error: 'overloaded', error_details: '529 Overloaded' }, t);
+if (!tracker.getSnapshot(t).active || tracker.getSnapshot(t).startedAt !== t) {
+    fail('one overloaded failure did not raise a suspected issue');
+} else {
+    ok('one overloaded failure raises a suspected issue immediately');
+}
+tracker.handleEvent({ session_id: 's1', hook_event_name: 'Stop' }, t + 1000);
+if (tracker.getSnapshot(t + 1000).active) {
+    fail('a successful Stop did not clear its own session');
+} else {
+    ok('a successful Stop clears that session');
+}
+
+tracker = newTracker();
+tracker.handleEvent({ session_id: 's1', hook_event_name: 'StopFailure', error: 'server_error' }, t);
+if (tracker.getSnapshot(t).active) {
+    fail('a single generic server_error raised a warning on its own');
+} else {
+    ok('a single generic server_error stays quiet');
+}
+tracker.handleEvent({ session_id: 's2', hook_event_name: 'StopFailure', error: 'server_error' }, t + 60 * 1000);
+const promoted = tracker.getSnapshot(t + 60 * 1000);
+if (!promoted.active || promoted.sessionCount !== 2) {
+    fail('two generic server_errors inside the window did not promote: ' + JSON.stringify(promoted));
+} else if (promoted.startedAt !== t) {
+    fail('the promoted incident did not start at the first of the two errors');
+} else {
+    ok('two generic server_errors inside 120s promote, starting at the first');
+}
+
+tracker = newTracker();
+tracker.handleEvent({ session_id: 's1', hook_event_name: 'StopFailure', error: 'server_error' }, t);
+tracker.handleEvent({ session_id: 's2', hook_event_name: 'StopFailure', error: 'server_error' }, t + 121 * 1000);
+if (tracker.getSnapshot(t + 121 * 1000).active) {
+    fail('two generic server_errors more than 120s apart still promoted');
+} else {
+    ok('two generic server_errors outside the window do not promote');
+}
+
+tracker = newTracker();
+tracker.handleEvent({ session_id: 's1', hook_event_name: 'StopFailure', error: 'overloaded' }, t);
+if (tracker.getSnapshot(t + 14 * 60 * 1000).active !== true) {
+    fail('a failure expired before its TTL');
+} else if (tracker.getSnapshot(t + 16 * 60 * 1000).active !== false) {
+    fail('a failure outlived its TTL');
+} else {
+    ok('a silent failure session expires after the 15 minute TTL');
+}
+
+tracker = newTracker();
+tracker.handleEvent({ session_id: 's1', hook_event_name: 'StopFailure', error: 'overloaded' }, t);
+tracker.handleEvent({ session_id: 's1', hook_event_name: 'SessionEnd' }, t + 5000);
+if (tracker.getSnapshot(t + 5000).active) {
+    fail('SessionEnd did not drop the session');
+} else {
+    ok('SessionEnd drops the session');
+}
+
+tracker = newTracker();
+tracker.handleEvent({
+    session_id: 's1', hook_event_name: 'StopFailure', error: 'overloaded',
+    error_details: 'x'.repeat(900), cwd: 'D:/secret', transcript_path: 'D:/secret/transcript.jsonl',
+}, t);
+const snapshot = tracker.getSnapshot(t);
+if (JSON.stringify(snapshot).indexOf('secret') >= 0) {
+    fail('the snapshot leaked cwd or transcript_path');
+} else if (snapshot.errorDetails.length > 520) {
+    fail('the error detail was not truncated: ' + snapshot.errorDetails.length);
+} else if (JSON.stringify(snapshot).indexOf('s1') >= 0) {
+    fail('the snapshot leaked the session id onto the wire');
+} else {
+    ok('the snapshot carries no cwd, transcript path or session id, and truncates the detail');
+}
+
+section('state precedence');
+
+const coordinator = new StateCoordinator({});
+const idleClient = { consecutiveFailures: 0, lastSuccessAt: NOW, lastAttemptFailed: false, lastErrorMessage: null };
+const detection = { enabled: true, listener: 'owner', hookInstalled: true, hookReason: null, port: 47899 };
+const activeLocal = { active: true, startedAt: NOW - 60000, lastFailureAt: NOW, sessionCount: 1, errorType: 'overloaded', errorDetails: '529 Overloaded', lastAssistantMessage: null, updatedAt: NOW };
+const idleLocal = emptySnapshot(NOW);
+const operational = officialState.evaluate(parseSummary({ components: [{ id: 'c', name: 'Claude Code', status: 'operational' }], incidents: [], scheduled_maintenances: [], status: {} }));
+
+const precedence = [
+    [{ official: operational, client: idleClient, local: idleLocal, detection }, 'operational', 'AC-01 nothing wrong'],
+    [{ official: operational, client: idleClient, local: activeLocal, detection }, 'suspected_issue', 'AC-02 local 529, page still clean'],
+    [{ official, client: idleClient, local: activeLocal, detection }, 'partial_outage', 'AC-03/04 official beats local'],
+    [{ official: operational, client: { ...idleClient, consecutiveFailures: 1, lastAttemptFailed: true }, local: idleLocal, detection }, 'operational', 'AC-13 one failed read keeps the last state'],
+    [{ official: operational, client: { ...idleClient, consecutiveFailures: 3, lastAttemptFailed: true }, local: idleLocal, detection }, 'unknown', 'AC-14 three failed reads, nothing local'],
+    [{ official: operational, client: { ...idleClient, consecutiveFailures: 3, lastAttemptFailed: true }, local: activeLocal, detection }, 'suspected_issue', 'AC-15 three failed reads, local 529 stands'],
+    [{ official: null, client: { consecutiveFailures: 0, lastSuccessAt: null, lastAttemptFailed: false, lastErrorMessage: null }, local: idleLocal, detection }, 'checking', 'first fetch still in flight'],
+];
+let precedenceOk = true;
+for (const [input, expected, label] of precedence) {
+    const view = coordinator.resolve(input);
+    if (view.state !== expected) {
+        fail(label + ': got ' + view.state + ', expected ' + expected);
+        precedenceOk = false;
+    }
+}
+if (precedenceOk) ok('state precedence holds for every acceptance case');
+
+const outageView = coordinator.resolve({ official, client: idleClient, local: activeLocal, detection });
+if (outageView.elapsedFrom !== official.startedAt) {
+    fail('the official incident did not supply the elapsed origin');
+} else {
+    ok('during an official incident the elapsed origin is the official started_at');
+}
+
+for (const [name, failures] of failuresBySection) {
+    test(name, () => assert.deepEqual(failures, []));
+}
