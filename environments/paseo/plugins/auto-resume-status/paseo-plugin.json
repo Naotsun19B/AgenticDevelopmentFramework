@@ -1,7 +1,7 @@
 {
   "id": "auto-resume-status",
   "name": "Auto-resume status",
-  "description": "Shows a pill above a Claude agent's composer while the auto-resume Mod waits to resume it after an API error, or has given up at its limit, and sends one notification per run of failures. Paseo draws none of a Mod's toasts, so this reads the per-session status files the Mod publishes in the framework's user data area.",
+  "description": "Resumes an agent after its turn died on a transient API error: waits, then sends a prompt that says where to pick the work up. Shows a pill above the agent's composer while a resume is pending or was given up at its limit, and sends one notification per run of failures. Acts only on a failure the agent's harness reported through the auto-resume pack's hook.",
   "requirements": {
     "paseo": ">=0.18.1"
   }

@@ -1,10 +1,11 @@
-// Reads the auto-resume pack's per-session status files, streams the Claude agents
+// Reads the auto-resume pack's per-session status files, streams the agents
 // whose session is waiting for a resume or has given up, and sends one
-// notification per run of failures. Paseo keeps a Claude agent's Claude Code
-// session ID as its persistence session ID, which is the file's name.
+// notification per run of failures. Paseo keeps an agent's own session ID as
+// its persistence session ID, which is the file's name.
 //
-// The files belong to whoever runs the resume: this plugin only reads them, and
-// the pack removes the ones of sessions long gone.
+// The files are written by whoever runs the resume (this plugin's executor, on
+// this daemon). The display reads them as any other display would, so it shows
+// the same thing whoever wrote them.
 //
 // The folder is polled even with no client subscribed, so the notification goes
 // out while the app is closed. The plugin's server has no Paseo client of its own:
@@ -48,9 +49,6 @@ const GAVE_UP_SHOWN_MS = 60 * 60 * 1000;
 /** How old a file may be when first seen and still notify: an old run seen after a daemon restart stays quiet. */
 const NOTIFY_FRESHNESS_MS = 2 * 60 * 1000;
 
-/** The command that drops a session's pending resume. */
-const CANCEL_COMMAND = '/auto-resume cancel';
-
 /** The Paseo client handlers and hooks receive. */
 type PaseoClient = PluginHandlerContext['paseo'];
 
@@ -68,7 +66,7 @@ interface ReadFile {
 
 /** A session whose resume is pending or given up, before it is matched to an agent. */
 interface ActiveSession {
-  // The Claude Code session ID.
+  // The agent's own session ID.
   sessionId: string;
 
   // The phase the pill shows.
@@ -126,8 +124,14 @@ function noticeOf(session: ActiveSession, agentTitle: string): { title: string; 
   };
 }
 
-/** Starts the watch and serves it; returns the cleanup that stops the polling. */
-export function registerResumeWatch(server: PluginServerContext): () => void {
+/**
+ * Starts the watch and serves it; returns the cleanup that stops the polling.
+ * `cancelResume` drops an agent's pending resume and returns whether there was one.
+ */
+export function registerResumeWatch(
+  server: PluginServerContext,
+  cancelResume: (agentId: string) => boolean,
+): () => void {
   // The latest Paseo client a handler or hook received.
   let paseo: PaseoClient | undefined;
 
@@ -234,7 +238,6 @@ export function registerResumeWatch(server: PluginServerContext): () => void {
           const session = active.get(agent.persistence?.sessionId ?? '');
           if (
             session === undefined ||
-            agent.provider !== 'claude' ||
             !agent.workspaceId ||
             agent.background ||
             agent.archivedAt
@@ -252,7 +255,7 @@ export function registerResumeWatch(server: PluginServerContext): () => void {
             maxConsecutive: session.status.max_consecutive ?? 1,
             updatedAt: session.status.updated_at ?? '',
           });
-          notifyOnce(session, agent.id, agent.title ?? 'Claude', nowMs);
+          notifyOnce(session, agent.id, agent.title ?? agent.provider, nowMs);
         }
       }
 
@@ -296,13 +299,14 @@ export function registerResumeWatch(server: PluginServerContext): () => void {
   });
 
   server.handle(resumeCancel, async ({ agentId }, { paseo: client }) => {
-    if (!lastEvent.agents.some((agent) => agent.agentId === agentId && agent.phase === 'waiting')) {
-      return { isSent: false, reason: 'This agent has no pending resume.' };
+    takeClient(client);
+    if (!cancelResume(agentId)) {
+      return { isCancelled: false, reason: 'This agent has no pending resume.' };
     }
 
-    await client.agents.ref(agentId).send(CANCEL_COMMAND);
-    void poll();
-    return { isSent: true, reason: null };
+    // The executor rewrites the session's file; the next poll takes the pill away.
+    setTimeout(() => void poll(), 500);
+    return { isCancelled: true, reason: null };
   });
 
   const pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS);

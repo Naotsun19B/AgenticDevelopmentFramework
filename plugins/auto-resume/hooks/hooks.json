@@ -1,0 +1,10 @@
+{
+  "hooks": [
+    {
+      "name": "failure-report",
+      "event": "turn-failure",
+      "runtime": "python",
+      "script": "scripts/report_failure.py"
+    }
+  ]
+}

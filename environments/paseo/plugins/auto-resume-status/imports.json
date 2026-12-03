@@ -1,8 +1,8 @@
 {
   "imports": [
     {
-      "to": "server/vendored-modules/auto-resume/session-status.ts",
-      "from": "pack:auto-resume/core/session-status.ts"
+      "to": "server/vendored-modules/auto-resume",
+      "from": "pack:auto-resume/core"
     }
   ]
 }

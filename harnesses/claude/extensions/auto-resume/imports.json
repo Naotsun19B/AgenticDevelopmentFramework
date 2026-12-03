@@ -1,8 +1,0 @@
-{
-  "imports": [
-    {
-      "to": "hooks/vendored-modules/auto-resume",
-      "from": "pack:auto-resume/core"
-    }
-  ]
-}

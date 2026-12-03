@@ -4,7 +4,7 @@ import { z } from 'zod';
 /** What an agent's pending resume is doing: waiting for its time, or given up at a limit. */
 export type ResumePhase = 'waiting' | 'gave_up';
 
-/** One Claude agent whose session the auto-resume Mod is resuming, or has given up on. */
+/** One agent whose session is waiting for a resume, or was given up on. */
 export interface ResumeAgentStatus {
   /** The Paseo agent. */
   agentId: string;
@@ -24,14 +24,14 @@ export interface ResumeAgentStatus {
   /** Which resume in a row the waiting one is, from 1. */
   attempt: number;
 
-  /** Most resumes in a row before the Mod gives up. */
+  /** Most resumes in a row before giving up. */
   maxConsecutive: number;
 
-  /** When the Mod last wrote the session's file, as an ISO time. */
+  /** When the session's file was last written, as an ISO time. */
   updatedAt: string;
 }
 
-/** Every Claude agent with a pending or given-up resume. */
+/** Every agent with a pending or given-up resume. */
 export interface ResumeStatusEvent {
   /** The agents, one entry each. */
   agents: readonly ResumeAgentStatus[];
@@ -47,14 +47,14 @@ export const resumeStatusWatch = defineSubscription({
   event: z.custom<ResumeStatusEvent>((value) => typeof value === 'object' && value !== null),
 });
 
-/** Sends `/auto-resume cancel` to an agent, dropping its pending resume. */
+/** Drops an agent's pending resume. */
 export const resumeCancel = defineRpc({
   name: 'auto-resume-status.cancel',
   input: z.object({
     agentId: z.string().min(1),
   }),
   output: z.object({
-    isSent: z.boolean(),
+    isCancelled: z.boolean(),
     reason: z.string().nullable(),
   }),
 });

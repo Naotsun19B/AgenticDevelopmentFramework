@@ -26,18 +26,18 @@ interface ShownPill {
 }
 
 /**
- * Keeps one pill above the composer of each Claude agent whose session the
- * auto-resume Mod is waiting to resume, or has given up on. The daemon sends the
+ * Keeps one pill above the composer of each agent whose session is waiting for
+ * a resume after an API error, or was given up on. The daemon sends the
  * whole list on every change, so each event adds, updates and removes pills.
  */
 export default function contribute(client: PluginClientContext): () => void {
   // The pill of each agent, by agent ID.
   const pills = new Map<string, ShownPill>();
 
-  // Sends the cancel command; resolves to null when sent, or why it was not.
+  // Asks the daemon to drop the pending resume; resolves to null when dropped, or why it was not.
   const cancelOf = (agentId: string) => async (): Promise<string | null> => {
     const result = await client.rpc(resumeCancel, { agentId });
-    return (result.isSent ? null : (result.reason ?? 'unknown'));
+    return (result.isCancelled ? null : (result.reason ?? 'unknown'));
   };
 
   const popoverOf = (status: ResumeAgentStatus): ComponentType<PluginButtonContentProps> => {

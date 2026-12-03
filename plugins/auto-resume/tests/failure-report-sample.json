@@ -1,0 +1,16 @@
+{
+  "payload": {
+    "session_id": "0f0e0d0c-1111-2222-3333-444455556666",
+    "cwd": "D:/Projects/Sample",
+    "error": "server_error",
+    "last_assistant_message": "API Error: 529 Overloaded. This is a server-side issue, usually temporary."
+  },
+  "now_seconds": 1796273000.5,
+  "report": {
+    "session_id": "0f0e0d0c-1111-2222-3333-444455556666",
+    "reported_at": "2026-12-03T04:43:20.500Z",
+    "error": "server_error",
+    "details": null,
+    "message": "API Error: 529 Overloaded. This is a server-side issue, usually temporary."
+  }
+}

@@ -1,6 +1,5 @@
-// The pill's label and its popover: what the auto-resume Mod is doing for the
-// agent, for a host that cannot show the Mod's toasts, and a button that drops a
-// pending resume.
+// The pill's label and its popover: what the resume is doing for the agent,
+// and a button that drops a pending resume.
 
 import type { PluginHostProps } from '@getpaseo/plugin/client';
 import { type ReactElement, useState } from 'react';
