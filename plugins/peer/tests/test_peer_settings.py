@@ -116,13 +116,22 @@ class PeerDefinitionTests(unittest.TestCase):
     def test_use_settings_have_safe_defaults(self) -> None:
         """A use the settings do not name goes nowhere, is on, and keeps away from the asking harness."""
         use = peer_settings.use_settings({}, "opinion")
-        self.assertEqual((use.peer_name, use.allows_same_harness, use.is_enabled), (None, False, True))
+        self.assertEqual((use.peer_names, use.allows_same_harness, use.is_enabled), ((), False, True))
         content = {"uses": {"opinion": {"peer": "codex", "allowSameHarness": "yes", "enabled": 0}}}
         use = peer_settings.use_settings(content, "opinion")
-        self.assertEqual((use.peer_name, use.allows_same_harness, use.is_enabled), ("codex", False, True))
+        self.assertEqual((use.peer_names, use.allows_same_harness, use.is_enabled), (("codex",), False, True))
         content = {"uses": {"opinion": {"peer": "codex", "allowSameHarness": True, "enabled": False}}}
         use = peer_settings.use_settings(content, "opinion")
         self.assertEqual((use.allows_same_harness, use.is_enabled), (True, False))
+
+    def test_use_peer_may_be_a_list_in_order(self) -> None:
+        """A list of names keeps its order without repeats; a list with anything but names names no peer."""
+        content = {"uses": {"opinion": {"peer": ["codex", "claude", "codex"]}}}
+        self.assertEqual(peer_settings.use_settings(content, "opinion").peer_names, ("codex", "claude"))
+        for stored_peer in ([], ["codex", ""], ["codex", 3], "", 7):
+            with self.subTest(stored_peer=stored_peer):
+                content = {"uses": {"opinion": {"peer": stored_peer}}}
+                self.assertEqual(peer_settings.use_settings(content, "opinion").peer_names, ())
 
 
 class CommandLineTests(IsolatedTestCase):

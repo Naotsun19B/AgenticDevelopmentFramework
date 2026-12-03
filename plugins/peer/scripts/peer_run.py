@@ -9,6 +9,11 @@ context, and everything can be read again later.
 A peer runs as long as it keeps writing. When neither its log nor its file of
 the last message grows for the configured number of seconds, the peer and every
 process it started are stopped.
+
+A request that is killed from outside (the asking tool is cancelled) cannot
+close its own record. So a running request writes a heartbeat into its record,
+and the next request closes every record that never ended and has shown no
+heartbeat for a while, marking it as interrupted.
 """
 
 from __future__ import annotations
@@ -42,6 +47,17 @@ NO_LAST_MESSAGE: Final = "(no last message; see output.log)"
 
 # Seconds between two looks at the output of a running peer.
 POLL_INTERVAL_SECONDS: Final = 1.0
+
+# Seconds between two heartbeats written into the record of a running request.
+HEARTBEAT_INTERVAL_SECONDS: Final = 30.0
+
+# Seconds without a heartbeat after which a record that never ended is closed as interrupted.
+ABANDONED_AFTER_SECONDS: Final = 300.0
+
+# Keys of a record that the heartbeat and the closing of abandoned runs read and write.
+_KEY_STARTED_AT: Final = "startedAt"
+_KEY_ENDED_AT: Final = "endedAt"
+_KEY_HEARTBEAT_AT: Final = "heartbeatAt"
 
 # Seconds a process group is given to end after the polite signal, before it is killed.
 _TERMINATE_GRACE_SECONDS: Final = 5.0
@@ -100,6 +116,75 @@ def write_record(run_folder: Path, record: dict[str, object]) -> None:
     """Write the record of a run."""
     record_text = json.dumps(record, ensure_ascii=False, indent=2) + "\n"
     (run_folder / RECORD_FILE_NAME).write_text(record_text, encoding="utf-8", newline="\n")
+
+
+class RecordHeartbeat:
+    """Keeps the record of a running request showing that the request is still alive."""
+
+    def __init__(self, run_folder: Path, record: dict[str, object]) -> None:
+        # Folder of the run whose record is written.
+        self._run_folder = run_folder
+
+        # Record of the run; the heartbeat is set in it before each write.
+        self._record = record
+
+        # Monotonic time of the last attempt to write the heartbeat, or None before the first.
+        self._last_beat_time: float | None = None
+
+    def beat(self) -> None:
+        """Write the current time into the record as its heartbeat."""
+        self._last_beat_time = time.monotonic()
+        self._record[_KEY_HEARTBEAT_AT] = utc_timestamp()
+        write_record(self._run_folder, self._record)
+
+    def beat_when_due(self) -> None:
+        """Write the heartbeat when the interval has passed. A record that cannot be written does not stop the run."""
+        if (
+            self._last_beat_time is not None and
+            time.monotonic() - self._last_beat_time < HEARTBEAT_INTERVAL_SECONDS
+        ):
+            return
+
+        try:
+            self.beat()
+        except OSError:
+            return
+
+
+def close_abandoned_runs(runs_directory: Path, current_time: datetime | None = None) -> list[Path]:
+    """Close the records of runs that never ended and have shown no heartbeat for long. Return their folders.
+
+    Such a run was killed from outside before it could close its own record.
+    Its end is set to the last time it was seen alive (its heartbeat, or its
+    start when it wrote none). A record that cannot be read is left alone.
+    """
+    now = (current_time if current_time is not None else datetime.now(timezone.utc))
+    closed_folders: list[Path] = []
+    for run_folder in _run_folders(runs_directory):
+        record = _read_record(run_folder)
+        if record is None or record.get(_KEY_ENDED_AT) is not None:
+            continue
+
+        last_seen_time = (_parse_time(record.get(_KEY_HEARTBEAT_AT)) or _parse_time(record.get(_KEY_STARTED_AT)))
+        if last_seen_time is None or (now - last_seen_time).total_seconds() < ABANDONED_AFTER_SECONDS:
+            continue
+
+        record.update(
+            {
+                _KEY_ENDED_AT: last_seen_time.isoformat(timespec="seconds"),
+                "interrupted": True,
+                "abandoned": True,
+                "closedAt": utc_timestamp(),
+            }
+        )
+        try:
+            write_record(run_folder, record)
+        except OSError:
+            continue
+
+        closed_folders.append(run_folder)
+
+    return closed_folders
 
 
 def run_and_wait(
@@ -200,15 +285,7 @@ def extract_last_message(run_folder: Path, last_message_mode: str) -> str | None
 
 def prune_runs(runs_directory: Path, keep_count: int, current_run_folder: Path) -> None:
     """Remove the oldest run folders beyond the number to keep. The current run is never removed."""
-    try:
-        run_folders = sorted(
-            entry
-            for entry in runs_directory.iterdir()
-            if entry.is_dir() and _RUN_FOLDER_PATTERN.match(entry.name)
-        )
-    except OSError:
-        return
-
+    run_folders = _run_folders(runs_directory)
     surplus_count = len(run_folders) - keep_count
     for run_folder in run_folders:
         if surplus_count <= 0:
@@ -224,6 +301,41 @@ def prune_runs(runs_directory: Path, keep_count: int, current_run_folder: Path) 
 def format_seconds(seconds: float) -> str:
     """Return a number of seconds without a needless fraction."""
     return f"{seconds:g}"
+
+
+def _run_folders(runs_directory: Path) -> list[Path]:
+    """Return the folders of the runs, oldest first, or none when the directory cannot be read."""
+    try:
+        return sorted(
+            entry
+            for entry in runs_directory.iterdir()
+            if entry.is_dir() and _RUN_FOLDER_PATTERN.match(entry.name)
+        )
+    except OSError:
+        return []
+
+
+def _read_record(run_folder: Path) -> dict[str, object] | None:
+    """Return the record of a run, or None when it is missing or is not a JSON object."""
+    try:
+        record = json.loads((run_folder / RECORD_FILE_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+    return (record if isinstance(record, dict) else None)
+
+
+def _parse_time(value: object) -> datetime | None:
+    """Return a time written by utc_timestamp, or None when the value is not one. A time without a zone is UTC."""
+    if not isinstance(value, str):
+        return None
+
+    try:
+        parsed_time = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+    return (parsed_time if parsed_time.tzinfo is not None else parsed_time.replace(tzinfo=timezone.utc))
 
 
 def _wait_while_writing(

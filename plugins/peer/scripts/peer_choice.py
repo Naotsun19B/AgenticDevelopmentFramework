@@ -1,16 +1,21 @@
 """Choose the peer of one request, or say why there is none.
 
-The checks run in a fixed order, and the first one that fails gives the reason:
+A use names one peer or several in order; a name on the command line stands
+alone. The checks run in a fixed order:
 
 1. a peer is named (on the command line, or by the use in the settings);
 2. the use is on;
-3. the peer is defined;
-4. the peer has arguments for the direction of the request;
-5. the peer is not of the asking harness, unless the use allows that;
-6. the peer's program can be found.
+3. then, for each named peer in order, until one passes every check:
+   the peer is defined; it has arguments for the direction of the request;
+   it is not of the asking harness, unless the use allows that; its program
+   can be found.
+
+The first named peer that passes takes the request. When none passes, the
+reason lists why each was passed over.
 
 Asking an agent of one's own kind is not a second view of the same matter, so a
-use goes to a peer of the asking harness only when the user allowed it.
+use goes to a peer of the asking harness only when the user allowed it. Naming
+a second peer of another harness lets the same use work from either harness.
 """
 
 from __future__ import annotations
@@ -68,13 +73,42 @@ def choose(
         return _no_peer("no settings: run 'peer.py init'")
 
     use = use_settings(settings.content, use_name)
-    peer_name = (explicit_peer if explicit_peer else use.peer_name)
-    if peer_name is None:
+    peer_names = ((explicit_peer,) if explicit_peer else use.peer_names)
+    if not peer_names:
         return _no_peer(f"no peer is set for '{use_name}'")
 
     if not use.is_enabled:
         return _no_peer(f"the use '{use_name}' is off")
 
+    reasons: list[str] = []
+    for peer_name in peer_names:
+        peer_choice = _check_peer(
+            settings,
+            peer_name,
+            mode,
+            host_harness,
+            use.allows_same_harness,
+            find_executable,
+            deploy_commands,
+        )
+        if peer_choice.peer is not None:
+            return peer_choice
+
+        reasons.append(peer_choice.reason)
+
+    return _no_peer("; ".join(reasons))
+
+
+def _check_peer(
+    settings: LoadedSettings,
+    peer_name: str,
+    mode: str,
+    host_harness: str,
+    allows_same_harness: bool,
+    find_executable: ExecutableFinder,
+    deploy_commands: dict[str, tuple[str, ...]],
+) -> PeerChoice:
+    """Return the choice of one named peer, or why it cannot take the request."""
     peer = parse_peer(peer_name, stored_peers(settings.content).get(peer_name))
     if peer is None:
         return _no_peer(f"unknown peer '{peer_name}'")
@@ -82,7 +116,7 @@ def choose(
     if peer.arguments_for(mode) is None:
         return _no_peer(f"{peer_name} has no {mode} arguments")
 
-    if peer.harness is not None and peer.harness == host_harness and not use.allows_same_harness:
+    if peer.harness is not None and peer.harness == host_harness and not allows_same_harness:
         return _no_peer(f"{peer_name} is the harness that is asking")
 
     command = resolve_command(peer, deploy_commands)

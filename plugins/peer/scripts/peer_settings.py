@@ -155,8 +155,8 @@ class PeerDefinition:
 class UseSettings:
     """The settings of one use."""
 
-    # Name of the peer the use goes to, or None when it names none.
-    peer_name: str | None
+    # Names of the peers the use goes to, in the order they are tried. Empty when it names none.
+    peer_names: tuple[str, ...]
 
     # Whether the use may go to a peer of the asking harness.
     allows_same_harness: bool
@@ -267,12 +267,22 @@ def parse_peer(name: str, stored_peer: object) -> PeerDefinition | None:
 
 
 def use_settings(content: dict[str, object], use_name: str) -> UseSettings:
-    """Return the settings of a use. A use the settings do not name goes nowhere."""
+    """Return the settings of a use. A use the settings do not name goes nowhere.
+
+    The peer of a use is one name, or a list of names tried in order. Anything
+    else names no peer.
+    """
     stored_use = stored_uses(content).get(use_name)
     use_values = (stored_use if isinstance(stored_use, dict) else {})
-    peer_name = use_values.get(KEY_PEER)
+    stored_peer = use_values.get(KEY_PEER)
+    peer_names: tuple[str, ...] = ()
+    if isinstance(stored_peer, str) and stored_peer != "":
+        peer_names = (stored_peer,)
+    elif _is_word_list(stored_peer):
+        peer_names = tuple(dict.fromkeys(stored_peer))
+
     return UseSettings(
-        peer_name=(peer_name if isinstance(peer_name, str) and peer_name != "" else None),
+        peer_names=peer_names,
         allows_same_harness=(use_values.get(KEY_ALLOW_SAME_HARNESS) is True),
         is_enabled=(use_values.get(KEY_ENABLED) is not False),
     )

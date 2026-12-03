@@ -107,6 +107,31 @@ class SettingsCommandTests(IsolatedTestCase):
         self.assertIn("unknown peer 'nobody'", error_text)
         self.assertEqual(self.settings_path.read_text(encoding="utf-8"), settings_text)
 
+    def test_use_with_several_peers_stores_them_in_order(self) -> None:
+        """Several names are stored as a list in the given order, shown in that order, and one name as a name."""
+        self.run_peer_command(["init"])
+        self.assertEqual(self.run_peer_command(["use", "opinion", "codex", "claude"])[0], 0)
+        self.assertEqual(self.read_settings()["uses"]["opinion"]["peer"], ["codex", "claude"])
+        _exit_code, output_text, _error_text = self.run_peer_command(["status"])
+        self.assertIn("use      : opinion -> codex then claude (same harness denied; on)", output_text)
+        self.run_peer_command(["use", "opinion", "claude"])
+        self.assertEqual(self.read_settings()["uses"]["opinion"]["peer"], "claude")
+
+    def test_use_refuses_a_bad_list(self) -> None:
+        """'none' among peers, a repeated name, and an unknown name in a list are refused without writing."""
+        self.run_peer_command(["init"])
+        settings_text = self.settings_path.read_text(encoding="utf-8")
+        for peer_names, message in (
+            (["codex", "none"], "'none' cannot be named together with peers"),
+            (["codex", "codex"], "a peer is named more than once"),
+            (["codex", "nobody"], "unknown peer 'nobody'"),
+        ):
+            with self.subTest(peer_names=peer_names):
+                exit_code, _output_text, error_text = self.run_peer_command(["use", "opinion", *peer_names])
+                self.assertEqual(exit_code, 2)
+                self.assertIn(message, error_text)
+                self.assertEqual(self.settings_path.read_text(encoding="utf-8"), settings_text)
+
     def test_switches_survive_a_change_of_peer(self) -> None:
         """Clearing the peer of a use and setting it again brings back the same switch."""
         self.write_settings({"peers": {"fake": self.fake_peer("stdout")}, "uses": {}})
@@ -262,6 +287,34 @@ class RunCommandTests(IsolatedTestCase):
         self.assertIn("peer: fake (read, exit 124, stopped after 1 s without output)", output_text)
         run_record = json.loads((self._run_folder(output_text) / "run.json").read_text(encoding="utf-8"))
         self.assertTrue(run_record["stopped"])
+
+    def test_record_of_a_finished_run_has_a_heartbeat(self) -> None:
+        """The record of a run that ended carries the heartbeat it wrote while running."""
+        self._use_fake_peer("stdout")
+        _exit_code, output_text, _error_text = self._run("opinion", "read")
+        run_record = json.loads((self._run_folder(output_text) / "run.json").read_text(encoding="utf-8"))
+        self.assertIsInstance(run_record["heartbeatAt"], str)
+        self.assertIsNotNone(run_record["endedAt"])
+
+    def test_record_left_open_by_a_killed_run_is_closed_by_the_next(self) -> None:
+        """A record that never ended and shows no recent heartbeat is closed as interrupted by the next run."""
+        self._use_fake_peer("stdout")
+        abandoned_folder = self.runs_directory / "20260101-120000-work-fake-99999"
+        abandoned_folder.mkdir(parents=True)
+        abandoned_record = {
+            "startedAt": "2026-01-01T12:00:00+00:00",
+            "heartbeatAt": "2026-01-01T12:00:30+00:00",
+            "endedAt": None,
+            "exitCode": None,
+        }
+        (abandoned_folder / "run.json").write_text(json.dumps(abandoned_record), encoding="utf-8")
+        self.assertEqual(self._run("opinion", "read")[0], 0)
+        closed_record = json.loads((abandoned_folder / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            (closed_record["endedAt"], closed_record["interrupted"], closed_record["abandoned"]),
+            ("2026-01-01T12:00:30+00:00", True, True),
+        )
+        self.assertIsNone(closed_record["exitCode"])
 
     def test_old_records_are_pruned(self) -> None:
         """Only the configured number of run folders is kept."""

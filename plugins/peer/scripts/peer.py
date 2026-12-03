@@ -28,7 +28,8 @@ Usage:
         Write the settings from the template when there are none. Existing
         settings are never overwritten.
 
-    peer.py use <use> <peer name | none>
+    peer.py use <use> <peer name>... | none
+        The peers are tried in order: the first that can take a request does.
     peer.py enable <use>...
     peer.py disable <use>...
     peer.py same-harness <use> allow|deny
@@ -49,6 +50,9 @@ from peer_run import (
     NO_LAST_MESSAGE,
     PROMPT_FILE_NAME,
     STOPPED_EXIT_CODE,
+    RecordHeartbeat,
+    TickCallback,
+    close_abandoned_runs,
     create_run_folder,
     extract_last_message,
     format_seconds,
@@ -128,7 +132,7 @@ def main(arguments: list[str]) -> int:
         return _initialize()
 
     if command == "use":
-        return _set_peer(parsed_arguments.use, parsed_arguments.peer)
+        return _set_peer(parsed_arguments.use, parsed_arguments.peers)
 
     if command in ("enable", "disable"):
         return _change_uses(parsed_arguments.uses, KEY_ENABLED, (command == "enable"))
@@ -156,9 +160,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     commands.add_parser("status", help="show the settings and the peers")
     commands.add_parser("init", help="write the settings from the template when there are none")
-    use_parser = commands.add_parser("use", help="choose the peer of a use")
+    use_parser = commands.add_parser("use", help="choose the peers of a use, tried in order")
     use_parser.add_argument("use", help="name of the use")
-    use_parser.add_argument("peer", help=f"name of a peer, or '{NO_PEER}'")
+    use_parser.add_argument("peers", nargs="+", help=f"names of peers in the order to try them, or '{NO_PEER}'")
     for command_name, help_text in (("enable", "turn uses on"), ("disable", "turn uses off")):
         switch_parser = commands.add_parser(command_name, help=help_text)
         switch_parser.add_argument("uses", nargs="+", help="names of the uses")
@@ -227,6 +231,7 @@ def _run_recorded(
     is_write = (parsed_arguments.mode == MODE_WRITE)
     idle_seconds = idle_timeout_seconds(settings_content)
     all_runs_directory = runs_directory()
+    close_abandoned_runs(all_runs_directory)
     run_folder = create_run_folder(all_runs_directory, parsed_arguments.use, peer.name)
     (run_folder / PROMPT_FILE_NAME).write_bytes(prompt)
     peer_arguments = (peer.arguments_for(parsed_arguments.mode) or ())
@@ -248,8 +253,10 @@ def _run_recorded(
         "idleTimeoutSeconds": idle_seconds,
         "changes": None,
     }
-    write_record(run_folder, record)
+    heartbeat = RecordHeartbeat(run_folder, record)
+    heartbeat.beat()
     snapshot_before, untracked_note = (_snapshot_before(project_root) if is_write else (None, ""))
+    heartbeat.beat()
     try:
         run_outcome = run_and_wait(
             command_line,
@@ -257,7 +264,7 @@ def _run_recorded(
             run_folder,
             idle_seconds,
             (peer.last_message == LAST_MESSAGE_FILE),
-            (work_lease.renew_when_due if work_lease is not None else None),
+            _tick_callback(heartbeat, work_lease),
         )
     except OSError as error:
         record.update({"endedAt": utc_timestamp(), "error": f"cannot start the peer: {error}"})
@@ -302,6 +309,16 @@ def _run_recorded(
         print(change_summary.render())
 
     return exit_code
+
+
+def _tick_callback(heartbeat: RecordHeartbeat, work_lease: WorkLease | None) -> TickCallback:
+    """Return what to do at each look at the running peer: keep the record alive, and the lease of a work request."""
+    def on_tick() -> None:
+        heartbeat.beat_when_due()
+        if work_lease is not None:
+            work_lease.renew_when_due()
+
+    return on_tick
 
 
 def _chosen_peer(peer_choice: PeerChoice) -> PeerDefinition:
@@ -379,7 +396,8 @@ def _print_status() -> int:
         use = use_settings(settings.content, use_name)
         same_harness = ("allowed" if use.allows_same_harness else "denied")
         switch = ("on" if use.is_enabled else "off")
-        print(f"use      : {use_name} -> {use.peer_name or NO_PEER} (same harness {same_harness}; {switch})")
+        peer_text = (" then ".join(use.peer_names) or NO_PEER)
+        print(f"use      : {use_name} -> {peer_text} (same harness {same_harness}; {switch})")
 
     print(f"template : {_template_note(settings)}")
     print(f"runs     : {runs_directory()}")
@@ -447,15 +465,32 @@ def _initialize() -> int:
     return _print_status()
 
 
-def _set_peer(use_name: str, peer_name: str) -> int:
-    """Choose the peer of a use, refusing a peer the settings do not define."""
-    settings = load_settings()
-    if peer_name != NO_PEER and settings.can_be_written and peer_name not in stored_peers(settings.content):
-        defined_names = (", ".join(stored_peers(settings.content)) or "none")
-        _print_error(f"unknown peer '{peer_name}' (defined peers: {defined_names})")
+def _set_peer(use_name: str, peer_names: list[str]) -> int:
+    """Choose the peers of a use in order, refusing a peer the settings do not define.
+
+    One name is stored as a name, several as a list; "none" alone clears the peer.
+    """
+    if peer_names == [NO_PEER]:
+        return _change_uses([use_name], KEY_PEER, None)
+
+    if NO_PEER in peer_names:
+        _print_error(f"'{NO_PEER}' cannot be named together with peers")
         return EXIT_USAGE
 
-    return _change_uses([use_name], KEY_PEER, (None if peer_name == NO_PEER else peer_name))
+    if len(set(peer_names)) != len(peer_names):
+        _print_error("a peer is named more than once")
+        return EXIT_USAGE
+
+    settings = load_settings()
+    defined_peers = stored_peers(settings.content)
+    unknown_names = [peer_name for peer_name in peer_names if peer_name not in defined_peers]
+    if settings.can_be_written and unknown_names:
+        defined_names = (", ".join(defined_peers) or "none")
+        _print_error(f"unknown peer '{unknown_names[0]}' (defined peers: {defined_names})")
+        return EXIT_USAGE
+
+    stored_value = (peer_names[0] if len(peer_names) == 1 else list(peer_names))
+    return _change_uses([use_name], KEY_PEER, stored_value)
 
 
 def _change_uses(use_names: list[str], key: str, value: object) -> int:

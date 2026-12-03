@@ -165,6 +165,39 @@ class ChooseTests(unittest.TestCase):
         )
         self.assertEqual(peer_choice_result.command, ("/bin/node", "D:/Tools/codex.js"))
 
+    def test_listed_peers_are_tried_in_order(self) -> None:
+        """The first listed peer that can take the request does; one of the asking harness is passed over."""
+        content = {
+            "peers": {"codex": _peer(), "claude": _peer(harness="claude")},
+            "uses": {"opinion": {"peer": ["codex", "claude"]}},
+        }
+        self.assertEqual(_answer(content, host="claude"), "external codex")
+        self.assertEqual(_answer(content, host="codex"), "external claude")
+        content["uses"] = {"opinion": {"peer": ["codex", "claude"], "allowSameHarness": True}}
+        self.assertEqual(_answer(content, host="codex"), "external codex")
+
+    def test_reason_lists_every_listed_peer_passed_over(self) -> None:
+        """When no listed peer can take the request, the reason says why for each, in order."""
+        content = {
+            "peers": {"codex": _peer(), "claude": {**_peer(harness="claude"), "command": "claude"}},
+            "uses": {"opinion": {"peer": ["nobody", "codex", "claude"]}},
+        }
+        self.assertEqual(
+            _answer(content, host="codex", find_executable=_missing),
+            "none (unknown peer 'nobody'; codex is the harness that is asking; the 'claude' command was not found)",
+        )
+
+    def test_named_peer_does_not_fall_back_to_the_list(self) -> None:
+        """A peer named with the request stands alone, even when the use lists one that could take it."""
+        content = {
+            "peers": {"codex": _peer(), "claude": _peer(harness="claude")},
+            "uses": {"opinion": {"peer": ["codex", "claude"]}},
+        }
+        self.assertEqual(
+            _answer(content, host="codex", explicit_peer="codex"),
+            "none (codex is the harness that is asking)",
+        )
+
     def test_broken_settings_have_no_peer(self) -> None:
         """Settings that could not be read are empty, so no peer is ever started from them."""
         broken_settings = peer_settings.LoadedSettings(

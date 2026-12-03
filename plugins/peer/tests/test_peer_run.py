@@ -11,7 +11,10 @@ import json
 import sys
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Final
+from unittest import mock
 
 from peer_fixtures import IsolatedTestCase
 
@@ -193,6 +196,84 @@ class RunFolderTests(IsolatedTestCase):
 
         peer_run.prune_runs(self.runs_directory, 3, self.runs_directory / "absent")
         self.assertEqual(len(list(self.runs_directory.iterdir())), 3)
+
+
+class AbandonedRunTests(IsolatedTestCase):
+    """The heartbeat of a running request, and the closing of records that a killed request left open."""
+
+    # Time the tests look at the records from.
+    _NOW: Final = datetime(2026, 1, 1, 12, 30, 0, tzinfo=timezone.utc)
+
+    def _write_run(self, folder_name: str, record: object) -> Path:
+        """Create a run folder with the given record, and return the folder."""
+        run_folder = self.runs_directory / folder_name
+        run_folder.mkdir(parents=True)
+        (run_folder / peer_run.RECORD_FILE_NAME).write_text(json.dumps(record), encoding="utf-8")
+        return run_folder
+
+    def _read_run(self, run_folder: Path) -> dict[str, object]:
+        """Return the record of a run folder."""
+        return json.loads((run_folder / peer_run.RECORD_FILE_NAME).read_text(encoding="utf-8"))
+
+    def test_heartbeat_is_written_once_per_interval(self) -> None:
+        """The first look writes the heartbeat; later looks write it again only after the interval."""
+        run_folder = self.runs_directory / "20260101-120000-work-fake-1"
+        run_folder.mkdir(parents=True)
+        record: dict[str, object] = {"endedAt": None}
+        heartbeat = peer_run.RecordHeartbeat(run_folder, record)
+        heartbeat.beat_when_due()
+        first_written = self._read_run(run_folder)
+        self.assertIn("heartbeatAt", first_written)
+        (run_folder / peer_run.RECORD_FILE_NAME).unlink()
+        heartbeat.beat_when_due()
+        self.assertFalse((run_folder / peer_run.RECORD_FILE_NAME).exists())
+        with mock.patch.object(peer_run, "HEARTBEAT_INTERVAL_SECONDS", 0.0):
+            heartbeat.beat_when_due()
+
+        self.assertIn("heartbeatAt", self._read_run(run_folder))
+
+    def test_heartbeat_that_cannot_be_written_does_not_raise(self) -> None:
+        """A record that cannot be written leaves the run going."""
+        heartbeat = peer_run.RecordHeartbeat(self.runs_directory / "absent", {})
+        heartbeat.beat_when_due()
+
+    def test_only_silent_open_records_are_closed(self) -> None:
+        """Records that ended, or whose heartbeat is recent, or that cannot be read are left alone."""
+        stale_folder = self._write_run(
+            "20260101-120000-work-fake-1",
+            {"startedAt": "2026-01-01T12:00:00+00:00", "heartbeatAt": "2026-01-01T12:20:00+00:00", "endedAt": None},
+        )
+        no_heartbeat_folder = self._write_run(
+            "20260101-120001-work-fake-2",
+            {"startedAt": "2026-01-01T12:00:01+00:00", "endedAt": None},
+        )
+        recent_record = {
+            "startedAt": "2026-01-01T12:00:00+00:00",
+            "heartbeatAt": "2026-01-01T12:28:00+00:00",
+            "endedAt": None,
+        }
+        recent_folder = self._write_run("20260101-120002-work-fake-3", recent_record)
+        ended_record = {"startedAt": "2026-01-01T12:00:00+00:00", "endedAt": "2026-01-01T12:01:00+00:00"}
+        ended_folder = self._write_run("20260101-120003-work-fake-4", ended_record)
+        broken_folder = self._write_run("20260101-120004-work-fake-5", ["not", "an", "object"])
+        unrelated_folder = self._write_run("notes", {"startedAt": "2026-01-01T12:00:00+00:00", "endedAt": None})
+
+        closed_folders = peer_run.close_abandoned_runs(self.runs_directory, self._NOW)
+        self.assertEqual(closed_folders, [stale_folder, no_heartbeat_folder])
+        stale_record = self._read_run(stale_folder)
+        self.assertEqual(
+            (stale_record["endedAt"], stale_record["interrupted"], stale_record["abandoned"]),
+            ("2026-01-01T12:20:00+00:00", True, True),
+        )
+        self.assertEqual(self._read_run(no_heartbeat_folder)["endedAt"], "2026-01-01T12:00:01+00:00")
+        self.assertEqual(self._read_run(recent_folder), recent_record)
+        self.assertEqual(self._read_run(ended_folder), ended_record)
+        self.assertEqual(self._read_run(broken_folder), ["not", "an", "object"])
+        self.assertIsNone(self._read_run(unrelated_folder)["endedAt"])
+
+    def test_missing_directory_closes_nothing(self) -> None:
+        """Without a directory of runs there is nothing to close."""
+        self.assertEqual(peer_run.close_abandoned_runs(self.runs_directory / "absent", self._NOW), [])
 
 
 if __name__ == "__main__":
