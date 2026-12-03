@@ -324,6 +324,38 @@ describe('a failed turn that is not resumed', () => {
     assert.deepEqual(host.log.map((line) => line.detail), ['no report from the harness']);
   });
 
+  test('is not paired with the report of the failure before it', async () => {
+    const host = createHost();
+    host.settingsText = JSON.stringify({ delaysSeconds: [10] });
+    await failTurn(host, 'turn-1', 'overloaded');
+    await host.advance(10_000);
+    assert.equal(host.sent.length, 1);
+
+    // The resume's own turn fails ten seconds later; the session's file still holds the first report.
+    const deciding = host.supervisor.turnFailed(AGENT, SESSION, 'turn-2');
+    await host.advance(1000);
+    assert.deepEqual(host.events(), ['scheduled', 'sent']);
+    host.report('authentication_failed');
+    await host.advance(1000);
+    await deciding;
+
+    assert.deepEqual(host.events(), ['scheduled', 'sent', 'not-resumable']);
+  });
+
+  test('is left alone when no report follows the one of the failure before it', async () => {
+    const host = createHost();
+    host.settingsText = JSON.stringify({ delaysSeconds: [10] });
+    await failTurn(host, 'turn-1');
+    await host.advance(10_000);
+
+    const deciding = host.supervisor.turnFailed(AGENT, SESSION, 'turn-2');
+    await host.advance(REPORT_WAIT_MS + 1000);
+    await deciding;
+
+    assert.equal(host.log[host.log.length - 1]?.detail, 'no report from the harness');
+    assert.equal(host.sent.length, 1);
+  });
+
   test('is left alone without a session to look the report up by', async () => {
     const host = createHost();
 

@@ -100,6 +100,13 @@ interface AgentEntry {
   /** The last failed turn handled, so the same turn is not handled twice. */
   lastFailedTurnId: string | null;
 
+  /**
+   * When the last report used was written, as the report says it. The session's
+   * file holds that report until the next failure replaces it, so a failure that
+   * follows closely must not take it for its own.
+   */
+  lastReportedAt: string | undefined;
+
   /** Counts the turns that started, to notice one that starts while a failure is being decided. */
   startedTurns: number;
 
@@ -120,6 +127,7 @@ export function createResumeSupervisor(ports: SupervisorPorts): ResumeSupervisor
         sessionId: undefined,
         cancelTimer: undefined,
         lastFailedTurnId: null,
+        lastReportedAt: undefined,
         startedTurns: 0,
         publishedPhase: undefined,
       };
@@ -162,12 +170,19 @@ export function createResumeSupervisor(ports: SupervisorPorts): ResumeSupervisor
     return true;
   };
 
-  const findReport = async (sessionId: string, failedAtMs: number): Promise<FailureReport | undefined> => {
+  const findReport = async (
+    entry: AgentEntry,
+    sessionId: string,
+    failedAtMs: number,
+  ): Promise<FailureReport | undefined> => {
     const giveUpAtMs = failedAtMs + REPORT_WAIT_MS;
     for (;;) {
       const fileText = await ports.readFailureReport(sessionId).catch(() => undefined);
       const report = (fileText === undefined ? undefined : parseFailureReport(fileText));
-      if (report !== undefined && isReportOfTurn(report, failedAtMs, FAILURE_PAIRING_WINDOW_MS)) {
+      const isNew = report !== undefined && report.reported_at !== entry.lastReportedAt;
+      if (report !== undefined && isNew && isReportOfTurn(report, failedAtMs, FAILURE_PAIRING_WINDOW_MS)) {
+        entry.lastReportedAt = report.reported_at;
+
         return report;
       }
 
@@ -228,7 +243,7 @@ export function createResumeSupervisor(ports: SupervisorPorts): ResumeSupervisor
     }
 
     const startedTurns = entry.startedTurns;
-    const report = await findReport(sessionId, failedAtMs);
+    const report = await findReport(entry, sessionId, failedAtMs);
     if (report === undefined) {
       ports.log(agent, 'failed', 'no report from the harness');
 
