@@ -1,0 +1,72 @@
+{
+  "skills": {
+    "explore-source": {
+      "frontmatter": {
+        "context": "fork",
+        "agent": "unreal-toolbox:source-explorer",
+        "argument-hint": "[調査トピック（例: AssetTools のアセット作成フロー、UAbilitySystemComponent の初期化順）]"
+      }
+    },
+    "lint-clang": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read"
+      }
+    },
+    "regenerate-project": {
+      "frontmatter": {
+        "allowed-tools": "Bash"
+      }
+    },
+    "run-automation-test": {
+      "frontmatter": {
+        "allowed-tools": "Read, Bash"
+      }
+    },
+    "setup-global-cache": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read"
+      }
+    },
+    "setup-project-cache": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read"
+      }
+    },
+    "trace-api-history": {
+      "frontmatter": {
+        "context": "fork",
+        "agent": "unreal-toolbox:api-history-explorer",
+        "argument-hint": "[API名（例: FGameplayTag, UE4.27 の FProperty, UE4とUE5両方で FGenericPlatformMath）]"
+      }
+    }
+  },
+  "roles": {
+    "api-history-explorer": {
+      "frontmatter": {
+        "tools": "Read, Grep, Glob, Bash",
+        "permissionMode": "bypassPermissions"
+      }
+    },
+    "automation-test-runner": {
+      "frontmatter": {
+        "tools": "Bash, Read, Grep, Glob",
+        "permissionMode": "bypassPermissions"
+      }
+    },
+    "builder": {
+      "frontmatter": {
+        "tools": "Bash, Read, Edit, Write, Grep, Glob, mcp__uaip__uaip_get_editor_status, mcp__uaip__uaip_execute, mcp__uaip-UAIPPlugin__uaip_get_editor_status, mcp__uaip-UAIPPlugin__uaip_execute",
+        "permissionMode": "bypassPermissions"
+      }
+    },
+    "source-explorer": {
+      "frontmatter": {
+        "tools": "Read, Grep, Glob, Bash",
+        "permissionMode": "bypassPermissions"
+      }
+    }
+  },
+  "manifest": {
+    "displayName": "ue-toolbox"
+  }
+}

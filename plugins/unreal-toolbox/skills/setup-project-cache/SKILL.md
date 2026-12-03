@@ -1,0 +1,41 @@
+---
+name: setup-project-cache
+description: >
+  プロジェクト固有のキャッシュ（.claude/ue-project-cache.json）を作成・更新する。
+  uproject パスと UBT パスを自動検出してキャッシュに保存する。
+  プロジェクトルートが変わったとき・初回セットアップ時に実行する。
+---
+
+## 手順
+
+### 1. キャッシュ生成
+
+以下のコマンドをシェルで実行する:
+
+```bash
+{{adf:run unreal-toolbox:scripts/setup_cache.py}}
+```
+
+スクリプトが `.claude/ue-project-cache.json` を作成し、検出したパスを標準出力に表示する。
+既存の `ue-project-cache.json` に他のフィールド（`ue_git_repo` 等）があっても上書きせず保持する。
+
+### 2. 結果確認と報告
+
+成功した場合、生成された `.claude/ue-project-cache.json` を Read して内容を確認し、以下の形式で報告する:
+
+```
+## プロジェクトキャッシュ作成完了
+**uproject**: [uproject_path]
+**UBT**:      [ubt_path]
+```
+
+エラーが発生した場合はエラーメッセージをそのまま報告し、対処法を提示する:
+
+- UBT が見つからない → Epic Games Launcher で該当バージョンをインストールするよう案内
+- uproject が見つからない → カレントディレクトリが正しいか確認するよう案内
+
+### 3. 補足案内
+
+`{{adf:skill unreal-toolbox:trace-api-history}}` で API 変更履歴を調査する場合は、
+UE Git リポジトリの設定が別途必要なことを案内する（`{{adf:skill unreal-toolbox:setup-global-cache}}` を参照）。
+Git リポジトリが未設定でも、ローカルインストール済みバージョンで自動検索される。

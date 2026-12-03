@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "unreal-toolbox",
+  "version": "2.0.0",
+  "description": "Unreal Engine 開発支援ツール群（ビルド検証・AutomationTest・エンジンソース調査・API 変更履歴調査・Clang 静的検査・プロジェクトファイル再生成）",
+  "license": "MIT",
+  "keywords": [
+    "unreal-engine",
+    "build",
+    "automation-test"
+  ],
+  "extensions": {
+    "local.adf": {
+      "roles": [
+        "api-history-explorer",
+        "automation-test-runner",
+        "builder",
+        "source-explorer"
+      ],
+      "optionalPacks": [
+        "session-coordination",
+        "vscode-toolbox"
+      ]
+    }
+  }
+}
