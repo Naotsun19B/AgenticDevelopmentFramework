@@ -95,7 +95,8 @@ for name in sorted(os.listdir(ROOT)):
             if required not in labels:
                 problems.append('missing task: ' + required)
         defaults = [i for i in tasks.get('inputs', []) if i['id'] == 'testPattern']
-        test_prefix = defaults[0]['default'] if defaults else '?'
+        # A folder above several projects asks the task bar extension instead of holding a default.
+        test_prefix = defaults[0].get('default', '(selected project)') if defaults else '?'
         # Every referenced input must be declared.
         declared = {i['id'] for i in tasks.get('inputs', [])}
         blob = json.dumps(tasks)
@@ -105,8 +106,12 @@ for name in sorted(os.listdir(ROOT)):
     else:
         test_prefix = '?'
 
+    git_state = tracked_only_authored(project)
     gitignore = os.path.join(project, '.gitignore')
-    if not os.path.isfile(gitignore):
+    if git_state == 'not a git repo':
+        # setup_vscode.py writes no .gitignore outside git (a Perforce workspace has .p4ignore instead).
+        pass
+    elif not os.path.isfile(gitignore):
         problems.append('no .gitignore')
     else:
         with open(gitignore, encoding='utf-8') as handle:
@@ -117,7 +122,6 @@ for name in sorted(os.listdir(ROOT)):
         if LEGACY_MARKER in content:
             problems.append('legacy gitignore marker left behind')
 
-    git_state = tracked_only_authored(project)
     if git_state not in ('clean', 'not a git repo'):
         problems.append(git_state)
 
