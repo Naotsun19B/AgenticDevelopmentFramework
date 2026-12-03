@@ -1,13 +1,18 @@
-// The slice of the harness's plugin state this extension owns. The values it holds are
-// described by the pack (vendored beside the hook module).
+// The slice of the harness's plugin state this extension owns.
+//
+// The harness accepts a contract only when it stands alone: it may not import.
+// The shape of one question is described by the pack (`QaEntry`, vendored beside
+// the hook module), so the contract only says that a question is an object, and
+// the hook module reads the value as the pack's type.
 
-import type { QaEntry } from '../hooks/vendored-modules/question-assist/types';
+/** One question of the session, as the pack describes it. */
+export type StoredQuestion = object;
 
 declare module 'claude-code' {
   interface PluginState {
     'question-assist': {
       /** The questions of this session, oldest first, at most the history limit. */
-      entries: QaEntry[];
+      entries: StoredQuestion[];
 
       /** Which entry the pane shows, counted back from the newest (0 = newest). */
       cursor: number;

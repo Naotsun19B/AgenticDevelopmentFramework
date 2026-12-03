@@ -15,7 +15,7 @@
 //   its Q&A tab.
 
 import { atom, read, update } from 'claude-code';
-import type { EngineInterface, PluginOptions, Register, SessionMessage, ToolCallResult } from 'claude-code';
+import type { Atom, EngineInterface, PluginOptions, Register, SessionMessage, ToolCallResult } from 'claude-code';
 
 import type { QaEntry, QaFollowUp, QaKind, QaQuestion, QaStatus } from './vendored-modules/question-assist/types';
 import {
@@ -88,7 +88,8 @@ interface AssistConfig {
   shouldCloseAfterAnswer: boolean;
 }
 
-const entries = atom({ plugin: 'question-assist', key: 'entries' } as const, [] as QaEntry[]);
+// The state contract cannot name the pack's type, so the value is read as it here.
+const entries = atom({ plugin: 'question-assist', key: 'entries' } as const, []) as Atom<QaEntry[]>;
 const cursor = atom({ plugin: 'question-assist', key: 'cursor' } as const, 0);
 const showHistory = atom({ plugin: 'question-assist', key: 'showHistory' } as const, false);
 const prompts = atom({ plugin: 'question-assist', key: 'prompts' } as const, [] as string[]);
