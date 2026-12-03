@@ -248,13 +248,14 @@ python deploy/adf_deploy.py rollback
 - 残っているのは **1 世代だけ**。変更が 0 件だった `apply` は世代を置き換えないので、その前の、変更のあった適用が戻る対象になる。残っていなければ `Nothing was kept to roll back to.` と出る。
 - `rollback` を 2 回続けると、1 回目を取り消して元へ戻る。
 - 戻るのは、ツールが所有するもの（生成物、設定のキーと項目、管理ブロック、登録）だけ。**選択ファイル、正本、`~/.adf/config`、`knowledge`、`secrets`、パックの状態は戻らない。**
+- ファイルは、直前の適用が変更する直前に持っていた内容へ戻る。所有するファイルを手で編集していて、適用がそれを上書きした（または消した）場合は、編集した内容が戻る。適用の前から欠けていたファイル（手で消していたもの）を適用が入れ直した場合は、また無くなる。
 - 戻したあとの `status` は、変更が残っていると表示する（選択と正本は新しいままのため）。ここで `apply` すると、戻す前の状態へ進み直す。
 - VS Code の拡張は、中身は戻るが、版の番号は戻らない（前より先の版で入れ直す）。マーケットプレイスから入れた拡張は外れない。
 
 戻せないもの:
 
-- **所有するファイルを手で編集していて、直前の適用がそれを上書きした場合、編集した内容は `rollback` では戻らない。** 上書きされた内容は、次に変更のある `apply` / `uninstall` / `rollback` を行うまで `~/.adf/state/deploy/previous/content/` に、内容の SHA-256 を名前にしたファイルとして残っているので、要るならそこから手で取り出す。
-- `--dry-run` に `note ... its earlier content was not kept, so it cannot be restored` と出たファイルは、前の内容が残っていない。`rollback` はそのファイルを消すので、導入したものが欠けた状態になる。この note が出たら `rollback` はやめ、次の方法を使う。
+- **直前の適用が触らなかったファイルを、適用のあとで手で編集した場合。** 前の内容は残っていないので、`rollback` はそのファイルをいまの内容のまま残す。`--dry-run` に `note ... holds other content than was recorded and nothing else was kept, so it is left as it is` と出る。
+- `--dry-run` に `note ... its earlier content was not kept, so it cannot be restored` と出たファイルは、前の内容が残っていない（適用のあとでファイルを消した、前の世代のフォルダ `~/.adf/state/deploy/previous/` の中身を消した、など）。`rollback` はそのファイルを戻せず、いまあれば消すので、導入したものが欠けた状態になる。この note が出たら `rollback` はやめ、次の方法を使う。
 
 **2 世代以上前へ戻す、または確実に戻す方法**: 正本を戻したい版にして（`git switch --detach <版>` など）、`apply` する。選択ファイルも戻したい内容にしておく。こちらは世代の数に縛られない。
 
@@ -292,7 +293,7 @@ A deploy did not finish. Run 'apply' to complete it or 'rollback' to go back.
 | 先へ進む | 原因を直し（コマンドの場所を `commands` に書く、Paseo を起動する、など）、`apply` をやり直す | 残りが適用され、選択どおりの状態になる。止まった回が書いたものは所有物として扱われるので、衝突にはならない |
 | 戻る | `rollback` | 止まった適用の前の状態へ戻る |
 
-- **`apply` でやり直したあとに `rollback` しない。** やり直した時点で、前の世代は「止まった時点の状態」に置き換わる。止まった回がすでに書き終えていたファイルは前の内容が残っていないので、そこで `rollback` すると、それらのファイルが消える（`rollback --dry-run` に §4.1 の note が出る）。消してしまったら、`apply` で選択どおりの状態へ戻す。
+- 前の世代は、止まった回の前の状態のまま保たれる。`apply` でやり直したあとに `rollback` しても、止まった回の前の状態へ戻る。`rollback` で戻ったあとにもう一度 `rollback` しても、何も変わらない（止まった時点の状態へは戻らない）。
 - 止まったのが `uninstall` なら、`apply` ではなく `uninstall` をやり直す。
 - `check(s) failed. Nothing was written.`（Paseo の型チェック、VS Code のパッケージの失敗）と衝突は、途中で止まったのではない。何も書かれていないので、原因を直して `apply` すればよい。
 - Paseo プラグインが読み込めなかったとき（`did not load: ...`）は、Paseo が返した理由が出る。直して `apply` すれば、残りから続く。
@@ -475,4 +476,4 @@ node --import ./tests/support/resolve-ts.mjs --test plugins/<pack>/tests/<name>.
 - **Windows で `.sh` のスクリプトが動かない場合**: ランチャーは `git` コマンドの隣にある Git 付属のシェルを使う。別のシェルを使うときは、環境変数 `ADF_BASH` に指定する（`deploy.md` §5）。
 - **POSIX では、生成物に実行権限が付かない。** ランチャー経由の実行（`.py` はランチャーのプロセスで、`.sh` はシェルに渡して実行する）には影響しないが、スクリプトが隣のスクリプトを直接実行する箇所（`git-workflow` にある）は、権限が無いので失敗する。
 - **`~/.adf/dist/` の下を直接直しても、残らない。** 次の `apply` で上書きされる。直すのは正本。
-- **`rollback` は 1 世代だけで、手で編集した内容は戻さない。** 確実に戻したいときは、正本を戻したい版にして `apply` する（§4.1）。
+- **`rollback` で戻れるのは 1 世代だけ。** それより前へ戻したいときは、正本を戻したい版にして `apply` する（§4.1）。

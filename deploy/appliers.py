@@ -6,13 +6,18 @@ are removed. Each file is replaced in a single step, never emptied and
 rewritten, because a harness may be reading the directory while it changes.
 
 Before the first change, the content of every file about to be replaced or
-removed is copied aside together with the record of the state being left.
-That copy is one generation deep: enough to undo the last deploy.
+removed is copied aside together with the record of the state being left and
+a list of what each file about to change holds. That copy is one generation
+deep: enough to undo the last deploy. A deploy that continues one that
+stopped half-way adds to the copy instead of replacing it, so the generation
+stays the state before the first attempt.
 """
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Final, Protocol
@@ -29,6 +34,15 @@ _PREVIOUS_RECORD_FILE: Final = "install-record.json"
 
 # Content of replaced and removed files, named by hash, relative to the previous-generation directory.
 _PREVIOUS_CONTENT_DIRECTORY: Final = "content"
+
+# List of the files a deploy changed and what each held before, relative to the previous-generation directory.
+_PREVIOUS_FILES_FILE: Final = "kept-files.json"
+
+# Version of the format of that list.
+_PREVIOUS_FILES_SCHEMA: Final = 1
+
+# What a content hash looks like. The list names kept content by it, so nothing else may stand in its place.
+_CONTENT_HASH_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
 
 # Suffix of the temporary file a file is written to before it replaces the original.
 _TEMPORARY_SUFFIX: Final = ".adf-tmp"
@@ -104,23 +118,39 @@ def previous_state(locations: Locations) -> DesiredState | None:
     """Return the state the last deploy replaced, or None when nothing was kept.
 
     The result can be planned and applied like any desired state, which is
-    all a rollback is. Content comes from the kept copies; a file the last
-    deploy did not touch is still on disk and is read from there.
+    all a rollback is. A file the last deploy changed gets back what it held
+    just before, which is an edit made by hand if there was one. A file the
+    last deploy did not touch is still on disk and is read from there.
     """
     previous_directory = locations.adf_path(PREVIOUS_DIRECTORY)
     if not (previous_directory / _PREVIOUS_RECORD_FILE).is_file():
         return None
 
     previous_record = load_record(previous_directory / _PREVIOUS_RECORD_FILE)
+    earlier_hashes = _load_earlier_hashes(previous_directory)
     files: dict[tuple[str, str], bytes] = {}
     notes: list[str] = []
     for managed_path, recorded_hash in previous_record.file_hashes.items():
-        kept_content_path = previous_directory / _PREVIOUS_CONTENT_DIRECTORY / recorded_hash
+        is_listed = managed_path in earlier_hashes
+
+        # A generation kept before the tool wrote the list names content by the recorded hash.
+        earlier_hash = (earlier_hashes[managed_path] if is_listed else recorded_hash)
+        if earlier_hash is None:
+            # The file was missing before the last deploy, so it is left out and the rollback removes it.
+            continue
+
+        kept_content_path = previous_directory / _PREVIOUS_CONTENT_DIRECTORY / earlier_hash
         current_path = locations.path_of(*managed_path)
         if kept_content_path.is_file():
             files[managed_path] = kept_content_path.read_bytes()
-        elif current_path.is_file() and content_hash(current_path.read_bytes()) == recorded_hash:
-            files[managed_path] = current_path.read_bytes()
+        elif not is_listed and current_path.is_file():
+            current_content = current_path.read_bytes()
+            files[managed_path] = current_content
+            if content_hash(current_content) != recorded_hash:
+                notes.append(
+                    f"{current_path}: holds other content than was recorded and nothing else was kept, "
+                    "so it is left as it is"
+                )
         else:
             notes.append(f"{current_path}: its earlier content was not kept, so it cannot be restored")
 
@@ -135,21 +165,88 @@ def previous_state(locations: Locations) -> DesiredState | None:
 
 
 def _keep_previous_generation(plan: Plan, committed_record: InstallRecord, locations: Locations) -> None:
-    """Copy aside the record being left and the content of every file about to change."""
+    """Copy aside the record being left and the content of every file about to change.
+
+    A pending record says the deploy before this one stopped half-way. What
+    that deploy kept is then still the state to go back to, and the files it
+    had already written no longer hold what they held before it. So this
+    deploy adds the files only it changes and keeps the rest as it is.
+    """
     previous_directory = locations.adf_path(PREVIOUS_DIRECTORY)
-    if previous_directory.exists():
+    is_continuation = (
+        locations.adf_path(PENDING_RECORD_PATH).is_file() and
+        (previous_directory / _PREVIOUS_FILES_FILE).is_file() and
+        (previous_directory / _PREVIOUS_RECORD_FILE).is_file()
+    )
+    earlier_hashes = (_load_earlier_hashes(previous_directory) if is_continuation else {})
+    if not is_continuation and previous_directory.exists():
         shutil.rmtree(previous_directory)
 
     content_directory = previous_directory / _PREVIOUS_CONTENT_DIRECTORY
-    content_directory.mkdir(parents=True)
+    content_directory.mkdir(parents=True, exist_ok=True)
     for file_operation in plan.file_operations:
-        if file_operation.action == ACTION_ADD:
+        managed_path = (file_operation.root_key, file_operation.relative_path)
+        if managed_path in earlier_hashes:
+            # The unfinished deploy listed this file before it changed it.
             continue
 
-        current_content = locations.path_of(file_operation.root_key, file_operation.relative_path).read_bytes()
+        if file_operation.action == ACTION_ADD:
+            earlier_hashes[managed_path] = None
+            continue
+
+        current_content = locations.path_of(*managed_path).read_bytes()
+        earlier_hashes[managed_path] = content_hash(current_content)
         (content_directory / content_hash(current_content)).write_bytes(current_content)
 
-    save_record(committed_record, previous_directory / _PREVIOUS_RECORD_FILE)
+    _save_earlier_hashes(earlier_hashes, previous_directory)
+    if not is_continuation:
+        save_record(committed_record, previous_directory / _PREVIOUS_RECORD_FILE)
+
+
+def _load_earlier_hashes(previous_directory: Path) -> dict[tuple[str, str], str | None]:
+    """Return the hash of what each file the last deploy changed held before, None for a file that was missing.
+
+    A generation kept before the tool wrote this list has none, which reads as an empty list.
+    """
+    list_path = previous_directory / _PREVIOUS_FILES_FILE
+    if not list_path.is_file():
+        return {}
+
+    try:
+        content = json.loads(list_path.read_text(encoding="utf-8"))
+        if content["schema"] != _PREVIOUS_FILES_SCHEMA:
+            raise ValueError(f"format {content['schema']!r} is not the format {_PREVIOUS_FILES_SCHEMA} this tool reads")
+
+        earlier_hashes: dict[tuple[str, str], str | None] = {}
+        for entry in content["files"]:
+            root_key, relative_path, earlier_hash = (entry["root"], entry["file"], entry["hash"])
+            if not isinstance(root_key, str) or not isinstance(relative_path, str):
+                raise ValueError(f"{entry!r} does not name a file")
+
+            is_hash = isinstance(earlier_hash, str) and _CONTENT_HASH_PATTERN.fullmatch(earlier_hash) is not None
+            if earlier_hash is not None and not is_hash:
+                raise ValueError(f"{earlier_hash!r} is not a content hash")
+
+            earlier_hashes[(root_key, relative_path)] = earlier_hash
+
+        return earlier_hashes
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ApplyError(f"{list_path}: the list of kept files cannot be read: {error!r}") from error
+
+
+def _save_earlier_hashes(earlier_hashes: dict[tuple[str, str], str | None], previous_directory: Path) -> None:
+    """Write the list of what each changed file held before, replacing the previous list in a single step."""
+    content = {
+        "schema": _PREVIOUS_FILES_SCHEMA,
+        "files": [
+            {"root": root_key, "file": relative_path, "hash": earlier_hash}
+            for (root_key, relative_path), earlier_hash in sorted(earlier_hashes.items())
+        ],
+    }
+    list_path = previous_directory / _PREVIOUS_FILES_FILE
+    temporary_path = list_path.with_name(list_path.name + _TEMPORARY_SUFFIX)
+    temporary_path.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    os.replace(temporary_path, list_path)
 
 
 def _apply_json_operations(plan: Plan, locations: Locations, action: str) -> None:

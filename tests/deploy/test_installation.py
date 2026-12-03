@@ -30,6 +30,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 sys.path.insert(0, str(REPOSITORY_ROOT / "deploy" / "launchers"))
 
 import adf_launch  # noqa: E402
+import appliers  # noqa: E402
 from appliers import ApplyError, apply_plan, previous_state  # noqa: E402
 from desired_states import (  # noqa: E402
     EMPTY_STATE,
@@ -47,6 +48,7 @@ from locations import (  # noqa: E402
     KNOWLEDGE_RULES_PATH,
     LAUNCHER_PATH,
     PENDING_RECORD_PATH,
+    PREVIOUS_DIRECTORY,
     RECORD_PATH,
     Locations,
     resolve_locations,
@@ -403,6 +405,57 @@ class ConflictTests(InstallationTestCase):
 class RollbackTests(InstallationTestCase):
     """Going back to what the last deploy replaced."""
 
+    def change_sources(self) -> None:
+        """Change the role and the skill of the review pack, so that a deploy has several files to replace."""
+        for source_path in ("plugins/review/roles/checker.md", "plugins/review/skills/inspect/SKILL.md"):
+            file_path = self.sandbox / "repository" / source_path
+            file_path.write_text(file_path.read_text(encoding="utf-8") + "\nMore.\n", encoding="utf-8")
+
+        self.repository = load_repository(self.sandbox / "repository")
+
+    def roll_back(self) -> DesiredState:
+        """Apply the state the last deploy replaced and return that state."""
+        restored_state = previous_state(self.locations)
+        self.assertIsNotNone(restored_state)
+        assert restored_state is not None
+        self.deploy(restored_state)
+        return restored_state
+
+    def stop_deploy_at_second_file(self, desired_state: DesiredState) -> None:
+        """Start a deploy and make it fail when it is about to write its second file."""
+        write_file = appliers._write_file
+        written_paths: list[Path] = []
+
+        def write_first_file_only(file_path: Path, content: bytes) -> None:
+            """Write the first file and fail from the second one on."""
+            if written_paths:
+                raise OSError("the deploy was stopped")
+
+            written_paths.append(file_path)
+            write_file(file_path, content)
+
+        with mock.patch.object(appliers, "_write_file", write_first_file_only):
+            with self.assertRaises(OSError):
+                self.deploy(desired_state)
+
+        self.assertEqual(len(written_paths), 1)
+        self.assertTrue(self.locations.adf_path(PENDING_RECORD_PATH).is_file())
+
+    def check_overwritten_edit_comes_back(self, should_change_sources: bool) -> None:
+        """Deploy over an owned file that was edited by hand, roll back and expect the edit to be there again."""
+        self.deploy(self.desired())
+        agent_path = self.sandbox / "home/.codex/agents/review-checker.toml"
+        agent_path.write_bytes(b"edited by hand\n")
+        files_before = self.managed_content()
+        if should_change_sources:
+            self.change_sources()
+
+        self.deploy(self.desired())
+        self.assertNotEqual(agent_path.read_bytes(), b"edited by hand\n")
+        restored_state = self.roll_back()
+        self.assertEqual(restored_state.notes, ())
+        self.assertEqual(self.managed_content(), files_before)
+
     def test_rollback_restores_the_replaced_state(self) -> None:
         """After a rollback the files, entries and registrations are those of the deploy before."""
         self.deploy(self.desired())
@@ -431,6 +484,83 @@ class RollbackTests(InstallationTestCase):
     def test_nothing_to_roll_back_before_any_deploy(self) -> None:
         """Without a kept generation there is no previous state."""
         self.assertIsNone(previous_state(self.locations))
+
+    def test_rollback_restores_an_edit_that_the_same_sources_overwrote(self) -> None:
+        """An edit made by hand comes back when the deploy that replaced it wrote the recorded content again."""
+        self.check_overwritten_edit_comes_back(should_change_sources=False)
+
+    def test_rollback_restores_an_edit_that_changed_sources_overwrote(self) -> None:
+        """An edit made by hand comes back when the deploy that replaced it wrote new content."""
+        self.check_overwritten_edit_comes_back(should_change_sources=True)
+
+    def test_rollback_removes_a_file_the_deploy_put_back(self) -> None:
+        """An owned file that was missing before the deploy is missing again after the rollback."""
+        self.deploy(self.desired())
+        agent_path = self.sandbox / "home/.codex/agents/review-checker.toml"
+        agent_path.unlink()
+        files_before = self.managed_content()
+        self.change_sources()
+        self.deploy(self.desired())
+        self.assertTrue(agent_path.is_file())
+        self.roll_back()
+        self.assertEqual(self.managed_content(), files_before)
+
+    def test_rollback_leaves_a_file_edited_after_the_deploy(self) -> None:
+        """A file the deploy did not touch and that was edited since is reported and left as it is."""
+        self.deploy(self.desired())
+        self.deploy(self.desired(pack_names=("review",)))
+        agent_path = self.sandbox / "home/.codex/agents/review-checker.toml"
+        agent_path.write_bytes(b"edited by hand\n")
+
+        restored_state = previous_state(self.locations)
+        assert restored_state is not None
+        self.assertEqual(len(restored_state.notes), 1)
+        self.assertIn("left as it is", restored_state.notes[0])
+        self.deploy(restored_state)
+        self.assertEqual(agent_path.read_bytes(), b"edited by hand\n")
+
+    def test_rollback_reads_a_generation_kept_without_the_list_of_files(self) -> None:
+        """A generation an earlier version of the tool kept names content by the recorded hash and still restores."""
+        self.deploy(self.desired())
+        files_before = self.managed_content()
+        self.change_sources()
+        self.deploy(self.desired())
+        (self.locations.adf_path(PREVIOUS_DIRECTORY) / "kept-files.json").unlink()
+
+        restored_state = self.roll_back()
+        self.assertEqual(restored_state.notes, ())
+        self.assertEqual(self.managed_content(), files_before)
+
+    def test_rollback_after_a_continued_deploy_returns_to_the_state_before_the_first_attempt(self) -> None:
+        """A deploy that finishes one that stopped half-way keeps what the stopped one had already replaced."""
+        self.deploy(self.desired())
+        files_before = self.managed_content()
+        registrations_before = dict(self.registrar.registered)
+        self.change_sources()
+        desired_state = self.desired()
+        self.stop_deploy_at_second_file(desired_state)
+        self.deploy(desired_state)
+        self.assertFalse(self.locations.adf_path(PENDING_RECORD_PATH).exists())
+        self.assertNotEqual(self.managed_content(), files_before)
+
+        restored_state = self.roll_back()
+        self.assertEqual(restored_state.notes, ())
+        self.assertEqual(self.managed_content(), files_before)
+        self.assertEqual(self.registrar.registered, registrations_before)
+
+    def test_rollback_of_an_unfinished_deploy_returns_to_the_state_before_it(self) -> None:
+        """Rolling back instead of continuing restores every file, and a second rollback has nothing left to do."""
+        self.deploy(self.desired())
+        files_before = self.managed_content()
+        self.change_sources()
+        self.stop_deploy_at_second_file(self.desired())
+        self.roll_back()
+        self.assertEqual(self.managed_content(), files_before)
+        self.assertFalse(self.locations.adf_path(PENDING_RECORD_PATH).exists())
+
+        state_after_rollback = previous_state(self.locations)
+        assert state_after_rollback is not None
+        self.assertEqual(self.plan(state_after_rollback).change_count, 0)
 
     def test_interrupted_deploy_still_owns_what_it_wrote(self) -> None:
         """Files written by a deploy that stopped half-way are owned, so the next one can replace them."""
