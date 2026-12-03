@@ -455,6 +455,27 @@ class GenerationTests(unittest.TestCase):
             ["the skill 'sample:absent' does not exist", "the reference document 'sample:missing.md' does not exist"],
         )
 
+    def test_reference_may_name_a_folder_of_files(self) -> None:
+        """A text may name a folder below the references, whose files are copied with their dot names."""
+        pack_directory = self._root / "plugins" / "sample"
+        template_directory = pack_directory / "references" / "templates" / ".notes"
+        template_directory.mkdir(parents=True)
+        (template_directory / "Overview.md.template").write_bytes(b"{{PROJECT_NAME}}\n")
+        skill_text = _SKILL_TEXT + "Copy `{{adf:reference sample:templates}}` into the project.\n"
+        (pack_directory / "skills" / "inspect" / "SKILL.md").write_text(skill_text, encoding="utf-8")
+        repository = load_repository(self._root)
+
+        self.assertEqual(validate_repository(repository), [])
+        claude_artifacts = build_artifacts(repository, "claude").artifacts
+        self.assertEqual(
+            claude_artifacts["marketplace/plugins/sample/references/templates/.notes/Overview.md.template"],
+            b"{{PROJECT_NAME}}\n",
+        )
+        self.assertIn(
+            b"Copy `$HOME/.adf/dist/claude/marketplace/plugins/sample/references/templates` into the project.",
+            claude_artifacts["marketplace/plugins/sample/skills/inspect/SKILL.md"],
+        )
+
     def test_hooks_outside_a_tool_call_are_generated_without_a_matcher(self) -> None:
         """A hook on the start of a session or on a submitted prompt is listed under the harness's event."""
         pack_directory = self._root / "plugins" / "sample"

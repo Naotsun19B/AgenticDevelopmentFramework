@@ -424,11 +424,11 @@ def _validate_placeholders(
         for script_path in (pack.directory / SCRIPTS_DIRECTORY).rglob("*")
         if script_path.is_file()
     }
+    # A folder of reference files can be named as well: a skill may copy a whole tree of templates.
     pack_references = {
         (pack.name, document_path.relative_to(pack.directory / REFERENCES_DIRECTORY).as_posix())
         for pack in repository.packs
         for document_path in (pack.directory / REFERENCES_DIRECTORY).rglob("*")
-        if document_path.is_file()
     }
 
     findings: list[Finding] = []
