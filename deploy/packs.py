@@ -28,6 +28,9 @@ STANDALONE_SKILLS_DIRECTORY: Final = "skills"
 # Directory of harness-specific layers, relative to the repository root.
 HARNESSES_DIRECTORY: Final = "harnesses"
 
+# Directory of the packs that only make sense with one harness, relative to that harness's directory.
+HARNESS_PACKS_DIRECTORY: Final = "packs"
+
 # File that defines a skill inside its directory.
 SKILL_FILE_NAME: Final = "SKILL.md"
 
@@ -176,6 +179,9 @@ class Pack:
     # Hooks of the pack, in file order.
     hooks: tuple[HookDefinition, ...]
 
+    # The only harness the pack is generated for, or None when it is generated for every harness.
+    harness: str | None = None
+
 
 @dataclass(frozen=True)
 class Repository:
@@ -206,10 +212,14 @@ def load_repository(root: Path) -> Repository:
     for environment_directory in _sorted_directories(root / ENVIRONMENTS_DIRECTORY):
         pack_directories.extend(_sorted_directories(environment_directory / ENVIRONMENT_PACKS_DIRECTORY))
 
-    packs = tuple(
-        _load_pack(pack_directory)
-        for pack_directory in sorted(pack_directories, key=lambda pack_directory: pack_directory.name)
-    )
+    loaded_packs = [_load_pack(pack_directory, None) for pack_directory in pack_directories]
+    for harness_directory in _sorted_directories(root / HARNESSES_DIRECTORY):
+        loaded_packs.extend(
+            _load_pack(pack_directory, harness_directory.name)
+            for pack_directory in _sorted_directories(harness_directory / HARNESS_PACKS_DIRECTORY)
+        )
+
+    packs = tuple(sorted(loaded_packs, key=lambda pack: pack.name))
     pack_names = [pack.name for pack in packs]
     repeated_names = sorted({pack_name for pack_name in pack_names if pack_names.count(pack_name) > 1})
     if repeated_names:
@@ -257,7 +267,7 @@ def _read_document(path: Path) -> Document:
         raise RepositoryError(f"{path}: {error}") from error
 
 
-def _load_pack(pack_directory: Path) -> Pack:
+def _load_pack(pack_directory: Path, harness: str | None) -> Pack:
     """Load one pack directory."""
     manifest_path = pack_directory / MANIFEST_FILE_NAME
     manifest = (read_json(manifest_path) if manifest_path.is_file() else {})
@@ -274,6 +284,7 @@ def _load_pack(pack_directory: Path) -> Pack:
         skills=_load_skills(pack_directory / "skills"),
         roles=roles,
         hooks=_load_hooks(pack_directory / HOOKS_FILE_PATH),
+        harness=harness,
     )
 
 
@@ -362,6 +373,11 @@ def _load_extensions(harnesses_root: Path) -> dict[str, dict[str, Path]]:
         }
         for harness_directory in _sorted_directories(harnesses_root)
     }
+
+
+def packs_of(repository: Repository, harness: str) -> tuple[Pack, ...]:
+    """Return the packs that are generated for a harness: the common ones and the ones bound to it."""
+    return tuple(pack for pack in repository.packs if pack.harness in (None, harness))
 
 
 def extension_files(repository: Repository, harness: str, pack_name: str) -> dict[str, bytes]:

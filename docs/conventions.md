@@ -8,7 +8,7 @@ ADF の正本（`plugins/`、`skills/`、`harnesses/`、`environments/`）の書
 |---|---|---|
 | `plugins/<pack>/` | 機能パック。ハーネスにも開発環境にも依存しない | なし |
 | `skills/<skill>/` | パックにしない単体スキル（例外） | なし |
-| `harnesses/<harness>/` | そのハーネスでしか意味を持たないもの（overlay、固有の拡張） | `plugins/`、`skills/` |
+| `harnesses/<harness>/` | そのハーネスでしか意味を持たないもの（overlay、固有の拡張、そのハーネスに結び付くパック） | `plugins/`、`skills/` |
 | `environments/<environment>/` | 開発環境（ADE / IDE）固有の表示と接続 | `plugins/`、`skills/`。特定のハーネスの状態を表示するものに限り、`harnesses/<harness>/core/`（§8.3 に宣言する） |
 | `deploy/` | 検証・生成・適用 | すべて（読むだけ） |
 
@@ -181,6 +181,24 @@ harnesses/<harness>/core/<pack>/   # 表示側が複製して使う、そのハ�
 
 - 対応するパックの `core/` と同じ相対パスで置けば、使う側はパックの `core/` を複製した上へ重ねられる（§8.3）。
 - そのハーネス向けのプラグインには入らない（`extensions/<pack>/` とは別物）。
+
+### 3.5 ハーネスに結び付くパック
+
+1 つのハーネスでしか成り立たない機能（そのハーネスの画面に帯やペインを描く拡張モジュール、そのハーネスからほかのツールを呼ぶスキルなど）は、
+`harnesses/<harness>/packs/<pack>/` に、`plugins/<pack>/` と同じ形で置く。
+
+```text
+harnesses/<harness>/packs/<pack>/        # plugin.json（必須）、skills/、roles/、scripts/ など。plugins/<pack>/ と同じ形
+harnesses/<harness>/extensions/<pack>/   # そのハーネスの書き方で書くファイル（§3.3）
+harnesses/<harness>/overlays/<pack>.json # マニフェストと frontmatter へ足すもの
+```
+
+- そのハーネス向けにだけ生成される。ほかのハーネスのマーケットプレイスには載らず、導入もされない。
+- パックの名前は、`plugins/` と `environments/<environment>/packs/` のパックと合わせて一意でなければならない。
+- スキルと役割は、ほかのパックと同じ中立の表記で書く（§3.1）。ただし、そのハーネスの語（ツール名など）を本文に書いてよい。利用者のホームディレクトリ配下の絶対パスは、ここでも書かない。
+- 判定や整形のうち、ほかの表示やハーネスでも使えるものは、ここへ置かず `plugins/<pack>/core/` に置いて取り込む（§2.5、§8.3）。
+  ここに残すのは、そのハーネスの API に触れる部分だけにする。
+- `plugins/` のパックの側からは参照しない。
 
 ## 4. 役割
 

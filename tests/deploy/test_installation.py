@@ -240,6 +240,25 @@ class DeployTests(InstallationTestCase):
         # A plugin can only be installed from a marketplace that is already registered.
         self.assertEqual(self.registrar.calls, ["add adf", "add adf", "add guard@adf", "add review@adf"])
 
+    def test_pack_bound_to_a_harness_is_installed_into_that_harness_only(self) -> None:
+        """A pack that belongs to Claude Code is enabled there and never offered to Codex."""
+        bound_pack_directory = self.sandbox / "repository/harnesses/claude/packs/band"
+        bound_pack_directory.mkdir(parents=True)
+        (bound_pack_directory / "plugin.json").write_text(
+            json.dumps({"name": "band", "version": "1.0.0"}),
+            encoding="utf-8",
+        )
+        self.repository = load_repository(self.sandbox / "repository")
+
+        self.deploy(self.desired(pack_names=("band", "guard")))
+
+        managed_files = self.managed_files()
+        self.assertIn(".adf/dist/claude/marketplace/plugins/band/.claude-plugin/plugin.json", managed_files)
+        self.assertFalse(any("/codex/marketplace/plugins/band/" in file_path for file_path in managed_files))
+        claude_settings = json.loads((self.sandbox / "home/.claude/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(claude_settings["enabledPlugins"], {"band@adf": True, "guard@adf": True})
+        self.assertEqual(self.registrar.calls, ["add adf", "add adf", "add guard@adf"])
+
     def test_second_deploy_changes_nothing(self) -> None:
         """Deploying the same sources twice plans no change and leaves the record byte for byte the same."""
         self.deploy(self.desired())

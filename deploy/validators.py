@@ -684,9 +684,14 @@ def _validate_boundary(repository: Repository) -> list[Finding]:
     findings: list[Finding] = []
     scanned_roots = [pack.directory for pack in repository.packs]
     scanned_roots.append(repository.root / STANDALONE_SKILLS_DIRECTORY)
+
+    # A pack bound to one harness may name that harness's tools; what it may not hold is a machine's paths.
+    harness_bound_roots = {pack.directory for pack in repository.packs if pack.harness is not None}
     for scanned_root in scanned_roots:
         if not scanned_root.is_dir():
             continue
+
+        forbidden_tokens = (() if scanned_root in harness_bound_roots else _HARNESS_SPECIFIC_TOKENS)
 
         for file_path in sorted(scanned_root.rglob("*")):
             if not file_path.is_file() or file_path.suffix not in _TEXT_SUFFIXES or "__pycache__" in file_path.parts:
@@ -694,7 +699,7 @@ def _validate_boundary(repository: Repository) -> list[Finding]:
 
             location = _relative(repository, file_path)
             text = file_path.read_text(encoding="utf-8", errors="replace")
-            for token in _HARNESS_SPECIFIC_TOKENS:
+            for token in forbidden_tokens:
                 if token in text:
                     findings.append(_error(location, f"harness-specific word '{token}' in a common source"))
 

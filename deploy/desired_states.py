@@ -39,7 +39,15 @@ from locations import (
     VSCODE_EXTENSIONS_DIRECTORY,
     Locations,
 )
-from packs import FACTS_RECORDS_DIRECTORY, FACTS_SESSION, RULES_DIRECTORY, HookDefinition, Pack, Repository
+from packs import (
+    FACTS_RECORDS_DIRECTORY,
+    FACTS_SESSION,
+    RULES_DIRECTORY,
+    HookDefinition,
+    Pack,
+    Repository,
+    packs_of,
+)
 from placeholders import CLAUDE_DIALECT, CODEX_DIALECT
 from vscode_sources import VscodeProfile, vscode_extension_files
 
@@ -392,12 +400,12 @@ def _harness_state(
             registrations.append(
                 Registration(REGISTRATION_CLAUDE_MARKETPLACE, MARKETPLACE_NAME, str(marketplace_directory))
             )
-            json_keys.extend(_claude_plugin_key(pack) for pack in repository.packs)
+            json_keys.extend(_claude_plugin_key(pack) for pack in packs_of(repository, harness))
         elif harness == CODEX_DIALECT.harness:
             registrations.append(
                 Registration(REGISTRATION_CODEX_MARKETPLACE, MARKETPLACE_NAME, str(marketplace_directory))
             )
-            for pack in repository.packs:
+            for pack in packs_of(repository, harness):
                 manifest_path = f"{_MARKETPLACE_PREFIX}plugins/{pack.name}/.codex-plugin/plugin.json"
                 version = json.loads(generation_result.artifacts[manifest_path])["version"]
                 registrations.append(Registration(REGISTRATION_CODEX_PLUGIN, plugin_selector(pack.name), version))

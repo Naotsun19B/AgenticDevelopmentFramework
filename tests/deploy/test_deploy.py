@@ -23,7 +23,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 
 from frontmatters import FrontmatterError, parse_document, render_document  # noqa: E402
 from generators import build_artifacts, compare_with_directory, hook_matcher, write_artifacts  # noqa: E402
-from packs import load_repository  # noqa: E402
+from packs import RepositoryError, load_repository  # noqa: E402
 from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, expand_document, expand_placeholders  # noqa: E402
 from validators import has_errors, validate_repository  # noqa: E402
 
@@ -721,6 +721,52 @@ class HarnessExtensionTests(unittest.TestCase):
         """An extension folder that names no pack is an error."""
         (self._root / "harnesses" / "claude" / "extensions" / "absent").mkdir()
         self.assertEqual(self._messages(), ["no pack is named 'absent'"])
+
+    def _write_harness_pack(self, harness: str, skill_body: str) -> None:
+        """Create a pack named 'bound' that belongs to one harness, with one skill and one hook module."""
+        pack_directory = self._root / "harnesses" / harness / "packs" / "bound"
+        (pack_directory / "skills" / "watch").mkdir(parents=True)
+        manifest = {"$schema": _MANIFEST["$schema"], "name": "bound", "version": "1.0.0"}
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        skill_text = f"---\nname: watch\ndescription: Watch a target.\n---\n\n{skill_body}\n"
+        (pack_directory / "skills" / "watch" / "SKILL.md").write_text(skill_text, encoding="utf-8")
+        bound_extension_directory = self._root / "harnesses" / harness / "extensions" / "bound" / "hooks"
+        bound_extension_directory.mkdir(parents=True)
+        (bound_extension_directory / "module.ts").write_bytes(b"export const bound = 1;\n")
+
+    def test_pack_bound_to_a_harness_reaches_only_that_harness(self) -> None:
+        """A pack under a harness's own folder is generated for that harness and listed in no other marketplace."""
+        self._write_harness_pack("claude", "Watch.")
+        self.assertEqual(self._messages(), [])
+
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        codex_artifacts = build_artifacts(load_repository(self._root), "codex").artifacts
+
+        self.assertIn("marketplace/plugins/bound/skills/watch/SKILL.md", claude_artifacts)
+        self.assertIn("marketplace/plugins/bound/hooks/module.ts", claude_artifacts)
+        self.assertFalse(any("/plugins/bound/" in artifact_path for artifact_path in codex_artifacts))
+        claude_marketplace = json.loads(claude_artifacts["marketplace/.claude-plugin/marketplace.json"])
+        codex_marketplace = json.loads(codex_artifacts["marketplace/.agents/plugins/marketplace.json"])
+        self.assertIn("bound", [plugin["name"] for plugin in claude_marketplace["plugins"]])
+        self.assertNotIn("bound", [plugin["name"] for plugin in codex_marketplace["plugins"]])
+
+    def test_pack_bound_to_a_harness_may_name_its_tools(self) -> None:
+        """Words of one harness are refused in a common pack and accepted in a pack bound to that harness."""
+        self._write_harness_pack("claude", "Ask with AskUserQuestion.")
+        self.assertEqual(self._messages(), [])
+
+    def test_pack_bound_to_a_harness_holds_no_machine_path(self) -> None:
+        """A path inside somebody's home directory is refused in every pack, bound to a harness or not."""
+        self._write_harness_pack("claude", "Read /home/someone/notes.md.")
+        self.assertEqual(self._messages(), ["a path inside a user's home directory in a common source"])
+
+    def test_pack_names_are_unique_across_the_layers(self) -> None:
+        """A pack bound to a harness cannot take the name of a common pack."""
+        pack_directory = self._root / "harnesses" / "claude" / "packs" / "sample"
+        pack_directory.mkdir(parents=True)
+        (pack_directory / "plugin.json").write_text(json.dumps({"name": "sample", "version": "1.0.0"}), encoding="utf-8")
+        with self.assertRaises(RepositoryError):
+            load_repository(self._root)
 
     def _write_imports(self, *declared_imports: tuple[str, str]) -> None:
         """Declare what the extension takes from elsewhere, as pairs of destination and source."""

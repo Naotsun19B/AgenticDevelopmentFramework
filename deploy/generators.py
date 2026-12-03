@@ -35,6 +35,7 @@ from packs import (
     Skill,
     extension_files,
     overlay_manifest,
+    packs_of,
 )
 from placeholders import (
     CLAUDE_DIALECT,
@@ -402,8 +403,9 @@ def _harness_manifest(pack: Pack, version: str, added_manifest_fields: dict[str,
 def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
     """Generate a Claude Code marketplace and the standalone skills."""
     harness = dialect.harness
+    harness_packs = packs_of(repository, harness)
     artifacts: dict[str, bytes] = {}
-    for pack in repository.packs:
+    for pack in harness_packs:
         pack_artifacts: dict[str, bytes] = {}
         for skill in pack.skills:
             frontmatter = dict(skill.skill_document.fields)
@@ -436,7 +438,7 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
             "name": MARKETPLACE_NAME,
             "description": _MARKETPLACE_DESCRIPTION,
             "owner": {"name": MARKETPLACE_NAME},
-            "plugins": [{"name": pack.name, "source": f"./plugins/{pack.name}"} for pack in repository.packs],
+            "plugins": [{"name": pack.name, "source": f"./plugins/{pack.name}"} for pack in harness_packs],
         }
     )
     for skill in repository.standalone_skills:
@@ -471,9 +473,10 @@ def _claude_role(repository: Repository, pack: Pack, role: Role, dialect: Dialec
 
 def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
     """Generate a Codex marketplace, the custom agents and the standalone skills."""
+    harness_packs = packs_of(repository, dialect.harness)
     artifacts: dict[str, bytes] = {}
     notes: list[str] = []
-    for pack in repository.packs:
+    for pack in harness_packs:
         pack_artifacts: dict[str, bytes] = {}
         for skill in pack.skills:
             # Codex namespaces a plugin's skills as "<plugin>:<skill>" by itself, so the name stays as it is.
@@ -535,7 +538,7 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
                     "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
                     "category": "Developer Tools",
                 }
-                for pack in repository.packs
+                for pack in harness_packs
             ],
         }
     )
