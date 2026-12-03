@@ -1,0 +1,44 @@
+# VS Code 拡張の回帰チェック
+
+VS Code の拡張と、生成されるプロジェクトファイルのうち、気づかないうちに壊れやすい箇所を確かめる。
+どのチェックも、実際に起きた間違いを捕まえたものなので残している。
+
+## 何に対して走るか
+
+拡張は、ソースのままでは完結していない。パックから取り込むファイルは、デプロイが生成するときに複製される。
+そのため、拡張を読み込むチェックは、ソースのフォルダではなく、生成後の配置に対して走る。
+配置は、チェックの実行ごとに `tools/lay_out_extensions.py` が一時フォルダへ作る（`generated_extensions.js` が呼ぶ）。
+ユーザーの手元にだけ置く資産（`local:` の取り込み）は、この配置には入らない。
+
+## 準備
+
+`verify_grammar.js` だけは、VS Code と同じライブラリで字句解析するので、依存の導入が要る。
+
+```bash
+cd environments/vscode/tests
+npm install
+```
+
+`node_modules/` と `package-lock.json` は追跡しない。
+
+## チェック
+
+| コマンド | 守っているもの | 前提 |
+|---|---|---|
+| `node verify_taskbar.js` | タスクバー拡張。マニフェストと実装の対応（宣言したコマンド、メニュー、アイコン名）。`UE_PROJECTS_ROOT` を与えると、各プロジェクトの生成済み `tasks.json` に、参照するタスクのラベルがあることも確かめる | なし |
+| `node verify_features_panel.js` | Features パネル拡張。マニフェストと実装の対応、タイトルバーのボタンの順、現行と旧形式の文書・Q&A の記録・作業順の読み取り、タブの並び。`AI_WORK_FEATURE_ROOT` を与えると、手元の実文書も読む | なし |
+| `node verify_build_progress.js` | ビルド進捗の拡張。マニフェストと実装の対応、UBT の `[n/m]` の読み取り、生きているビルドと死んだビルドの記録の区別、4 通りの表示。`UE_PROJECTS_ROOT` を与えると、実プロジェクトに対して 1 回更新する | なし |
+| `node verify_claude_status.js` | サービス状態の拡張。マニフェストと実装の対応、公式の状態の集約、ローカルの 529 の規則、2 つの信号の優先順、ツールチップ、設定ファイルへのフックの追記（サンドボックス内）、ループバックの受け口への 1 回の通し | なし（ネットワーク不要） |
+| `node verify_code_style_diagnostics.js` | コードスタイル診断の拡張。マニフェストと実装の対応、このリポジトリの `check_style.py` を使い捨てのプロジェクトで走らせた結果が正しい位置・重大度の診断になること、既定ではランチャー経由で導入済みのチェッカーを呼ぶこと | Python |
+| `node verify_grammar.js` | Unreal のリフレクション指定子の文法。VS Code の C++ 文法に注入を重ねて字句解析し、指定子とマクロ名だけにスコープが付くことを確かめる | `npm install`、`VSCODE_APP_ROOT`（VS Code の `resources/app`） |
+| `node verify_usage.js` | 使用量のステータスバー。手元の実ファイルに対して、2 つの項目が割合を表示し、出所を示すことを確かめる | 各ハーネスへのログイン。認証情報を読むので、自分の端末でだけ走らせる |
+| `python verify_projects.py` | 移行済みの UE プロジェクト。3 つのファイルの JSON としての正しさ、必要なタスクのラベル、未宣言の `${input:...}`、`.gitignore` の目印のブロックが 1 つだけであること | `UE_PROJECTS_ROOT` |
+
+設定とキーバインドのマージ、拡張のパッケージと導入は、デプロイツールのテスト（`tests/deploy/test_vscode.py`）が確かめる。
+
+## いつ走らせるか
+
+- `extensions/` 配下を編集した後
+- 拡張が取り込むパックのファイル（`imports.json` の取り込み元）を編集した後
+- `packs/vscode-toolbox/scripts/setup_vscode.py` を変えた後（とくにタスクのラベルと `.gitignore` の目印）
+- VS Code を更新した後（`verify_grammar.js` は同梱の C++ 文法を読む）

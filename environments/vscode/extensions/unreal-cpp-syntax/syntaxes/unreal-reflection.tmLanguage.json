@@ -1,0 +1,104 @@
+{
+	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+	"scopeName": "unreal.reflection.injection",
+	"injectionSelector": "L:source.cpp -comment -string, L:source.c -comment -string",
+	"patterns": [
+		{
+			"include": "#reflection-macro-with-args"
+		},
+		{
+			"include": "#reflection-macro-bare"
+		}
+	],
+	"repository": {
+		"reflection-macro-with-args": {
+			"comment": "UPROPERTY(EditAnywhere, meta = (ClampMin = \"0.0\")) and friends. The macro name keeps the preprocessor scope so it stays the same colour as any other macro; everything between the parentheses becomes a reflection specifier. The leading `(?:^\\s*)?` is load-bearing: inside a class body the base C++ grammar matches a constructor definition starting at column 0, and an injection only wins when its own match starts no later than the base match.",
+			"begin": "(?:^\\s*)?\\b(UCLASS|USTRUCT|UENUM|UINTERFACE|UPROPERTY|UFUNCTION|UDELEGATE|UPARAM|UMETA|GENERATED_BODY|GENERATED_UCLASS_BODY|GENERATED_USTRUCT_BODY|GENERATED_UINTERFACE_BODY|GENERATED_IINTERFACE_BODY|UE_DEPRECATED)\\s*(\\()",
+			"beginCaptures": {
+				"1": {
+					"name": "entity.name.function.preprocessor.unreal.cpp"
+				},
+				"2": {
+					"name": "punctuation.section.parens.begin.unreal.cpp"
+				}
+			},
+			"end": "(\\))",
+			"endCaptures": {
+				"1": {
+					"name": "punctuation.section.parens.end.unreal.cpp"
+				}
+			},
+			"name": "meta.unreal.reflection.cpp",
+			"patterns": [
+				{
+					"include": "#reflection-arguments"
+				}
+			]
+		},
+		"reflection-macro-bare": {
+			"comment": "GENERATED_BODY without parentheses, and the standalone marker macros.",
+			"match": "(?:^\\s*)?\\b(GENERATED_BODY|GENERATED_UCLASS_BODY|GENERATED_USTRUCT_BODY|GENERATED_UINTERFACE_BODY|GENERATED_IINTERFACE_BODY)\\b",
+			"captures": {
+				"1": {
+					"name": "entity.name.function.preprocessor.unreal.cpp"
+				}
+			}
+		},
+		"reflection-arguments": {
+			"patterns": [
+				{
+					"include": "#nested-parens"
+				},
+				{
+					"include": "#specifier-string"
+				},
+				{
+					"include": "#specifier-number"
+				},
+				{
+					"include": "#specifier-name"
+				},
+				{
+					"include": "#specifier-punctuation"
+				}
+			]
+		},
+		"nested-parens": {
+			"comment": "meta = (ClampMin = \"0.0\", UIMin = \"0.0\") nests one level or more, so parentheses have to balance rather than terminate the outer match.",
+			"begin": "\\(",
+			"end": "\\)",
+			"beginCaptures": {
+				"0": {
+					"name": "punctuation.section.parens.begin.unreal.cpp"
+				}
+			},
+			"endCaptures": {
+				"0": {
+					"name": "punctuation.section.parens.end.unreal.cpp"
+				}
+			},
+			"patterns": [
+				{
+					"include": "#reflection-arguments"
+				}
+			]
+		},
+		"specifier-string": {
+			"match": "\"[^\"]*\"",
+			"name": "string.quoted.double.unreal.cpp"
+		},
+		"specifier-number": {
+			"match": "\\b[0-9][0-9a-fA-FxXeE.+-]*\\b",
+			"name": "constant.numeric.unreal.cpp"
+		},
+		"specifier-name": {
+			"comment": "EditAnywhere, BlueprintReadWrite, Category, ClampMin, ... Everything that is a bare identifier inside a reflection macro is a specifier.",
+			"match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b",
+			"name": "support.type.unreal-reflection-specifier.cpp"
+		},
+		"specifier-punctuation": {
+			"match": "[=,|&]",
+			"name": "punctuation.separator.unreal.cpp"
+		}
+	}
+}

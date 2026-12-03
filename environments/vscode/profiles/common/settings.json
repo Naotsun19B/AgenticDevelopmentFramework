@@ -1,0 +1,484 @@
+// Settings applied to every VS Code profile that is deployed.
+//
+// This file is the source of truth. The deployed settings.json is written as
+// plain JSON and loses comments, so the reasoning has to live here.
+//
+// Deployed by the deploy tool, for the layer and the profile the install selection names.
+{
+	// --- agents in the terminal dropdown ---------------------------------
+	// So a session can be started without opening a shell and typing the
+	// command. The default profile stays PowerShell, because the tasks in
+	// .vscode/tasks.json are PowerShell one-liners.
+	"terminal.integrated.profiles.windows": {
+		"PowerShell": {
+			"source": "PowerShell",
+			"icon": "terminal-powershell"
+		},
+		"Git Bash": {
+			"source": "Git Bash"
+		},
+		"Command Prompt": {
+			"path": [
+				"${env:windir}\\Sysnative\\cmd.exe",
+				"${env:windir}\\System32\\cmd.exe"
+			],
+			"args": [],
+			"icon": "terminal-cmd"
+		},
+		"Claude Code": {
+			"path": "${env:USERPROFILE}\\.local\\bin\\claude.exe",
+			"icon": "sparkle",
+			"color": "terminal.ansiMagenta"
+		},
+		"Codex": {
+			// codex is a .cmd wrapper around start-codex-supervisor.ps1, so it
+			// cannot be spawned directly as a terminal executable.
+			"path": "${env:windir}\\System32\\cmd.exe",
+			"args": [
+				"/c",
+				"codex"
+			],
+			"icon": "robot",
+			"color": "terminal.ansiGreen"
+		}
+	},
+	// --- typography, mirrored from Rider ---------------------------------
+	// Read out of Rider's own configuration rather than guessed:
+	//   %APPDATA%\JetBrains\Rider2026.2\options\editor-font.xml    -> Consolas 18
+	//   %APPDATA%\JetBrains\Rider2026.2\options\terminal-font.xml  -> Consolas 19
+	//   %APPDATA%\JetBrains\Rider2026.2\colors\
+	//     _@user_Visual Assist Dark.icls -> LINE_SPACING 1.2
+	// VS Code treats editor.lineHeight below 8 as a multiplier, so 1.2 is the
+	// same knob as Rider's LINE_SPACING.
+	"editor.fontFamily": "Consolas, 'Courier New', monospace",
+	"editor.fontSize": 18,
+	"editor.lineHeight": 1.2,
+	"terminal.integrated.fontFamily": "Consolas",
+	"terminal.integrated.fontSize": 19,
+	"terminal.integrated.lineHeight": 1.2,
+	// Breathing room between the line numbers and the code. The default is 10,
+	// so this adds about 5px. editorGutter.background below makes that strip the
+	// same colour as the file content instead of the lighter gutter tint.
+	"editor.lineDecorationsWidth": 15,
+	// --- theme -----------------------------------------------------------
+	// Darcula is the parent scheme of Rider's Visual Assist Dark, which every
+	// colour below is lifted from.
+	"workbench.colorTheme": "Darcula",
+	// From the <colors> block of that Rider scheme. Only editor-surface colours
+	// are taken; the theme still owns the rest of the UI.
+	//   LINE_NUMBERS_COLOR is written "f0f0f" in the source file, i.e. 0f0f0f.
+	"workbench.colorCustomizations": {
+		"[Darcula]": {
+			"editorLineNumber.foreground": "#2b91af",
+			"editor.lineHighlightBackground": "#0f0f0f",
+			// Darcula outlines the current line; Rider fills it, so the border
+			// is made invisible.
+			"editor.lineHighlightBorder": "#00000000",
+			"editorIndentGuide.background1": "#464646",
+			"editor.selectionBackground": "#245b82",
+			// Darcula tints the gutter with #ffffff0b, which makes the strip
+			// beside the code visibly lighter. Match editor.background (#242424)
+			// so the gutter reads as part of the file.
+			"editorGutter.background": "#242424"
+		}
+	},
+	// Token colours from Rider's plugins/*/lib/rider-theme-pack.jar ->
+	// colorSchemes/VisualAssistDark.xml. The scheme itself is not part of this
+	// repository.
+	//
+	//   keyword          #569cd6   comment       #57a64a
+	//   string           #d69d85   number        #b5cea8
+	//   type/class/enum  #ffd700   function      #ff8000
+	//   field/var/param  #bdb76b   namespace     #b8d7a3
+	//   enum member      #b9771e   macro         #bd63c5
+	//
+	// The C++-specific token types (templateType, operatorOverload, ...) come
+	// from the cpptools legend; they are harmless when that extension is absent.
+	"editor.semanticTokenColorCustomizations": {
+		"[Darcula]": {
+			"enabled": true,
+			"rules": {
+				"namespace": "#b8d7a3",
+				"interface": "#b8d7a3",
+				"class": "#ffd700",
+				"struct": "#ffd700",
+				"enum": "#ffd700",
+				"type": "#ffd700",
+				"typeParameter": "#ffd700",
+				"templateType": "#ffd700",
+				"referenceType": "#ffd700",
+				"valueType": "#ffd700",
+				"genericType": "#ffd700",
+				"function": "#ff8000",
+				"method": "#ff8000",
+				"templateFunction": "#ff8000",
+				"operatorOverload": "#ff8000",
+				"memberOperatorOverload": "#ff8000",
+				"variable": "#bdb76b",
+				"parameter": "#bdb76b",
+				"property": "#bdb76b",
+				"label": "#bdb76b",
+				"enumMember": "#b9771e",
+				"macro": "#bd63c5",
+				"comment": "#57a64a",
+				"string": "#d69d85",
+				"number": "#b5cea8",
+				"keyword": "#569cd6"
+			}
+		}
+	},
+	// The ue layer appends its own textMateRules here for the Unreal reflection
+	// scopes; layers merge objects key by key and join lists.
+	"editor.tokenColorCustomizations": {
+		"[Darcula]": {
+			"comments": "#57a64a",
+			"strings": "#d69d85",
+			"numbers": "#b5cea8",
+			"keywords": "#569cd6",
+			"types": "#ffd700",
+			"functions": "#ff8000",
+			"variables": "#bdb76b",
+			"textMateRules": [
+				{
+					"scope": [
+						"entity.name.namespace",
+						"entity.name.scope-resolution"
+					],
+					"settings": {
+						"foreground": "#b8d7a3"
+					}
+				},
+				{
+					"scope": [
+						"entity.name.function.preprocessor",
+						"entity.name.function.macro",
+						"meta.preprocessor.macro",
+						"keyword.control.directive"
+					],
+					"settings": {
+						"foreground": "#bd63c5"
+					}
+				},
+				{
+					"scope": [
+						"variable.other.enummember"
+					],
+					"settings": {
+						"foreground": "#b9771e"
+					}
+				},
+				{
+					"scope": [
+						"constant.character.escape"
+					],
+					"settings": {
+						"foreground": "#e07a00"
+					}
+				},
+				{
+					"scope": [
+						"storage.type",
+						"storage.modifier"
+					],
+					"settings": {
+						"foreground": "#569cd6"
+					}
+				},
+				// --- markdown ---------------------------------------------
+				// A .md file is prose, so it gets its own palette rather than
+				// the Visual Assist Dark one above. The rules there are built
+				// for code, where the syntax IS the content and every kind of
+				// token competes for attention; in a document the body text is
+				// the content and everything else is scaffolding. So the scheme
+				// below inverts that: the paragraph keeps the theme's default
+				// foreground, markup characters are pushed toward the
+				// background, and colour is spent only on the few things worth
+				// scanning for (heading level, emphasis, code, links).
+				//
+				// The scope names are taken from the grammar VS Code ships at
+				// resources/app/extensions/markdown-basics/syntaxes/
+				// markdown.tmLanguage.json, not guessed.
+				//
+				//   #55606b  markup punctuation — #, **, `, >, |, [](), ---
+				//   #8a9aa8  scaffolding that still carries meaning
+				//   #f0c987 .. #b98d5a   heading, brightest at level 1
+				//   #e6edf3  bold
+				//   #a3be8c  code
+				//   #7fa8d1  link text        #5f7e99  url
+				//
+				// The greys are blue-tinted rather than neutral because
+				// Darcula's default foreground is blue-grey; a neutral grey
+				// reads as a different, slightly dirty hue next to it.
+				//
+				// Headings. The whole line is set here, then each level
+				// overrides the heading text through the deeper scope, so the
+				// nesting depth is visible at a glance while scrolling.
+				//
+				// The hue stays amber — warm reads as structure against the
+				// cool body text — but the saturation is deliberately low. The
+				// first version ran at 78% saturation and the highest luminance
+				// on screen, which made every heading shout over the accents
+				// around it (code 28%, bold 20%, link 47%). These sit at about
+				// 40% and step down by luminance, so a heading is still the
+				// first thing found when scrolling without being the loudest
+				// thing in a paragraph. Bold, a full line of it and the dimmed
+				// leading "#" carry the rest of the emphasis.
+				{
+					"scope": [
+						"markup.heading.markdown"
+					],
+					"settings": {
+						"foreground": "#cdb389",
+						"fontStyle": "bold"
+					}
+				},
+				{
+					"scope": [
+						"heading.1.markdown entity.name.section.markdown",
+						"markup.heading.setext.1.markdown"
+					],
+					"settings": {
+						"foreground": "#e0c79a",
+						"fontStyle": "bold"
+					}
+				},
+				{
+					"scope": [
+						"heading.2.markdown entity.name.section.markdown",
+						"markup.heading.setext.2.markdown"
+					],
+					"settings": {
+						"foreground": "#cdb389",
+						"fontStyle": "bold"
+					}
+				},
+				{
+					"scope": [
+						"heading.3.markdown entity.name.section.markdown"
+					],
+					"settings": {
+						"foreground": "#b69d77",
+						"fontStyle": "bold"
+					}
+				},
+				{
+					"scope": [
+						"heading.4.markdown entity.name.section.markdown",
+						"heading.5.markdown entity.name.section.markdown",
+						"heading.6.markdown entity.name.section.markdown"
+					],
+					"settings": {
+						"foreground": "#98876b",
+						"fontStyle": "bold"
+					}
+				},
+				// Emphasis. Brightness alone was tried first (near-white bold on
+				// the blue-grey body) and reads as washed out rather than as
+				// emphasis, because the body text is already light. Bold gets a
+				// hue instead — muted purple, the one accent left after amber
+				// went to headings, green to code and blue to links, and the
+				// one that sits opposite the code green on the colour wheel, so
+				// a bold run and an inline code span never blur together. It is
+				// desaturated so a paragraph with several bold terms in it does
+				// not turn into a warning banner. Italic gets no colour at all;
+				// the slant is already the signal.
+				{
+					"scope": [
+						"markup.bold.markdown"
+					],
+					"settings": {
+						"foreground": "#b48ead",
+						"fontStyle": "bold"
+					}
+				},
+				{
+					"scope": [
+						"markup.italic.markdown"
+					],
+					"settings": {
+						"fontStyle": "italic"
+					}
+				},
+				{
+					"scope": [
+						"markup.strikethrough.markdown"
+					],
+					"settings": {
+						"foreground": "#6b7681",
+						"fontStyle": "strikethrough"
+					}
+				},
+				// Code. One green for both inline spans and untagged fenced
+				// blocks. A fence tagged with a language is handled by that
+				// language's grammar instead, so it keeps the code palette.
+				{
+					"scope": [
+						"markup.inline.raw.string.markdown",
+						"markup.fenced_code.block.markdown",
+						"markup.raw.block.markdown"
+					],
+					"settings": {
+						"foreground": "#a3be8c"
+					}
+				},
+				{
+					"scope": [
+						"fenced_code.block.language"
+					],
+					"settings": {
+						"foreground": "#8a9aa8"
+					}
+				},
+				// Links. The visible text is brighter than the URL, because the
+				// text is what is read and the URL is only checked.
+				{
+					"scope": [
+						"string.other.link.description.markdown",
+						"string.other.link.description.title.markdown",
+						"string.other.link.title.markdown"
+					],
+					"settings": {
+						"foreground": "#7fa8d1"
+					}
+				},
+				{
+					"scope": [
+						"markup.underline.link.markdown",
+						"markup.underline.link.image.markdown"
+					],
+					"settings": {
+						"foreground": "#5f7e99"
+					}
+				},
+				// A quote is body text that happens to be someone else's, so it
+				// sits one step above the punctuation grey.
+				{
+					"scope": [
+						"markup.quote.markdown"
+					],
+					"settings": {
+						"foreground": "#8a9aa8",
+						"fontStyle": "italic"
+					}
+				},
+				// List markers are the exception to "markup gets dimmed". The
+				// bullet is where the eye enters each item, so it is treated as
+				// content. The colour is the keyword blue of Visual Assist Dark
+				// — the one on struct / public / namespace in a .cpp file. The
+				// line number teal (#2b91af) was tried first, to tie the gutter
+				// and the bullets into one column, but it is too dark against
+				// the editor background to read at one character wide. Keyword
+				// blue carries the same "this is where the line starts" role at
+				// a luminance that survives being a single glyph. Bold adds
+				// weight to that character without shifting the text, since the
+				// editor font is monospaced.
+				{
+					"scope": [
+						"punctuation.definition.list.begin.markdown"
+					],
+					"settings": {
+						"foreground": "#569cd6",
+						"fontStyle": "bold"
+					}
+				},
+				// Everything that exists only to tell the parser what to do.
+				// Dimmed to roughly the indent guide, and explicitly cleared of
+				// font style so the ** around a bold run does not inherit the
+				// bold and stay heavy.
+				{
+					"scope": [
+						"punctuation.definition.heading.markdown",
+						"punctuation.definition.bold.markdown",
+						"punctuation.definition.italic.markdown",
+						"punctuation.definition.strikethrough.markdown",
+						"punctuation.definition.raw.markdown",
+						"punctuation.definition.quote.begin.markdown",
+						"punctuation.definition.link.markdown",
+						"punctuation.definition.link.description.begin.markdown",
+						"punctuation.definition.link.description.end.markdown",
+						"punctuation.definition.link.title.begin.markdown",
+						"punctuation.definition.link.title.end.markdown",
+						"punctuation.definition.string.begin.markdown",
+						"punctuation.definition.string.end.markdown",
+						"punctuation.definition.metadata.markdown",
+						"punctuation.definition.constant.markdown",
+						"punctuation.definition.constant.begin.markdown",
+						"punctuation.definition.constant.end.markdown",
+						"punctuation.definition.table.markdown",
+						"punctuation.separator.table.markdown",
+						"punctuation.definition.markdown",
+						"punctuation.definition.begin.frontmatter",
+						"punctuation.definition.end.frontmatter",
+						"meta.separator.markdown"
+					],
+					"settings": {
+						"foreground": "#55606b",
+						"fontStyle": ""
+					}
+				}
+			]
+		}
+	},
+	// --- editor behaviour -------------------------------------------------
+	// VS Code opens a single-clicked file in a reusable "preview" tab, so the
+	// next file replaces it instead of opening alongside. Rider always opens a
+	// real tab. The three keys cover the three routes into an editor.
+	"workbench.editor.enablePreview": false,
+	"workbench.editor.enablePreviewFromQuickOpen": false,
+	"workbench.editor.enablePreviewFromCodeNavigation": false,
+	// Puts the editor actions (including the UE task buttons) in the window
+	// title bar, which is where Rider's run toolbar sits.
+	"workbench.editor.editorActionsLocation": "titleBar",
+	// Double-clicking an .html file opens it in the integrated browser via the
+	// local naotsun.html-integrated-browser extension. To edit one instead:
+	// right-click -> "Open With…" -> "Text Editor".
+	"workbench.editorAssociations": {
+		"*.html": "naotsun.htmlIntegratedBrowser",
+		"*.htm": "naotsun.htmlIntegratedBrowser"
+	},
+	// The workspace recommends its own extension set; the popup on top of that
+	// is noise, and the C/C++ Extension Pack suggestion in particular drags in
+	// CMake Tools, which a UE project never wants.
+	"extensions.ignoreRecommendations": true,
+	// --- markdown ---------------------------------------------------------
+	// Aimed at reading a .md file in the editor itself, with no preview pane
+	// open. The colours that go with this live in the textMateRules above.
+	"[markdown]": {
+		// Documents under .ai-work/ and rules/ are written as long soft-wrapped
+		// paragraphs, not hard-wrapped at a column.
+		"editor.wordWrap": "on",
+		// 1.2 is tuned for Consolas source lines; Japanese prose at that height
+		// reads as a solid block, so the markdown layer gets more air.
+		"editor.lineHeight": 1.5,
+		// The word-based suggestion popup fires on every IME composition and
+		// covers the line being typed. Nothing in a .md file is completed from
+		// a language server, so there is nothing to lose here.
+		"editor.quickSuggestions": false,
+		// Full-width punctuation (：、（） and friends) is flagged as ambiguous
+		// and boxed in yellow by default, which makes Japanese text unreadable.
+		"editor.unicodeHighlight.ambiguousCharacters": false
+	},
+	// --- sound ------------------------------------------------------------
+	// Silences VS Code. Every sound it plays goes through the accessibility
+	// signal service, which reads this as a percentage (default 50) and clamps
+	// it, so 0 mutes the lot: build finished, error on line, terminal command
+	// completed, terminal bell, chat response, and the rest.
+	// terminal.integrated.enableBell is NOT set here: VS Code marks it
+	// deprecated and it already defaults to false, so setting it would only
+	// add a warning squiggle.
+	"accessibility.signalOptions.volume": 0,
+	// --- translation ------------------------------------------------------
+	// Comment Translate sends the text to Google, and hover translation fires on
+	// every comment the cursor passes over, which is too noisy. Translate
+	// explicitly instead:
+	//   Alt+Shift+T  replace the selection with its translation
+	//   Alt+Shift+S  show the translation without replacing
+	//   Alt+Shift+B  toggle hover translation for a reading session
+	"commentTranslate.hover.enabled": false,
+	"commentTranslate.targetLanguage": "ja",
+	"commentTranslate.source": "Google",
+	// Comments only. Translating string literals and identifiers on hover would
+	// send far more text than intended.
+	"commentTranslate.hover.string": false,
+	"commentTranslate.hover.variable": false
+}

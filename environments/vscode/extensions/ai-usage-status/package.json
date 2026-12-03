@@ -1,0 +1,107 @@
+{
+	"name": "ai-usage-status",
+	"displayName": "AI Usage Status",
+	"description": "Shows Claude Code and Codex rate-limit usage in the status bar, read from the usage API with a local-file fallback.",
+	"version": "0.1.20",
+	"publisher": "naotsun",
+	"private": true,
+	"license": "MIT",
+	"engines": {
+		"vscode": "^1.70.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"main": "./extension.js",
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"contributes": {
+		"icons": {
+			"ai-usage-claude": {
+				"description": "Claude logo",
+				"default": {
+					"fontPath": "./vendored-modules/icons/ai-usage.woff",
+					"fontCharacter": "\\E900"
+				}
+			},
+			"ai-usage-codex": {
+				"description": "OpenAI logo",
+				"default": {
+					"fontPath": "./vendored-modules/icons/ai-usage.woff",
+					"fontCharacter": "\\E901"
+				}
+			}
+		},
+		"commands": [
+			{
+				"command": "aiUsageStatus.refresh",
+				"title": "AI Usage: Refresh Now",
+				"category": "AI Usage"
+			},
+			{
+				"command": "aiUsageStatus.showDetails",
+				"title": "AI Usage: Show Details",
+				"category": "AI Usage"
+			}
+		],
+		"configuration": {
+			"title": "AI Usage Status",
+			"properties": {
+				"aiUsageStatus.refreshSeconds": {
+					"type": "number",
+					"default": 60,
+					"minimum": 5,
+					"description": "How often to re-read the local usage files."
+				},
+				"aiUsageStatus.useApi": {
+					"type": "boolean",
+					"default": true,
+					"description": "Read usage from each tool's own usage endpoint, using the OAuth token that tool already stores locally. Turn this off to fall back to ~/.claude/statusline_cache.json and the Codex rollout transcripts, which only update while the corresponding tool is actually running."
+				},
+				"aiUsageStatus.apiIntervalSeconds": {
+					"type": "number",
+					"default": 180,
+					"minimum": 60,
+					"description": "Minimum seconds between usage API requests. The result is shared by every VS Code window, so this is the total request rate, not the per-window rate."
+				},
+				"aiUsageStatus.showClaude": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the Claude Code 5-hour and 7-day usage."
+				},
+				"aiUsageStatus.showCodex": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the Codex rate-limit usage."
+				},
+				"aiUsageStatus.resetTimeStyle": {
+					"type": "string",
+					"enum": [
+						"clock",
+						"relative",
+						"off"
+					],
+					"default": "clock",
+					"enumDescriptions": [
+						"Show the reset wall-clock time, prefixed with the date once it is not today (e.g. 17:30, 8/18 09:00).",
+						"Show the time left until the reset (e.g. 1h20m).",
+						"Show the percentage only; the reset time stays in the tooltip."
+					],
+					"description": "How the reset time is shown next to each percentage in the status bar."
+				},
+				"aiUsageStatus.attributionRows": {
+					"type": "number",
+					"default": 8,
+					"minimum": 1,
+					"description": "How many entries each attribution group (Skills, Subagents, Plugins, MCP servers) lists in the details panel before collapsing the rest into a count."
+				},
+				"aiUsageStatus.stalenessMinutes": {
+					"type": "number",
+					"default": 30,
+					"description": "Mark the reading as stale when the source file has not been updated for this long."
+				}
+			}
+		}
+	}
+}

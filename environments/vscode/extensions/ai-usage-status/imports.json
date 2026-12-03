@@ -1,0 +1,5 @@
+{
+	"imports": [
+		{"to": "vendored-modules/icons/ai-usage.woff", "from": "local:vscode/ai-usage-status/icons/ai-usage.woff"}
+	]
+}

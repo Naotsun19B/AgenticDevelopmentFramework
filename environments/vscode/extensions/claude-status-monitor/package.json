@@ -1,0 +1,78 @@
+{
+	"name": "claude-status-monitor",
+	"displayName": "Claude Status Monitor",
+	"description": "Shows the Anthropic / Claude Code service status in the status bar, from the official status page plus a local 529 signal Claude Code reports through a hook.",
+	"version": "0.1.0",
+	"publisher": "naotsun",
+	"private": true,
+	"license": "MIT",
+	"engines": {
+		"vscode": "^1.70.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"main": "./src/extension.js",
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"contributes": {
+		"commands": [
+			{
+				"command": "claudeStatus.refresh",
+				"title": "Claude Status: Refresh Now",
+				"category": "Claude Status"
+			},
+			{
+				"command": "claudeStatus.openStatusPage",
+				"title": "Claude Status: Open Status Page",
+				"category": "Claude Status"
+			},
+			{
+				"command": "claudeStatus.enableLocalDetection",
+				"title": "Claude Status: Enable Local 529 Detection",
+				"category": "Claude Status"
+			},
+			{
+				"command": "claudeStatus.disableLocalDetection",
+				"title": "Claude Status: Disable Local 529 Detection",
+				"category": "Claude Status"
+			}
+		],
+		"configuration": {
+			"title": "Claude Status Monitor",
+			"properties": {
+				"claudeStatus.pollInterval": {
+					"type": "number",
+					"default": 60,
+					"minimum": 15,
+					"description": "Seconds between status.claude.com polls while nothing is wrong."
+				},
+				"claudeStatus.incidentPollInterval": {
+					"type": "number",
+					"default": 30,
+					"minimum": 10,
+					"description": "Seconds between polls while an incident is in progress, so a new official statement reaches the tooltip sooner."
+				},
+				"claudeStatus.localDetection.enabled": {
+					"type": "boolean",
+					"default": true,
+					"description": "Listen on loopback for the Claude Code hook that reports a 529 / overloaded turn, and show it as Suspected Issue before the official status page catches up. Turning this off only stops the listener; the hook itself is added and removed with the two Local 529 Detection commands."
+				},
+				"claudeStatus.localDetection.port": {
+					"type": "number",
+					"default": 47821,
+					"minimum": 1024,
+					"maximum": 65535,
+					"description": "Loopback port the hook listener binds to. Only the first VS Code window binds it; the others read the shared state from that one. Changing this needs the hook to be re-installed, which the Enable command does."
+				},
+				"claudeStatus.localDetection.failureTtlMinutes": {
+					"type": "number",
+					"default": 15,
+					"minimum": 1,
+					"description": "How long a local failure stays counted when its session never reports a success or an end. Every new failure from that session pushes the deadline back."
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,60 @@
+// Keybindings applied to every profile that is deployed.
+//
+// Merged, not overwritten: entries added by hand in VS Code survive, and an
+// entry removed from this file is removed from the profile on the next deploy
+// (the deploy tool remembers each rule it wrote, as a whole).
+[
+	{
+		// Rider puts Recent Files on Ctrl+E. VS Code has no single "recent
+		// files" command; Quick Open with an empty query is the equivalent,
+		// because it lists the file history including files already closed.
+		// (workbench.action.openRecent is folders and workspaces, not files,
+		// and showAllEditorsByMostRecentlyUsed only covers editors still open.)
+		//
+		// This takes Ctrl+, away from Preferences: Open Settings. Settings are
+		// still reachable from the gear in the Activity Bar or via
+		// "Preferences: Open Settings" in the Command Palette.
+		"key": "ctrl+,",
+		"command": "workbench.action.quickOpen"
+	},
+	{
+		// Rider's Shift-Shift (Search Everywhere) mapped onto the Command Center.
+		//
+		// This is the entire mechanism of the ahgood.shift-shift extension: its
+		// extension.js is an empty activate() and all it ships is this keybinding
+		// declaration. Auditing it showed there is nothing to install, so the
+		// binding is declared here instead of trusting five-year-old third-party
+		// code.
+		//
+		// VS Code documents no modifier-only chord, so whether it accepts this is
+		// decided in the editor, not on paper. If it does not fire, replace the
+		// key with a normal combination - the command is the part that matters.
+		"key": "shift shift",
+		"command": "workbench.action.quickOpenWithModes"
+	},
+	{
+		// Rename the selected file from the Explorer by double-tapping Shift+R,
+		// as a chord. F2 keeps working; this is additive.
+		//
+		// A chord survives the tree's type navigation: its event filter asks
+		// softDispatch first and steps aside while the result is
+		// MoreChordsNeeded, so both keypresses reach the keybinding service.
+		//
+		// The when clause is copied from the built-in F2 rename rule, which
+		// resolves to
+		//   foldersViewVisible && filesExplorerFocus && !inputFocus
+		//   && !explorerResourceIsRoot && !explorerResourceReadonly
+		// so this only ever binds while the Explorer tree itself has focus -
+		// typing a capital R in an editor, a terminal, or the rename input box
+		// is untouched.
+		//
+		// Do NOT write explorerViewletVisible here. It reads like the right key
+		// and it is still declared, but the file tree moved to foldersViewVisible
+		// and the older key evaluates false, so the rule never matches. When no
+		// rule matches, the tree's type navigation eats the keypress instead and
+		// Shift+R just jumps the selection to the next entry starting with R.
+		"key": "shift+r shift+r",
+		"command": "renameFile",
+		"when": "foldersViewVisible && filesExplorerFocus && !inputFocus && !explorerResourceReadonly"
+	}
+]

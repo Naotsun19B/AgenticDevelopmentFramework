@@ -1,0 +1,54 @@
+{
+	"name": "ai-work-features-panel",
+	"displayName": "AI Work Features Panel",
+	"description": "One panel that lists every feature under .ai-work/Features: Tasks and Checks progress, the Decisions count with the ones needing a human, a link to the generated Behavior document, and per feature a link to the questions Claude asked about it, shown in the question-assist sidebar view.",
+	"version": "0.9.5",
+	"publisher": "naotsun",
+	"private": true,
+	"license": "MIT",
+	"engines": {
+		"vscode": "^1.70.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"main": "./extension.js",
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"contributes": {
+		"commands": [
+			{
+				"command": "aiWorkFeaturesPanel.open",
+				"title": "AI Work: Open Features Panel",
+				"category": "AI Work",
+				"icon": "$(list-tree)"
+			},
+			{
+				"command": "aiWorkFeaturesPanel.refresh",
+				"title": "AI Work: Refresh Features Panel",
+				"category": "AI Work",
+				"icon": "$(refresh)"
+			}
+		],
+		"menus": {
+			"editor/title": [
+				{
+					"command": "aiWorkFeaturesPanel.open",
+					"group": "navigation@99",
+					"when": "aiWorkFeaturesPanel.hasFeatures"
+				}
+			],
+			"commandPalette": [
+				{
+					"command": "aiWorkFeaturesPanel.open",
+					"when": "aiWorkFeaturesPanel.hasFeatures"
+				},
+				{
+					"command": "aiWorkFeaturesPanel.refresh",
+					"when": "aiWorkFeaturesPanel.hasFeatures"
+				}
+			]
+		}
+	}
+}

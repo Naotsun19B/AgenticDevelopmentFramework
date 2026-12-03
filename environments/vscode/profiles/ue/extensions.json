@@ -1,0 +1,35 @@
+{
+	"description": "Unreal Engine C++ work. Layered on top of common.",
+	"marketplace": [
+		{
+			"id": "ms-vscode.cpptools",
+			"why": "IntelliSense and the MSVC debugger. Install this on its own: the C/C++ Extension Pack drags in CMake Tools, which scans for CMakeLists.txt that a UE project never has."
+		},
+		{
+			"id": "ms-dotnettools.csharp",
+			"why": "Reading .Build.cs and .Target.cs. C# Dev Kit is deliberately not used."
+		},
+		{
+			"id": "Worlds.verse",
+			"why": "Verse syntax highlighting for .verse files. Declarative only: the package contributes a TextMate grammar and has no entry point, so it cannot execute code."
+		},
+		{
+			"id": "NilsSoderman.ue-python",
+			"why": "Python IntelliSense for the unreal module. Points Pylance at Intermediate/PythonStub/unreal.py, which the editor only writes when Developer Mode is on under Project Settings > Plugins > Python."
+		}
+	],
+	"local": [
+		{
+			"id": "naotsun.unreal-build-progress",
+			"why": "Progress bar in the status bar for the build build.py is running, read from Saved/UnrealToolbox/last-build.json. An agent starts the build in the background, so without this a build in flight and a finished conversation look identical. Clicking it tails the build log."
+		},
+		{
+			"id": "naotsun.unreal-task-bar",
+			"why": "Build / Build and Launch / Test / Regenerate buttons in the editor title bar, wired to the tasks in .vscode/tasks.json."
+		},
+		{
+			"id": "naotsun.unreal-cpp-syntax",
+			"why": "Colours UPROPERTY / UFUNCTION reflection specifiers, which cpptools does not model."
+		}
+	]
+}

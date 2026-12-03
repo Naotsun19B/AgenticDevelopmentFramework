@@ -1,0 +1,27 @@
+{
+	"name": "unreal-cpp-syntax",
+	"displayName": "Unreal C++ Reflection Syntax",
+	"description": "Colours Unreal Engine reflection macros and their specifiers in C++, matching Rider's Visual Assist Dark scheme.",
+	"version": "0.1.1",
+	"publisher": "naotsun",
+	"private": true,
+	"license": "MIT",
+	"engines": {
+		"vscode": "^1.70.0"
+	},
+	"categories": [
+		"Programming Languages"
+	],
+	"contributes": {
+		"grammars": [
+			{
+				"scopeName": "unreal.reflection.injection",
+				"path": "./syntaxes/unreal-reflection.tmLanguage.json",
+				"injectTo": [
+					"source.cpp",
+					"source.c"
+				]
+			}
+		]
+	}
+}

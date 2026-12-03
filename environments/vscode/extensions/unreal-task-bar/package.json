@@ -1,0 +1,202 @@
+{
+	"name": "unreal-task-bar",
+	"displayName": "Unreal Task Bar",
+	"description": "Editor title bar buttons for the UE build, test and project-file tasks, in the spirit of Rider's run toolbar. The build button turns into a stop button while a build runs. A folder above several UE projects gets a status bar picker for the project the buttons act on.",
+	"version": "0.5.3",
+	"publisher": "naotsun",
+	"private": true,
+	"license": "MIT",
+	"engines": {
+		"vscode": "^1.70.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"main": "./extension.js",
+	"activationEvents": [
+		"onStartupFinished",
+		"onCommand:unrealTaskBar.projectRoot",
+		"onCommand:unrealTaskBar.promptTestPattern",
+		"onCommand:unrealTaskBar.pickEngineVersion"
+	],
+	"contributes": {
+		"configuration": {
+			"title": "Unreal Task Bar",
+			"properties": {
+				"unrealTaskBar.projects": {
+					"type": "array",
+					"default": [],
+					"scope": "resource",
+					"description": "UE projects below this folder that the task bar buttons can act on. Written by vscode-toolbox setup_vscode.py when the folder holds no .uproject of its own; the one to act on is picked in the status bar.",
+					"items": {
+						"type": "object",
+						"required": [
+							"path"
+						],
+						"properties": {
+							"name": {
+								"type": "string",
+								"description": "Name shown in the project picker."
+							},
+							"path": {
+								"type": "string",
+								"description": "Folder holding the .uproject, relative to the workspace folder."
+							},
+							"testPrefix": {
+								"type": "string",
+								"description": "Default automation test name pattern for this project."
+							},
+							"engineVersions": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Engine versions offered by 'UE: Build Editor (Select Engine)'. Empty for a source engine."
+							},
+							"intelliSense": {
+								"type": "boolean",
+								"description": "Whether this folder's C++ / C# IntelliSense covers the project. Set with setup_vscode.py --intellisense-projects; the task bar does not read it."
+							}
+						}
+					}
+				}
+			}
+		},
+		"commands": [
+			{
+				"command": "unrealTaskBar.selectProject",
+				"title": "UE: Select Project",
+				"category": "Unreal",
+				"icon": "$(project)"
+			},
+			{
+				"command": "unrealTaskBar.build",
+				"title": "UE: Build Editor",
+				"category": "Unreal",
+				"icon": "$(wrench)"
+			},
+			{
+				"command": "unrealTaskBar.stopBuild",
+				"title": "UE: Stop Build",
+				"category": "Unreal",
+				"icon": "$(debug-stop)"
+			},
+			{
+				"command": "unrealTaskBar.test",
+				"title": "UE: Run Automation Tests",
+				"category": "Unreal",
+				"icon": "$(beaker)"
+			},
+			{
+				"command": "unrealTaskBar.regenerate",
+				"title": "UE: Regenerate Project Files (VS Code)",
+				"category": "Unreal",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "unrealTaskBar.verify",
+				"title": "UE: Verify (Build, Tests, Git)",
+				"category": "Unreal",
+				"icon": "$(checklist)"
+			},
+			{
+				"command": "unrealTaskBar.showLog",
+				"title": "UE: Show Log (tail)",
+				"category": "Unreal",
+				"icon": "$(output)"
+			},
+			{
+				"command": "unrealTaskBar.showDiagnostics",
+				"title": "UE: Show Task Bar Diagnostics",
+				"category": "Unreal"
+			},
+			{
+				"command": "unrealTaskBar.buildAndLaunch",
+				"title": "UE: Build and Launch Editor",
+				"category": "Unreal",
+				"icon": "$(play)"
+			},
+			{
+				"command": "unrealTaskBar.launch",
+				"title": "UE: Launch Editor",
+				"category": "Unreal",
+				"icon": "$(debug-start)"
+			}
+		],
+		"menus": {
+			"editor/title": [
+				{
+					"command": "unrealTaskBar.build",
+					"group": "navigation@100",
+					"when": "unrealTaskBar.isUnrealWorkspace && !unrealTaskBar.isBuildRunning"
+				},
+				{
+					"command": "unrealTaskBar.stopBuild",
+					"group": "navigation@100",
+					"when": "unrealTaskBar.isUnrealWorkspace && unrealTaskBar.isBuildRunning"
+				},
+				{
+					"command": "unrealTaskBar.buildAndLaunch",
+					"group": "navigation@101",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.launch",
+					"group": "navigation@102",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.test",
+					"group": "navigation@103",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.regenerate",
+					"group": "navigation@104",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				}
+			],
+			"commandPalette": [
+				{
+					"command": "unrealTaskBar.selectProject",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.build",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.test",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.regenerate",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.verify",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.showLog",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.stopBuild",
+					"when": "unrealTaskBar.isUnrealWorkspace && unrealTaskBar.isBuildRunning"
+				},
+				{
+					"command": "unrealTaskBar.showDiagnostics"
+				},
+				{
+					"command": "unrealTaskBar.buildAndLaunch",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				},
+				{
+					"command": "unrealTaskBar.launch",
+					"when": "unrealTaskBar.isUnrealWorkspace"
+				}
+			]
+		}
+	}
+}

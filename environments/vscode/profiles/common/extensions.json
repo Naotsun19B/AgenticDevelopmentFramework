@@ -1,0 +1,51 @@
+{
+	"description": "Applies to every VS Code profile that is deployed.",
+	"marketplace": [
+		{
+			"id": "anthropic.claude-code",
+			"why": "Primary agent."
+		},
+		{
+			"id": "openai.chatgpt",
+			"why": "Secondary agent (Codex): review, mechanical changes, independent tasks."
+		},
+		{
+			"id": "intellsmi.comment-translate",
+			"why": "Alt+Shift+T replaces a selection with its translation; Alt+Shift+S shows it. Sends the selected text to Google, so hover translation is off by default in the settings."
+		},
+		{
+			"id": "rokoroku.vscode-theme-darcula",
+			"why": "Darcula is the parent scheme of Rider's Visual Assist Dark, which the token colours in settings.json are lifted from."
+		},
+		{
+			"id": "ms-python.python",
+			"why": "The build, test and setup scripts of the installed packs are Python, and so are the UE automation scripts. Pulls in ms-python.debugpy."
+		},
+		{
+			"id": "ms-python.vscode-pylance",
+			"why": "The language server that actually provides Python IntelliSense; ms-python.python on its own only wires up the tooling."
+		}
+	],
+	"local": [
+		{
+			"id": "naotsun.ai-usage-status",
+			"why": "Claude and Codex rate-limit usage in the status bar, read from local files only."
+		},
+		{
+			"id": "naotsun.html-integrated-browser",
+			"why": "Double-clicking an .html file opens it in the integrated browser."
+		},
+		{
+			"id": "naotsun.claude-status-monitor",
+			"why": "Anthropic service status in the status bar, from status.claude.com plus a loopback hook Claude Code posts to when a turn dies on a 529. Answers \"is it me or is it them\" without opening the status page. Belongs in common: it watches the tool, not the project."
+		},
+		{
+			"id": "naotsun.ai-work-features-panel",
+			"why": "One panel over .ai-work/Features: Tasks and Checks progress, the Decisions count with the ones still needing a human, and a link to the generated Behavior document. The documents are the same in every project, UE or not, so this belongs in common."
+		},
+		{
+			"id": "naotsun.code-style-diagnostics",
+			"why": "Runs code-style's check_style.py on open and save and shows the findings in the Problems panel, so code a person types is checked against the same profile as code an agent writes. UEFN projects have no commit hook (Lore has none and the editor commits on its own), which makes the editor the only place to check Verse before it lands. Does nothing outside a project that ran the code-style init skill, so it belongs in common."
+		}
+	]
+}

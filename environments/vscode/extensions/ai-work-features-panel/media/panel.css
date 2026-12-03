@@ -1,0 +1,881 @@
+/* Colours come from the active VS Code theme; nothing here hard-codes a palette. */
+
+html,
+body {
+    height: 100%;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--vscode-editor-background);
+    color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+    line-height: 1.5;
+}
+
+/* ---- header ---- */
+
+.head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 12px;
+    background: var(--vscode-sideBar-background);
+    border-bottom: 1px solid var(--vscode-panel-border);
+    font-size: 12px;
+}
+
+.head .title {
+    font-weight: 600;
+}
+
+.head .path,
+.dim {
+    color: var(--vscode-descriptionForeground);
+}
+
+.head .spacer {
+    flex: 1;
+}
+
+.head button {
+    background: transparent;
+    border: 1px solid var(--vscode-panel-border);
+    color: var(--vscode-foreground);
+    border-radius: 3px;
+    padding: 2px 9px;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.head button:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+
+/* #content is the only scroll container: sticky offsets below are measured
+   against it, in both axes. */
+#content {
+    flex: 1 1 auto;
+    overflow: auto;
+}
+
+/* Scrollbars stay invisible until the container is hovered, like VS Code's own
+   lists. The 8px gutter itself is always reserved so nothing shifts on hover. */
+#content::-webkit-scrollbar,
+.body::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+#content::-webkit-scrollbar-thumb,
+.body::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 4px;
+}
+
+#content:hover::-webkit-scrollbar-thumb,
+.body:hover::-webkit-scrollbar-thumb {
+    background: var(--vscode-scrollbarSlider-background);
+}
+
+#content::-webkit-scrollbar-thumb:hover,
+.body::-webkit-scrollbar-thumb:hover {
+    background: var(--vscode-scrollbarSlider-hoverBackground);
+}
+
+#content::-webkit-scrollbar-thumb:active,
+.body::-webkit-scrollbar-thumb:active {
+    background: var(--vscode-scrollbarSlider-activeBackground);
+}
+
+#content::-webkit-scrollbar-corner {
+    background: transparent;
+}
+
+/* ---- one grid per workspace folder ---- */
+
+.root {
+    margin: 0 0 18px 0;
+}
+
+.root > h2 {
+    margin: 0;
+    padding: 8px 12px 4px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--vscode-descriptionForeground);
+    font-weight: 600;
+}
+
+/* Columns are the sections, rows are the features. */
+.grid {
+    display: grid;
+    gap: 1px;
+    background: var(--vscode-panel-border);
+    align-items: stretch;
+    justify-content: start;
+}
+
+.grid > div {
+    background: var(--vscode-editor-background);
+}
+
+.corner,
+.colhd {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--vscode-sideBar-background);
+    padding: 8px 10px;
+}
+
+.corner {
+    left: 0;
+    z-index: 4;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--vscode-descriptionForeground);
+}
+
+.colhd {
+    border-top: 3px solid var(--accent);
+    min-width: 0;
+    overflow: hidden;
+}
+
+.colhd .label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--vscode-descriptionForeground);
+}
+
+.colhd .sub {
+    display: block;
+    margin-top: 2px;
+    font-size: 10.5px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.rowhd {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: var(--vscode-sideBar-background);
+    padding: 8px 10px;
+    min-width: 0;
+}
+
+.rowhd .fname {
+    font-weight: 600;
+    font-size: 12px;
+    word-break: break-all;
+}
+
+.rowhd .sub {
+    display: block;
+    margin-top: 2px;
+}
+
+.cell {
+    padding: 8px 10px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.cell.empty {
+    color: var(--vscode-descriptionForeground);
+    font-size: 11.5px;
+}
+
+/* ---- summary line (the collapsed state) ---- */
+
+.summary {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    cursor: pointer;
+}
+
+.summary:hover .num,
+.summary:hover .chev {
+    color: var(--vscode-textLink-activeForeground);
+}
+
+.summary .line {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 11.5px;
+}
+
+.chev {
+    color: var(--vscode-descriptionForeground);
+    font-size: 9px;
+    width: 9px;
+    flex: none;
+}
+
+.num {
+    font-variant-numeric: tabular-nums;
+}
+
+.pct,
+.sub {
+    color: var(--vscode-descriptionForeground);
+    font-size: 11px;
+}
+
+.bar {
+    margin-top: 5px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-panel-border);
+    overflow: hidden;
+}
+
+.bar > span {
+    display: block;
+    height: 100%;
+    background: var(--vscode-charts-green);
+}
+
+.bar.part > span {
+    background: var(--vscode-charts-yellow);
+}
+
+.bar.zero > span {
+    background: var(--vscode-charts-red);
+}
+
+/* ---- expanded body ---- */
+
+.body {
+    max-height: 420px;
+    overflow-y: auto;
+    margin-top: 7px;
+    border-top: 1px solid var(--vscode-panel-border);
+    padding-top: 6px;
+}
+
+.grp + .grp {
+    margin-top: 8px;
+}
+
+.grp-h {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.grp-h b {
+    color: var(--vscode-foreground);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.grp-h .n {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    flex: none;
+}
+
+.minibar {
+    margin-top: 3px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--vscode-editorWidget-background);
+    overflow: hidden;
+}
+
+.minibar > span {
+    display: block;
+    height: 100%;
+    background: var(--vscode-charts-green);
+}
+
+ul.items,
+ul.decs {
+    list-style: none;
+    margin: 5px 0 0;
+    padding: 0;
+}
+
+ul.items li,
+ul.decs li {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-size: 11.5px;
+    padding: 1px 0;
+    cursor: pointer;
+    color: var(--vscode-descriptionForeground);
+}
+
+ul.items li:hover,
+ul.decs li:hover {
+    color: var(--vscode-textLink-activeForeground);
+}
+
+.bx {
+    flex: none;
+    width: 12px;
+    color: var(--vscode-charts-green);
+}
+
+li.todo .bx {
+    color: var(--vscode-descriptionForeground);
+}
+
+li.held .bx {
+    color: var(--vscode-charts-yellow);
+}
+
+li.unknown .bx {
+    color: var(--vscode-descriptionForeground);
+}
+
+/* 対象外: settled, so it must not compete for attention with 保留 or Fail. */
+li.skipped .bx,
+li.skipped .id,
+li.skipped .tx {
+    color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground));
+}
+
+.id {
+    flex: none;
+    color: var(--vscode-foreground);
+    font-variant-numeric: tabular-nums;
+}
+
+.tx {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+ul.decs .st {
+    margin-left: auto;
+    flex: none;
+    font-size: 10.5px;
+}
+
+ul.decs li.held .st {
+    color: var(--vscode-charts-yellow);
+}
+
+/* ---- pills and tags ---- */
+
+.pill {
+    display: inline-flex;
+    border-radius: 9px;
+    padding: 1px 8px;
+    font-size: 10.5px;
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+}
+
+.pill.warn {
+    background: var(--vscode-inputValidation-warningBackground);
+    color: var(--vscode-foreground);
+}
+
+.tag {
+    font-size: 10px;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 2px;
+    padding: 0 4px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.tag.html {
+    color: var(--vscode-textLink-foreground);
+    border-color: var(--vscode-textLink-foreground);
+}
+
+.link {
+    color: var(--vscode-textLink-foreground);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    word-break: break-all;
+}
+
+.link:hover {
+    color: var(--vscode-textLink-activeForeground);
+}
+
+.behavior-sub {
+    margin-top: 4px;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+/* ---- knowledge strip (DecisionsTbd + ADRs) ---- */
+
+.kstrip {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 5px 12px;
+    font-size: 11.5px;
+    background: var(--vscode-sideBar-background);
+    border-bottom: 1px solid var(--vscode-panel-border);
+    color: var(--vscode-descriptionForeground);
+}
+
+.kstrip .kname {
+    font-weight: 600;
+    color: var(--vscode-foreground);
+}
+
+.kstrip .kitem {
+    cursor: pointer;
+}
+
+.kstrip .kitem:hover {
+    color: var(--vscode-textLink-activeForeground);
+}
+
+.kstrip .kitem.warn {
+    color: var(--vscode-charts-yellow);
+}
+
+/* ---- view tabs ---- */
+
+.tabs {
+    display: flex;
+    gap: 4px;
+    padding: 6px 12px 0;
+}
+
+.tab {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--vscode-descriptionForeground);
+    font: inherit;
+    font-size: 12px;
+    padding: 3px 10px 5px;
+    cursor: pointer;
+}
+
+.tab.on {
+    color: var(--vscode-foreground);
+    border-bottom-color: var(--vscode-textLink-foreground);
+    font-weight: 600;
+}
+
+.tab:hover {
+    color: var(--vscode-foreground);
+}
+
+/* ---- attention view ---- */
+
+ul.attn {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0 12px 12px;
+}
+
+ul.attn li.attn-h {
+    font-weight: 600;
+    font-size: 12px;
+    margin: 10px 0 3px;
+}
+
+ul.attn li.attn-i {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 11.5px;
+    padding: 2px 0 2px 12px;
+    cursor: pointer;
+    color: var(--vscode-descriptionForeground);
+}
+
+ul.attn li.attn-i:hover {
+    color: var(--vscode-textLink-activeForeground);
+}
+
+ul.attn .kind {
+    flex: none;
+    width: 84px;
+    font-size: 10.5px;
+}
+
+ul.attn li.fail .kind {
+    color: var(--vscode-charts-red);
+}
+
+ul.attn li.held .kind {
+    color: var(--vscode-charts-yellow);
+}
+
+ul.attn li.manual .kind {
+    color: var(--vscode-charts-blue);
+}
+
+/* ---- work order view (WorkOrder.md) ---- */
+
+.wo {
+    padding: 8px 12px 12px;
+    max-width: 960px;
+}
+
+.wo-next {
+    border: 1px solid var(--vscode-textLink-foreground);
+    border-radius: 4px;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+}
+
+.wo-next-h {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 12px;
+}
+
+ul.wo-list {
+    list-style: none;
+    margin: 5px 0 0;
+    padding: 0;
+}
+
+ul.wo-list li.wo-step {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-size: 12px;
+    padding: 2px 0;
+    cursor: pointer;
+}
+
+ul.wo-list li.wo-step:hover .tx {
+    color: var(--vscode-textLink-activeForeground);
+}
+
+.wo-stage + .wo-stage {
+    margin-top: 12px;
+}
+
+.wo-stage .grp-h {
+    font-size: 12px;
+}
+
+.wo-stage .grp-h b {
+    font-weight: 600;
+}
+
+.wo-ids {
+    flex: none;
+    display: inline-flex;
+    gap: 4px;
+}
+
+.wo-id.closed {
+    color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground));
+    text-decoration: line-through;
+}
+
+.wo-id.unknown {
+    color: var(--vscode-charts-red);
+}
+
+ul.items li.wo-current .tx {
+    color: var(--vscode-foreground);
+    font-weight: 600;
+}
+
+.tag.wo-doing {
+    color: var(--vscode-charts-blue);
+    border-color: var(--vscode-charts-blue);
+}
+
+.wo-note {
+    flex: 0 1 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wo-cond {
+    margin: 3px 0 0 18px;
+}
+
+.wo-footer {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 14px;
+}
+
+.wo-footer .kitem {
+    cursor: pointer;
+    color: var(--vscode-textLink-foreground);
+}
+
+/* ---- per-phase strip under the Tasks bar ---- */
+
+.phasestrip {
+    display: flex;
+    gap: 3px;
+    margin-top: 4px;
+}
+
+.phasestrip .seg {
+    flex: 1 1 0;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-panel-border);
+}
+
+.phasestrip .seg.done {
+    background: var(--vscode-charts-green);
+    border-color: transparent;
+}
+
+.phasestrip .seg.part {
+    background: var(--vscode-charts-yellow);
+    border-color: transparent;
+}
+
+/* ---- badges on the checks summary ---- */
+
+.pill.err {
+    background: var(--vscode-inputValidation-errorBackground);
+    color: var(--vscode-foreground);
+}
+
+.pill.manual {
+    background: var(--vscode-editorWidget-background);
+    color: var(--vscode-foreground);
+    border: 1px solid var(--vscode-panel-border);
+}
+
+/* Greyed out on purpose: 対象外 is a closed decision, not a pending one. */
+.pill.skipped {
+    background: transparent;
+    color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground));
+    border: 1px solid var(--vscode-panel-border);
+}
+
+/* ---- next-step badges in the row header ---- */
+
+.nextrow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 5px;
+}
+
+.next {
+    display: inline-flex;
+    background: transparent;
+    border: 1px solid var(--vscode-textLink-foreground);
+    color: var(--vscode-textLink-foreground);
+    border-radius: 9px;
+    padding: 0 8px;
+    font: inherit;
+    font-size: 10.5px;
+    cursor: pointer;
+}
+
+.next:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+
+/* ---- one-shot flash for rows whose documents just changed ---- */
+
+@keyframes rowflash {
+    0% { background: var(--vscode-editor-findMatchHighlightBackground); }
+    100% { background: var(--vscode-sideBar-background); }
+}
+
+.rowhd.flash {
+    animation: rowflash 1.6s ease-out 1;
+}
+
+.notice {
+    margin: 24px auto;
+    max-width: 460px;
+    padding: 16px;
+    text-align: center;
+    color: var(--vscode-descriptionForeground);
+    border: 1px dashed var(--vscode-panel-border);
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+/* ---- Q&A view (the question-assist log) ---- */
+
+.rowhd .qa-link {
+    margin-top: 3px;
+    cursor: pointer;
+    color: var(--vscode-textLink-foreground);
+}
+
+.rowhd .qa-link:hover {
+    text-decoration: underline;
+}
+
+ul.qa {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0 12px 12px;
+}
+
+ul.qa li.attn-h {
+    font-weight: 600;
+    font-size: 12px;
+    margin: 10px 0 3px;
+}
+
+ul.qa li.qa-item {
+    padding: 5px 0 5px 12px;
+    border-left: 2px solid var(--vscode-panel-border);
+    margin: 0 0 6px;
+    cursor: pointer;
+}
+
+ul.qa li.qa-item.open {
+    border-left-color: var(--vscode-charts-yellow);
+}
+
+ul.qa li.qa-item:hover .qa-q {
+    color: var(--vscode-textLink-activeForeground);
+}
+
+.qa-head {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.qa-q {
+    font-size: 12px;
+    margin-top: 3px;
+}
+
+.qa-a {
+    font-size: 11.5px;
+    margin-top: 1px;
+    color: var(--vscode-charts-green);
+}
+
+.qa-refs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.qa-ref {
+    font-size: 10.5px;
+    border: 1px solid var(--vscode-textLink-foreground);
+    color: var(--vscode-textLink-foreground);
+    border-radius: 2px;
+    padding: 0 5px;
+    cursor: pointer;
+}
+
+.qa-ref.feature {
+    border-style: dashed;
+}
+
+.qa-ref:hover {
+    background: var(--vscode-list-hoverBackground);
+}
+
+.qa-explain {
+    margin-top: 4px;
+    font-size: 11.5px;
+}
+
+.qa-explain summary {
+    cursor: pointer;
+    color: var(--vscode-descriptionForeground);
+}
+
+.qa-follow-up-q {
+    margin: 6px 0 0 12px;
+    color: var(--vscode-foreground);
+}
+
+.qa-explain-body {
+    white-space: pre-wrap;
+    margin: 3px 0 0 12px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.qa-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 12px 0;
+    font-size: 12px;
+}
+
+.qa-search {
+    flex: 1 1 240px;
+    min-width: 0;
+    padding: 3px 6px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border-radius: 2px;
+}
+
+.qa-search:focus {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+}
+
+.qa-clear {
+    background: transparent;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 2px;
+    color: var(--vscode-descriptionForeground);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.qa-clear:hover {
+    color: var(--vscode-foreground);
+}
+
+.qa-count {
+    padding: 6px 12px 0;
+}

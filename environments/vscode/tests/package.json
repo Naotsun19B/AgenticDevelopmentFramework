@@ -1,0 +1,9 @@
+{
+	"name": "vscode-toolbox-tests",
+	"private": true,
+	"description": "Regression checks for the VS Code extensions and the generated project files. See README.md.",
+	"devDependencies": {
+		"vscode-oniguruma": "^2.0.1",
+		"vscode-textmate": "^9.0.0"
+	}
+}

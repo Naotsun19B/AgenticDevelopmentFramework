@@ -1,0 +1,93 @@
+{
+	"name": "unreal-build-progress",
+	"displayName": "Unreal Build Progress",
+	"description": "Shows the running UE build as a progress bar in the status bar, read from the result file unreal-toolbox writes. Clicking it tails the build log.",
+	"version": "0.2.2",
+	"publisher": "naotsun",
+	"private": true,
+	"license": "MIT",
+	"engines": {
+		"vscode": "^1.70.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"main": "./extension.js",
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"contributes": {
+		"commands": [
+			{
+				"command": "unrealBuildProgress.showLog",
+				"title": "UE Build: Show Log",
+				"category": "Unreal Build"
+			},
+			{
+				"command": "unrealBuildProgress.openLogFile",
+				"title": "UE Build: Open Log File",
+				"category": "Unreal Build"
+			},
+			{
+				"command": "unrealBuildProgress.refresh",
+				"title": "UE Build: Refresh Now",
+				"category": "Unreal Build"
+			}
+		],
+		"configuration": {
+			"title": "Unreal Build Progress",
+			"properties": {
+				"unrealBuildProgress.pollSeconds": {
+					"type": "number",
+					"default": 1,
+					"minimum": 0.25,
+					"description": "How often to re-read the build result file and the tail of the build log."
+				},
+				"unrealBuildProgress.barWidth": {
+					"type": "number",
+					"default": 10,
+					"minimum": 0,
+					"maximum": 40,
+					"description": "Width of the progress bar in characters. Set to 0 to show the percentage without a bar."
+				},
+				"unrealBuildProgress.alignment": {
+					"type": "string",
+					"enum": [
+						"left",
+						"right"
+					],
+					"default": "left",
+					"description": "Which end of the status bar the entry sits at. Left is where VS Code puts its own running-task indicators; right is where the AI usage entries are."
+				},
+				"unrealBuildProgress.showTarget": {
+					"type": "boolean",
+					"default": false,
+					"description": "Include the build target name in the status bar entry. It is always in the tooltip; this only matters when several projects build at once."
+				},
+				"unrealBuildProgress.showNotification": {
+					"type": "boolean",
+					"default": false,
+					"description": "Also show the build as a notification progress bar. More visible than the status bar entry, at the cost of a toast that stays up for the whole build."
+				},
+				"unrealBuildProgress.keepResultSeconds": {
+					"type": "number",
+					"default": 0,
+					"minimum": 0,
+					"description": "How long the finished result stays in the status bar. 0 keeps it until the next build starts."
+				},
+				"unrealBuildProgress.staleAfterMinutes": {
+					"type": "number",
+					"default": 240,
+					"minimum": 1,
+					"description": "A result still marked running after this long, whose process is gone, is reported as interrupted rather than in progress. Guards against a PID that has been reused since the build died."
+				},
+				"unrealBuildProgress.stalledAfterMinutes": {
+					"type": "number",
+					"default": 10,
+					"minimum": 1,
+					"description": "A running build whose log has not grown for this long is reported as stalled rather than as still starting up. UnrealHeaderTool and makefile checks can be legitimately silent for minutes, so the default is deliberately generous; lower it to be told sooner. Silence is counted from when compiling starts: a build waiting for another build to release the engine is shown as waiting instead, and is checked by the heartbeat build.py writes during the wait."
+				}
+			}
+		}
+	}
+}

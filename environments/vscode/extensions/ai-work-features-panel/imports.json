@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "vendored-modules/parser.js",
+      "from": "pack:workflow/scripts/ai_work_parser.js"
+    }
+  ]
+}

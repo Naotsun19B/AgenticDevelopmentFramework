@@ -1,0 +1,9 @@
+{
+  "skills": {
+    "setup-vscode": {
+      "frontmatter": {
+        "allowed-tools": "Read, Bash, Glob"
+      }
+    }
+  }
+}
