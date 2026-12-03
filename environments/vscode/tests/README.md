@@ -27,7 +27,7 @@ npm install
 |---|---|---|
 | `node verify_taskbar.js` | タスクバー拡張。マニフェストと実装の対応（宣言したコマンド、メニュー、アイコン名）。`UE_PROJECTS_ROOT` を与えると、各プロジェクトの生成済み `tasks.json` に、参照するタスクのラベルがあることも確かめる | なし |
 | `node verify_features_panel.js` | Features パネル拡張。マニフェストと実装の対応、タイトルバーのボタンの順、現行と旧形式の文書・Q&A の記録・作業順の読み取り、タブの並び。`AI_WORK_FEATURE_ROOT` を与えると、手元の実文書も読む | なし |
-| `node verify_build_progress.js` | ビルド進捗の拡張。マニフェストと実装の対応、UBT の `[n/m]` の読み取り、生きているビルドと死んだビルドの記録の区別、4 通りの表示。`UE_PROJECTS_ROOT` を与えると、実プロジェクトに対して 1 回更新する | なし |
+| `node verify_build_progress.js` | ビルド進捗の拡張。マニフェストと実装の対応、UBT の `[n/m]` の読み取り、取り込んだ `build-status.js` を動的な `import()` で読めること、どの表示も同じ状態にしなければならない記録の表（`unreal-toolbox` の `tests/build-status-cases.js`）をこの拡張の更新の処理で読んだ結果、状態ごとの表示。`UE_PROJECTS_ROOT` を与えると、実プロジェクトに対して 1 回更新する | なし |
 | `node verify_claude_status.js` | サービス状態の拡張。マニフェストと実装の対応、公式の状態の集約、ローカルの 529 の規則、2 つの信号の優先順、ツールチップ、設定ファイルへのフックの追記（サンドボックス内）、ループバックの受け口への 1 回の通し | なし（ネットワーク不要） |
 | `node verify_code_style_diagnostics.js` | コードスタイル診断の拡張。マニフェストと実装の対応、このリポジトリの `check_style.py` を使い捨てのプロジェクトで走らせた結果が正しい位置・重大度の診断になること、既定ではランチャー経由で導入済みのチェッカーを呼ぶこと | Python |
 | `node verify_grammar.js` | Unreal のリフレクション指定子の文法。VS Code の C++ 文法に注入を重ねて字句解析し、指定子とマクロ名だけにスコープが付くことを確かめる | `npm install`、`VSCODE_APP_ROOT`（VS Code の `resources/app`） |

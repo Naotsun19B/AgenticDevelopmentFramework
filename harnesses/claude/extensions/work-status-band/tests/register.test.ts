@@ -1,15 +1,19 @@
 // The band end to end on a mocked clock and an in-memory disk: polling the
-// build files, the toast when a watched build ends, and fetching usage under
-// the shared cache's claim protocol.
+// build files, the toast when a watched build ends, the records every display
+// of a build must read the same way, and fetching usage under the shared
+// cache's claim protocol.
 
 import type { On } from 'claude-code';
 import { describe, expect, mock, test } from 'claude-code/testing';
+
+import { BUILD_STATUS_CASES, expectedPhaseOf, materializeCase } from './vendored-modules/unreal-toolbox/build-status-cases';
 
 const ROOT = 'D:/Projects/Sample';
 const HOME = 'D:/Profiles/Someone';
 const CLAUDE_CACHE = `${HOME}/.adf/state/usage/claude.json`;
 const RESULT = `${ROOT}/Saved/UnrealToolbox/last-build.json`;
 const PROGRESS = `${ROOT}/Saved/UnrealToolbox/build-progress.json`;
+const LOG = `${ROOT}/Saved/UnrealToolbox/last-build.log`;
 
 const SESSION = { surface: 'terminal' as const, isInteractive: true, cwd: ROOT };
 
@@ -139,6 +143,31 @@ describe('build', () => {
     expect(world.toasts).toEqual(['UE ビルドが成功しました（0m03s）']);
   });
 
+  test('a watched build that is stopped on purpose is announced as cancelled, not failed', async ($, on) => {
+    const clock = mock.clock(on, { now: Date.parse('2026-10-02T10:00:00+09:00') });
+    const world = installWorld(on);
+    world.put(RESULT, JSON.stringify({ state: 'running', started_at: '2026-10-02T10:00:00+09:00', pid: 4321 }));
+    await $.session.start(SESSION);
+    await clock.advance(2_000);
+
+    world.put(RESULT, JSON.stringify({
+      state: 'completed',
+      started_at: '2026-10-02T10:00:00+09:00',
+      finished_at: '2026-10-02T10:00:03+09:00',
+      succeeded: false,
+      exit_code: null,
+      error_count: 0,
+      failure_stage: 'cancelled',
+      cancelled: true,
+      duration_seconds: 3,
+    }));
+    await clock.advance(2_000);
+    expect(world.toasts).toEqual(['UE ビルドを取り消しました']);
+
+    const drawn = textOf(await $.ui.render(BAND as never));
+    expect(drawn).toContain('UE ■ build cancelled · 0m03s');
+  });
+
   test('a result left from before the session raises no toast', async ($, on) => {
     const clock = mock.clock(on, { now: Date.parse('2026-10-02T10:00:10+09:00') });
     const world = installWorld(on);
@@ -185,6 +214,36 @@ const BAND = {
     view: {},
   },
 };
+
+describe('the records every display reads the same way', () => {
+  const nowMs = Date.parse('2026-10-02T12:00:00+09:00');
+
+  for (const testCase of BUILD_STATUS_CASES) {
+    test(testCase.name, async ($, on) => {
+      const clock = mock.clock(on, { now: nowMs });
+      const world = installWorld(on);
+      // The band cannot probe a process, so the PIDs only have to be numbers.
+      const files = materializeCase(testCase, nowMs, { alive: 100, dead: 200 });
+      world.put(RESULT, files.resultText);
+      world.modified.set(RESULT, files.resultModifiedMs);
+      if (files.progressText !== undefined) {
+        world.put(PROGRESS, files.progressText);
+        world.modified.set(PROGRESS, files.resultModifiedMs);
+      }
+
+      if (files.logText !== undefined && files.logModifiedMs !== undefined) {
+        world.put(LOG, files.logText);
+        world.modified.set(LOG, files.logModifiedMs);
+      }
+
+      await $.session.start(SESSION);
+      await clock.advance(2_000);
+
+      const status = await $.command.run({ command: 'status-band', args: '', origin: { kind: 'composer' } } as never);
+      expect(status.text).toContain(`shown as ${expectedPhaseOf(testCase, false)}`);
+    });
+  }
+});
 
 describe('the band', () => {
   test('draws the build and the usage, and yields to a survey', async ($, on) => {

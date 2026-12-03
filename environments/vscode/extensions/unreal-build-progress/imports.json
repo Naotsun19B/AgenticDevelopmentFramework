@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "vendored-modules/unreal-toolbox/build-status.mjs",
+      "from": "pack:unreal-toolbox/core/build-status.js"
+    }
+  ]
+}

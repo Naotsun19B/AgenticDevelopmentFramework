@@ -1,8 +1,12 @@
 {
   "imports": [
     {
-      "to": "hooks/vendored-modules/unreal-toolbox/build-status.ts",
-      "from": "pack:unreal-toolbox/core/build-status.ts"
+      "to": "hooks/vendored-modules/unreal-toolbox/build-status.js",
+      "from": "pack:unreal-toolbox/core/build-status.js"
+    },
+    {
+      "to": "tests/vendored-modules/unreal-toolbox/build-status-cases.js",
+      "from": "pack:unreal-toolbox/tests/build-status-cases.js"
     }
   ]
 }

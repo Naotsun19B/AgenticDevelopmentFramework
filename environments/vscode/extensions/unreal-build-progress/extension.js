@@ -12,11 +12,24 @@
  * session-coordination, and a second way to launch one would work around it.
  * Stopping lives in unreal-task-bar's stop button, which asks build.py to stop
  * rather than working around the lease.
+ *
+ * Which phase a build is in is not decided here: unreal-toolbox's
+ * build-status.js decides it, copied in at deploy time, so this status bar
+ * agrees with the other displays that copy it (the Paseo plugin and the Claude
+ * Code status band). This file gathers what that decision takes beside the
+ * record - whether build.py's process is alive, and when the log last changed
+ * - and draws the result.
  */
 
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const vscode = require('vscode');
+
+// unreal-toolbox's build-status.js, an ES module. Copied in under an .mjs name
+// so Node loads it as one whatever this package's own module type is; a
+// CommonJS extension can only reach it through a dynamic import().
+const BUILD_STATUS_MODULE = path.join(__dirname, 'vendored-modules', 'unreal-toolbox', 'build-status.mjs');
 
 // Written by unreal-toolbox/scripts/build.py. The result file is rewritten twice
 // per build - once as 'running' before Build.bat starts, once as 'completed'
@@ -40,28 +53,39 @@ const MAX_READ_BYTES = 1024 * 1024;
 const FILLED = '█';
 const EMPTY = '░';
 
-// While build.py waits for another build to release the engine, it rewrites
-// 'engine_wait.updated_at' on every poll (every 'heartbeat_seconds'). A wait whose
-// heartbeat has not moved for this many missed beats is no longer believed. The
-// floor covers one poll that spends its two coordination calls running into their
-// 30-second timeouts on top of the sleep, which a healthy wait can do.
-const WAIT_HEARTBEAT_MISSED_BEATS = 6;
-const WAIT_HEARTBEAT_FLOOR_MINUTES = 3;
+// The progress of a build that has printed no action line yet.
+const NO_PROGRESS = { done: 0, total: 0, action: '' };
 
 let output;
 let timer;
 let currentAlignment;
 
+// The loaded build-status.js, once activate has imported it.
+let buildStatus;
+
 // Project root -> everything being tracked for it.
 const watches = new Map();
+
+/** Load build-status.js. Resolves to its exports; a failure rejects activate. */
+function loadBuildStatus() {
+    return import(pathToFileURL(BUILD_STATUS_MODULE).href);
+}
 
 function config() {
     return vscode.workspace.getConfiguration('unrealBuildProgress');
 }
 
-function readJson(file) {
+function readText(file) {
     try {
-        return JSON.parse(fs.readFileSync(file, 'utf8'));
+        return fs.readFileSync(file, 'utf8');
+    } catch (error) {
+        return null;
+    }
+}
+
+function parseJson(text) {
+    try {
+        return JSON.parse(text);
     } catch (error) {
         return null;
     }
@@ -71,31 +95,39 @@ function readJson(file) {
  *
  * build.py records its own PID precisely so a crashed build can be told from a
  * slow one: without this check, a build that died leaves 'running' on disk
- * forever and the bar spins for the rest of the session.
+ * forever and the bar spins for the rest of the session. Undefined when the
+ * record names no process; build-status.js then judges the build by time alone.
  */
-function processAlive(pid) {
-    if (!pid) {
-        return false;
-    }
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        // EPERM means the PID is taken by a process this user cannot signal,
-        // which for a liveness question is the same answer as alive.
-        return error.code === 'EPERM';
-    }
+function writerAliveOf(result) {
+    return buildStatus.isWriterAlive(result.pid, (pid) => process.kill(pid, 0));
 }
 
-function minutesSince(isoString) {
-    if (!isoString) {
-        return null;
+/** Decide how one project's build stands, through build-status.js.
+ *
+ * `observed` is what this extension saw beside the record: whether build.py is
+ * alive, and when the log and the record last changed. The two minute settings
+ * replace build-status.js's limits; their defaults are the same. A finished
+ * build is kept here for as long as the 'keepResultSeconds' setting says, so
+ * build-status.js is asked to keep every result.
+ */
+function viewOf(result, progress, nowMs, observed, settings) {
+    if (!result) {
+        return undefined;
     }
-    const started = Date.parse(isoString);
-    if (Number.isNaN(started)) {
-        return null;
-    }
-    return (Date.now() - started) / 60000;
+    // The log's own action count stands in for build-progress.json. It was
+    // written when the log last changed, and it belongs to this build: the
+    // count is reset whenever a new build starts.
+    const progressRecord = progress.total > 0 && typeof observed.logModifiedMs === 'number'
+        ? Object.assign({}, progress, { updatedAt: new Date(observed.logModifiedMs).toISOString() })
+        : undefined;
+    return buildStatus.viewBuild(result, progressRecord, nowMs, Infinity, {
+        isWriterAlive: observed.isWriterAlive,
+        lastActivityMs: observed.logModifiedMs,
+        recordChangedMs: observed.recordChangedMs,
+    }, {
+        stalledAfterMs: settings.stalledAfterMinutes * 60000,
+        abandonedAfterMs: settings.staleAfterMinutes * 60000,
+    });
 }
 
 function formatClock(seconds) {
@@ -153,71 +185,6 @@ function engineWaitOf(record) {
     return wait && typeof wait === 'object' ? wait : null;
 }
 
-/** How long the wait's heartbeat may stand still before the wait is doubted. */
-function heartbeatLimitMinutes(wait) {
-    const beatSeconds = wait && typeof wait.heartbeat_seconds === 'number' ? wait.heartbeat_seconds : 0;
-    return Math.max(WAIT_HEARTBEAT_FLOOR_MINUTES, (beatSeconds * WAIT_HEARTBEAT_MISSED_BEATS) / 60);
-}
-
-/** Which of the display states this project is in.
- *
- * 'stalled' exists because a build waiting on UnrealBuildTool's mutex looks
- * exactly like one that has just started: the record says running, the process
- * is alive, and no action lines have been written yet. One was observed sitting
- * that way for 53 minutes while the status bar said 'Build starting' the whole
- * time. What separates the two is not elapsed time - a clean build can be
- * legitimately silent for minutes through UHT and makefile checks - but whether
- * the log is still growing.
- *
- * 'waiting' is the case where the build knows it is not compiling yet because
- * another build holds the engine, and has written that down. Its log cannot grow
- * until the wait ends, so log silence says nothing about it; what is checked
- * instead is that the wait is still being reported. waitSilentMinutes is how long
- * ago the wait's heartbeat last moved, or null when it cannot be measured.
- */
-function phaseOf(record, alive, ageMinutes, staleAfterMinutes, stillMinutes, stalledAfterMinutes, waitSilentMinutes) {
-    if (!record) {
-        return 'none';
-    }
-    if (record.state === 'completed') {
-        // Stopped on purpose, by the stop button or a stop request: not a failure
-        // of the code, so it is not painted as one.
-        if (record.cancelled) {
-            return 'cancelled';
-        }
-        return record.succeeded ? 'ok' : 'failed';
-    }
-    if (record.state !== 'running') {
-        return 'none';
-    }
-    // An unparseable timestamp gives no reason to doubt the record, so only a
-    // known-old one is treated as a PID that has since been handed to something
-    // else. Both conditions have to hold for the build to count as live.
-    const stale = ageMinutes !== null && ageMinutes > staleAfterMinutes;
-    const wait = engineWaitOf(record);
-    if (wait) {
-        if (!alive) {
-            return 'interrupted';
-        }
-        // A heartbeat that is still moving proves life on its own - a dead
-        // build.py cannot write it - so the age guard against reused PIDs only
-        // matters once it has stopped. Without a measurement the record is taken
-        // at its word, as for log silence below.
-        const beating = typeof waitSilentMinutes !== 'number' || waitSilentMinutes < heartbeatLimitMinutes(wait);
-        if (beating) {
-            return 'waiting';
-        }
-        return stale ? 'interrupted' : 'stalled';
-    }
-    if (!alive || stale) {
-        return 'interrupted';
-    }
-    const silent = typeof stillMinutes === 'number'
-        && typeof stalledAfterMinutes === 'number'
-        && stillMinutes >= stalledAfterMinutes;
-    return silent ? 'stalled' : 'running';
-}
-
 /** Build the status bar text and tooltip for one project.
  *
  * Returns colour and background as theme-colour *names* rather than ThemeColor
@@ -252,7 +219,7 @@ function describe(record, progress, phase, elapsedSeconds, options) {
         const still = Math.floor(options.stillMinutes || 0);
         text = '$(clock) ' + label + 'Build stalled ' + still + 'm ' + clock;
         background = 'statusBarItem.warningBackground';
-    } else if (phase === 'ok') {
+    } else if (phase === 'succeeded') {
         text = '$(check) ' + label + 'Build ' + clock;
         color = 'descriptionForeground';
     } else if (phase === 'cancelled') {
@@ -260,8 +227,13 @@ function describe(record, progress, phase, elapsedSeconds, options) {
         color = 'descriptionForeground';
     } else if (phase === 'failed') {
         const errors = record && record.error_count ? record.error_count : 0;
-        text = '$(error) ' + label + 'Build failed' + (errors ? ' ' + errors : '');
+        // Compiled, but a post-build hook failed: there are no errors to count.
+        const cause = record && record.failure_stage === 'post_build_hook' ? ' (post-build hook)' : '';
+        text = '$(error) ' + label + 'Build failed' + (errors ? ' ' + errors : '') + cause;
         background = 'statusBarItem.errorBackground';
+    } else if (phase === 'abandoned') {
+        text = '$(warning) ' + label + 'Build abandoned ' + clock;
+        background = 'statusBarItem.warningBackground';
     } else {
         text = '$(warning) ' + label + 'Build interrupted';
         background = 'statusBarItem.warningBackground';
@@ -281,12 +253,21 @@ const HEADINGS = {
     running: 'Building',
     waiting: 'Waiting for another build to release the engine',
     stalled: 'Build stalled',
-    ok: 'Build succeeded',
+    succeeded: 'Build succeeded',
     failed: 'Build failed',
     cancelled: 'Build cancelled',
     interrupted: 'Build interrupted (the build process is gone)',
+    abandoned: 'Build still marked running long after build.py would have ended (its process may have died)',
     none: 'No build recorded',
 };
+
+/** The tooltip heading of a failed build: says when a post-build hook, not the compile, failed. */
+function headingOf(record, phase) {
+    if (phase === 'failed' && record && record.failure_stage === 'post_build_hook') {
+        return 'Build failed (a post-build hook failed)';
+    }
+    return HEADINGS[phase];
+}
 
 /** "13:05:12 (in 19 min)" for a timestamp, relative to now. */
 function describeMoment(isoString, now) {
@@ -325,7 +306,7 @@ function tooltipFor(record, progress, phase, elapsedSeconds, stillMinutes, now) 
     if (!record) {
         return 'No build has been recorded for this project yet.';
     }
-    const lines = [HEADINGS[phase], ''];
+    const lines = [headingOf(record, phase), ''];
     lines.push((
         (record.build_target || '?') + ' - ' + (record.platform || '?') + ' ' + (record.configuration || '')
     ).trim());
@@ -419,15 +400,13 @@ function watchFor(root, priority) {
             item: vscode.window.createStatusBarItem(alignment(), priority),
             offset: 0,
             recordMtime: 0,
+            // The record as written, for the tooltip, and as build-status.js parsed it.
             record: null,
-            progress: { done: 0, total: 0, action: '' },
+            result: undefined,
+            progress: NO_PROGRESS,
             startedKey: '',
-            // Size of the log at the last poll, and when it was last seen to
-            // change. A build whose log never reaches one byte still has a
-            // "last grew" moment - the point we started watching it - so the
-            // 0-byte case is measured like any other.
-            logSize: -1,
-            logGrewAt: 0,
+            // The phase shown at the last refresh, or 'none'.
+            phase: 'none',
             tailing: false,
             notify: null,
             notifyPercent: 0,
@@ -518,7 +497,10 @@ function refresh(watch) {
     }
     if (recordStat.mtimeMs !== watch.recordMtime) {
         watch.recordMtime = recordStat.mtimeMs;
-        watch.record = readJson(resultPath);
+        const text = readText(resultPath);
+        // The raw record feeds the tooltip; the parsed one decides the phase.
+        watch.record = text === null ? null : parseJson(text);
+        watch.result = text === null ? undefined : buildStatus.parseBuildResult(text);
     }
     const record = watch.record;
 
@@ -530,33 +512,37 @@ function refresh(watch) {
     const startedKey = record ? record.started_at + '|' + record.pid + '|' + (record.build_started_at || '') : '';
     if (startedKey !== watch.startedKey) {
         watch.startedKey = startedKey;
-        watch.progress = { done: 0, total: 0, action: '' };
+        watch.progress = NO_PROGRESS;
         watch.offset = 0;
         watch.finishedAt = 0;
-        watch.logSize = -1;
-        watch.logGrewAt = Date.now();
         if (watch.tailing) {
             output.clear();
         }
     }
 
     // The log on disk during an engine wait is the previous build's. Reading it
-    // would only put that build's action count back on screen.
+    // would only put that build's action count back on screen, and its age says
+    // nothing about this build: the wait is judged by its own heartbeat.
     const wait = engineWaitOf(record);
     let logSize = 0;
+    let logModifiedMs;
     try {
-        logSize = wait ? 0 : fs.statSync(logPath).size;
+        if (!wait) {
+            const logStat = fs.statSync(logPath);
+            logSize = logStat.size;
+            logModifiedMs = logStat.mtimeMs;
+        }
     } catch (error) {
         logSize = 0;
     }
     if (wait) {
         watch.offset = 0;
-        watch.progress = { done: 0, total: 0, action: '' };
+        watch.progress = NO_PROGRESS;
     }
     if (logSize < watch.offset) {
         // Truncated by a build that has not rewritten the record yet.
         watch.offset = 0;
-        watch.progress = { done: 0, total: 0, action: '' };
+        watch.progress = NO_PROGRESS;
         if (watch.tailing) {
             output.clear();
         }
@@ -572,21 +558,20 @@ function refresh(watch) {
         watch.offset = chunk.next;
     }
 
-    // Growth, not size, is the signal: a log that sits at the same length is
-    // telling us nothing is being written, whether that length is 0 or 40 MB.
-    if (logSize !== watch.logSize) {
-        watch.logSize = logSize;
-        watch.logGrewAt = Date.now();
-    }
-    const logStillMinutes = watch.logGrewAt ? (Date.now() - watch.logGrewAt) / 60000 : null;
-    const waitSilentMinutes = wait ? minutesSince(wait.updated_at) : null;
-
-    const alive = processAlive(record && record.pid);
-    // Measured from when compiling started where the record says so, so a long
-    // wait for the engine is not mistaken for a build old enough to distrust.
-    const age = minutesSince(record && (record.build_started_at || record.started_at));
-    const phase = phaseOf(record, alive, age, config().get('staleAfterMinutes'),
-                          logStillMinutes, config().get('stalledAfterMinutes'), waitSilentMinutes);
+    // When the log last changed is the build's latest sign of life: a build held
+    // up before UnrealBuildTool prints its first action line (another build
+    // holding its mutex) is told from a slow start by that, not by its age.
+    const result = watch.result;
+    const view = viewOf(result, watch.progress, Date.now(), {
+        isWriterAlive: result ? writerAliveOf(result) : undefined,
+        logModifiedMs,
+        recordChangedMs: recordStat.mtimeMs,
+    }, {
+        stalledAfterMinutes: config().get('stalledAfterMinutes'),
+        staleAfterMinutes: config().get('staleAfterMinutes'),
+    });
+    const phase = view ? view.phase : 'none';
+    watch.phase = phase;
 
     if (phase === 'none') {
         watch.item.hide();
@@ -594,30 +579,19 @@ function refresh(watch) {
         return;
     }
 
-    // Elapsed comes from the wall clock while running and from the recorded
-    // duration afterwards, so a finished build reports what it actually took
-    // rather than how long ago it was. A wait counts from when it began.
-    let elapsed;
-    if (phase === 'waiting') {
-        const waited = minutesSince(wait.since || record.started_at);
-        elapsed = waited === null ? 0 : waited * 60;
-    } else if (phase === 'running' || phase === 'stalled') {
-        elapsed = age === null ? 0 : age * 60;
-    } else {
-        elapsed = record.duration_seconds || (age === null ? 0 : age * 60);
-    }
-
-    const rendered = describe(record, watch.progress, phase, elapsed, {
+    // A finished build reports what it actually took rather than how long ago it
+    // was; a wait counts from when it began. build-status.js has measured both.
+    const rendered = describe(record, watch.progress, phase, view.elapsedMs / 1000, {
         barWidth: config().get('barWidth'),
         showTarget: config().get('showTarget'),
-        // A stalled wait is measured by its heartbeat, not by the log.
-        stillMinutes: wait ? waitSilentMinutes : logStillMinutes,
+        // How long the build has shown no sign of moving: for a wait, its heartbeat.
+        stillMinutes: typeof view.silentMs === 'number' ? view.silentMs / 60000 : 0,
     });
 
     // Keeping a finished result on screen is the default: it answers "did the
     // build the agent started actually pass?", which outlives the build itself.
     const keepSeconds = config().get('keepResultSeconds');
-    if (phase !== 'running' && phase !== 'waiting' && keepSeconds > 0) {
+    if (!buildStatus.isLivePhase(phase) && keepSeconds > 0) {
         if (!watch.finishedAt) {
             watch.finishedAt = Date.now();
         }
@@ -713,7 +687,10 @@ function openLogFile(root) {
     vscode.window.showTextDocument(vscode.Uri.file(logPathFor(target)), { preview: true });
 }
 
-function activate(context) {
+async function activate(context) {
+    // Loaded before anything polls: every refresh decides its phase through it.
+    buildStatus = await loadBuildStatus();
+
     output = vscode.window.createOutputChannel('Unreal Build Log');
     context.subscriptions.push(output);
     currentAlignment = alignment();
@@ -764,6 +741,14 @@ module.exports = {
     activate,
     deactivate,
     // Exposed for tests/verify_build_progress.js, which drives the pure parts
-    // with a captured build log instead of a live editor.
-    __test: { parseActions, renderBar, formatClock, phaseOf, describe, heartbeatLimitMinutes, ACTION_LINE },
+    // with a captured build log instead of a live editor, and reads back the
+    // phase a refresh decided for a project.
+    __test: {
+        parseActions,
+        renderBar,
+        formatClock,
+        describe,
+        ACTION_LINE,
+        phaseShownFor: (root) => (watches.has(root) ? watches.get(root).phase : 'none'),
+    },
 };

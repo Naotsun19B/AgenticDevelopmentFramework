@@ -382,7 +382,8 @@ harnesses/<harness>/overlays/<pack>.json # マニフェストと frontmatter へ
 - パックのテストは `plugins/<pack>/tests/` に置き、ハーネスも開発環境も起動せずに走るようにする。
 - Python は `unittest`、TypeScript と JavaScript は Node 標準のテストランナー（`node:test` と `node:assert`）を使う。
 - `core/`（§2.5）のモジュールは、表示側に埋め込まれる前に、ここで単体として確かめる。表示側のテストは、それに加えて、埋め込んだあとの結び付きを確かめる。
-- `core/` の TypeScript が、拡張子なしの相対パスでほかのモジュールを import している場合（バンドラーが受け付ける書き方）は、`tests/support/resolve-ts.mjs` を読み込ませて走らせる。
+- `core/` の TypeScript が、拡張子なしの相対パスでほかのモジュールを import している場合（バンドラーが受け付ける書き方）は、`tests/support/resolve-ts.mjs` を読み込ませて走らせる。拡張子なしの指定は、同じ名前の `.ts`、無ければ `.js` に解決する。
+- 開発環境のプラグインのコードを読み込むテストは、ソースではなく、デプロイが生成する配置に対して走らせる（取り込んだ `vendored-modules` はソースに無い）。配置は、Paseo なら `environments/paseo/tools/lay_out_plugins.py`、VS Code なら `environments/vscode/tools/lay_out_extensions.py` が一時フォルダへ作る。
 
 ```bash
 python -m unittest discover -s tests/deploy
@@ -420,7 +421,9 @@ environments/paseo/
 │   ├── package.json         # 依存と、型チェックのスクリプト（`typecheck`）
 │   ├── imports.json         # ほかの場所から取り込むもの（無ければ不要）
 │   └── index.server.ts、index.client.tsx、server/、client/、shared/
-└── shared/<name>/           # 複数の Paseo プラグインが使うコード
+├── shared/<name>/           # 複数の Paseo プラグインが使うコード
+├── tests/                   # プラグインのコードのテスト（生成後の配置に対して走る）
+└── tools/                   # 手で走らせる道具
 ```
 
 - プラグインは `paseo plugin init` が作る形のまま書く。ADF 独自の記法は無い。
@@ -459,7 +462,7 @@ environments/vscode/
 ```json
 {
   "imports": [
-    { "to": "server/vendored-modules/unreal-toolbox/build-status.ts", "from": "pack:unreal-toolbox/core/build-status.ts" },
+    { "to": "server/vendored-modules/unreal-toolbox/build-status.js", "from": "pack:unreal-toolbox/core/build-status.js" },
     { "to": "server/vendored-modules/service-status", "from": "pack:service-status/core" },
     { "to": "server/vendored-modules/service-status/local/hookInstaller.js", "from": "harness:claude/core/service-status/local/hookInstaller.js" }
   ]

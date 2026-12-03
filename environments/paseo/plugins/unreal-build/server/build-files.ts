@@ -4,17 +4,19 @@
 // latest `[done/total]` line), and last-build.log (the whole output).
 //
 // How a recorded build is shown, and whether its end is announced, is decided by
-// the unreal-toolbox pack's build-status.ts, copied in at deploy time, so this
+// the unreal-toolbox pack's build-status.js, copied in at deploy time, so this
 // plugin agrees with the other displays that copy it (the Claude Code status
-// band). The VS Code status bar reads the same files with its own code. This
-// file adds what only a process on the build's own machine can tell: whether
-// build.py is still alive, and whether a finished build was stopped on purpose.
+// band and the VS Code status bar). This file only gathers what that decision
+// takes beside the files: whether build.py's process is alive, which only a
+// process on the build's own machine can tell, and when the log and the record
+// last changed.
 
 import { open, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { UnrealBuildPhase, UnrealBuildState } from '../shared/contracts';
+import type { UnrealBuildState } from '../shared/contracts';
 import {
+  isWriterAlive,
   parseBuildProgress,
   parseBuildResult,
   shouldNotifyFinish,
@@ -56,14 +58,8 @@ export type ProjectBuildRead =
   { kind: 'unreadable' } |
   { kind: 'build'; build: ProjectBuild; shouldNotifyFinish: boolean };
 
-/** The fields of last-build.json that build-status.ts does not read. */
+/** The fields of last-build.json that build-status.js does not read. */
 interface BuildRecordExtras {
-  // build.py's own process ID, to tell a dead build from a slow one.
-  pid?: number;
-
-  // True when the build was stopped through build.py's stop request.
-  isCancelled: boolean;
-
   // The build target, such as MyGameEditor.
   target: string;
 
@@ -106,14 +102,12 @@ function stringField(record: Record<string, unknown>, key: string): string {
   return (typeof value === 'string' ? value : '');
 }
 
-/** Reads the fields build-status.ts leaves out; the text was already parsed once, so it is JSON. */
+/** Reads the fields build-status.js leaves out; the text was already parsed once, so it is JSON. */
 function extrasOf(resultText: string): BuildRecordExtras {
   const parsed: unknown = JSON.parse(resultText);
   const record = (typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {});
 
   return {
-    pid: (typeof record.pid === 'number' ? record.pid : undefined),
-    isCancelled: record.cancelled === true,
     target: stringField(record, 'build_target'),
     platform: stringField(record, 'platform'),
     configuration: stringField(record, 'configuration'),
@@ -133,21 +127,12 @@ export function isSharedRecord(record: Readonly<Record<string, unknown>>): boole
   return Boolean(record.coordinated || record.engine_lease_held || record.engine_wait);
 }
 
-/**
- * Whether the process that wrote a running record is still there. A record
- * without a PID gives no reason to doubt it, so it counts as alive.
- */
-export function isProcessAlive(pid: number | undefined): boolean {
-  if (pid === undefined) {
-    return true;
-  }
-
+/** When a file last changed, or undefined when it does not exist or cannot be read. */
+async function modifiedMsOf(filePath: string): Promise<number | undefined> {
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error: unknown) {
-    // EPERM means the PID belongs to a process this user cannot signal: still alive.
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
+    return (await stat(filePath)).mtimeMs;
+  } catch {
+    return undefined;
   }
 }
 
@@ -166,28 +151,20 @@ export async function readProjectBuild(projectRoot: string, nowMs: number): Prom
 
   const progressText = await readTextFile(resultPath(projectRoot, PROGRESS_FILE_NAME));
   const progress = (progressText === undefined ? undefined : parseBuildProgress(progressText));
-  const view = viewBuild(result, progress, nowMs, KEEP_RESULT_MS);
+
+  // A dead build stays "running" on disk for good; given when its record last
+  // changed, build-status.js shows it only for a while after that.
+  const view = viewBuild(result, progress, nowMs, KEEP_RESULT_MS, {
+    isWriterAlive: isWriterAlive(result.pid, (pid) => process.kill(pid, 0)),
+    lastActivityMs: await modifiedMsOf(resultPath(projectRoot, LOG_FILE_NAME)),
+    recordChangedMs: await modifiedMsOf(resultFile),
+  });
   if (view === undefined) {
     return { kind: 'none' };
   }
 
   const extras = extrasOf(resultText);
-  let phase: UnrealBuildPhase = view.phase;
-  let elapsedMs = view.elapsedMs;
-  if (result.state === 'completed' && extras.isCancelled) {
-    phase = 'cancelled';
-  } else if (result.state === 'running' && (!isProcessAlive(extras.pid) || phase === 'abandoned')) {
-    // A dead build stays "running" on disk for good, so it is shown only for a
-    // while after its record last changed, and its time stops there.
-    const changedMs = (await stat(resultFile)).mtimeMs;
-    if (nowMs - changedMs > KEEP_RESULT_MS) {
-      return { kind: 'none' };
-    }
-
-    phase = (phase === 'abandoned' ? 'abandoned' : 'interrupted');
-    elapsedMs = Math.max(0, changedMs - Date.parse(result.startedAt));
-  }
-
+  const phase = view.phase;
   const holder = view.engineWait;
 
   return {
@@ -198,7 +175,7 @@ export async function readProjectBuild(projectRoot: string, nowMs: number): Prom
       phase,
       startedAt: result.startedAt,
       // A start time a moment ahead of this machine's clock would otherwise count below zero.
-      elapsedMs: Math.max(0, elapsedMs),
+      elapsedMs: Math.max(0, view.elapsedMs),
       target: extras.target,
       platform: extras.platform,
       configuration: extras.configuration,

@@ -79,13 +79,13 @@
 					"type": "number",
 					"default": 240,
 					"minimum": 1,
-					"description": "A result still marked running after this long, whose process is gone, is reported as interrupted rather than in progress. Guards against a PID that has been reused since the build died."
+					"description": "A build still marked running this long after compiling started is reported as abandoned (its process may have died), even while its PID still answers: guards against a PID that has been reused since the build died. A build whose process is gone is reported as interrupted at once. The default is the one every build display shares."
 				},
 				"unrealBuildProgress.stalledAfterMinutes": {
 					"type": "number",
 					"default": 10,
 					"minimum": 1,
-					"description": "A running build whose log has not grown for this long is reported as stalled rather than as still starting up. UnrealHeaderTool and makefile checks can be legitimately silent for minutes, so the default is deliberately generous; lower it to be told sooner. Silence is counted from when compiling starts: a build waiting for another build to release the engine is shown as waiting instead, and is checked by the heartbeat build.py writes during the wait."
+					"description": "A running build whose log has not changed for this long is reported as stalled rather than as still starting up. UnrealHeaderTool and makefile checks can be legitimately silent for minutes, so the default is deliberately generous; lower it to be told sooner. Silence is counted from when compiling starts: a build waiting for another build to release the engine is shown as waiting instead, and is checked by the heartbeat build.py writes during the wait. The default is the one every build display shares."
 				}
 			}
 		}

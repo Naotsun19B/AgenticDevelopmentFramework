@@ -22,6 +22,8 @@ import {
   type BuildResult,
   buildToast,
   type BuildView,
+  isLivePhase,
+  LOG_FILE,
   parseBuildProgress,
   parseBuildResult,
   PROGRESS_FILE,
@@ -161,6 +163,15 @@ async function readOptional($: EngineInterface, path: string): Promise<string | 
   }
 }
 
+/** When a file last changed, or undefined when it is missing or cannot be read. */
+async function modifiedMsOf($: EngineInterface, path: string): Promise<number | undefined> {
+  try {
+    return (await $.fs.stat(path)).mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Rereads a polled file only when its modification time moved. */
 async function pollFile<TValue>(
   $: EngineInterface,
@@ -201,24 +212,33 @@ async function pollBuild($: EngineInterface): Promise<void> {
   resultFile = await pollFile($, `${root}/${RESULT_FILE}`, resultFile, parseBuildResult);
 
   const result = resultFile?.value;
+  let logModifiedMs: number | undefined;
   if (result?.state === 'running') {
     progressFile = await pollFile($, `${root}/${PROGRESS_FILE}`, progressFile, parseBuildProgress);
+    logModifiedMs = await modifiedMsOf($, `${root}/${LOG_FILE}`);
   }
 
+  // The hooks module has no way to probe build.py's process, so whether it is
+  // alive is left unknown: build-status.js then judges the build by time alone.
   const previous = buildView;
-  buildView = (result === undefined ? undefined : viewBuild(result, progressFile?.value, nowMs, config.keepResultMs));
+  buildView = (
+    result === undefined ?
+    undefined :
+    viewBuild(result, progressFile?.value, nowMs, config.keepResultMs, { lastActivityMs: logModifiedMs })
+  );
   lastReadAtMs.build = nowMs;
   errors.build = undefined;
 
-  // A build this session watched running has just finished. A wait counts: an
+  // A build this session watched running has just ended. A wait counts: an
   // up-to-date build can end between two polls right after the engine frees up.
-  const wasRunning = (
-    previous?.phase === 'waiting' ||
-    previous?.phase === 'running' ||
-    previous?.phase === 'stalled'
+  const wasRunning = (previous !== undefined && isLivePhase(previous.phase));
+  const isEnded = (
+    buildView?.phase === 'succeeded' ||
+    buildView?.phase === 'failed' ||
+    buildView?.phase === 'cancelled' ||
+    buildView?.phase === 'interrupted'
   );
-  const isFinished = (buildView?.phase === 'succeeded' || buildView?.phase === 'failed');
-  if (wasRunning && isFinished && buildView !== undefined && buildView.startedAt === previous?.startedAt) {
+  if (wasRunning && isEnded && buildView !== undefined && buildView.startedAt === previous?.startedAt) {
     if (config.shouldToastOnBuildEnd) {
       $.ui.toast(buildToast(buildView), { timeoutMs: 10_000 });
     }
@@ -408,7 +428,7 @@ function statusText(nowMs: number): string {
   ];
 
   if (result !== undefined) {
-    lines.push(`Last build: ${result.state}, started ${result.startedAt}`);
+    lines.push(`Last build: ${result.state}, started ${result.startedAt}; shown as ${buildView?.phase ?? 'nothing'}`);
     for (const errorLine of (result.errors ?? []).slice(0, 5)) {
       lines.push(`  ${errorLine}`);
     }

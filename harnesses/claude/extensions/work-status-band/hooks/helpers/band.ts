@@ -41,7 +41,7 @@ function buildSegments(view: BuildView): BandSegment[] {
     color = BUILD_COLORS.succeeded;
   } else if (view.phase === 'failed') {
     color = BUILD_COLORS.failed;
-  } else if (view.phase === 'stalled' || view.phase === 'abandoned') {
+  } else if (view.phase === 'stalled' || view.phase === 'abandoned' || view.phase === 'interrupted') {
     color = BUILD_COLORS.attention;
   }
 

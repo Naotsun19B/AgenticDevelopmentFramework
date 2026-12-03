@@ -33,6 +33,8 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 | `lint_clang_source_issues.py` | Clang 向けの静的検査 |
 | `pack_calls.py` | ほかのパックのスクリプトの呼び出しと、セッションの識別（§4） |
 
+`core/build-status.js` は、ビルドを表示するものが取り込む、ビルドの状態の読み取り（§2.4）。
+
 `rules/` には、スキルを呼ばなくてもどのセッションも読むルールがある。
 
 | ルール | 内容 |
@@ -97,6 +99,49 @@ python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/stop_build.py --sta
 
 `--force` でリースを持つビルドを止めると、リースは期限切れまで残る（ほかのセッションのビルドが最大 20 分待つ）。
 
+### 2.4 ビルドの状態の読み方（表示側の契約）
+
+§2.3 のファイルから「ビルドがいまどういう状態か」を決めるのは、`core/build-status.js` だけにする。
+ビルドを表示するもの（Claude Code の `work-status-band`、Paseo の `unreal-build`、VS Code の `unreal-build-progress`）は、これを `imports.json` で取り込んで使い、状態を自分では決めない。
+同じ記録は、どの表示でも同じ状態になる。
+
+- ES モジュールの JavaScript で、型は JSDoc に書く。帯と Paseo は名前つきで import する。CommonJS の VS Code 拡張は `.mjs` の名前で取り込み、動的な `import()` で読む。
+- 表示側が受け持つのは、ファイルを読むことと、下の「観測」を集めること（プロセスの確認、ファイルの更新時刻）だけ。
+
+**観測（表示側が渡すもの）**
+
+| 観測 | 中身 | 渡せないとき |
+|---|---|---|
+| 書き手が生きているか | 記録の `pid` のプロセスがあるか。`isWriterAlive(pid, probe)` に、プロセスを確かめる関数（Node なら `process.kill(pid, 0)`）を渡して求める。`EPERM` は生きている扱い | **不明**として渡す。帯（Claude Code の拡張モジュール）にはプロセスを確かめる手段が無いので、常に不明。`pid` の無い記録（古い `build.py` のもの）も不明 |
+| 最後に動いた時刻 | `last-build.log` の更新時刻 | 無いものとして扱う（コンパイルの開始から数える） |
+| 記録が変わった時刻 | `last-build.json` の更新時刻 | 死んだビルドを表示し続け、経過時間も数え続ける |
+
+**状態**
+
+| 状態 | 条件 |
+|---|---|
+| `succeeded` | `completed` で `succeeded: true` |
+| `cancelled` | `completed` で `cancelled: true`（`stop_build.py` と `build.py` が書く）。止めたビルドは、コードの失敗としては扱わない |
+| `failed` | それ以外の `completed`。`failure_stage` が `post_build_hook` なら、ビルド後フックの失敗として区別する |
+| `interrupted` | `running` で、書き手が死んでいると分かった（エンジンの待ちの間も含む） |
+| `waiting` | `running` で `engine_wait` があり、その鼓動（`updated_at`）が上限より新しい。上限は `heartbeat_seconds` の 6 拍分で、3 分より短くしない。鼓動が読めなければ、待ちとして信じる |
+| `abandoned` | `running` で、コンパイルの開始（`build_started_at`、無ければ `started_at`）から 240 分を超えた（`build.py` 自身の上限）。生きている `pid` でも、ビルドが死んだあとに別のプロセスへ使い回されていることがあるため。待ちの間は、鼓動が止まっているときだけ当てはめる |
+| `stalled` | `running` で、待ちの鼓動が止まった。または待ちではなく、最後に動いた時刻から 10 分以上たった |
+| `running` | それ以外の `running` |
+
+判定の順は、`completed` → 書き手が死んでいる → 待ち → 年齢（`abandoned`） → 沈黙（`stalled`）。
+
+- **最後に動いた時刻**は、コンパイルの開始、今回のビルドの進捗（`build-progress.json` の `updated_at`）、ログの更新時刻のうち、最も新しいもの。
+  **進捗の行がまだ出ていないビルドも、同じ規則で `stalled` になる。** 別のビルドが UnrealBuildTool の mutex を持っているとき、記録は `running`、プロセスは生きていて、`[n/m]` の行が出ないまま止まる。
+  経過時間では区別できない（UnrealHeaderTool や makefile の確認で、正常でも数分黙ることがある）ので、ログが動いているかで区別する。
+- **不明は疑う理由にしない。** 書き手が不明なら、時間の規則（`stalled`、`abandoned`）だけで判定する。プロセスが消えたビルドは、帯では `interrupted` にならず、ログが止まって 10 分で `stalled`、240 分で `abandoned` になる。
+- 待ちの間のログは前回のビルドのもので、伸びないのが正常。待ちは鼓動で判定し、ログの時刻は使わない。
+- 10 分と 240 分は既定値。VS Code の拡張は設定（`stalledAfterMinutes`、`staleAfterMinutes`）で変えられる。既定値はこの契約と同じにする。
+- 終わったビルド（`interrupted`、`abandoned` を含む）を**いつまで表示するか**は、表示側が決める。帯は終了から 120 秒、Paseo は 1 時間（死んだビルドは記録が変わった時刻から）、VS Code は設定（既定は次のビルドまで）。
+
+`tests/build-status-cases.js` が、どの表示も同じ状態にしなければならない記録の表を持つ。core のテストと、3 つの表示のテストが、それぞれ自分の読み方（ファイルの読み取り、プロセスの確認、時計）でこの表を通す。
+プロセスを確かめられない帯は、書き手が死んでいる記録だけ、別の期待値（`expectedWithoutProcessCheck`）で確かめる。
+
 ## 3. 使い方
 
 ```bash
@@ -133,7 +178,10 @@ python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/regenerate_project.
 
 ```bash
 python -m unittest discover -s plugins/unreal-toolbox/tests
+node --test plugins/unreal-toolbox/tests/build-status.test.ts
 ```
+
+- `build-status.test.ts` は、`core/build-status.js` の判定と、§2.4 の記録の表を確かめる。表示側でも同じ表を通す（Paseo は `environments/paseo/tests/unreal-build-files.test.ts`、VS Code は `environments/vscode/tests/verify_build_progress.js`、帯は生成したプラグインのフォルダでの `claude plugin test .`）。
 
 - `tests/scenarios/` は、コンパイラやエディタだけを差し替えて実物のスクリプトを動かすシナリオで、`tests/test_unreal_toolbox.py` が隔離した環境で 1 本ずつ実行する。
 - ビルドの順番待ちと、テスト実行のリースのシナリオは、リポジトリにあるランチャーと session-coordination を一時的なユーザーデータ領域へ置いて、実物どうしで動かす。このパックだけを取り出した状態では、その 2 本は飛ばされる。
