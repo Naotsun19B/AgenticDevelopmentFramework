@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "command-buttons",
+  "version": "0.4.0",
+  "description": "エージェントの返答が勧めるコマンドの行を抜き出す処理",
+  "license": "MIT",
+  "keywords": [
+    "commands"
+  ]
+}

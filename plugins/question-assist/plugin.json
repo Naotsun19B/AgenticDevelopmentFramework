@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "question-assist",
+  "version": "0.10.1",
+  "description": "エージェントがユーザーへ出す質問の分析（承認だけか選択か、判断材料がそろっているか）と、背景説明のプロンプト生成",
+  "license": "MIT",
+  "keywords": [
+    "questions"
+  ]
+}

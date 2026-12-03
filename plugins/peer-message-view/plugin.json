@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "peer-message-view",
+  "version": "0.1.0",
+  "description": "エージェント間のメッセージ送信（宛先・本文・結果）を短い行に要約する処理",
+  "license": "MIT",
+  "keywords": [
+    "messages"
+  ]
+}

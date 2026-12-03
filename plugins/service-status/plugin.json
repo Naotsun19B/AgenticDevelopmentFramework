@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "service-status",
+  "version": "0.1.0",
+  "description": "モデル提供元の障害状況（公式のステータスページと、手元で観測した過負荷の応答）の監視と表示用の文面",
+  "license": "MIT",
+  "keywords": [
+    "status"
+  ]
+}
