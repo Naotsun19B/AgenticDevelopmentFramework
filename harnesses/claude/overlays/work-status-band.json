@@ -1,0 +1,36 @@
+{
+  "manifest": {
+    "userConfig": {
+      "showBuild": {
+        "type": "boolean",
+        "title": "Show the build",
+        "description": "Draw the Unreal build's progress and result (from Saved/UnrealToolbox/).",
+        "default": true
+      },
+      "showUsage": {
+        "type": "boolean",
+        "title": "Show usage",
+        "description": "Draw the Claude and Codex rate-limit usage.",
+        "default": true
+      },
+      "keepResultSeconds": {
+        "type": "number",
+        "title": "Keep a build result (seconds)",
+        "description": "How long a finished build stays in the band.",
+        "default": 120
+      },
+      "fetchUsage": {
+        "type": "boolean",
+        "title": "Fetch usage when stale",
+        "description": "Refresh the shared Claude usage cache from this session when it is older than three minutes.",
+        "default": true
+      },
+      "toastOnBuildEnd": {
+        "type": "boolean",
+        "title": "Toast when a build ends",
+        "description": "Show a toast when a build this session saw running succeeds or fails.",
+        "default": true
+      }
+    }
+  }
+}

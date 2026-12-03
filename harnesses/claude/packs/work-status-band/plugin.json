@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "work-status-band",
+  "version": "0.2.2",
+  "description": "入力欄の上の 1 行に、UE ビルドの進み具合と結果、利用量を、トークンを使わずに表示する。利用量のキャッシュが古ければ、ほかの表示と同じ手順で取得する",
+  "license": "MIT",
+  "keywords": [
+    "display",
+    "unreal",
+    "usage"
+  ]
+}

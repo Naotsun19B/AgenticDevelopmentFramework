@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "hooks/vendored-modules/unreal-toolbox/build-status.ts",
+      "from": "pack:unreal-toolbox/core/build-status.ts"
+    }
+  ]
+}

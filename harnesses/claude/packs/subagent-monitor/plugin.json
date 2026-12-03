@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "subagent-monitor",
+  "version": "0.1.0",
+  "description": "このセッションで動いているサブエージェントを、入力欄の上の帯とペインに表示する（種類、依頼、経過時間、トークン、いまの動き）。観測するだけで、モデルの送受信は変えない",
+  "license": "MIT",
+  "keywords": [
+    "subagents",
+    "display"
+  ]
+}
