@@ -48,6 +48,16 @@ Usage:
   coord.py window-collect --engine V
   coord.py window-close   --engine V [--result SESSION=EXIT_CODE=REPORT_DIR]... [--abort REASON]
   coord.py window-result  --engine V
+  coord.py retire [--session-id ID] [--pid AGENT_PID]
+
+Ending a session:
+  `retire` gives back, under every repository and shared resource, the leases
+  the ending session holds and removes its presence records. A lease whose pid
+  is another process that is still running (a build the session started in the
+  background) is kept: that process gives it back itself. --pid names the agent
+  process, whose leases are released; by default it is read from the environment.
+  The session-end hook does the same, in its own process, when the agent ends
+  or clears a conversation.
 
 Engine windows:
   A window gathers the automation-test runs several sessions need on one engine
@@ -68,6 +78,7 @@ Exit codes:
 """
 
 import argparse
+import ctypes
 import errno
 import hashlib
 import json
@@ -176,11 +187,20 @@ SHARED_KEY_PREFIX = 'shared-'
 EVICTION_RIGHT_SUFFIX = '.evict'
 EVICTION_RIGHT_STALE_SECONDS = 10
 
-# Windows returns ERROR_INVALID_PARAMETER (87) from OpenProcess for a PID that does
-# not exist, rather than the ESRCH that os.kill() would translate into
-# ProcessLookupError. Treating that as "still alive" would turn every stale lease
-# into a permanent denial, so it is spelled out here rather than inferred.
+# Error OpenProcess reports on Windows for a pid no process has. It is the only answer that
+# proves a process is gone; every other failure to open one leaves it alive (see is_pid_alive).
 WINDOWS_ERROR_INVALID_PARAMETER = 87
+
+# Error OpenProcess reports on Windows for a process that exists but may not be opened, such
+# as one of another user or an elevated one. Named so the tests can play it.
+WINDOWS_ERROR_ACCESS_DENIED: Final = 5
+
+# Access right that is enough to read a process's exit code, and is granted for far more
+# processes than the full query right.
+WINDOWS_PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
+
+# Exit code Windows reports for a process that has not exited yet.
+WINDOWS_STILL_ACTIVE: Final = 259
 
 
 class CoordinationUnavailable(Exception):
@@ -377,9 +397,9 @@ def holder_pid(bind_to_this_process, explicit_pid=None):
         # is worse than no pid, because no pid falls back to the TTL, which is the
         # only thing that was ever supposed to end a lease on its own.
         #
-        # On Windows this now passes everything, since is_pid_alive() can no
-        # longer answer "dead" for a process it merely cannot open (see there).
-        # It still earns its place where os.kill does distinguish the two.
+        # A pid is left out only when the system says no such process exists. One
+        # this process merely cannot open is recorded, and is_pid_alive() keeps
+        # calling it alive (see there).
         if is_pid_alive(candidate):
             return candidate
         return None
@@ -394,8 +414,10 @@ def is_pid_alive(pid):
     never the sole reason to take a lease away, because a wrong "dead" here would
     hand a resource to two sessions at once.
     """
-    if not isinstance(pid, int) or pid <= 0:
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return True
+    if os.name == 'nt':
+        return is_windows_pid_alive(pid)
     try:
         os.kill(pid, 0)
         return True
@@ -405,23 +427,75 @@ def is_pid_alive(pid):
         # A process owned by somebody else. It exists.
         return True
     except OSError as error:
-        if os.name == 'nt' and getattr(error, 'winerror', None) == WINDOWS_ERROR_INVALID_PARAMETER:
-            # Measured 2026-09-12: Windows raises this for a live process just as
-            # readily as for an absent one - os.kill(pid, 0) returned winerror 87
-            # for the running agent host and for a pid that was not running,
-            # while PowerShell and Node told the two apart correctly. It says
-            # "could not open", which depends on rights, not on existence, so it
-            # carries no liveness answer at all. Treating it as "dead" broke this
-            # function's own rule, and the wrong direction is the expensive one: a
-            # false "dead" hands one resource to two sessions, while a false
-            # "alive" only waits out the TTL.
-            return True
         if error.errno == errno.ESRCH:
             return False
         # Anything unrecognised: assume alive and let the TTL settle it.
         return True
     except Exception:
         return True
+
+
+def query_windows_process(pid: int) -> tuple[int, int | None]:
+    """
+    Ask Windows about one pid: the error opening it, and its exit code.
+
+    The error is 0 when the process was opened. The exit code is None when the
+    process could not be opened, or when Windows would not tell it. Kept apart
+    from is_windows_pid_alive() so that the tests can play answers no real
+    process gives on demand, such as a refused open.
+    """
+    # Imported here because the module only describes the types of the Windows API.
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    process_handle = kernel32.OpenProcess(WINDOWS_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not process_handle:
+        return ctypes.get_last_error(), None
+
+    try:
+        exit_code = wintypes.DWORD()
+        has_exit_code = kernel32.GetExitCodeProcess(process_handle, ctypes.byref(exit_code))
+        return 0, (exit_code.value if has_exit_code else None)
+    finally:
+        kernel32.CloseHandle(process_handle)
+
+
+def is_windows_pid_alive(pid: int) -> bool:
+    """
+    Liveness of a pid on Windows, asked of the system rather than signalled.
+
+    os.kill(pid, 0) cannot answer this on Windows: CPython turns signal 0 into a
+    console Ctrl+C event, which fails with error 87 for every process outside the
+    caller's console group, running or not. Measured: an absent pid and the live
+    agent host gave the same error, so every stale lease looked held until its TTL.
+
+    Opening the process and reading its exit code tells the cases apart. Only two
+    answers count as dead: OpenProcess saying no process has the pid (87), and an
+    exit code other than still-active. A process that exists but may not be opened,
+    and any failure nobody can explain, count as alive - a false "dead" hands one
+    resource to two sessions, while a false "alive" only waits out the TTL. For the
+    same reason a process that happened to exit with code 259, and a pid a later
+    process has taken over, read as alive.
+    """
+    try:
+        open_error, exit_code = query_windows_process(pid)
+    except (OSError, AttributeError, ValueError, ctypes.ArgumentError):
+        return True
+
+    if open_error == WINDOWS_ERROR_INVALID_PARAMETER:
+        return False
+
+    if open_error:
+        return True
+
+    return (exit_code is None or exit_code == WINDOWS_STILL_ACTIVE)
 
 
 def session_record_directories() -> list[Path]:
@@ -524,9 +598,20 @@ def window_result_text(result: dict, result_path: Path) -> str:
 class Coordinator:
     """Leases, presence and engine windows of one repository (or one shared resource) for one session."""
 
-    def __init__(self, repo_root: str, session: str | None = None, shared_key: str | None = None) -> None:
+    def __init__(
+        self,
+        repo_root: str,
+        session: str | None = None,
+        shared_key: str | None = None,
+        state_directory: Path | None = None,
+    ) -> None:
         self.repo_root = repo_root
-        if shared_key:
+        if state_directory is not None:
+            # An existing key directory, found by listing the state root rather than
+            # by naming what it is keyed by. The path it was keyed by is not stored
+            # anywhere, so it stays unknown.
+            self.key, self.normalized_path = state_directory.name, ""
+        elif shared_key:
             # Keyed by the shared thing, not by a repository. Prefixed so the two
             # namespaces can never collide, and so `coordination/` stays readable
             # when something goes wrong.
@@ -534,7 +619,7 @@ class Coordinator:
             self.key, self.normalized_path = SHARED_KEY_PREFIX + digest, normalized
         else:
             self.key, self.normalized_path = repo_key(repo_root)
-        self.root = coordination_root() / self.key
+        self.root = (state_directory if state_directory is not None else coordination_root() / self.key)
         self.sessions_dir = self.root / SESSIONS_DIRNAME
         self.leases_dir = self.root / LEASES_DIRNAME
         self.graveyard_dir = self.leases_dir / GRAVEYARD_DIRNAME
@@ -985,6 +1070,109 @@ class Coordinator:
         self.log_event('release', resource)
         return True
 
+    def remove_judged_lease(self, path: Path, judged_identity: tuple | None) -> bool:
+        """
+        Delete the lease judged to be this session's, unless it changed since it was judged.
+
+        Used when a session ends and gives back what it held, which reads every
+        lease first and decides afterwards. In between, a lease this session let
+        expire can be evicted and the path claimed by somebody else; deleting by
+        path alone would then take that claim away. Serialised on the same eviction
+        right an eviction uses, so that the re-check is still true when the file
+        goes.
+        """
+        lock_path = Path(f"{path}{EVICTION_RIGHT_SUFFIX}")
+        if not self.take_eviction_right(lock_path):
+            return False
+
+        try:
+            current = self.read_json(path, retries=REPLACE_RETRY_ATTEMPTS)
+            if self.lease_identity(current) != judged_identity:
+                return False
+
+            try:
+                path.unlink()
+            except OSError:
+                return False
+
+            return True
+        finally:
+            try:
+                os.unlink(lock_path)
+            except OSError:
+                pass
+
+    def retire(self, agent_pid: int | None, note: str = "") -> dict:
+        """
+        Give back what this session holds under this key, because the session is ending.
+
+        Every lease this session is the holder of is released - the editor, the
+        index, a build lease, an engine window's run - with one exception: a lease
+        whose pid is a different process that is still running. That is a process
+        the ending session started and that outlives it, such as a build still
+        running in the background. It holds the lease under the session's identity
+        and its own pid, gives the lease back itself when it finishes, and releasing
+        it here would let another session start a build on top of the running one.
+        A lease without a pid, with the agent's own pid, or with a pid that is gone
+        has nobody left to give it back.
+
+        The presence record goes too, so that the next session in the same agent
+        process does not count its predecessor as somebody else working here.
+
+        Returns what was released, what was kept and why, and whether the presence
+        record was removed. The note, if any, is added to the event log line.
+        """
+        released: list[str] = []
+        kept: list[str] = []
+        try:
+            lease_paths = sorted(self.leases_dir.glob("*.json"))
+        except OSError:
+            lease_paths = []
+
+        for lease_path in lease_paths:
+            lease = self.read_json(lease_path)
+            if not isinstance(lease, dict) or lease.get("holder") != self.session:
+                continue
+
+            lease_pid = lease.get("pid")
+            resource = str(lease.get("resource") or lease_path.stem)
+            is_lease_pid_usable = (isinstance(lease_pid, int) and not isinstance(lease_pid, bool) and lease_pid > 0)
+            is_held_by_another_process = (
+                is_lease_pid_usable and
+                lease_pid != agent_pid and
+                is_pid_alive(lease_pid)
+            )
+            if is_held_by_another_process:
+                kept.append(f"{resource} pid={lease_pid}")
+                continue
+
+            if self.remove_judged_lease(lease_path, self.lease_identity(lease)):
+                released.append(resource)
+            else:
+                # Renewed, evicted or being evicted since it was read; whoever did that owns the outcome.
+                kept.append(f"{resource} changed")
+
+        is_presence_removed = False
+        try:
+            self.session_path().unlink()
+            is_presence_removed = True
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            self.log_event("retire-failed", f"presence {error}")
+
+        if released or kept or is_presence_removed:
+            detail = f"released={','.join(released) or '-'} kept={','.join(kept) or '-'}"
+            note_text = (f" {note}" if note else "")
+            self.log_event("retire", f"{detail} presence_removed={is_presence_removed}{note_text}")
+
+        return {
+            "key": self.key,
+            "released": released,
+            "kept": kept,
+            "presence_removed": is_presence_removed,
+        }
+
     def all_leases(self):
         leases = []
         try:
@@ -1408,6 +1596,56 @@ class Coordinator:
         }
 
 
+def agent_process_pid() -> int | None:
+    """The pid of the agent process, read from the variables the launcher names, or None."""
+    for pid_text in named_environment_values(SESSION_PID_VARIABLES_VARIABLE):
+        if pid_text.isdigit():
+            return int(pid_text)
+    return None
+
+
+def retire_session(session: str, agent_pid: int | None) -> list[dict]:
+    """
+    Give back, under every key of the state root, what one ending session holds.
+
+    A session's leases are spread over the keys of every repository and shared
+    resource it touched, and nothing records which those were, so every key
+    directory is looked at. That is a listing and a few small files per key,
+    which keeps it within the short time a harness gives the end of a session.
+
+    Returns one summary per key where something was released, kept or removed.
+    """
+    if not session.strip():
+        raise ValueError("retiring needs the identity of the ending session")
+
+    # The session variable is compared, not used: at the end of a session the
+    # agent may already have moved it on to the next session in the same process.
+    # The difference is written to the event log, where it shows which one it was.
+    environment_sessions = named_environment_values(SESSION_ID_VARIABLES_VARIABLE)
+    environment_session = (environment_sessions[0] if environment_sessions else "")
+    note = (
+        f"environment_session={environment_session}"
+        if environment_session and environment_session != session.strip()
+        else ""
+    )
+
+    state_root = coordination_root()
+    try:
+        key_directories = sorted(entry for entry in state_root.iterdir() if entry.is_dir())
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        raise CoordinationUnavailable(f"cannot list {state_root}: {error}")
+
+    summaries: list[dict] = []
+    for key_directory in key_directories:
+        coordinator = Coordinator("", session=session, state_directory=key_directory)
+        summary = coordinator.retire(agent_pid, note)
+        if summary["released"] or summary["kept"] or summary["presence_removed"]:
+            summaries.append(summary)
+    return summaries
+
+
 def _seconds(value):
     from datetime import timedelta
     return timedelta(seconds=float(value))
@@ -1775,6 +2013,29 @@ def command_window_close(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_retire(args: argparse.Namespace) -> int:
+    """
+    Give back every lease and the presence records of an ending session, and print what was done.
+
+    Works across the whole state root, so it needs no repository. The session is
+    the one --session-id names; without it, the one the environment names. A
+    caller with neither is refused rather than given a clock-derived identity,
+    which would match nothing and report success.
+    """
+    environment_identities = [
+        *named_environment_values(SESSION_ID_VARIABLES_VARIABLE),
+        *named_environment_values(SESSION_PID_VARIABLES_VARIABLE),
+    ]
+    session = ((args.session_id or "").strip() or (environment_identities[0] if environment_identities else ""))
+    if not session:
+        print("coord: retire needs --session-id or a session in the environment", file=sys.stderr)
+        return 1
+
+    agent_pid = (args.pid if args.pid else agent_process_pid())
+    print_json({"session": session, "agent_pid": agent_pid, "keys": retire_session(session, agent_pid)})
+    return 0
+
+
 def command_window_result(args: argparse.Namespace) -> int:
     """Print the outcome the last window for the engine left this session."""
     coordinator = build_coordinator(args)
@@ -1805,6 +2066,7 @@ COMMANDS: Final = {
     'window-collect': command_window_collect,
     'window-close': command_window_close,
     'window-result': command_window_result,
+    "retire": command_retire,
 }
 
 # Commands that act on one engine version's window or requests.
@@ -1844,7 +2106,8 @@ def main(argv=None):
         '--pid',
         type=int,
         help='Pid of the process that will hold the lease. Pass this from a '
-             'long-running caller (it is not this script, which exits at once).',
+             'long-running caller (it is not this script, which exits at once). '
+             'For retire: the agent process, whose leases are given back.',
     )
     parser.add_argument(
         '--bind-pid',

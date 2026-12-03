@@ -21,6 +21,12 @@
       "tool": "edit",
       "runtime": "python",
       "script": "scripts/hook_after_edit.py"
+    },
+    {
+      "name": "lease-release",
+      "event": "session-end",
+      "runtime": "python",
+      "script": "scripts/hook_session_end.py"
     }
   ]
 }

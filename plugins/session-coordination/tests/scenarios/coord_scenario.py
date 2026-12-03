@@ -8,6 +8,7 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Callable
 
 # The scenario acquires real leases. It only runs where the caller has pointed the state at a
 # directory of its own and named the variables that stand in for an agent's session.
@@ -203,24 +204,59 @@ try:
     # dead pid alone settles lease_is_expired(), every lease taken through the
     # env fallback was expired the instant it was written - the git index lease
     # excluded nobody.
-    # "Could not open" is not "not running". Windows raises winerror 87 for both,
-    # measured against a live process and an absent one, so mapping it to dead
-    # made is_pid_alive() report a running holder as gone - and a false "dead" is
-    # the direction that hands one resource to two sessions.
-    real_kill = os.kill
+    # "Could not open" is not "not running". On Windows os.kill(pid, 0) failed
+    # with winerror 87 for a live process and an absent one alike, so it could
+    # prove nothing and every stale lease looked held. The process is now asked
+    # of the system: only "no such process" (87 from OpenProcess) and an exit
+    # code other than still-active are dead. A refused open, an unknown error
+    # and a failure to ask stay alive - a false "dead" is the direction that
+    # hands one resource to two sessions.
+    finished = subprocess.Popen([sys.executable, '-c', 'pass'])
+    finished.wait()
+    check('this process is alive', C.is_pid_alive(os.getpid()), True)
+    # Not a child of this process: os.kill(pid, 0) only ever told those apart.
+    check('the process that started this one is alive', C.is_pid_alive(os.getppid()), True)
+    check('a process that has exited is dead', C.is_pid_alive(finished.pid), False)
+    check('a pid that is not a pid is left to the TTL', C.is_pid_alive(None), True)
 
-    def refuse(_pid, _signal):
-        error = OSError('cannot open')
-        error.winerror = C.WINDOWS_ERROR_INVALID_PARAMETER
-        error.errno = 22
-        raise error
+    if os.name == 'nt':
+        real_query = C.query_windows_process
 
-    try:
-        C.os.kill = refuse
-        check('a pid that cannot be opened is not called dead',
-              C.is_pid_alive(4242) if os.name == 'nt' else True, True)
-    finally:
-        C.os.kill = real_kill
+        def answer_with(open_error: int, exit_code: int | None) -> Callable[[int], tuple[int, int | None]]:
+            """Return a stand-in for the system query that always gives this answer."""
+            return lambda _pid: (open_error, exit_code)
+
+        def fail_to_ask(_pid: int) -> tuple[int, int | None]:
+            """Stand in for a system query that fails before it gets an answer."""
+            raise OSError('the system could not be asked')
+
+        windows_answers = (
+            ('no process has the pid (87)', answer_with(C.WINDOWS_ERROR_INVALID_PARAMETER, None), False),
+            ('a process that may not be opened (5) is alive', answer_with(C.WINDOWS_ERROR_ACCESS_DENIED, None), True),
+            ('an unknown open error is alive', answer_with(6, None), True),
+            ('a still-active exit code is alive', answer_with(0, C.WINDOWS_STILL_ACTIVE), True),
+            ('an exit code is dead', answer_with(0, 1), False),
+            ('an exit code Windows would not tell is alive', answer_with(0, None), True),
+            ('a failure to ask is alive', fail_to_ask, True),
+        )
+        try:
+            for label, query, expected in windows_answers:
+                C.query_windows_process = query
+                check(f'windows: {label}', C.is_pid_alive(4242), expected)
+        finally:
+            C.query_windows_process = real_query
+    else:
+        real_kill = os.kill
+
+        def refuse(_pid: int, _signal: int) -> None:
+            """Stand in for os.kill on a process another user owns."""
+            raise PermissionError('owned by somebody else')
+
+        try:
+            C.os.kill = refuse
+            check('a pid that cannot be signalled is not called dead', C.is_pid_alive(4242), True)
+        finally:
+            C.os.kill = real_kill
 
     dead = dict(os.environ)
     dead.pop('TEST_SESSION_ID', None)
@@ -233,10 +269,10 @@ try:
     r = dead_run('--session-id', 'envpid', 'acquire', 'gate', '--ttl', '300')
     check('unverifiable pid: acquires', r.returncode, 0)
     lease = json.loads(dead_run('--session-id', 'envpid', 'inspect', 'gate').stdout)
-    # Whether the pid ends up recorded depends on what os.kill can prove on this
-    # platform - on Windows it can prove nothing, so the pid is kept. What the
-    # lease must never do, either way, is expire the moment it is written.
+    # A pid no process has is not recorded, so the TTL alone decides. What the
+    # lease must never do is expire the moment it is written.
     check('unverifiable pid: lease is actually held', lease['held'], True)
+    check('unverifiable pid: a pid no process has is not recorded', lease.get('pid'), None)
 
     r = dead_run('--session-id', 'intruder', 'acquire', 'gate', '--ttl', '300')
     check('unverifiable pid: the lease still excludes others', r.returncode, 3)

@@ -22,7 +22,14 @@ REPOSITORY_ROOT: Final = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 
 from frontmatters import FrontmatterError, parse_document, render_document  # noqa: E402
-from generators import build_artifacts, compare_with_directory, hook_matcher, hooks_of, write_artifacts  # noqa: E402
+from generators import (  # noqa: E402
+    HOOK_EVENTS,
+    build_artifacts,
+    compare_with_directory,
+    hook_matcher,
+    hooks_of,
+    write_artifacts,
+)
 from packs import RepositoryError, load_repository  # noqa: E402
 from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, expand_document, expand_placeholders  # noqa: E402
 from validators import has_errors, validate_repository  # noqa: E402
@@ -575,6 +582,33 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(sorted(hook_groups), ["SessionStart", "UserPromptSubmit"])
         self.assertNotIn("matcher", hook_groups["SessionStart"][0])
         self.assertTrue(hook_groups["UserPromptSubmit"][0]["hooks"][0]["command"].endswith("sample scripts/guard.py"))
+
+    def test_hook_on_the_end_of_a_session_is_generated_for_every_harness(self) -> None:
+        """A hook on the end of a session becomes the end-of-session event of both harnesses, with no matcher."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "scripts").mkdir()
+        (pack_directory / "scripts" / "cleanup.py").write_text("print('cleanup')\n", encoding="utf-8")
+        (pack_directory / "hooks").mkdir()
+        end_hook = {"name": "cleanup", "event": "session-end", "runtime": "python", "script": "scripts/cleanup.py"}
+        (pack_directory / "hooks" / "hooks.json").write_text(json.dumps({"hooks": [end_hook]}), encoding="utf-8")
+        manifest = json.loads(json.dumps(_MANIFEST))
+        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        repository = load_repository(self._root)
+        self.assertEqual(validate_repository(repository), [])
+        claude_artifacts = build_artifacts(repository, "claude").artifacts
+        hook_groups = json.loads(claude_artifacts["marketplace/plugins/sample/hooks/hooks.json"])["hooks"]
+        self.assertEqual(list(hook_groups), ["SessionEnd"])
+        self.assertNotIn("matcher", hook_groups["SessionEnd"][0])
+        self.assertTrue(hook_groups["SessionEnd"][0]["hooks"][0]["command"].endswith("sample scripts/cleanup.py"))
+
+        # Codex lists user-level hooks under the same event name, so the hook is registered there, not left out.
+        self.assertEqual(HOOK_EVENTS["session-end"], "SessionEnd")
+        self.assertEqual([hook.name for hook in hooks_of("codex", repository.packs[0])], ["cleanup"])
+        codex_notes = build_artifacts(repository, "codex").notes
+        self.assertTrue(any("hooks ['cleanup'] are registered at user level" in note for note in codex_notes))
+        self.assertFalse(any("are left out" in note for note in codex_notes))
 
     def test_hook_outside_a_tool_call_names_no_tool(self) -> None:
         """Limiting a hook to a kind of tool is refused for an event that belongs to no tool call."""

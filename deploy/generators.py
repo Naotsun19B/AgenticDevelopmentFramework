@@ -69,6 +69,7 @@ HOOK_EVENTS: Final = {
     "before-tool": "PreToolUse",
     "after-tool": "PostToolUse",
     "session-start": "SessionStart",
+    "session-end": "SessionEnd",
     "prompt-submit": "UserPromptSubmit",
     "stop": "Stop",
     "turn-failure": "StopFailure",

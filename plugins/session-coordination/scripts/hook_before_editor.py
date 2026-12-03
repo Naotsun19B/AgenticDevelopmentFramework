@@ -23,12 +23,16 @@ can hold several projects, and the editor belongs to a project. It is the same
 `--shared` scope the engine build lease uses, for the same reason - the resource,
 not the checkout, is what contends.
 
-There is deliberately no release path here. The lease is refreshed by use: every
-UAIP call re-acquires it (re-entrant for its own holder, which pushes the expiry
-out), so a session that stops driving the editor lets it lapse on its own. That
-makes "done with it" the default rather than something to remember, which is the
-failure mode the 309 messages were working around. To hand it back immediately -
-the "どうぞ" message - release it explicitly:
+There is deliberately no release path in this hook. The lease is refreshed by use:
+every UAIP call re-acquires it (re-entrant for its own holder, which pushes the
+expiry out), so a session that stops driving the editor lets it lapse on its own.
+That makes "done with it" the default rather than something to remember, which is
+the failure mode the 309 messages were working around. When the session ends or
+its conversation is cleared, the session-end hook (hook_session_end.py) gives the
+lease back at once; without that, the session that goes on in the same agent
+process under a new identifier was refused by its own predecessor's lease. To hand
+it back immediately while the session goes on - the "どうぞ" message - release it
+explicitly:
 
     python coord.py release editor --shared <uproject path>
 """

@@ -119,6 +119,10 @@ class ScenarioTests(_IsolatedTestCase):
         """Engine windows gather requests, run once and leave each requester its outcome."""
         self._run_scenario("window_scenario")
 
+    def test_session_end_hook(self) -> None:
+        """The hook at the end of a session gives back the ending session's leases and presence, and nothing else."""
+        self._run_scenario("session_end_scenario")
+
 
 class StateRootTests(_IsolatedTestCase):
     """Where the state lives."""
