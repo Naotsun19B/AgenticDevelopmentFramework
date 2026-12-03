@@ -19,7 +19,7 @@ UE ▓▓▓▓▓░░░░░ 51% [612/1180] Compile Foo.cpp · 4m12s │ 5h
 | Claude の利用量 | ユーザーデータ領域の `state/usage/claude.json`（無ければ Claude Code のステータスラインのキャッシュ） | 5h / 7d の使用率とリセット時刻。30 分より古い値は暗くして `(stale)` を付ける |
 | Codex の利用量 | ユーザーデータ領域の `state/usage/codex.json` | 同上（`cx` の後ろ）。自分では取得しない |
 
-ビルドの状態の読み取りは、`unreal-toolbox` パックの `core/build-status.ts` を取り込んで使う（Paseo と VS Code の表示と同じ判定になる）。
+ビルドの状態の読み取りは、`unreal-toolbox` パックの `core/build-status.ts` を取り込んで使う（Paseo の `unreal-build` と同じ判定になる。VS Code の拡張 `unreal-build-progress` はこれを取り込まず、同じ記録を自前で読む）。
 
 出すものが無いときは何も描かない。このセッションで実行中を見ていたビルドが終わると、トーストで成功・失敗を知らせる。
 

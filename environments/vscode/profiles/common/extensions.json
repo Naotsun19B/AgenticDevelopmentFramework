@@ -29,7 +29,7 @@
 	"local": [
 		{
 			"id": "naotsun.ai-usage-status",
-			"why": "Claude and Codex rate-limit usage in the status bar, read from local files only."
+			"why": "Claude and Codex rate-limit usage in the status bar, read from each tool's usage API with the OAuth token the tool stores locally, falling back to local files."
 		},
 		{
 			"id": "naotsun.html-integrated-browser",
