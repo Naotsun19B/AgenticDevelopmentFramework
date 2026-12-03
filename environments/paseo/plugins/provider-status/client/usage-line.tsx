@@ -1,7 +1,10 @@
 // The row's one line, drawn as Paseo's own Usage row draws it: each account's
-// icon, then per window a meter and `31% 5h`. Off-screen copies measure the line
-// with full labels, bare periods and percents alone; the richest layout that fits
-// is shown. Unlike the app's row, which greys its meters out, each meter is
+// icon, then per window a meter, the percent and the window's name. The percent
+// and the name sit in slots of a fixed width, measured from `100%` and
+// `Session`, so every meter of a row gets the same width and the columns line
+// up from row to row; a longer name is cut short with an ellipsis. Off-screen
+// copies measure the line with names, bare periods and percents alone; the
+// richest layout that fits is shown. Unlike the app's row, which greys its meters out, each meter is
 // coloured by its window's rating: green, then yellow from 70%, red past 90%.
 // A provider with a status page also gets a lamp after its icon, coloured by its
 // service state, and the state's name while something is wrong.
@@ -9,7 +12,7 @@
 import type { PluginIconProps, PluginSidebarItemProps } from '@getpaseo/plugin/client';
 import { Icon } from '@getpaseo/plugin/client/ui';
 import { createContext, Fragment, type ReactElement, useCallback, useContext, useState } from 'react';
-import { type LayoutChangeEvent, Text, View } from 'react-native';
+import { type LayoutChangeEvent, Text, type TextStyle, View } from 'react-native';
 
 import type { UsageTone } from '../shared/contracts';
 import {
@@ -57,6 +60,18 @@ const SOURCE_GAP = 12;
 /** The meter's track (the app's own). */
 const METER_HEIGHT = 6;
 const METER_RADIUS = 3;
+
+/** The text the percent slot is sized to: the widest percent. */
+const PERCENT_SLOT_REFERENCE = '100%';
+
+/** The text the name slot is sized to: the longest of Paseo's window names. */
+const LABEL_SLOT_REFERENCE = 'Session';
+
+/** The type of the percents and the window names, and of the slot references measured from it. */
+const SLOT_TEXT_STYLE: TextStyle = { fontSize: PERCENT_FONT_SIZE, fontVariant: ['tabular-nums'] };
+
+/** The gap between a percent and the window's name. */
+const PERCENT_TO_LABEL_GAP = 4;
 
 /** Wide enough that nothing inside the measuring copies wraps or shrinks. */
 const MEASURE_WIDTH = 10000;
@@ -173,18 +188,33 @@ function windowSuffixOf(usageWindow: PinnedUsageWindow, layout: PinnedUsageLayou
     return '';
   }
 
-  return (layout === 'compact' ? usageWindow.compactLabel : usageWindow.shortLabel);
+  return (layout === 'compact' ? usageWindow.compactLabel : usageWindow.rowLabel);
+}
+
+/** The fixed widths of the percent and name slots, or null for each not measured yet. */
+interface SlotWidths {
+  // The width of `100%`.
+  percent: number | null;
+
+  // The width of `Session`.
+  label: number | null;
 }
 
 /** The line's items as direct children of one row, so every meter shares the leftover width equally. */
-function PinnedUsageLine({ input, layout }: {
+function PinnedUsageLine({ input, layout, slots }: {
   // What to draw.
   input: UsageLineInput;
 
   // How much of each window to draw.
   layout: PinnedUsageLayout;
+
+  // The fixed widths of the percent and name slots.
+  slots: SlotWidths;
 }): ReactElement {
   const { theme, sources } = input;
+  // Bare periods are already short and come into play only when the row is
+  // tight, so only the names and the percents beside meters get fixed slots.
+  const hasFixedSlots = (layout === 'meters' || layout === 'labels');
   return (
     <>
       {sources.map((source, sourceIndex) => (
@@ -248,16 +278,34 @@ function PinnedUsageLine({ input, layout }: {
                 <Text
                   numberOfLines={1}
                   style={{
+                    ...SLOT_TEXT_STYLE,
                     flexShrink: 0,
                     marginLeft: (layout === 'meters' ? 0 : leadGap),
                     color: theme.colors.foreground,
-                    fontSize: PERCENT_FONT_SIZE,
-                    fontVariant: ['tabular-nums'],
+                    ...(hasFixedSlots && slots.percent !== null ? { width: slots.percent, textAlign: 'right' as const } : {}),
                   }}
                 >
                   {usageWindow.percentText}
-                  {(suffix === '' ? null : <Text style={{ color: theme.colors.foregroundMuted }}>{` ${suffix}`}</Text>)}
                 </Text>
+                {(
+                  suffix === '' ?
+                  null :
+                  (
+                    <Text
+                      numberOfLines={1}
+                      ellipsizeMode='tail'
+                      style={{
+                        ...SLOT_TEXT_STYLE,
+                        flexShrink: 0,
+                        marginLeft: PERCENT_TO_LABEL_GAP,
+                        color: theme.colors.foregroundMuted,
+                        ...(hasFixedSlots && slots.label !== null ? { width: slots.label } : {}),
+                      }}
+                    >
+                      {suffix}
+                    </Text>
+                  )
+                )}
               </Fragment>
             );
           })}
@@ -281,10 +329,17 @@ function layoutWidthOf(event: LayoutChangeEvent): number {
 export function UsageLine(_props: PluginIconProps): ReactElement | null {
   const input = useContext(UsageLineContext);
   const [widths, setWidths] = useState<PinnedUsageWidths>(UNMEASURED);
+  const [slots, setSlots] = useState<SlotWidths>({ percent: null, label: null });
 
   const measure = useCallback((key: keyof PinnedUsageWidths) => (event: LayoutChangeEvent): void => {
     const width = layoutWidthOf(event);
     setWidths((current) => (current[key] === width ? current : { ...current, [key]: width }));
+  }, []);
+
+  // Rounded up so a slot never cuts its own reference text by a fraction of a pixel.
+  const measureSlot = useCallback((key: keyof SlotWidths) => (event: LayoutChangeEvent): void => {
+    const width = Math.ceil(layoutWidthOf(event));
+    setSlots((current) => (current[key] === width ? current : { ...current, [key]: width }));
   }, []);
 
   if (input === null) {
@@ -301,7 +356,7 @@ export function UsageLine(_props: PluginIconProps): ReactElement | null {
         style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' }}
         onLayout={measure('available')}
       >
-        <PinnedUsageLine input={input} layout={layout} />
+        <PinnedUsageLine input={input} layout={layout} slots={slots} />
       </View>
       <View
         style={{ position: 'absolute', top: 0, left: 0, width: MEASURE_WIDTH, opacity: 0 }}
@@ -310,14 +365,20 @@ export function UsageLine(_props: PluginIconProps): ReactElement | null {
         importantForAccessibility='no-hide-descendants'
         aria-hidden
       >
+        <View style={measuredStyle}>
+          <Text style={SLOT_TEXT_STYLE} onLayout={measureSlot('percent')}>{PERCENT_SLOT_REFERENCE}</Text>
+        </View>
+        <View style={measuredStyle}>
+          <Text style={SLOT_TEXT_STYLE} onLayout={measureSlot('label')}>{LABEL_SLOT_REFERENCE}</Text>
+        </View>
         <View style={measuredStyle} onLayout={measure('labelsWidth')}>
-          <PinnedUsageLine input={input} layout='labels' />
+          <PinnedUsageLine input={input} layout='labels' slots={slots} />
         </View>
         <View style={measuredStyle} onLayout={measure('compactWidth')}>
-          <PinnedUsageLine input={input} layout='compact' />
+          <PinnedUsageLine input={input} layout='compact' slots={slots} />
         </View>
         <View style={measuredStyle} onLayout={measure('percentsWidth')}>
-          <PinnedUsageLine input={input} layout='percents' />
+          <PinnedUsageLine input={input} layout='percents' slots={slots} />
         </View>
       </View>
     </View>

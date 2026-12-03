@@ -19,8 +19,8 @@ export interface PinnedUsageWindow {
   /** The report and window IDs, unique within the row. */
   key: string;
 
-  /** The window's short name (`5h`), empty for none, or its label when the source sends none. */
-  shortLabel: string;
+  /** The window's name as the row shows it: Paseo's own name (`Session`, `Weekly`), or the scope alone (`Fable`). */
+  rowLabel: string;
 
   /** The bare period (`5h`, `wk`, `mo`) shown when the short names do not fit. */
   compactLabel: string;
@@ -82,6 +82,12 @@ const MODEL_WEEKLY_ID_PREFIX = 'weekly_model_';
 
 /** The model name in a scoped window's label (`Weekly · Fable`). */
 const FABLE_NAME_PATTERN = /\bfable\b/i;
+
+/** Separates a scope from a period in a window's label (`Weekly · Fable`, `Code review · Weekly`). */
+const LABEL_PART_SEPARATOR = ' · ';
+
+/** A label part that names only a period, as Paseo words them: `Session`, `Weekly`, `5-hour`. */
+const PERIOD_LABEL_PATTERN = /^(session|daily|weekly|monthly|\d+-(second|minute|hour|day))$/i;
 
 /** Milliseconds in a minute, an hour and a day. */
 const MINUTE_MS = 60 * 1000;
@@ -170,6 +176,22 @@ function compactShortLabel(shortLabel: string): string {
   }
 
   return '';
+}
+
+/**
+ * A window's name as the row shows it: Paseo's own name of the window, with
+ * the period dropped from a scoped window's name so the scope is what remains
+ * (`Weekly · Fable` -> `Fable`). The row's label slot has a fixed width, so the
+ * scope alone keeps it from being cut short.
+ */
+export function rowLabelOf(usageWindow: UsageWindowReading): string {
+  const parts = usageWindow.label.split(LABEL_PART_SEPARATOR).map((part) => part.trim()).filter((part) => part !== '');
+  if (parts.length < 2) {
+    return usageWindow.label.trim();
+  }
+
+  const scopeParts = parts.filter((part) => !PERIOD_LABEL_PATTERN.test(part));
+  return (scopeParts.length > 0 ? scopeParts.join(LABEL_PART_SEPARATOR) : usageWindow.label.trim());
 }
 
 /** The widths the row measured, or null for each not measured yet. */
@@ -298,7 +320,7 @@ export function resolvePinnedUsage(
         const shortLabel = usageWindow.shortLabel ?? usageWindow.label;
         return {
           key: `${report.id}/${usageWindow.id}`,
-          shortLabel,
+          rowLabel: rowLabelOf(usageWindow),
           compactLabel: compactShortLabel(shortLabel),
           percent,
           percentText: formatPercent(percent),
