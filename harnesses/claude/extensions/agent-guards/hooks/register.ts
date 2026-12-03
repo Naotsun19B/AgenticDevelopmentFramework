@@ -9,6 +9,9 @@
 // - an English report gets a note the model reads (never the person) saying
 //   the answer stays in Japanese, whether it comes back as the Agent result,
 //   as a hand-back message from the subagent, or as a task notification
+// - a Japanese report, and a prompt that is only a command, get a shorter
+//   reminder: the frame around a report and a command are English, and a
+//   session driven by command buttons has no Japanese from the person at all
 //
 // Invariants: nothing is denied or translated, the prompt is only appended to,
 // and every failure falls through to the untouched call.
@@ -23,7 +26,13 @@ import type {
   ToolCallResult,
 } from 'claude-code';
 
-import { ENGLISH_REPORT_NOTE, isHandbackStub, parseAgentList, reportBodyOf } from './helpers/reports';
+import {
+  ENGLISH_REPORT_NOTE,
+  isHandbackStub,
+  LANGUAGE_REMINDER_NOTE,
+  parseAgentList,
+  reportBodyOf,
+} from './helpers/reports';
 import {
   detectPromptLanguage,
   hasLanguageRequest,
@@ -63,13 +72,19 @@ interface LockCounters {
 
   /** English reports that got the note. */
   notesAdded: number;
+
+  /** Japanese reports, notifications and command-only prompts that got the reminder. */
+  remindersAdded: number;
 }
+
+/** The counters at the start of a session. */
+const NO_COUNTS: LockCounters = { requestsAdded: 0, notesAdded: 0, remindersAdded: 0 };
 
 // The response language, from the person's latest prompt; Japanese until one says otherwise.
 let language: ResponseLanguage = 'ja';
 
 // What the lock has done this session.
-let counters: LockCounters = { requestsAdded: 0, notesAdded: 0 };
+let counters: LockCounters = NO_COUNTS;
 
 // Options as register() received them.
 let config: LockConfig = {
@@ -91,7 +106,20 @@ function readConfig(options: PluginOptions): LockConfig {
   };
 }
 
-/** The prompt.submit hook: tracks the person's language and notes English reports delivered as messages. */
+/** Returns the note for a report in a Japanese session, counting it: the long one for English, else the reminder. */
+function noteForReport(report: string): string {
+  if (isEnglishReport(report, config.japaneseRatioThreshold)) {
+    counters = { ...counters, notesAdded: counters.notesAdded + 1 };
+
+    return ENGLISH_REPORT_NOTE;
+  }
+
+  counters = { ...counters, remindersAdded: counters.remindersAdded + 1 };
+
+  return LANGUAGE_REMINDER_NOTE;
+}
+
+/** The prompt.submit hook: tracks the person's language and notes reports and commands in a Japanese session. */
 async function onPromptSubmit(
   _$: EngineInterface,
   event: PromptSubmitInput,
@@ -104,14 +132,16 @@ async function onPromptSubmit(
   let note: string | undefined;
   try {
     if (HUMAN_ORIGINS.includes(event.origin.kind)) {
-      language = detectPromptLanguage(event.text) ?? language;
-    } else if (
-      REPORT_ORIGINS.includes(event.origin.kind) &&
-      language === 'ja' &&
-      isEnglishReport(reportBodyOf(event.text), config.japaneseRatioThreshold)
-    ) {
-      note = ENGLISH_REPORT_NOTE;
-      counters = { ...counters, notesAdded: counters.notesAdded + 1 };
+      const promptLanguage = detectPromptLanguage(event.text);
+      language = promptLanguage ?? language;
+
+      // A prompt with nothing to judge (a command, a path) carries no Japanese of its own.
+      if (promptLanguage === undefined && language === 'ja') {
+        note = LANGUAGE_REMINDER_NOTE;
+        counters = { ...counters, remindersAdded: counters.remindersAdded + 1 };
+      }
+    } else if (REPORT_ORIGINS.includes(event.origin.kind) && language === 'ja') {
+      note = noteForReport(reportBodyOf(event.text));
     }
   } catch {
     // Keep the last known language; the prompt goes on untouched.
@@ -136,27 +166,27 @@ function agentPromptFor(prompt: string, agentType: string | undefined): string {
   return withLanguageRequest(prompt);
 }
 
-/** Returns whether a finished Agent call came back with an English report. */
-function isEnglishAgentReport(ran: ToolCallResult): boolean {
+/** Returns the report a finished Agent call came back with, or undefined when it carries none. */
+function agentReportOf(ran: ToolCallResult): string | undefined {
   if (ran.deny !== undefined || ran.isError === true || typeof ran.text !== 'string') {
-    return false;
+    return undefined;
   }
 
   // A background launch only says it started; its report arrives as a task notification.
   const status = (ran.result as { status?: unknown } | undefined)?.status;
   if (status !== 'completed') {
-    return false;
+    return undefined;
   }
 
   // The report itself follows as a hand-back message, judged in prompt.submit.
   if (isHandbackStub(ran.text)) {
-    return false;
+    return undefined;
   }
 
-  return isEnglishReport(ran.text, config.japaneseRatioThreshold);
+  return ran.text;
 }
 
-/** The tool.call hook on Agent: asks for a Japanese report and notes an English one. */
+/** The tool.call hook on Agent: asks for a Japanese report and notes the report that comes back. */
 async function onToolCall(
   _$: EngineInterface,
   event: ToolCallInput,
@@ -179,10 +209,9 @@ async function onToolCall(
   const ran = await next(input);
 
   try {
-    if (language === 'ja' && isEnglishAgentReport(ran)) {
-      counters = { ...counters, notesAdded: counters.notesAdded + 1 };
-
-      return { ...ran, context: [...(ran.context ?? []), ENGLISH_REPORT_NOTE] } as ToolCallResult;
+    const report = agentReportOf(ran);
+    if (language === 'ja' && report !== undefined) {
+      return { ...ran, context: [...(ran.context ?? []), noteForReport(report)] } as ToolCallResult;
     }
   } catch {
     // The report goes back as it came.
@@ -202,6 +231,7 @@ function statusText(): string {
     `Excluded agents: ${excluded}`,
     `Language requests added: ${counters.requestsAdded}`,
     `English report notes added: ${counters.notesAdded}`,
+    `Language reminders added: ${counters.remindersAdded}`,
   ].join('\n');
 }
 
@@ -224,7 +254,7 @@ export const register: Register = (on, options) => {
   on('session.end', async (_$, event, next) => {
     if (event.reason === 'clear') {
       language = 'ja';
-      counters = { requestsAdded: 0, notesAdded: 0 };
+      counters = NO_COUNTS;
     }
 
     return next(event);

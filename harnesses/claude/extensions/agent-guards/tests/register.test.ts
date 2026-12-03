@@ -1,5 +1,6 @@
 // The lock end to end: prompts set the language, Agent prompts get the
-// request, English reports get the note, and nothing is ever blocked.
+// request, English reports get the note, Japanese reports and command-only
+// prompts get the reminder, and nothing is ever blocked.
 
 import type { On, PromptOrigin } from 'claude-code';
 import { describe, expect, test } from 'claude-code/testing';
@@ -134,12 +135,14 @@ describe('English report notes', () => {
     expect((english.context ?? []).join('\n')).toContain('[language-lock]');
   });
 
-  test('a Japanese report gets nothing', async ($, on) => {
+  test('a Japanese report gets the short reminder, not the English-report note', async ($, on) => {
     installBottom(on, JAPANESE_REPORT);
     await $.session.start(SESSION);
 
     const japanese = await $.tool.call(agent('Investigate.'));
-    expect(japanese.context).toBe(undefined);
+    const note = (japanese.context ?? []).join('\n');
+    expect(note).toContain('[language-lock] 応答言語は日本語です');
+    expect(note).not.toContain('この報告は英語ですが');
   });
 
   test('a background launch gets nothing; its notification does', async ($, on) => {
@@ -160,11 +163,12 @@ describe('English report notes', () => {
     const stub = await $.tool.call(agent('Investigate.'));
     expect(stub.context).toBe(undefined);
 
+    // The English frame alone does not make a Japanese report English, but the reply still gets the reminder.
     await $.prompt.submit(submit(handback(JAPANESE_REPORT), 'peer'));
-    expect(seen.promptContexts.at(-1)).toBe(undefined);
+    expect((seen.promptContexts.at(-1) ?? []).join('\n')).toContain('応答言語は日本語です');
 
     await $.prompt.submit(submit(handback(ENGLISH_REPORT), 'peer'));
-    expect((seen.promptContexts.at(-1) ?? []).join('\n')).toContain('[language-lock]');
+    expect((seen.promptContexts.at(-1) ?? []).join('\n')).toContain('この報告は英語ですが');
   });
 
   test('an English session takes English reports as they are', async ($, on) => {
@@ -188,6 +192,36 @@ describe('English report notes', () => {
   });
 });
 
+describe('command-only prompts', () => {
+  test('a command with a path and a feature name keeps Japanese and gets the reminder', async ($, on) => {
+    const seen = installBottom(on, JAPANESE_REPORT);
+    await $.session.start(SESSION);
+
+    await $.prompt.submit(submit('/workflow:finalize-draft f:\\Epic Games\\Unreal Projects\\Sample B-092-FreeRoam'));
+    expect((seen.promptContexts.at(-1) ?? []).join('\n')).toContain('応答言語は日本語です');
+
+    await $.tool.call(agent('Review the design.'));
+    expect(seen.agentPrompts[0]).toContain('日本語で書いてください');
+  });
+
+  test('a prompt the person typed in Japanese needs no reminder', async ($, on) => {
+    const seen = installBottom(on, JAPANESE_REPORT);
+    await $.session.start(SESSION);
+
+    await $.prompt.submit(submit('設計を確定してください'));
+    expect(seen.promptContexts.at(-1)).toBe(undefined);
+  });
+
+  test('an English session gets no reminder for a command', async ($, on) => {
+    const seen = installBottom(on, JAPANESE_REPORT);
+    await $.session.start(SESSION);
+
+    await $.prompt.submit(submit('Please finalize the design'));
+    await $.prompt.submit(submit('/workflow:status'));
+    expect(seen.promptContexts.at(-1)).toBe(undefined);
+  });
+});
+
 describe('status', () => {
   test('the command shows the language and the counts', async ($, on) => {
     installBottom(on, ENGLISH_REPORT);
@@ -198,5 +232,6 @@ describe('status', () => {
     expect(text).toContain('Response language: ja');
     expect(text).toContain('Language requests added: 1');
     expect(text).toContain('English report notes added: 1');
+    expect(text).toContain('Language reminders added: 0');
   });
 });

@@ -50,8 +50,13 @@ _QUOTE_LINE: Final = re.compile(r"^\s*>.*$", re.MULTILINE)
 # A mention of a file.
 _FILE_MENTION: Final = re.compile(r'@"[^"]*"|@\S+')
 
-# A slash command at the very start of a message.
-_LEADING_COMMAND: Final = re.compile(r"^\s*/[\w:-]+")
+# A slash command at the very start of a message, with the rest of its line (its arguments).
+_LEADING_COMMAND_LINE: Final = re.compile(r"^\s*/[\w:-]+([^\n]*)")
+
+# An argument word that is a path, a quoted value or an identifier rather than prose: it holds a
+# digit or a symbol, or a capital inside the word. Command buttons pass paths and feature names such
+# as "B-092-FreeRoam", whose Latin letters say nothing about the language the person writes in.
+_IDENTIFIER_LIKE: Final = re.compile(r"[\d_\-/\\:.@\"']|[a-z][A-Z]")
 
 # The target of a link, with the bracket that closes the link's text.
 _LINK_TARGET: Final = re.compile(r"\]\([^)]*\)")
@@ -77,7 +82,12 @@ def person_prose_of(text: str) -> str:
     for pattern in (_HARNESS_BLOCK, _HARNESS_LINE, _FENCED_CODE, _INLINE_CODE, _QUOTE_LINE, _FILE_MENTION):
         prose = pattern.sub(" ", prose)
 
-    return _LEADING_COMMAND.sub(" ", prose).strip()
+    return _LEADING_COMMAND_LINE.sub(lambda command_match: " " + _words_of_arguments(command_match.group(1)), prose).strip()
+
+
+def _words_of_arguments(command_arguments: str) -> str:
+    """Return the arguments of a leading command without the words that are paths or identifiers."""
+    return " ".join(word for word in command_arguments.split() if not _IDENTIFIER_LIKE.search(word))
 
 
 def detect_person_language(text: str) -> str | None:

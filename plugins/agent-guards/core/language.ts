@@ -56,8 +56,27 @@ export function proseOf(text: string): string {
     .replace(/`[^`\n]*`/g, ' ')
     .replace(/^\s*>.*$/gm, ' ')
     .replace(/@"[^"]*"|@\S+/g, ' ')
-    .replace(/^\s*\/[\w:-]+/, ' ')
+    .replace(LEADING_COMMAND_LINE, (_line: string, commandArguments: string) => ` ${wordsOfArguments(commandArguments)}`)
     .trim();
+}
+
+/** A slash command at the very start of a message, with the rest of its line (its arguments). */
+const LEADING_COMMAND_LINE = /^\s*\/[\w:-]+([^\n]*)/;
+
+/**
+ * An argument word that is a path, a quoted value or an identifier rather than
+ * prose: it holds a digit or a symbol, or a capital inside the word. Command
+ * buttons pass paths and feature names such as "B-092-FreeRoam", whose Latin
+ * letters say nothing about the language the person writes in.
+ */
+const IDENTIFIER_LIKE = /[\d_\-/\\:.@"']|[a-z][A-Z]/;
+
+/** Returns the arguments of a leading command without the words that are paths or identifiers. */
+function wordsOfArguments(commandArguments: string): string {
+  return commandArguments
+    .split(/\s+/)
+    .filter((word) => !IDENTIFIER_LIKE.test(word))
+    .join(' ');
 }
 
 /**

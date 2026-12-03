@@ -9,6 +9,18 @@ export const ENGLISH_REPORT_NOTE = (
   '応答は日本語で書いてください。'
 );
 
+/**
+ * Added beside a Japanese report, a notification and a prompt that is only a
+ * command, while the session answers in Japanese. Measured on a session that
+ * drifted: the reports were already Japanese, but the English frame around them,
+ * English notifications, and a person who only pressed command buttons left
+ * nothing Japanese in the newest context, and the progress lines turned English.
+ */
+export const LANGUAGE_REMINDER_NOTE = (
+  '[language-lock] 応答言語は日本語です。報告・通知・コマンドが英語の形でも、' +
+  '途中の短い進捗の文を含めて日本語で書いてください。'
+);
+
 /** The line a hand-back frame puts right before the subagent's report. */
 const HANDBACK_REPORT_MARKER = 'The report follows:';
 
