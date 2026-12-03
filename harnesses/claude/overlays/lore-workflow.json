@@ -1,0 +1,46 @@
+{
+  "skills": {
+    "commit": {
+      "frontmatter": {
+        "argument-hint": "[作業コピーのパス]"
+      }
+    },
+    "export-git": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, AskUserQuestion",
+        "argument-hint": "--dest <書き出し先> [--author \"Name <email>\"] [--squash-auto] [--lfs] [作業コピーのパス]"
+      }
+    },
+    "init": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, AskUserQuestion",
+        "argument-hint": "[--commit-lang en|ja] [作業コピーのパス]"
+      }
+    },
+    "push": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, AskUserQuestion",
+        "argument-hint": "[作業コピーのパス]"
+      }
+    },
+    "status": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read",
+        "argument-hint": "[--scan] [--log [N]] [--files] [--no-auto] [作業コピーのパス]"
+      }
+    },
+    "sync": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, AskUserQuestion",
+        "argument-hint": "[revision] [作業コピーのパス]"
+      }
+    }
+  },
+  "roles": {
+    "committer": {
+      "frontmatter": {
+        "tools": "Bash, Read"
+      }
+    }
+  }
+}

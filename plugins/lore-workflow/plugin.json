@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "lore-workflow",
+  "version": "2.0.0",
+  "description": "UEFN の Lore（旧 URC）向けの作業フロー一式（.loreignore の整備・staged 内容だけのコミット・状態と履歴の確認・確認付きの sync / push）と、Lore の履歴をなぞって Git リポジトリを作る書き出し",
+  "license": "MIT",
+  "keywords": [
+    "lore",
+    "uefn",
+    "verse"
+  ],
+  "extensions": {
+    "local.adf": {
+      "roles": [
+        "committer"
+      ],
+      "hooks": "hooks/hooks.json",
+      "optionalPacks": [
+        "code-style",
+        "git-workflow"
+      ]
+    }
+  }
+}

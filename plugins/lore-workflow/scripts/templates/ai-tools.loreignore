@@ -1,0 +1,16 @@
+# Other version control kept beside Lore (Lore has been reported to delete .git it tracks)
+.git
+
+# AI / developer tooling (Claude Code, Codex, code-style, workflow).
+# Machine-local settings, caches, logs and generated rules; never shared through Lore.
+# The ignore syntax has no negation, so .claude is excluded as a whole
+# (code-style output under .claude/rules/code-style and .claude/code-style included).
+.claude
+.codex
+.ai-work
+.mcp.json
+AGENTS.md
+CLAUDE.md
+**/__pycache__
+**/*.pyc
+**/node_modules

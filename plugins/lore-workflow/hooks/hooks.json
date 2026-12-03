@@ -1,0 +1,10 @@
+{
+  "hooks": [
+    {
+      "name": "verse-style-check",
+      "event": "session-start",
+      "runtime": "python",
+      "script": "scripts/hook_session_start.py"
+    }
+  ]
+}
