@@ -28,23 +28,39 @@ Usage:
         Write the settings from the template when there are none. Existing
         settings are never overwritten.
 
-    peer.py use <use> <peer name>... | none
+    peer.py use <use> <peer name>... | none [--host <harness>]
         The peers are tried in order: the first that can take a request does.
     peer.py enable <use>...
     peer.py disable <use>...
-    peer.py same-harness <use> allow|deny
+    peer.py same-harness <use> allow|deny [--host <harness>]
         Change the settings of uses, keeping everything else in the file.
+        With --host, "use" and "same-harness" change only the requests asked
+        from that harness (the override of the harness), and "default" in
+        place of the peers or of allow|deny removes that value of the
+        override, so the use's own applies again.
+
+    peer.py routing
+        Print the peers, the asking harnesses, and every use with its values
+        and its overrides, as JSON.
+
+    peer.py set-routing
+        Read changes as JSON from standard input ({"changes": [...]}), check
+        them all, write them together, and print what "routing" prints. Nothing
+        is written when any change is refused (exit code 2, the reason on
+        standard error).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 from pathlib import Path
 from typing import Final
 
 from peer_choice import PeerChoice, choose
+from peer_routing import RoutingChange, RoutingError, apply_changes, parse_changes, routing_document
 from peer_run import (
     LAST_MESSAGE_FILE_NAME,
     NO_LAST_MESSAGE,
@@ -62,18 +78,17 @@ from peer_run import (
     write_record,
 )
 from peer_settings import (
-    KEY_ALLOW_SAME_HARNESS,
-    KEY_ENABLED,
-    KEY_PEER,
     KEY_PEERS,
     KEY_USES,
     LAST_MESSAGE_FILE,
     MODE_WRITE,
     MODES,
+    HarnessOverride,
     LoadedSettings,
     PeerDefinition,
     expand_arguments,
     find_program,
+    harness_overrides,
     idle_timeout_seconds,
     keep_runs,
     load_deploy_commands,
@@ -110,6 +125,15 @@ EXIT_BUSY: Final = 3
 # Word that stands for "no peer" where a peer's name is expected.
 NO_PEER: Final = "none"
 
+# Word that removes a value of the override of an asking harness, so the use's own applies.
+AS_THE_USE: Final = "default"
+
+# Word of "same-harness" that lets a use go to a peer of the asking harness.
+_PERMISSION_ALLOW: Final = "allow"
+
+# Word of "same-harness" that keeps a use from a peer of the asking harness.
+_PERMISSION_DENY: Final = "deny"
+
 # Summary of a work request in a folder git does not track.
 _NOT_A_WORK_TREE_NOTE: Final = "(not a git work tree: changes were not tracked)"
 
@@ -131,13 +155,24 @@ def main(arguments: list[str]) -> int:
     if command == "init":
         return _initialize()
 
+    if command == "routing":
+        return _print_routing()
+
+    if command == "set-routing":
+        return _set_routing()
+
     if command == "use":
-        return _set_peer(parsed_arguments.use, parsed_arguments.peers)
+        return _set_peer(parsed_arguments.use, parsed_arguments.peers, parsed_arguments.host)
 
     if command in ("enable", "disable"):
-        return _change_uses(parsed_arguments.uses, KEY_ENABLED, (command == "enable"))
+        return _write_changes(
+            [
+                RoutingChange(use_name=use_name, is_enabled=(command == "enable"))
+                for use_name in parsed_arguments.uses
+            ],
+        )
 
-    return _change_uses([parsed_arguments.use], KEY_ALLOW_SAME_HARNESS, (parsed_arguments.permission == "allow"))
+    return _set_same_harness(parsed_arguments.use, parsed_arguments.permission, parsed_arguments.host)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -162,14 +197,27 @@ def _build_parser() -> argparse.ArgumentParser:
     commands.add_parser("init", help="write the settings from the template when there are none")
     use_parser = commands.add_parser("use", help="choose the peers of a use, tried in order")
     use_parser.add_argument("use", help="name of the use")
-    use_parser.add_argument("peers", nargs="+", help=f"names of peers in the order to try them, or '{NO_PEER}'")
+    use_parser.add_argument(
+        "peers",
+        nargs="+",
+        help=f"names of peers in the order to try them, '{NO_PEER}', or '{AS_THE_USE}' with --host",
+    )
     for command_name, help_text in (("enable", "turn uses on"), ("disable", "turn uses off")):
         switch_parser = commands.add_parser(command_name, help=help_text)
         switch_parser.add_argument("uses", nargs="+", help="names of the uses")
 
     same_harness_parser = commands.add_parser("same-harness", help="allow a use to go to the asking harness")
     same_harness_parser.add_argument("use", help="name of the use")
-    same_harness_parser.add_argument("permission", choices=("allow", "deny"))
+    same_harness_parser.add_argument(
+        "permission",
+        choices=(_PERMISSION_ALLOW, _PERMISSION_DENY, AS_THE_USE),
+        help=f"'{AS_THE_USE}' only with --host",
+    )
+    for override_parser in (use_parser, same_harness_parser):
+        override_parser.add_argument("--host", help="change only the requests asked from this harness")
+
+    commands.add_parser("routing", help="print the peers, the harnesses and the uses as JSON")
+    commands.add_parser("set-routing", help="apply changes read as JSON from standard input")
     return parser
 
 
@@ -398,10 +446,27 @@ def _print_status() -> int:
         switch = ("on" if use.is_enabled else "off")
         peer_text = (" then ".join(use.peer_names) or NO_PEER)
         print(f"use      : {use_name} -> {peer_text} (same harness {same_harness}; {switch})")
+        for harness, harness_override in harness_overrides(settings.content, use_name).items():
+            print(f"from     : {use_name} asked from {harness} -> {_override_text(harness_override)}")
 
     print(f"template : {_template_note(settings)}")
     print(f"runs     : {runs_directory()}")
     return 0
+
+
+def _override_text(harness_override: HarnessOverride) -> str:
+    """Return what the override of one asking harness says, naming each value it leaves to the use."""
+    if harness_override.peer_names is None:
+        peer_text = "the use's peers"
+    else:
+        peer_text = (" then ".join(harness_override.peer_names) or NO_PEER)
+
+    if harness_override.allows_same_harness is None:
+        same_harness_text = "same harness as the use"
+    else:
+        same_harness_text = f"same harness {('allowed' if harness_override.allows_same_harness else 'denied')}"
+
+    return f"{peer_text} ({same_harness_text})"
 
 
 def _settings_note(settings: LoadedSettings) -> str:
@@ -465,63 +530,122 @@ def _initialize() -> int:
     return _print_status()
 
 
-def _set_peer(use_name: str, peer_names: list[str]) -> int:
-    """Choose the peers of a use in order, refusing a peer the settings do not define.
+def _set_peer(use_name: str, peer_names: list[str], host_harness: str | None) -> int:
+    """Choose the peers of a use in order, for every asking harness or for one.
 
-    One name is stored as a name, several as a list; "none" alone clears the peer.
+    One name is stored as a name, several as a list; "none" alone clears the
+    peer. With a harness, "default" alone removes the harness's own peers.
+    A peer the settings do not define is refused.
     """
-    if peer_names == [NO_PEER]:
-        return _change_uses([use_name], KEY_PEER, None)
+    if peer_names == [AS_THE_USE]:
+        if host_harness is None:
+            _print_error(f"'{AS_THE_USE}' needs --host: it removes the peers of one asking harness")
+            return EXIT_USAGE
 
-    if NO_PEER in peer_names:
-        _print_error(f"'{NO_PEER}' cannot be named together with peers")
-        return EXIT_USAGE
+        return _write_changes([RoutingChange(use_name=use_name, harness=host_harness, should_inherit_peer=True)])
+
+    for reserved_word in (NO_PEER, AS_THE_USE):
+        if reserved_word in peer_names and peer_names != [NO_PEER]:
+            _print_error(f"'{reserved_word}' cannot be named together with peers")
+            return EXIT_USAGE
 
     if len(set(peer_names)) != len(peer_names):
         _print_error("a peer is named more than once")
         return EXIT_USAGE
 
-    settings = load_settings()
-    defined_peers = stored_peers(settings.content)
-    unknown_names = [peer_name for peer_name in peer_names if peer_name not in defined_peers]
-    if settings.can_be_written and unknown_names:
-        defined_names = (", ".join(defined_peers) or "none")
-        _print_error(f"unknown peer '{unknown_names[0]}' (defined peers: {defined_names})")
+    chosen_names = (() if peer_names == [NO_PEER] else tuple(peer_names))
+    return _write_changes([RoutingChange(use_name=use_name, harness=host_harness, peer_names=chosen_names)])
+
+
+def _set_same_harness(use_name: str, permission: str, host_harness: str | None) -> int:
+    """Allow or deny a use to go to a peer of the asking harness, for every asking harness or for one."""
+    if permission == AS_THE_USE:
+        if host_harness is None:
+            _print_error(f"'{AS_THE_USE}' needs --host: it removes the permission of one asking harness")
+            return EXIT_USAGE
+
+        return _write_changes(
+            [RoutingChange(use_name=use_name, harness=host_harness, should_inherit_same_harness=True)],
+        )
+
+    return _write_changes(
+        [
+            RoutingChange(
+                use_name=use_name,
+                harness=host_harness,
+                allows_same_harness=(permission == _PERMISSION_ALLOW),
+            ),
+        ],
+    )
+
+
+def _write_changes(changes: list[RoutingChange]) -> int:
+    """Apply changes of the uses, keeping everything else in the file, and show the status."""
+    settings = _writable_settings()
+    if settings is None:
         return EXIT_USAGE
 
-    stored_value = (peer_names[0] if len(peer_names) == 1 else list(peer_names))
-    return _change_uses([use_name], KEY_PEER, stored_value)
+    if not _apply_and_write(settings, changes):
+        return EXIT_USAGE
+
+    return _print_status()
 
 
-def _change_uses(use_names: list[str], key: str, value: object) -> int:
-    """Set one key of the given uses, keeping everything else in the file, and show the status."""
+def _print_routing() -> int:
+    """Print the peers, the asking harnesses and the uses with their overrides, as JSON."""
+    document = routing_document(load_settings(), load_deploy_commands(), shutil.which)
+    print(json.dumps(document, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _set_routing() -> int:
+    """Apply the changes read as JSON from standard input, all or none, and print the routing as JSON."""
+    try:
+        input_document = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        _print_error(f"the input is not JSON: {error}; nothing was written")
+        return EXIT_USAGE
+
+    try:
+        changes = parse_changes(input_document)
+    except RoutingError as error:
+        _print_error(f"{error}; nothing was written")
+        return EXIT_USAGE
+
+    settings = _writable_settings()
+    if settings is None:
+        return EXIT_USAGE
+
+    if not _apply_and_write(settings, list(changes)):
+        return EXIT_USAGE
+
+    return _print_routing()
+
+
+def _writable_settings() -> LoadedSettings | None:
+    """Return the settings when a change may be written to them; otherwise say why not and return None."""
     settings = load_settings()
     if not settings.exists:
         _print_error(f"no settings at {settings.path}: run 'peer.py init' first; nothing was written")
-        return EXIT_USAGE
+        return None
 
     if settings.problem:
         _print_error(f"the settings at {settings.path} cannot be read ({settings.problem}); nothing was written")
-        return EXIT_USAGE
+        return None
 
-    updated_content = dict(settings.content)
-    stored_use_values = updated_content.get(KEY_USES, {})
-    if not isinstance(stored_use_values, dict):
-        _print_error(f"'{KEY_USES}' in {settings.path} is not an object; nothing was written")
-        return EXIT_USAGE
+    return settings
 
-    updated_uses = dict(stored_use_values)
-    for use_name in use_names:
-        stored_use = updated_uses.get(use_name, {})
-        if not isinstance(stored_use, dict):
-            _print_error(f"the use '{use_name}' in {settings.path} is not an object; nothing was written")
-            return EXIT_USAGE
 
-        updated_uses[use_name] = {**stored_use, key: value}
+def _apply_and_write(settings: LoadedSettings, changes: list[RoutingChange]) -> bool:
+    """Apply changes to the settings and write the file. Return whether it was written; say why when not."""
+    try:
+        updated_content = apply_changes(settings.content, changes)
+    except RoutingError as error:
+        _print_error(f"{error} (settings: {settings.path}); nothing was written")
+        return False
 
-    updated_content[KEY_USES] = updated_uses
     write_settings(settings.path, updated_content)
-    return _print_status()
+    return True
 
 
 def _print_error(message: str) -> None:

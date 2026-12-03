@@ -212,5 +212,67 @@ class ChooseTests(unittest.TestCase):
         self.assertEqual(peer_choice_result.answer(), "none (no peer is set for 'opinion')")
 
 
+class HarnessOverrideTests(unittest.TestCase):
+    """The override of the asking harness, in place of the use's own values."""
+
+    def _content(self, opinion_use: dict[str, object]) -> dict[str, object]:
+        """Return settings with a peer of each of two harnesses and the given use "opinion"."""
+        return {
+            "peers": {"alpha": _peer(harness="alpha"), "beta": _peer(harness="beta")},
+            "uses": {"opinion": opinion_use},
+        }
+
+    def test_override_peers_apply_to_their_harness_only(self) -> None:
+        """The peers of an override are tried for its harness; any other harness tries the use's."""
+        content = self._content({"peer": "alpha", "byHarness": {"alpha": {"peer": ["beta"]}}})
+        self.assertEqual(_answer(content, host="alpha"), "external beta")
+        self.assertEqual(_answer(content, host="gamma"), "external alpha")
+
+    def test_override_permission_alone_keeps_the_use_peers(self) -> None:
+        """An override that only allows the same harness tries the use's peers with that permission."""
+        content = self._content({"peer": "alpha", "byHarness": {"alpha": {"allowSameHarness": True}}})
+        self.assertEqual(_answer(content, host="alpha"), "external alpha")
+        content = self._content(
+            {"peer": "alpha", "allowSameHarness": True, "byHarness": {"alpha": {"allowSameHarness": False}}},
+        )
+        self.assertEqual(_answer(content, host="alpha"), "none (alpha is the harness that is asking)")
+        self.assertEqual(_answer(content, host="beta"), "external alpha")
+
+    def test_override_without_a_peer_goes_nowhere(self) -> None:
+        """An override whose peer is null, or not a name, names no peer for its harness."""
+        for stored_peer in (None, 7, []):
+            with self.subTest(stored_peer=stored_peer):
+                content = self._content({"peer": "alpha", "byHarness": {"beta": {"peer": stored_peer}}})
+                self.assertEqual(_answer(content, host="beta"), "none (no peer is set for 'opinion')")
+                self.assertEqual(_answer(content, host="gamma"), "external alpha")
+
+    def test_override_gives_peers_to_a_use_without_any(self) -> None:
+        """A use with no peers of its own still goes to the peers an override names for its harness."""
+        content = self._content({"byHarness": {"beta": {"peer": "alpha"}}})
+        self.assertEqual(_answer(content, host="beta"), "external alpha")
+        self.assertEqual(_answer(content, host="alpha"), "none (no peer is set for 'opinion')")
+
+    def test_use_that_is_off_wins_over_an_override(self) -> None:
+        """Turning the use off leaves every asking harness without a peer."""
+        content = self._content({"peer": "alpha", "enabled": False, "byHarness": {"beta": {"peer": "alpha"}}})
+        self.assertEqual(_answer(content, host="beta"), "none (the use 'opinion' is off)")
+
+    def test_named_peer_uses_the_override_permission(self) -> None:
+        """A peer named with the request is checked with the permission of the asking harness's override."""
+        content = self._content({"peer": "beta", "byHarness": {"alpha": {"allowSameHarness": True}}})
+        self.assertEqual(_answer(content, host="alpha", explicit_peer="alpha"), "external alpha")
+        self.assertEqual(
+            _answer(content, host="beta", explicit_peer="beta"),
+            "none (beta is the harness that is asking)",
+        )
+
+    def test_overrides_that_are_not_objects_are_ignored(self) -> None:
+        """A map of overrides, or an override, that is not an object leaves the use's own values."""
+        for stored_overrides in ("alpha", ["alpha"], {"alpha": "beta"}, {"alpha": None}):
+            with self.subTest(stored_overrides=stored_overrides):
+                content = self._content({"peer": ["alpha", "beta"], "byHarness": stored_overrides})
+                self.assertEqual(_answer(content, host="alpha"), "external beta")
+
+
 if __name__ == "__main__":
     unittest.main()

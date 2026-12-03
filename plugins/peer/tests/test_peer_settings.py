@@ -134,6 +134,72 @@ class PeerDefinitionTests(unittest.TestCase):
                 self.assertEqual(peer_settings.use_settings(content, "opinion").peer_names, ())
 
 
+class HarnessOverrideSettingsTests(unittest.TestCase):
+    """How the overrides of the asking harnesses are read and resolved."""
+
+    def test_overrides_keep_what_they_leave_out_open(self) -> None:
+        """A key an override leaves out is None; one it holds is read as the use's own key would be."""
+        content = {
+            "uses": {
+                "opinion": {
+                    "peer": "alpha",
+                    "byHarness": {
+                        "alpha": {"peer": ["beta", "gamma"]},
+                        "beta": {"allowSameHarness": True},
+                        "gamma": {"peer": None, "allowSameHarness": "yes"},
+                        "": {"peer": "alpha"},
+                        "delta": "beta",
+                    },
+                },
+            },
+        }
+        self.assertEqual(
+            peer_settings.harness_overrides(content, "opinion"),
+            {
+                "alpha": peer_settings.HarnessOverride(peer_names=("beta", "gamma"), allows_same_harness=None),
+                "beta": peer_settings.HarnessOverride(peer_names=None, allows_same_harness=True),
+                "gamma": peer_settings.HarnessOverride(peer_names=(), allows_same_harness=False),
+            },
+        )
+        self.assertEqual(peer_settings.harness_overrides(content, "work"), {})
+
+    def test_use_settings_resolve_the_asking_harness(self) -> None:
+        """The values of the asking harness's override replace the use's; the switch stays the use's."""
+        content = {
+            "uses": {
+                "opinion": {
+                    "peer": "alpha",
+                    "allowSameHarness": True,
+                    "enabled": False,
+                    "byHarness": {"alpha": {"peer": "beta"}, "beta": {"allowSameHarness": False}},
+                },
+            },
+        }
+        cases = (
+            (None, ("alpha",), True),
+            ("alpha", ("beta",), True),
+            ("beta", ("alpha",), False),
+            ("gamma", ("alpha",), True),
+        )
+        for host_harness, peer_names, allows_same_harness in cases:
+            with self.subTest(host_harness=host_harness):
+                use = peer_settings.use_settings(content, "opinion", host_harness)
+                self.assertEqual(
+                    (use.peer_names, use.allows_same_harness, use.is_enabled),
+                    (peer_names, allows_same_harness, False),
+                )
+
+    def test_known_uses_are_distinct_and_have_a_direction(self) -> None:
+        """Every known use has its own name and one of the directions of a request."""
+        names = [known_use.name for known_use in peer_settings.KNOWN_USES]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertIn("opinion", names)
+        for known_use in peer_settings.KNOWN_USES:
+            with self.subTest(use=known_use.name):
+                self.assertIn(known_use.mode, peer_settings.MODES)
+                self.assertNotEqual(known_use.description, "")
+
+
 class CommandLineTests(IsolatedTestCase):
     """How the command line of a peer is resolved."""
 

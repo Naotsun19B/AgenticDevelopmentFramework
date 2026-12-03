@@ -186,6 +186,203 @@ class SettingsCommandTests(IsolatedTestCase):
         self.assertEqual(self.settings_path.read_text(encoding="utf-8"), "{ broken")
 
 
+class HarnessOverrideCommandTests(IsolatedTestCase):
+    """use and same-harness with --host, and how the status shows the overrides."""
+
+    def setUp(self) -> None:
+        """Write settings with a fake peer of each of two harnesses, and the use "opinion" going to the first."""
+        super().setUp()
+        self.write_settings(
+            {
+                "peers": {
+                    "alpha": self.fake_peer("stdout", harness="alpha"),
+                    "beta": self.fake_peer("stdout", harness="beta"),
+                },
+                "uses": {"opinion": {"peer": "alpha"}},
+            },
+        )
+
+    def _answer(self, host_harness: str) -> str:
+        """Return who takes a read request of the use "opinion" asked from the given harness."""
+        choose_arguments = ["choose", "--use", "opinion", "--mode", "read", "--host", host_harness]
+        return self.run_peer_command(choose_arguments)[1].strip()
+
+    def test_host_peers_change_one_harness_only(self) -> None:
+        """Peers set with --host go to the override of that harness; other harnesses keep the use's peers."""
+        self.assertEqual(self._answer("alpha"), "none (alpha is the harness that is asking)")
+        self.assertEqual(self.run_peer_command(["use", "opinion", "beta", "alpha", "--host", "alpha"])[0], 0)
+        self.assertEqual(
+            self.read_settings()["uses"]["opinion"],
+            {"peer": "alpha", "byHarness": {"alpha": {"peer": ["beta", "alpha"]}}},
+        )
+        self.assertEqual(self._answer("alpha"), "external beta")
+        self.assertEqual(self._answer("beta"), "external alpha")
+
+    def test_host_permission_and_default(self) -> None:
+        """same-harness with --host sets the override's permission, and 'default' takes each value back."""
+        self.run_peer_command(["same-harness", "opinion", "allow", "--host", "alpha"])
+        self.assertEqual(self._answer("alpha"), "external alpha")
+        self.run_peer_command(["use", "opinion", "none", "--host", "beta"])
+        self.assertEqual(self._answer("beta"), "none (no peer is set for 'opinion')")
+        self.assertEqual(
+            self.read_settings()["uses"]["opinion"]["byHarness"],
+            {"alpha": {"allowSameHarness": True}, "beta": {"peer": None}},
+        )
+        self.assertEqual(self.run_peer_command(["use", "opinion", "default", "--host", "beta"])[0], 0)
+        self.assertEqual(self.run_peer_command(["same-harness", "opinion", "default", "--host", "alpha"])[0], 0)
+        self.assertEqual(self.read_settings()["uses"]["opinion"], {"peer": "alpha"})
+        self.assertEqual(self._answer("beta"), "external alpha")
+
+    def test_status_shows_the_overrides(self) -> None:
+        """Each override is shown under its use, naming the values it leaves to the use."""
+        self.run_peer_command(["use", "opinion", "beta", "--host", "alpha"])
+        _exit_code, output_text, _error_text = self.run_peer_command(
+            ["same-harness", "opinion", "deny", "--host", "beta"],
+        )
+        self.assertIn("use      : opinion -> alpha (same harness denied; on)\n", output_text)
+        self.assertIn("from     : opinion asked from alpha -> beta (same harness as the use)\n", output_text)
+        self.assertIn("from     : opinion asked from beta -> the use's peers (same harness denied)\n", output_text)
+
+    def test_default_is_refused_where_it_means_nothing(self) -> None:
+        """'default' without --host, or beside peers, and an unknown peer with --host, are refused without writing."""
+        settings_text = self.settings_path.read_text(encoding="utf-8")
+        for command_line, message in (
+            (["use", "opinion", "default"], "'default' needs --host"),
+            (["same-harness", "opinion", "default"], "'default' needs --host"),
+            (["use", "opinion", "alpha", "default", "--host", "beta"], "'default' cannot be named together with peers"),
+            (["use", "opinion", "nobody", "--host", "beta"], "unknown peer 'nobody'"),
+            (["same-harness", "opinion", "allow", "--host", ""], "'' is not a name of a harness"),
+        ):
+            with self.subTest(command_line=command_line):
+                exit_code, _output_text, error_text = self.run_peer_command(command_line)
+                self.assertEqual(exit_code, 2)
+                self.assertIn(message, error_text)
+                self.assertEqual(self.settings_path.read_text(encoding="utf-8"), settings_text)
+
+
+class RoutingJsonCommandTests(IsolatedTestCase):
+    """routing and set-routing: the JSON a settings screen reads and the changes it writes."""
+
+    def setUp(self) -> None:
+        """Write settings with a fake peer of each of two harnesses and a key the changes must keep."""
+        super().setUp()
+        self.write_settings(
+            {
+                "peers": {
+                    "alpha": self.fake_peer("stdout", harness="alpha"),
+                    "beta": self.fake_peer("stdout", harness="beta"),
+                },
+                "uses": {"opinion": {"peer": "alpha", "note": "kept"}},
+                "keepRuns": 7,
+            },
+        )
+
+    def _set_routing(self, input_text: str) -> tuple[int, str, str]:
+        """Run set-routing with the given text on standard input."""
+        return self.run_peer_command(["set-routing"], input_text)
+
+    def test_routing_prints_the_settings_as_json(self) -> None:
+        """routing prints the peers, the harnesses and the uses, the known ones first."""
+        exit_code, output_text, _error_text = self.run_peer_command(["routing"])
+        self.assertEqual(exit_code, 0)
+        document = json.loads(output_text)
+        self.assertEqual(document["settings"]["path"], str(self.settings_path))
+        self.assertTrue(document["settings"]["canBeWritten"])
+        self.assertEqual([peer_entry["name"] for peer_entry in document["peers"]], ["alpha", "beta"])
+        self.assertTrue(document["peers"][0]["isFound"])
+        self.assertEqual(document["harnesses"], ["alpha", "beta"])
+        self.assertEqual(
+            [use_entry["name"] for use_entry in document["uses"]],
+            [known_use.name for known_use in peer_settings.KNOWN_USES],
+        )
+        self.assertEqual(document["uses"][0]["peer"], ["alpha"])
+
+    def test_set_routing_writes_every_change_and_prints_the_result(self) -> None:
+        """The changes are written together, the other keys are kept, and the new routing is printed."""
+        changes = {
+            "changes": [
+                {"use": "opinion", "harness": "alpha", "peer": ["beta"], "allowSameHarness": False},
+                {"use": "work", "peer": ["beta", "alpha"], "enabled": True},
+            ],
+        }
+        exit_code, output_text, error_text = self._set_routing(json.dumps(changes))
+        self.assertEqual((exit_code, error_text), (0, ""))
+        stored_settings = self.read_settings()
+        self.assertEqual(stored_settings["keepRuns"], 7)
+        self.assertEqual(
+            stored_settings["uses"],
+            {
+                "opinion": {
+                    "peer": "alpha",
+                    "note": "kept",
+                    "byHarness": {"alpha": {"peer": "beta", "allowSameHarness": False}},
+                },
+                "work": {"peer": ["beta", "alpha"], "enabled": True},
+            },
+        )
+        opinion_entry = json.loads(output_text)["uses"][0]
+        self.assertEqual(opinion_entry["byHarness"], {"alpha": {"peer": ["beta"], "allowSameHarness": False}})
+        self.assertEqual(
+            self.run_peer_command(["choose", "--use", "opinion", "--mode", "read", "--host", "alpha"])[1].strip(),
+            "external beta",
+        )
+        exit_code, _output_text, _error_text = self._set_routing(
+            json.dumps({"changes": [{"use": "opinion", "harness": "alpha", "inherit": True}]}),
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(self.read_settings()["uses"]["opinion"], {"peer": "alpha", "note": "kept"})
+
+    def test_set_routing_refuses_bad_input_without_writing(self) -> None:
+        """Input that is not JSON, malformed changes, and a change that cannot be made write nothing at all."""
+        settings_text = self.settings_path.read_text(encoding="utf-8")
+        cases = (
+            ("{ not json", "the input is not JSON"),
+            ("[]", "the input is not a JSON object"),
+            (json.dumps({"changes": [{"use": "opinion", "peers": ["beta"]}]}), "unknown key 'peers'"),
+            (
+                json.dumps(
+                    {
+                        "changes": [
+                            {"use": "work", "peer": ["beta"]},
+                            {"use": "opinion", "harness": "alpha", "peer": ["nobody"]},
+                        ],
+                    },
+                ),
+                "unknown peer 'nobody'",
+            ),
+        )
+        for input_text, message in cases:
+            with self.subTest(input_text=input_text):
+                exit_code, output_text, error_text = self._set_routing(input_text)
+                self.assertEqual((exit_code, output_text), (2, ""))
+                self.assertIn(message, error_text)
+                self.assertIn("nothing was written", error_text)
+                self.assertEqual(self.settings_path.read_text(encoding="utf-8"), settings_text)
+
+    def test_set_routing_needs_usable_settings(self) -> None:
+        """Without settings, or with settings that cannot be read, set-routing writes nothing."""
+        valid_input = json.dumps({"changes": [{"use": "opinion", "enabled": False}]})
+        self.settings_path.unlink()
+        exit_code, _output_text, error_text = self._set_routing(valid_input)
+        self.assertEqual(exit_code, 2)
+        self.assertIn("run 'peer.py init' first", error_text)
+        self.assertFalse(self.settings_path.exists())
+        self.settings_path.write_text("{ broken", encoding="utf-8")
+        exit_code, _output_text, error_text = self._set_routing(valid_input)
+        self.assertEqual(exit_code, 2)
+        self.assertIn("cannot be read", error_text)
+        self.assertEqual(self.settings_path.read_text(encoding="utf-8"), "{ broken")
+
+    def test_routing_without_settings(self) -> None:
+        """Before init, routing still prints the known uses, and says the settings cannot be written."""
+        self.settings_path.unlink()
+        exit_code, output_text, _error_text = self.run_peer_command(["routing"])
+        self.assertEqual(exit_code, 0)
+        document = json.loads(output_text)
+        self.assertEqual((document["settings"]["exists"], document["settings"]["canBeWritten"]), (False, False))
+        self.assertEqual(len(document["uses"]), len(peer_settings.KNOWN_USES))
+
+
 class RunCommandTests(IsolatedTestCase):
     """run, from the choice to the report."""
 

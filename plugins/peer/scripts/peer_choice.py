@@ -1,7 +1,9 @@
 """Choose the peer of one request, or say why there is none.
 
 A use names one peer or several in order; a name on the command line stands
-alone. The checks run in a fixed order:
+alone. A use may name other peers, and another permission for the asking
+harness, for the requests of one asking harness; those then apply in place of
+the use's own. The checks run in a fixed order:
 
 1. a peer is named (on the command line, or by the use in the settings);
 2. the use is on;
@@ -72,7 +74,7 @@ def choose(
     if not settings.exists:
         return _no_peer("no settings: run 'peer.py init'")
 
-    use = use_settings(settings.content, use_name)
+    use = use_settings(settings.content, use_name, host_harness)
     peer_names = ((explicit_peer,) if explicit_peer else use.peer_names)
     if not peer_names:
         return _no_peer(f"no peer is set for '{use_name}'")

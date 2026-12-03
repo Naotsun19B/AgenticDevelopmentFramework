@@ -33,7 +33,14 @@
     }
   },
   "uses": {
-    "<用途>": { "peer": "<相手の名前 | [\"<相手の名前>\", ...] | null>", "allowSameHarness": false, "enabled": true }
+    "<用途>": {
+      "peer": "<相手の名前 | [\"<相手の名前>\", ...] | null>",
+      "allowSameHarness": false,
+      "enabled": true,
+      "byHarness": {
+        "<依頼元のハーネス>": { "peer": "<相手の名前 | [...] | null>", "allowSameHarness": true }
+      }
+    }
   },
   "idleTimeoutSeconds": 600,
   "keepRuns": 50
@@ -49,7 +56,8 @@
 | 引数の置き換え | `{project_root}` はプロジェクトルート、`{last_message_file}` はその実行の最後の応答のファイル |
 | `lastMessage` | 最後の応答の取り出し方。`file`（`{last_message_file}` に相手が書いたもの）、`stream-json`（標準出力の JSON 行のうち、最後の `"type": "result"` の `result`）、`stdout`（標準出力の全体） |
 | `uses.<用途>.peer` | 用途の既定の相手。名前 1 つか、名前のリスト。リストは先頭から順に試し、依頼を受けられる最初の相手に渡す（たとえば `["codex", "claude"]` なら、Claude Code のセッションからは codex、Codex のセッションからは同じハーネスの codex を飛ばして claude）。無ければ、その用途は「相手なし」 |
-| `uses.<用途>.enabled` | `false` なら、相手が書かれていても「相手なし」。相手とは別に持つので、相手を外して付け直してもオン・オフは残る |
+| `uses.<用途>.enabled` | `false` なら、相手が書かれていても「相手なし」。相手とは別に持つので、相手を外して付け直してもオン・オフは残る。依頼元のハーネスごとの上書きより優先する |
+| `uses.<用途>.byHarness` | 依頼元のハーネスごとの上書き。キーは依頼元のハーネス（`--host` に渡る名前）。上書きにある `peer` と `allowSameHarness` だけが、そのハーネスからの依頼で用途の値の代わりに使われ、**無いキーは用途の値に従う**。上書きの `peer` が `null`（または名前でない値）なら、そのハーネスからの依頼は「相手なし」。上書きが無ければ今までと同じ動き。オブジェクトでない上書きは無視する |
 | `idleTimeoutSeconds` | 相手の出力がこの秒数伸びなければ止める（既定 600） |
 | `keepRuns` | 残す実行の記録の数（既定 50） |
 
@@ -62,11 +70,76 @@
 
 読み取り専用の保証は、相手の起動の引数による。依頼文にも「書き換えない」と書くが、文面だけには頼らない。ハーネス以外の CLI を相手にするときは、読み取りの引数が本当に書き込みを防ぐかを、書く人が確かめる。
 
+### 2.2 依頼元のハーネスごとの振り分け
+
+用途の相手と同じハーネスの許可は、依頼元のハーネスごとに上書きできる（`uses.<用途>.byHarness`）。たとえば「第二意見は既定では A に渡すが、A のハーネスのセッションからは B に渡す」は、次のどちらでも書ける。
+
+```bash
+peer.py use opinion A                 # 用途の既定
+peer.py use opinion B --host <A のハーネス>   # A のハーネスからの依頼だけ
+```
+
+| コマンド | 動作 |
+|---|---|
+| `use <用途> <相手>... \| none --host <ハーネス>` | そのハーネスからの依頼で試す相手（順序つき）。`none` はそのハーネスからは渡さない |
+| `use <用途> default --host <ハーネス>` | 上書きの相手を外し、用途の相手に戻す |
+| `same-harness <用途> allow \| deny --host <ハーネス>` | そのハーネスからの依頼で、同じハーネスの相手を許すか |
+| `same-harness <用途> default --host <ハーネス>` | 上書きの許可を外し、用途の許可に戻す |
+
+上書きの両方を外すと、そのハーネスの上書きは消える（`byHarness` も空なら消える）。`default` は `--host` と一緒にしか使えない。`status` は、用途の行の下に `from     : <用途> asked from <ハーネス> -> ...` の行で上書きを出す（用途に従う値は「the use's peers」「same harness as the use」と出る）。
+
+### 2.3 JSON の入出力（設定の画面向け）
+
+設定の画面（Paseo の `peer-settings` プラグインなど）は、ファイルを直接書かず、次の 2 つを通す。検査と書き込みを `peer.py` の 1 箇所に保つため。
+
+`peer.py routing` は、次の JSON を標準出力に出す（終了コード 0。設定が無い・読めないときも出し、`canBeWritten` が `false` になる）。
+
+```json
+{
+  "settings": { "path": "<設定ファイル>", "exists": true, "problem": "", "canBeWritten": true },
+  "peers": [
+    { "name": "<相手>", "problem": "", "harness": "<ハーネス | null>", "command": "<保存された値>",
+      "startedWith": ["<起動するコマンド行>"], "isFound": true,
+      "readArguments": ["..."], "writeArguments": null, "lastMessage": "file" }
+  ],
+  "harnesses": ["<相手の harness の値、続いて上書きにだけ出るハーネス>"],
+  "uses": [
+    { "name": "opinion", "isKnown": true, "isStored": true, "mode": "read", "description": "...",
+      "peer": ["<相手>"], "allowSameHarness": false, "enabled": true,
+      "byHarness": { "<ハーネス>": { "peer": ["<相手>"] , "allowSameHarness": null } } }
+  ]
+}
+```
+
+- `uses` は、フレームワークの呼び出し側が使う既知の用途（`scripts/peer_settings.py` の `KNOWN_USES`: `opinion`、`work`、`workflow-build`、`workflow-test`、`workflow-fix`）を設定の有無にかかわらず先に並べ、そのあとに設定にだけある用途を並べる。
+- `byHarness` の値の `null` は「用途に従う」。`peer` の `[]` は「相手なし」。
+
+`peer.py set-routing` は、標準入力から変更の並びを読み、すべてを検査してからまとめて書き（ほかのキーは残す。書き方は他のコマンドと同じ一時ファイルからの置き換え）、`routing` と同じ JSON を出す。1 つでも不正なら何も書かず、終了コード 2 で理由を標準エラーに出す。
+
+```json
+{ "changes": [
+  { "use": "opinion", "peer": ["A", "B"], "allowSameHarness": false, "enabled": true },
+  { "use": "opinion", "harness": "<ハーネス>", "peer": ["B"], "allowSameHarness": true },
+  { "use": "work", "harness": "<ハーネス>", "inherit": true }
+] }
+```
+
+| キー | 意味 |
+|---|---|
+| `use` | 用途の名前（必須） |
+| `harness` | 依頼元のハーネス。無いか `null` なら用途そのもの |
+| `peer` | 試す相手の並び。定義に無い相手・重複は拒否。`[]` は相手なし |
+| `allowSameHarness` | 同じハーネスの相手を許すか |
+| `enabled` | 用途のオン・オフ（`harness` なしのときだけ） |
+| `inherit` | `true` で、そのハーネスの上書きを丸ごと外す（`harness` ありで、ほかの値と一緒には使えない） |
+
+知らないキー、型の違う値、何も変えない変更も拒否する。
+
 ## 3. 依頼の流れ
 
 `peer.py run --use <用途> --mode read|write --host <ハーネス> [--project-root <dir>] [--peer <名前>] [--scope <パス>]...`
 
-1. 相手を選ぶ。名指しか用途の相手が無い、または用途がオフなら「相手なし」。そうでなければ、名前を順に、定義が無い → その向きの引数が無い → 同じハーネス → コマンドが見つからない、の順で確かめ、どれにも当たらない最初の相手に渡す。全員が当たれば「相手なし」で、理由には相手ごとの理由が順に並ぶ。`--peer` で名指ししたときは、その相手だけを確かめる（用途のリストへは進まない）。
+1. 相手を選ぶ。用途の相手と同じハーネスの許可は、`--host` のハーネスの上書きがあればそれを使う。名指しか用途の相手が無い、または用途がオフなら「相手なし」。そうでなければ、名前を順に、定義が無い → その向きの引数が無い → 同じハーネス → コマンドが見つからない、の順で確かめ、どれにも当たらない最初の相手に渡す。全員が当たれば「相手なし」で、理由には相手ごとの理由が順に並ぶ。`--peer` で名指ししたときは、その相手だけを確かめる（用途のリストへは進まない）。
 2. 実行の記録のフォルダを作る（`<ユーザーデータ領域>/state/peer/runs/<時刻>-<用途>-<相手>-<pid>/`）。依頼文（`prompt.md`）、相手の出力（`output.log`）、最後の応答（`last-message.md`）、実行の記録（`run.json`）が入る。
    その前に、ほかの実行が閉じずに残した記録を閉じる（下の「中断された実行の記録」）。
 3. 書き込みのときだけ: 同じリポジトリの作業依頼どうしを 1 つずつにするリース（`session-coordination` パックがあれば。名前は `peer-work`）を取り、作業ツリーの状態を控える。
@@ -93,6 +166,8 @@
 プロセスの番号で生死を調べないのは、Windows では生きているプロセスを「いない」と答えることがあるため。
 
 ## 4. Paseo との使い分け
+
+振り分け（用途の既定と、依頼元のハーネスごとの上書き）は、Paseo の Settings > Plugins の `Peer routing` タブ（Paseo のプラグイン `peer-settings`）からも変えられる。タブは 2.3 の JSON の入出力を呼ぶだけで、相手の定義は表示だけ。
 
 Paseo の上では、Paseo のスキル（相談役のエージェントを立てる、作業を引き継ぐ）でも同じことができ、相手が画面に出て続けて話せる。このパックは開発環境に依存せず、単体の CLI と、どのハーネスのセッションからも同じ入口で使える。相手との対話を続けたいときは Paseo のスキル、1 回の依頼で答えか成果物を受け取りたいときはこのパック、が目安。
 

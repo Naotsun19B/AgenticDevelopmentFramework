@@ -3,8 +3,13 @@
 The settings are one file per user in the user data area. They hold the peers
 (other agents, or any command line, that can be started as a separate process)
 and the uses (named purposes a caller asks a peer for, such as a second opinion
-or a piece of work). The pack knows nothing about what a use means: callers
-choose the names.
+or a piece of work). The pack does not act on what a use means: callers choose
+the names. It lists the uses the framework's callers ask for only so that a
+settings screen can offer them before they are set.
+
+A use may say something different for the requests of one asking harness: which
+peers to try, and whether a peer of that harness may take them. What such an
+override leaves out follows the use.
 
 A peer names its command either as a list (started as it is) or as a name.
 A name is looked up first in the commands of the install selection, so that
@@ -61,6 +66,9 @@ KEY_LAST_MESSAGE: Final = "lastMessage"
 KEY_PEER: Final = "peer"
 KEY_ALLOW_SAME_HARNESS: Final = "allowSameHarness"
 KEY_ENABLED: Final = "enabled"
+
+# Key of one use that maps an asking harness to what the use does differently for its requests.
+KEY_BY_HARNESS: Final = "byHarness"
 
 # Key of the install selection that maps a command name to the command line that starts it.
 _KEY_COMMANDS: Final = "commands"
@@ -165,6 +173,41 @@ class UseSettings:
     is_enabled: bool
 
 
+@dataclass(frozen=True)
+class HarnessOverride:
+    """What a use does differently for the requests of one asking harness. None stands for "as the use"."""
+
+    # Names of the peers to try in order, or None to try those of the use. Empty when it names none.
+    peer_names: tuple[str, ...] | None
+
+    # Whether a peer of the asking harness may take the request, or None to follow the use.
+    allows_same_harness: bool | None
+
+
+@dataclass(frozen=True)
+class KnownUse:
+    """A use the callers of the framework ask for."""
+
+    # Name of the use.
+    name: str
+
+    # Direction its requests are made in.
+    mode: str
+
+    # What the use is for, in a few words.
+    description: str
+
+
+# Uses the callers of the framework ask for, in the order a settings screen shows them.
+KNOWN_USES: Final = (
+    KnownUse(name="opinion", mode=MODE_READ, description="Second opinions, including those of reviews"),
+    KnownUse(name="work", mode=MODE_WRITE, description="Work requests"),
+    KnownUse(name="workflow-build", mode=MODE_WRITE, description="Builds the workflow pack hands over"),
+    KnownUse(name="workflow-test", mode=MODE_WRITE, description="Test runs the workflow pack hands over"),
+    KnownUse(name="workflow-fix", mode=MODE_WRITE, description="Small fixes the workflow pack hands over"),
+)
+
+
 def user_data_directory() -> Path:
     """Return the user data area."""
     configured_directory = os.environ.get(_USER_DATA_VARIABLE, "")
@@ -266,26 +309,66 @@ def parse_peer(name: str, stored_peer: object) -> PeerDefinition | None:
     )
 
 
-def use_settings(content: dict[str, object], use_name: str) -> UseSettings:
-    """Return the settings of a use. A use the settings do not name goes nowhere.
+def use_settings(content: dict[str, object], use_name: str, host_harness: str | None = None) -> UseSettings:
+    """Return the settings of a use for the requests of an asking harness. A use the settings do not name goes nowhere.
 
     The peer of a use is one name, or a list of names tried in order. Anything
-    else names no peer.
+    else names no peer. The override of the asking harness, when the use has
+    one, replaces the peers and the permission for the same harness it names.
     """
-    stored_use = stored_uses(content).get(use_name)
-    use_values = (stored_use if isinstance(stored_use, dict) else {})
-    stored_peer = use_values.get(KEY_PEER)
-    peer_names: tuple[str, ...] = ()
-    if isinstance(stored_peer, str) and stored_peer != "":
-        peer_names = (stored_peer,)
-    elif _is_word_list(stored_peer):
-        peer_names = tuple(dict.fromkeys(stored_peer))
+    use_values = _use_values(content, use_name)
+    harness_override = (
+        harness_overrides(content, use_name).get(host_harness)
+        if host_harness is not None
+        else None
+    )
+    use_peer_names = _peer_names(use_values.get(KEY_PEER))
+    use_allows_same_harness = (use_values.get(KEY_ALLOW_SAME_HARNESS) is True)
+    if harness_override is None:
+        return UseSettings(
+            peer_names=use_peer_names,
+            allows_same_harness=use_allows_same_harness,
+            is_enabled=(use_values.get(KEY_ENABLED) is not False),
+        )
 
     return UseSettings(
-        peer_names=peer_names,
-        allows_same_harness=(use_values.get(KEY_ALLOW_SAME_HARNESS) is True),
+        peer_names=(
+            harness_override.peer_names
+            if harness_override.peer_names is not None
+            else use_peer_names
+        ),
+        allows_same_harness=(
+            harness_override.allows_same_harness
+            if harness_override.allows_same_harness is not None
+            else use_allows_same_harness
+        ),
         is_enabled=(use_values.get(KEY_ENABLED) is not False),
     )
+
+
+def harness_overrides(content: dict[str, object], use_name: str) -> dict[str, HarnessOverride]:
+    """Return the overrides of a use by asking harness, leaving out every one that is not an object.
+
+    A key the override leaves out follows the use. A peer that is there but is
+    neither a name nor a list of names names no peer, and a permission that is
+    there but is not true denies, as they do for the use itself.
+    """
+    stored_overrides = _use_values(content, use_name).get(KEY_BY_HARNESS)
+    if not isinstance(stored_overrides, dict):
+        return {}
+
+    return {
+        harness: HarnessOverride(
+            peer_names=(_peer_names(stored_override[KEY_PEER]) if KEY_PEER in stored_override else None),
+            allows_same_harness=(
+                (stored_override[KEY_ALLOW_SAME_HARNESS] is True)
+                if KEY_ALLOW_SAME_HARNESS in stored_override
+                else None
+            ),
+        )
+        for harness, stored_override in stored_overrides.items()
+        if isinstance(harness, str) and harness != "" and isinstance(stored_override, dict)
+    }
 
 
 def idle_timeout_seconds(content: dict[str, object]) -> float:
@@ -367,6 +450,23 @@ def template_differences(content: dict[str, object], template_peers: dict[str, o
         if name in peers and peers[name] != template_peer
     ]
     return (missing_names, differing_names)
+
+
+def _use_values(content: dict[str, object], use_name: str) -> dict[str, object]:
+    """Return the stored values of a use, or an empty mapping when the use is missing or not an object."""
+    stored_use = stored_uses(content).get(use_name)
+    return (stored_use if isinstance(stored_use, dict) else {})
+
+
+def _peer_names(stored_peer: object) -> tuple[str, ...]:
+    """Return the names of the peers a stored value names, in order and without repeats."""
+    if isinstance(stored_peer, str) and stored_peer != "":
+        return (stored_peer,)
+
+    if _is_word_list(stored_peer):
+        return tuple(dict.fromkeys(stored_peer))
+
+    return ()
 
 
 def _arguments(stored_arguments: object) -> tuple[str, ...] | None:
