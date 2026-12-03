@@ -12,6 +12,9 @@
       "roles": [
         "design-critic",
         "adversarial-critic"
+      ],
+      "optionalPacks": [
+        "peer"
       ]
     }
   }

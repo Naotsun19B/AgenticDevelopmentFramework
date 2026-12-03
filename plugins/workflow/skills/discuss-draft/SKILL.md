@@ -158,7 +158,7 @@ description: |
   {{adf:run code-review:scripts/second_opinion.py}} provider --host {{adf:harness}}
   ```
 
-  - **出力が `external <名前>` → 外部のレビュアー**（次のコマンドをバックグラウンドで実行し、完了を待つ）。外部のレビュアーのみの指摘には `[<名前>]` タグ（例: `[codex]`）を付ける
+  - **出力が `external <名前>` → 外部のレビュアー**（次のコマンドをバックグラウンドで実行し、完了を待つ）。指摘は出力の `--- last message ---` の下を読み、`log:` の行（実行の記録の場所）を Draft の「6. レビュー指摘」に添える。外部のレビュアーのみの指摘には `[<名前>]` タグ（例: `[codex]`）を付ける
 
     ```bash
     {{adf:run code-review:scripts/second_opinion.py}} run --host {{adf:harness}} --project-root "<プロジェクトルート>" << 'REVIEW_PROMPT'
@@ -169,7 +169,7 @@ description: |
 
   - **それ以外（`role (...)`・コマンドの失敗） → `{{adf:role code-review:adversarial-critic}}` を 1 体**（反証役）。依頼文には Draft.md の絶対パス・種別 `設計`・関連コンテキストだけを渡し、design-critic への依頼内容は渡さない。adversarial-critic のみの指摘には `[第二意見]` タグを付ける
 - 第二意見が失敗・タイムアウト・打ち切られた場合はスキップし、その旨を Draft の「6. レビュー指摘」に 1 行添える（レビューは design-critic の結果で成立させる）
-- design-critic が使えない環境では第二意見 + 自己レビューで代替し、その旨を Draft に注記する（両方使えなければ自己レビューのみ）
+- design-critic が使えない環境では第二意見 + 自己レビューで代替し、その旨を Draft に注記する（両方使えなければ自己レビューのみ。code-review パックが無いときは、design-critic も adversarial-critic も使えないので自己レビューのみになる）
 - critical 指摘は仮設計を修正してから Draft を確定する
 
 ## Step 6: 報告と未確定事項の質問

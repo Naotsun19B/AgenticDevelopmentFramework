@@ -4,6 +4,14 @@ Some work of a round can be handed to an external worker: a different agent,
 started as a separate process, that works on the same project. Whether that
 happens is the user's choice, made once and per area of work.
 
+This script holds only the areas and what each one covers. Choosing and
+starting the worker is the work of the peer pack: each area is a use of that
+pack named "workflow-<area>", with a peer of its own and a switch that is kept
+apart from the peer, so that removing the peer and choosing it again restores
+the same combination of areas. The peer pack is optional: without it, or
+without the framework's launcher to reach it, the asking session does all the
+work itself.
+
 Usage:
 
     delegation.py worker <area> --host <harness>
@@ -11,41 +19,31 @@ Usage:
         "external <name>" or "self (<reason>)". Anything but "external" means
         the asking session does the work itself. The exit code is always 0.
 
-    delegation.py run <area> --host <harness> --project-root <directory>
-        Run the external worker on the work packet read from standard input
-        and pass its answer through. Exits with the worker's exit code.
+    delegation.py run <area> --host <harness> --project-root <directory> [--scope <path>]...
+        Run the external worker on the work packet read from standard input.
+        Standard input, standard output and the exit code are the peer pack's:
+        its output carries the worker's last message, a summary of the files
+        it changed, and where the record of the run is kept. Each scope is a
+        path, relative to the project root, that the work may change.
 
     delegation.py status
-        Show the settings and which external workers are available.
+        Show the areas and the settings of the peer pack.
 
     delegation.py set <self | name of an external worker>
-        Choose who does the delegated work. The choices per area are kept.
+        Choose who does the delegated work, for every area. The switches per area are kept.
 
     delegation.py enable <area>...
     delegation.py disable <area>...
         Turn single areas on or off.
-
-The settings are one per user and live in the user data area, so every harness
-and every project reads the same choice. Without settings nothing is handed
-over. An external worker is never used from a session of its own kind.
-
-A worker is started with its command from the search path. Where that command
-is a wrapper that does not pass standard input on, the work packet never
-arrives; the settings can then name the command line to start instead, as a
-list under "commands" and the worker's name.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
-import shutil
 import subprocess
 import sys
-from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Final
 
 # Worker name that keeps the work in the asking session.
@@ -64,155 +62,84 @@ AREAS: Final = {
 # Exit code for a command line this script cannot act on.
 EXIT_USAGE: Final = 2
 
-# Environment variable that moves the user data area.
-_USER_DATA_VARIABLE: Final = "ADF_HOME"
+# Variable in which the launcher tells a script where the launcher is.
+LAUNCHER_VARIABLE: Final = "ADF_LAUNCHER"
 
-# Directory of the user data area below the user home, when the variable is not set.
-_USER_DATA_DIRECTORY: Final = ".adf"
+# First argument that asks the launcher where a script is instead of running it.
+_LOCATE_OPTION: Final = "--locate"
 
-# Settings of this pack, relative to the user data area.
-_CONFIG_PATH: Final = "config/workflow.json"
+# The pack that chooses and starts external agents, and its entry script.
+_PEER_PACK: Final = "peer"
+_PEER_SCRIPT: Final = "scripts/peer.py"
 
-# Key of the settings that holds everything about handing work over.
-_KEY_DELEGATION: Final = "delegation"
+# Prefix of the peer pack's use that stands for an area of this pack.
+_USE_PREFIX: Final = "workflow-"
 
-# Key below it that names the worker.
-_KEY_WORKER: Final = "worker"
+# Peer name with which the peer pack says, and is told, that a use has no peer.
+_PEER_NONE: Final = "none"
 
-# Key below it that maps each area to whether it is handed over.
-_KEY_AREAS: Final = "areas"
+# Direction of every area. The test area writes nothing, but keeps the same peer and settings as the others.
+_MODE_WRITE: Final = "write"
 
-# Key below it that maps the name of a worker to the command line that starts it.
-_KEY_COMMANDS: Final = "commands"
-
-# Stands for the project root in the arguments of an external worker.
-_PROJECT_ROOT_VARIABLE: Final = "{project_root}"
+# Seconds the launcher and the peer pack may take to answer a question that starts no agent.
+_QUERY_TIMEOUT_SECONDS: Final = 60
 
 
 @dataclass(frozen=True)
-class ExternalWorker:
-    """An agent that can work on a project as a separate process."""
+class PeerAccess:
+    """How this script reaches the peer pack, or why it cannot."""
 
-    # Command that starts the worker, looked up on the search path.
-    executable: str
+    # Command line that runs the peer pack's script, empty when it cannot be run from here.
+    command: tuple[str, ...]
 
-    # Arguments that make it read a work packet from standard input and write only inside the project.
-    arguments: tuple[str, ...]
-
-    # Harness the worker itself is. A session of that harness does not use it.
-    harness: str
+    # Why the peer pack cannot be run from here, empty when it can.
+    reason: str
 
 
-@dataclass(frozen=True)
-class DelegationSettings:
-    """The user's choice of who does the delegated work."""
-
-    # Name of the external worker, or the name that keeps the work in the asking session.
-    worker: str
-
-    # Areas the user turned off. Every other area is on.
-    disabled_areas: frozenset[str]
-
-    # Command line that starts the chosen worker in place of its command from the search path, or empty.
-    worker_command: tuple[str, ...] = ()
+def use_name(area: str) -> str:
+    """Return the name of the peer pack's use that stands for an area."""
+    return f"{_USE_PREFIX}{area}"
 
 
-# External workers by name.
-EXTERNAL_WORKERS: Final = {
-    "codex": ExternalWorker(
-        executable="codex",
-        arguments=("exec", "--ephemeral", "-C", _PROJECT_ROOT_VARIABLE, "-"),
-        harness="codex",
-    ),
-}
+def peer_access() -> PeerAccess:
+    """Return how to run the peer pack's script, asking the launcher whether it is installed."""
+    launcher = os.environ.get(LAUNCHER_VARIABLE, "").strip()
+    if not launcher or not os.path.isfile(launcher):
+        return PeerAccess(command=(), reason="the peer pack cannot be reached without the launcher")
 
-# Finds a command on the search path and returns its full path, or None.
-ExecutableFinder = Callable[[str], str | None]
-
-
-def config_path() -> Path:
-    """Return the path of this pack's settings in the user data area."""
-    configured_directory = os.environ.get(_USER_DATA_VARIABLE, "")
-    user_data_directory = (Path(configured_directory) if configured_directory else Path.home() / _USER_DATA_DIRECTORY)
-    return user_data_directory / _CONFIG_PATH
-
-
-def load_config() -> dict[str, object]:
-    """Return the stored settings, or an empty mapping when there are none or they cannot be read."""
     try:
-        stored_config = json.loads(config_path().read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return {}
+        completed_process = subprocess.run(
+            [sys.executable, launcher, _LOCATE_OPTION, _PEER_PACK, _PEER_SCRIPT],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=_QUERY_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return PeerAccess(command=(), reason="the launcher did not say where the peer pack is")
 
-    return (stored_config if isinstance(stored_config, dict) else {})
+    if completed_process.returncode != 0:
+        return PeerAccess(command=(), reason="the peer pack is not installed")
 
-
-def delegation_settings(config: dict[str, object]) -> DelegationSettings:
-    """Return the choice the settings hold. Without settings the asking session does all the work."""
-    delegation = config.get(_KEY_DELEGATION)
-    stored_delegation = (delegation if isinstance(delegation, dict) else {})
-    worker = stored_delegation.get(_KEY_WORKER)
-    stored_areas = stored_delegation.get(_KEY_AREAS)
-    disabled_areas = frozenset(
-        area
-        for area in AREAS
-        if isinstance(stored_areas, dict) and stored_areas.get(area) is False
-    )
-    return DelegationSettings(
-        worker=(worker if isinstance(worker, str) else WORKER_SELF),
-        disabled_areas=disabled_areas,
-        worker_command=_configured_command(stored_delegation.get(_KEY_COMMANDS), worker),
-    )
+    return PeerAccess(command=(sys.executable, launcher, _PEER_PACK, _PEER_SCRIPT), reason="")
 
 
-def _configured_command(stored_commands: object, worker: object) -> tuple[str, ...]:
-    """Return the command line the settings name for a worker, or an empty tuple when they name none."""
-    if not isinstance(stored_commands, dict) or not isinstance(worker, str):
-        return ()
+def worker_answer(choice_text: str) -> str:
+    """Turn the peer pack's answer to "choose" into the answer of "worker".
 
-    command = stored_commands.get(worker)
-    is_usable = (
-        isinstance(command, list) and
-        len(command) > 0 and
-        all(isinstance(part, str) and part != "" for part in command)
-    )
-    return (tuple(command) if is_usable else ())
-
-
-def start_command(worker: ExternalWorker, configured_command: tuple[str, ...]) -> tuple[str, ...]:
-    """Return the command line that starts a worker, before the arguments of one run.
-
-    It is the worker's own command unless the settings name another one. Its
-    first part is looked up on the search path either way.
+    "external <name>" is kept, "none (<reason>)" becomes "self (<reason>)", and
+    anything else keeps the work as well, so that a round never stops on it.
     """
-    return (configured_command if configured_command else (worker.executable,))
+    first_line = (choice_text.strip().splitlines() or [""])[0].strip()
+    external_prefix = f"{ANSWER_EXTERNAL} "
+    external_name = (first_line.removeprefix(external_prefix).strip() if first_line.startswith(external_prefix) else "")
+    if external_name:
+        return f"{ANSWER_EXTERNAL} {external_name}"
 
+    if first_line.startswith(f"{_PEER_NONE} ("):
+        return f"{WORKER_SELF}{first_line[len(_PEER_NONE):]}"
 
-def decide(
-    settings: DelegationSettings,
-    area: str,
-    host_harness: str,
-    find_executable: ExecutableFinder,
-) -> tuple[bool, str]:
-    """Return whether an external worker does the work of an area and its name; otherwise the reason it does not."""
-    if settings.worker == WORKER_SELF:
-        return (False, "no external worker is configured")
-
-    worker = EXTERNAL_WORKERS.get(settings.worker)
-    if worker is None:
-        return (False, f"unknown worker '{settings.worker}'")
-
-    if area in settings.disabled_areas:
-        return (False, f"the area '{area}' is off")
-
-    if worker.harness == host_harness:
-        return (False, f"{settings.worker} is the harness that is asking")
-
-    program = start_command(worker, settings.worker_command)[0]
-    if find_executable(program) is None:
-        return (False, f"the '{program}' command was not found")
-
-    return (True, settings.worker)
+    return f"{WORKER_SELF} (the peer pack gave no usable answer: {first_line!r})"
 
 
 def main(arguments: list[str]) -> int:
@@ -225,25 +152,18 @@ def main(arguments: list[str]) -> int:
         return _store_worker(parsed_arguments.worker)
 
     if parsed_arguments.command in ("enable", "disable"):
-        return _store_areas(parsed_arguments.areas, is_enabled=(parsed_arguments.command == "enable"))
+        return _store_areas(parsed_arguments.command, parsed_arguments.areas)
 
-    settings = delegation_settings(load_config())
-    is_external, name_or_reason = decide(
-        settings,
-        parsed_arguments.area,
-        parsed_arguments.host,
-        shutil.which,
-    )
     if parsed_arguments.command == "worker":
-        answer = (f"{ANSWER_EXTERNAL} {name_or_reason}" if is_external else f"{WORKER_SELF} ({name_or_reason})")
-        print(answer)
+        print(_worker(parsed_arguments.area, parsed_arguments.host))
         return 0
 
-    if not is_external:
-        print(f"error: no external worker to run: {name_or_reason}", file=sys.stderr)
-        return EXIT_USAGE
-
-    return _run_worker(EXTERNAL_WORKERS[name_or_reason], settings.worker_command, parsed_arguments.project_root)
+    return _run_worker(
+        parsed_arguments.area,
+        parsed_arguments.host,
+        parsed_arguments.project_root,
+        parsed_arguments.scope,
+    )
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -260,9 +180,15 @@ def _build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("area", choices=tuple(AREAS))
     run_parser.add_argument("--host", required=True, help="harness of the asking session")
     run_parser.add_argument("--project-root", required=True, help="directory the worker works in")
-    commands.add_parser("status", help="show the settings and the available workers")
+    run_parser.add_argument(
+        "--scope",
+        action="append",
+        default=[],
+        help="path, relative to the project root, that the work may change (repeatable)",
+    )
+    commands.add_parser("status", help="show the areas and the settings of the peer pack")
     set_parser = commands.add_parser("set", help="choose who does the delegated work")
-    set_parser.add_argument("worker", choices=(WORKER_SELF, *EXTERNAL_WORKERS))
+    set_parser.add_argument("worker", help=f"'{WORKER_SELF}' or the name of a peer of the peer pack")
     for command_name, help_text in (("enable", "hand the given areas over"), ("disable", "keep the given areas")):
         area_parser = commands.add_parser(command_name, help=help_text)
         area_parser.add_argument("areas", nargs="+", choices=tuple(AREAS))
@@ -270,86 +196,123 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_worker(worker: ExternalWorker, configured_command: tuple[str, ...], project_root: str) -> int:
-    """Start the worker with this process's standard streams and return its exit code."""
-    program, *leading_arguments = start_command(worker, configured_command)
-    executable_path = shutil.which(program)
-    if executable_path is None:
-        print(f"error: the '{program}' command was not found", file=sys.stderr)
-        return EXIT_USAGE
+def _worker(area: str, host_harness: str) -> str:
+    """Return who does the work of an area in a session of the given harness."""
+    access = peer_access()
+    if not access.command:
+        return f"{WORKER_SELF} ({access.reason})"
 
-    worker_arguments = [
-        (project_root if argument == _PROJECT_ROOT_VARIABLE else argument)
-        for argument in worker.arguments
-    ]
+    choose_arguments = ("choose", "--use", use_name(area), "--mode", _MODE_WRITE, "--host", host_harness)
     try:
         completed_process = subprocess.run(
-            [executable_path, *leading_arguments, *worker_arguments],
+            [*access.command, *choose_arguments],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=_QUERY_TIMEOUT_SECONDS,
             check=False,
         )
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"{WORKER_SELF} (the peer pack could not be asked: {error})"
+
+    if completed_process.returncode != 0:
+        return f"{WORKER_SELF} (the peer pack did not answer: exit {completed_process.returncode})"
+
+    return worker_answer(completed_process.stdout.decode("utf-8", errors="replace"))
+
+
+def _run_worker(area: str, host_harness: str, project_root: str, scopes: list[str]) -> int:
+    """Let the peer pack run the worker with this process's standard streams, and return its exit code."""
+    access = peer_access()
+    if not access.command:
+        print(f"error: no external worker to run: {access.reason}", file=sys.stderr)
+        return EXIT_USAGE
+
+    run_arguments = [
+        "run",
+        "--use",
+        use_name(area),
+        "--mode",
+        _MODE_WRITE,
+        "--host",
+        host_harness,
+        "--project-root",
+        project_root,
+    ]
+    for scope in scopes:
+        run_arguments.extend(("--scope", scope))
+
+    sys.stdout.flush()
+    try:
+        completed_process = subprocess.run([*access.command, *run_arguments], check=False)
     except OSError as error:
-        print(f"error: cannot start {worker.executable}: {error}", file=sys.stderr)
+        print(f"error: cannot start the peer pack: {error}", file=sys.stderr)
         return EXIT_USAGE
 
     return completed_process.returncode
 
 
 def _print_status() -> int:
-    """Print the settings, what each area does with them, and which external workers can be started."""
-    settings_path = config_path()
-    settings_note = ("" if settings_path.is_file() else " (not created yet)")
-    settings = delegation_settings(load_config())
-    print(f"settings : {settings_path}{settings_note}")
-    print(f"worker   : {settings.worker}")
+    """Print the areas and the use of the peer pack behind each, followed by the peer pack's own status."""
     for area, coverage in AREAS.items():
-        switch = ("off" if area in settings.disabled_areas else "on")
-        print(f"area     : {area} ({switch}; {coverage})")
+        print(f"area     : {area} (use '{use_name(area)}' of the peer pack; {coverage})")
 
-    stored_delegation = _stored_delegation(load_config())
-    for name, worker in EXTERNAL_WORKERS.items():
-        configured_command = _configured_command(stored_delegation.get(_KEY_COMMANDS), name)
-        program = start_command(worker, configured_command)[0]
-        availability = ("available" if shutil.which(program) is not None else "command not found")
-        print(f"external : {name} ({availability}; not used from a {worker.harness} session)")
-        if configured_command:
-            print(f"command  : {name} is started with: {' '.join(configured_command)}")
+    access = peer_access()
+    if not access.command:
+        print(f"peer     : {access.reason}; the asking session does the work of every area")
+        return 0
 
-    return 0
+    sys.stdout.flush()
+    try:
+        completed_process = subprocess.run([*access.command, "status"], stdin=subprocess.DEVNULL, check=False)
+    except OSError as error:
+        print(f"error: cannot start the peer pack: {error}", file=sys.stderr)
+        return EXIT_USAGE
+
+    return completed_process.returncode
 
 
 def _store_worker(worker: str) -> int:
-    """Store the worker, keeping every other setting of the file."""
-    config = load_config()
-    updated_delegation = _stored_delegation(config)
-    updated_delegation[_KEY_WORKER] = worker
-    return _save_delegation(config, updated_delegation)
+    """Store the worker as the peer of every area, leaving the switches of the areas as they are."""
+    peer_name = (_PEER_NONE if worker == WORKER_SELF else worker)
+    return _change_settings([("use", use_name(area), peer_name) for area in AREAS])
 
 
-def _store_areas(areas: list[str], is_enabled: bool) -> int:
-    """Store whether the given areas are handed over, keeping every other setting of the file."""
-    config = load_config()
-    updated_delegation = _stored_delegation(config)
-    stored_areas = updated_delegation.get(_KEY_AREAS)
-    updated_areas = (dict(stored_areas) if isinstance(stored_areas, dict) else {})
-    for area in areas:
-        updated_areas[area] = is_enabled
-
-    updated_delegation[_KEY_AREAS] = updated_areas
-    return _save_delegation(config, updated_delegation)
+def _store_areas(command_name: str, areas: list[str]) -> int:
+    """Turn the given areas on or off, leaving their peers as they are."""
+    area_uses = tuple(use_name(area) for area in dict.fromkeys(areas))
+    return _change_settings([(command_name, *area_uses)])
 
 
-def _stored_delegation(config: dict[str, object]) -> dict[str, object]:
-    """Return a copy of the stored delegation settings that can be changed."""
-    delegation = config.get(_KEY_DELEGATION)
-    return (dict(delegation) if isinstance(delegation, dict) else {})
+def _change_settings(changes: list[tuple[str, ...]]) -> int:
+    """Make each change through the peer pack in order, and print the resulting status.
 
+    The first change the peer pack refuses stops the rest: its output is shown
+    and its exit code is returned.
+    """
+    access = peer_access()
+    if not access.command:
+        print(f"error: cannot change the delegation: {access.reason}", file=sys.stderr)
+        return EXIT_USAGE
 
-def _save_delegation(config: dict[str, object], delegation: dict[str, object]) -> int:
-    """Write the settings with the given delegation part and print the resulting status."""
-    config[_KEY_DELEGATION] = delegation
-    settings_path = config_path()
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    settings_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    for change_arguments in changes:
+        try:
+            completed_process = subprocess.run(
+                [*access.command, *change_arguments],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                timeout=_QUERY_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"error: the peer pack could not be asked: {error}", file=sys.stderr)
+            return EXIT_USAGE
+
+        if completed_process.returncode != 0:
+            sys.stdout.flush()
+            sys.stdout.buffer.write(completed_process.stdout)
+            sys.stdout.buffer.flush()
+            return completed_process.returncode
+
     return _print_status()
 
 

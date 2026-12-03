@@ -114,7 +114,7 @@ Draft「2. 想定する体験」を根拠に判定する:
    {{adf:run code-review:scripts/second_opinion.py}} provider --host {{adf:harness}}
    ```
 
-   - **出力が `external <名前>` → 外部のレビュアー**（次のコマンドをバックグラウンドで実行し、完了を待つ）:
+   - **出力が `external <名前>` → 外部のレビュアー**（次のコマンドをバックグラウンドで実行し、完了を待つ）。指摘は出力の `--- last message ---` の下を読み、`log:` の行（実行の記録の場所）を報告に添える:
 
      ```bash
      {{adf:run code-review:scripts/second_opinion.py}} run --host {{adf:harness}} --project-root "<プロジェクトルート>" << 'REVIEW_PROMPT'
@@ -130,7 +130,7 @@ Draft「2. 想定する体験」を根拠に判定する:
 - **critical / major は文書を修正して次の周へ**。critical / major がなくなったらループ終了（3 周で収束しなければ残指摘をユーザーに提示して判断を仰ぐ）
 - Behavior.md を修正したら同じ周の中で HTML を再生成する
 - 第二意見が失敗・タイムアウト・打ち切られた場合はその周の第二意見をスキップし、報告に 1 行添える（その周は design-critic の結果で判定する）
-- design-critic が使えない環境では第二意見 + 自己レビューで代替する（両方使えなければ自己レビューのみ）
+- design-critic が使えない環境では第二意見 + 自己レビューで代替する（両方使えなければ自己レビューのみ。code-review パックが無いときは、design-critic も adversarial-critic も使えないので自己レビューのみになる）
 
 ## Step 5: 報告
 

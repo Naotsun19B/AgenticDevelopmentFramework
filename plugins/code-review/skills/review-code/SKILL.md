@@ -33,7 +33,7 @@ description: |
 {{adf:run code-review:scripts/second_opinion.py}} provider --host {{adf:harness}}
 ```
 
-出力が `external <名前>` なら**外部のレビュアー**（別のエージェントを別プロセスで動かす）、それ以外（`role (...)`・コマンドの失敗）なら **adversarial-critic** が担う。
+出力が `external <名前>` なら**外部のレビュアー**（別のエージェントを別プロセスで動かす）、それ以外（`role (...)`・コマンドの失敗）なら **adversarial-critic** が担う。外部のレビュアーを起動する peer パックが導入されていないときも `role (...)` になる。
 
 **外部のレビュアー** — design-critic の起動と並行して、次のコマンドをバックグラウンドで実行し、完了を待つ:
 
@@ -47,11 +47,22 @@ description: |
 REVIEW_PROMPT
 ```
 
+出力は次の形。外部のレビュアーの指摘は `--- last message ---` の下を読む。`log:` の行は実行の記録（依頼文と相手の出力の全体）の場所で、報告に添える。
+
+```text
+peer: <名前> (read, exit <終了コード>[, stopped after <秒> s without output])
+log: <記録のフォルダ>
+--- last message ---
+<外部のレビュアーの最後の応答>
+```
+
+終了コードが 0 でない、1 行目に `stopped after` がある、`--- last message ---` の下が `(no last message; see output.log)` のときは、外部のレビュアーの失敗として扱う。
+
 **adversarial-critic** — design-critic と並列に `{{adf:role code-review:adversarial-critic}}` を起動する。
 
 - prompt には「対象ファイルパス（絶対パス）・種別 `コード`・コンテキスト」だけを渡す。**design-critic への依頼内容や観点の割り振りは渡さない**（独立性を保つため）
 
-どちらの経路でも、第二意見が失敗・タイムアウト・打ち切られた場合はスキップし、報告にその旨を1行添える（外部のレビュアーが失敗しても adversarial-critic で代替はしない）。
+どちらの経路でも、第二意見が失敗・タイムアウト・打ち切られた場合はスキップし、報告にその旨を1行添える（外部のレビュアーなら記録の場所も添える。外部のレビュアーが失敗しても adversarial-critic で代替はしない）。
 
 ## Step 4: 統合
 

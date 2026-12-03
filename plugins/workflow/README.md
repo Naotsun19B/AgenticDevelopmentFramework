@@ -35,7 +35,8 @@
 | `<プロジェクト>/.ai-work/ADRs/` | 決定の記録 |
 | `<プロジェクト>/.ai-work/Features/<機能名>/` | 進行中の機能の文書。完了処理で削除する |
 | `<プロジェクト>/.ai-work/Specs/` | 横断仕様（選んだプロジェクトだけ） |
-| `<ユーザーデータ領域>/config/workflow.json` | 外部への移譲の設定（§3） |
+
+外部への移譲の設定（§3）は、このパックではなく peer パックの設定ファイルに置かれる。
 
 ユーザーデータ領域は、環境変数 `ADF_HOME` が指すディレクトリ。既定ではホームディレクトリの `.adf`。
 
@@ -51,14 +52,12 @@
 | `test` | `test` の、コマンド実行とコード確認の項目 |
 | `fix` | `test` の、範囲が明確な 1〜2 ファイルの小修正 |
 
-- 判定は `delegation.py worker <分野> --host <ハーネス>` が行い、`external <名前>` と答えたときだけ渡す。外部の作業者は、自分と同じ種類のエージェントからは使われない。コマンドが見つからないとき・失敗したときは、自分の側で行う。
-- 外部の作業者は、プロジェクトのフォルダの外へ書き込めない状態で起動される。
-- 外部の作業者は、検索パスにあるそのコマンドで起動する。作業の内容は標準入力で渡すので、検索パス上のコマンドが標準入力を渡さないラッパーになっている環境では、設定ファイルに起動するコマンド行を書く（`set-delegation` の表示に `command` の行が出る）。
-
-  ```json
-  { "delegation": { "worker": "codex", "commands": { "codex": ["node", "<codex.js のパス>"] } } }
-  ```
-- レビューの第二意見（`discuss-draft` と `finalize-draft`）は、この設定ではなく code-review パックの設定に従う。
+- 外部の作業者を選んで起動するのは peer パック（任意のパック）で、このパックは分野と方針だけを持つ。分野は peer パックの用途 `workflow-build` / `workflow-test` / `workflow-fix` に当たり、分野ごとに相手とオン・オフを持つ。`set self` で相手を外しても、オン・オフの組み合わせは残る。
+- 判定は `delegation.py worker <分野> --host <ハーネス>` が行い、`external <名前>` と答えたときだけ渡す。外部の作業者は、既定では自分と同じ種類のエージェントからは使われない（peer パックの設定で分野ごとに許せる）。peer パックが無いとき・コマンドが見つからないとき・失敗したときは、自分の側で行う。
+- 依頼は `delegation.py run <分野> ... --scope <パス>` で、実行パケット（Goal / Scope / Constraints / Steps（任意）/ Output Required）を標準入力で渡す。答えは、外部の作業者の最後の応答、依頼の前後で変わったファイルの要約（`--scope` の外の変更とコミットの有無を含む）、実行の記録の場所の 3 つ。手順と読み方は `references/delegation.md`。
+- 外部の作業者は、peer パックの設定にある書き込みの引数で起動される。プロジェクトのフォルダの外へ書く作業は渡さない。外部の作業者が失敗したら、その作業を自分の側でやり直す。
+- 起動するコマンドと引数（相手の定義）は peer パックの設定に書く。書き方は peer パックの README。
+- レビューの第二意見（`discuss-draft` と `finalize-draft`）は、この設定ではなく code-review パックの設定（実体は peer パックの用途 `opinion`）に従う。
 
 ## 4. メモリの昇格
 
@@ -84,7 +83,8 @@
 
 | 相手 | 使う場面 | 無いとき |
 |---|---|---|
-| code-review | 設計のレビュー（`design-critic` と第二意見） | 自己レビューで代える |
+| code-review | 設計のレビュー（`design-critic` と第二意見） | 自己レビューで代える（第二意見の反証役 `adversarial-critic` も code-review パックの役割なので使えない） |
+| peer | 作業の移譲（§3）。第二意見の外部のレビュアーも、code-review パック経由でこのパックが起動する | どの分野も自分の側で行う。第二意見は `adversarial-critic` が担う |
 | code-style | 実装とテストのあとの、スタイルの機械判定と監査 | 判定を飛ばし、未検証と報告する |
 | git-workflow | 完了処理のあとのコミットの案内 | 案内だけが意味を持たなくなる |
 | unreal-toolbox | UE プロジェクトのビルド、AutomationTest、エンジンソースの調査 | UE プロジェクトのビルド検証とテストを委譲できない |
@@ -109,4 +109,4 @@ python -m unittest discover -s plugins/workflow/tests
 python -m unittest discover -s harnesses/claude/extensions/workflow/tests
 ```
 
-どちらも、ハーネスも外部の作業者も起動せずに走る。`test_understanding_sync.py` は一時フォルダに Git リポジトリを作るので、`git` が要る。
+どちらも、ハーネスも外部の作業者も起動せずに走る。`test_understanding_sync.py` は一時フォルダに Git リポジトリを作るので、`git` が要る。`test_delegation.py` は peer パックの代わりに偽のランチャーを一時フォルダに置き、`delegation.py` が渡す引数と標準入出力・終了コードの受け渡しを確かめる（相手の選択そのものは peer パックのテストが確かめる）。
