@@ -133,6 +133,33 @@ try:
     check('rider reported an adopted result', 'adopted from the build already running'
           in results['rider'].stdout, True)
     check('lease released after the ride', (state_dir / 'leases' / 'build.json').exists(), False)
+    # The control for the case below: nobody asked, so the end is not to be announced.
+    check('a ride without --notify leaves notify false',
+          json.load(open(RESULT_JSON, encoding='utf-8')).get('notify'), False)
+
+    # --- a rider given --notify has the running build announce its end --------
+    # The driver is an agent's build (no --notify) and the rider one a person started.
+    # The rider adopts the driver's result instead of building, so the driver's record
+    # is the one a display reads, and it has to say the end is to be announced.
+    clear_builds()
+    coord("notify-rider", "touch-edit")
+    time.sleep(1.1)  # the rider's edit is now strictly older than the build below
+
+    results = {}
+    driver = threading.Thread(target=run_build, args=("notify-driver",),
+                              kwargs={"duration": 4.0, "results": results, "key": "driver"})
+    driver.start()
+    time.sleep(1.2)  # let the driver take the lease and start building
+    run_build("notify-rider", duration=4.0, extra=("--notify",), results=results, key="rider")
+    driver.join()
+
+    check("notify rider adopted the result", "adopted from the build already running" in results["rider"].stdout, True)
+    check("notify rider said it asked", "announce its end" in results["rider"].stdout, True)
+    check("only the driver built for the notify rider", build_count(), 1)
+    notify_payload = json.load(open(RESULT_JSON, encoding="utf-8"))
+    check("the driver's record was raised to notify", notify_payload.get("notify"), True)
+    check("the notify request was spent",
+          os.path.exists(os.path.join(repo, "Saved", "UnrealToolbox", B.NOTIFY_REQUEST_FILENAME)), False)
 
     # --- rider whose edits came after the build started builds again ------
     clear_builds()

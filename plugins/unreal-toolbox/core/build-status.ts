@@ -3,8 +3,9 @@
 //
 // Every display that shows a build (a status band, a badge, a status bar item)
 // decides its phase with parseBuildResult / parseBuildProgress / viewBuild and
-// formats with formatDuration, so that all of them agree. The file is copied
-// into each display, so keep it free of imports.
+// formats with formatDuration, so that all of them agree. A display that sends a
+// notification when a build ends asks shouldNotifyFinish whether to send it. The
+// file is copied into each display, so keep it free of imports.
 
 /** Where build.py writes its result and progress, relative to the project root. */
 export const RESULT_DIRECTORY = 'Saved/UnrealToolbox';
@@ -85,6 +86,12 @@ export interface BuildResult {
 
   /** The first error lines of a failed build. */
   errors?: string[];
+
+  /**
+   * True when build.py recorded `notify: true`: the build was started with `--notify` (by a
+   * person, or by an agent asked to), or a build riding along on it was.
+   */
+  shouldNotify?: boolean;
 }
 
 /** The fields of build-progress.json the band reads. */
@@ -195,7 +202,19 @@ export function parseBuildResult(text: string): BuildResult | undefined {
       raw.errors.filter((line): line is string => typeof line === 'string') :
       undefined
     ),
+    shouldNotify: (typeof raw.notify === 'boolean' ? raw.notify : undefined),
   };
+}
+
+/**
+ * Whether a display that notifies should announce this build's end.
+ *
+ * Only a record that says `notify: true` is announced. A record without the field
+ * (written by an older build.py) is not: an agent's builds are the many, and the
+ * person who starts a build from a display is the one waiting to hear of its end.
+ */
+export function shouldNotifyFinish(result: BuildResult): boolean {
+  return result.shouldNotify === true;
 }
 
 /** Parses build-progress.json, or returns undefined when it is not a progress record. */

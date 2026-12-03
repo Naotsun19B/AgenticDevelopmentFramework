@@ -3,17 +3,23 @@
 // while it waits for the engine, and when it ends), build-progress.json (the
 // latest `[done/total]` line), and last-build.log (the whole output).
 //
-// How a recorded build is shown is decided by the unreal-toolbox pack's
-// build-status.ts, copied in at deploy time, so every display of a build agrees
-// with this plugin. This file adds what only a process on the build's own
-// machine can tell: whether build.py is still alive, and whether a finished
-// build was stopped on purpose.
+// How a recorded build is shown, and whether its end is announced, is decided by
+// the unreal-toolbox pack's build-status.ts, copied in at deploy time, so this
+// plugin agrees with the other displays that copy it (the Claude Code status
+// band). The VS Code status bar reads the same files with its own code. This
+// file adds what only a process on the build's own machine can tell: whether
+// build.py is still alive, and whether a finished build was stopped on purpose.
 
 import { open, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { UnrealBuildPhase, UnrealBuildState } from '../shared/contracts';
-import { parseBuildProgress, parseBuildResult, viewBuild } from './vendored-modules/unreal-toolbox/build-status';
+import {
+  parseBuildProgress,
+  parseBuildResult,
+  shouldNotifyFinish,
+  viewBuild,
+} from './vendored-modules/unreal-toolbox/build-status';
 
 /** Where build.py writes its files, relative to the project root. */
 const RESULT_DIRECTORY_PARTS = ['Saved', 'UnrealToolbox'] as const;
@@ -41,12 +47,14 @@ export type ProjectBuild = Omit<UnrealBuildState, 'workspaceId'>;
 
 /**
  * What reading a project gave: no build to show, a record caught half-written
- * (build.py rewrites it in place), or the build.
+ * (build.py rewrites it in place), or the build and whether its end is to be
+ * announced. The latter stays on the server: it decides a notification, not
+ * what a client shows.
  */
 export type ProjectBuildRead =
   { kind: 'none' } |
   { kind: 'unreadable' } |
-  { kind: 'build'; build: ProjectBuild };
+  { kind: 'build'; build: ProjectBuild; shouldNotifyFinish: boolean };
 
 /** The fields of last-build.json that build-status.ts does not read. */
 interface BuildRecordExtras {
@@ -219,6 +227,7 @@ export async function readProjectBuild(projectRoot: string, nowMs: number): Prom
       isShared: extras.isShared,
       acceptsStopRequest: extras.acceptsStopRequest,
     },
+    shouldNotifyFinish: shouldNotifyFinish(result),
   };
 }
 

@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+from collections.abc import Callable
 from typing import Final
 
 TOOLBOX: Final = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'scripts'))
@@ -66,8 +67,14 @@ def run_main(
     uproject: str,
     extra_args: list[str],
     cache: dict | None = None,
+    during_build: Callable[[str, 'build_script.StopWatcher | None'], int] | None = None,
 ) -> tuple[int, str | None, bool]:
-    """Run main() and return (exit_code, ps_command or None, editor_checked)."""
+    """Run main() and return (exit_code, ps_command or None, editor_checked).
+
+    during_build stands in for what happens while the compiler runs: it gets the folder
+    the build records itself in and the build's stop watcher, and returns the compiler's
+    exit code. Without it the compiler succeeds at once.
+    """
     os.makedirs(os.path.join(project_root, '.claude'), exist_ok=True)
     cache_path = os.path.join(project_root, build_script.CACHE_FILENAME)
     if cache is None:
@@ -86,9 +93,10 @@ def run_main(
         stop_watcher: 'build_script.StopWatcher | None' = None,
     ) -> tuple[int, list[str], int, list[str]]:
         """Stand in for Build.bat: remember the command line and report success."""
-        del log_path, progress_path, stop_watcher
+        del progress_path
         captured['command'] = ps_command
-        return 0, [], 0, []
+        compiler_exit_code = (0 if during_build is None else during_build(os.path.dirname(log_path), stop_watcher))
+        return compiler_exit_code, [], 0, []
 
     def fake_editor_check(_uproject_path: str) -> None:
         """Stand in for the running-editor gate: remember that it was asked."""
@@ -158,6 +166,57 @@ with tempfile.TemporaryDirectory() as project_root:
 
     result = build_script.read_result_file(os.path.join(project_root, *build_script.RESULT_DIR.split('/'), build_script.RESULT_FILENAME))
     check('result records the configuration', (result or {}).get('configuration'), 'Development')
+
+    # --- whether the end is to be announced --------------------------------------
+    result_directory = os.path.join(project_root, *build_script.RESULT_DIR.split("/"))
+    result_path = os.path.join(result_directory, build_script.RESULT_FILENAME)
+    notify_request_path = os.path.join(result_directory, build_script.NOTIFY_REQUEST_FILENAME)
+    stop_request_path = os.path.join(result_directory, build_script.STOP_REQUEST_FILENAME)
+
+    def write_request(request_path: str, requested_pid: int) -> None:
+        """Leave a request naming a build's pid, as a rider or a stop button would."""
+        with open(request_path, "w", encoding="utf-8") as request_file:
+            json.dump({"pid": requested_pid}, request_file)
+
+    run_main(project_root, uproject, [])
+    quiet_result = build_script.read_result_file(result_path) or {}
+    check("without --notify: notify is false", quiet_result.get("notify"), False)
+
+    run_main(project_root, uproject, ["--notify"])
+    notify_result = build_script.read_result_file(result_path) or {}
+    check("with --notify: notify is true", notify_result.get("notify"), True)
+    check(
+        "notify leaves the parameter identity alone",
+        notify_result.get("params_hash"),
+        quiet_result.get("params_hash"),
+    )
+
+    def ask_to_notify(record_directory: str, _stop_watcher: "build_script.StopWatcher | None") -> int:
+        """Ask during the build, as a rider riding along on it does, then compile successfully."""
+        write_request(os.path.join(record_directory, build_script.NOTIFY_REQUEST_FILENAME), os.getpid())
+        return 0
+
+    run_main(project_root, uproject, [], during_build=ask_to_notify)
+    raised_result = build_script.read_result_file(result_path) or {}
+    check("a rider's request raises notify to true", raised_result.get("notify"), True)
+    check("the spent request is removed", os.path.exists(notify_request_path), False)
+
+    # A request for another build's pid is left over from that build, not meant for this one.
+    write_request(notify_request_path, os.getpid() + 1)
+    run_main(project_root, uproject, [])
+    stale_result = build_script.read_result_file(result_path) or {}
+    check("a request for another build is ignored", stale_result.get("notify"), False)
+    check("a request for another build is removed", os.path.exists(notify_request_path), False)
+
+    def stop_during_build(_record_directory: str, _stop_watcher: "build_script.StopWatcher | None") -> int:
+        """Leave a stop request for this build and fail, as Build.bat ended by the request does."""
+        write_request(stop_request_path, os.getpid())
+        return 1
+
+    run_main(project_root, uproject, ["--notify"], during_build=stop_during_build)
+    cancelled_result = build_script.read_result_file(result_path) or {}
+    check("the stopped build is recorded as cancelled", cancelled_result.get("cancelled"), True)
+    check("a cancelled build keeps notify", cancelled_result.get("notify"), True)
 
 print('')
 if failures:

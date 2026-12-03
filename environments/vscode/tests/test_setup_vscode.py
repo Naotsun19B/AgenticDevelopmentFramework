@@ -40,6 +40,12 @@ REGENERATE_LABEL: Final = "UE: Regenerate Project Files (VS Code)"
 # What the launcher is called with to run the script, as it appears in a command line.
 OWN_ADDRESS: Final = "vscode-toolbox scripts/setup_vscode.py"
 
+# Start of the labels of the tasks that run build.py.
+BUILD_LABEL_PREFIX: Final = "UE: Build Editor"
+
+# Option of build.py that asks for the build's end to be announced.
+NOTIFY_OPTION: Final = "--notify"
+
 # Where the scripts lived before the framework's packs, which no task may name any more.
 RETIRED_DIRECTORY: Final = "local-marketplace"
 
@@ -99,6 +105,13 @@ class SetupVscodeTests(unittest.TestCase):
         self.assertIn(OWN_ADDRESS, regenerate_command)
         self.assertIn("{ exit $LASTEXITCODE }", regenerate_command)
         self.assertNotIn(RETIRED_DIRECTORY, json.dumps(tasks_file))
+
+        # A build started from a task is a person's, so its end is announced; every build task asks for it.
+        build_tasks = [task for label, task in tasks.items() if label.startswith(BUILD_LABEL_PREFIX)]
+        self.assertGreater(len(build_tasks), 0)
+        for build_task in build_tasks:
+            self.assertIn("scripts/build.py", build_task["args"])
+            self.assertIn(NOTIFY_OPTION, build_task["args"])
 
         shell_commands = [task["command"] for task in tasks.values() if task.get("type") == "shell"]
         self.assertGreater(len(shell_commands), 0)

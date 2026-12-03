@@ -68,6 +68,18 @@ Options:
   --no-auto-clean            Skip the automatic engine-change detection / cleanup.
   --no-post-build-hooks      Skip the 'post_build_hooks' declared in the project
                              cache, even when the build succeeds.
+  --notify                   Ask the displays that notify (the Paseo plugin) to
+                             announce this build's end. Recorded as 'notify': true;
+                             without the option it is false. Not part of the
+                             parameter identity, so it never stops one build from
+                             adopting another's result.
+A build that rides along on a running build of the same parameters and was given
+--notify asks that build to announce its end: it leaves {"pid": <driver's pid>} in
+Saved/UnrealToolbox/notify-request.json, and the driver raises its record's 'notify'
+to true at its next write (the end of the build at the latest). Only the driver
+writes the record, so the rider never overwrites a newer state of it. 'notify' is
+never lowered: a rider without --notify leaves it as it is.
+
 A build can be stopped by writing {"pid": <this script's pid>} to
 Saved/UnrealToolbox/stop-request.json. The request is honoured both while waiting for
 the engine and while Build.bat runs: the Build.bat process tree is ended, the leases are
@@ -128,6 +140,12 @@ PROGRESS_LINE_PATTERN = re.compile(r'^\[(\d+)/(\d+)\]\s+(.+)$')
 # holder that is killed from outside is not reliably seen as dead on Windows.
 STOP_REQUEST_FILENAME: Final = 'stop-request.json'
 STOP_POLL_SECONDS: Final = 1.0
+
+# A request from a build riding along on this one to announce this build's end. Like the
+# stop request it names the pid of the build it is meant for, so a request that outlived
+# its build is never read by the next one. The rider leaves it instead of editing the
+# record because the record is rewritten whole by the driver, which would undo the edit.
+NOTIFY_REQUEST_FILENAME: Final = "notify-request.json"
 
 # How much of the build output the result file carries. The log file holds
 # everything; these caps only bound what an automated reader gets handed.
@@ -722,7 +740,36 @@ def start_lease_renewal(stop_event):
     return thread
 
 
-def wait_for_running_build(result_path, params_hash, started_before):
+def request_notify(notify_request_path: str, lease: dict, last_edit: str) -> None:
+    """
+    Ask the running build this one rides along on to announce its end.
+
+    Only a build whose result this rider can adopt is asked: one that took the tree
+    after this session's last edit. A build that started before the edit is not
+    adopted - the rider builds again for itself and announces its own end - so asking
+    it would announce a build the caller never waited for. A lease that names no pid
+    cannot be asked, and the adopted result is then not announced.
+    """
+    driver_pid = lease.get("pid")
+    is_askable = (
+        isinstance(driver_pid, int) and
+        not isinstance(driver_pid, bool) and
+        started_after(lease.get("acquired_at"), last_edit)
+    )
+    if not is_askable:
+        return
+
+    if write_result_file(notify_request_path, {"pid": driver_pid, "requested_at": timestamp_now()}):
+        print("Asked the running build to announce its end (--notify).")
+        sys.stdout.flush()
+
+
+def wait_for_running_build(
+    result_path: str,
+    params_hash: str,
+    started_before: str,
+    notify_request_path: str | None = None,
+) -> dict | None:
     """
     Wait for the driver's build and return its result payload, or None.
 
@@ -732,6 +779,9 @@ def wait_for_running_build(result_path, params_hash, started_before):
     rather than adopt a result that does not describe its own code. A build that was
     stopped is not adopted either: it says nothing about this session's code, and
     whoever stopped it did not stop this session's build.
+
+    With a notify_request_path, a caller that rides along asks the driver to announce
+    its end, as it would have announced its own (see request_notify).
     """
     deadline = time.monotonic() + RIDER_WAIT_TIMEOUT_SECONDS
     reported = False
@@ -779,6 +829,8 @@ def wait_for_running_build(result_path, params_hash, started_before):
             print('Riding along: its result will be reported as this build\'s result.')
             sys.stdout.flush()
             reported = True
+            if notify_request_path is not None:
+                request_notify(notify_request_path, lease, started_before)
 
         time.sleep(RIDER_POLL_INTERVAL_SECONDS)
 
@@ -1176,6 +1228,22 @@ def remove_stop_request(stop_path: str) -> None:
         print(f'WARNING: Failed to remove {stop_path}: {error}', file=sys.stderr)
 
 
+def is_notify_requested(notify_request_path: str) -> bool:
+    """Whether a build riding along on this one has asked for this build's end to be announced."""
+    notify_request = read_json_file(notify_request_path)
+    return (isinstance(notify_request, dict) and notify_request.get("pid") == os.getpid())
+
+
+def remove_notify_request(notify_request_path: str) -> None:
+    """Remove a notify request file. Never raises."""
+    try:
+        os.remove(notify_request_path)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        print(f"WARNING: Failed to remove {notify_request_path}: {error}", file=sys.stderr)
+
+
 def kill_process_tree(pid: int) -> None:
     """End a process and everything it started.
 
@@ -1485,6 +1553,13 @@ def main():
              "building. For checking the hooks themselves (config, placeholders, exit codes) "
              "against a real engine/project without waiting on a compile."
     )
+    parser.add_argument(
+        "--notify",
+        action="store_true",
+        dest="should_notify",
+        help="Ask the displays that notify to announce this build's end (recorded as 'notify'). "
+             "Given by a build a person started; an agent gives it only when asked to.",
+    )
     args = parser.parse_args()
 
     project_root = os.path.abspath('.')
@@ -1552,6 +1627,13 @@ def main():
     print(f'Target: {build_target} {platform} {configuration}')
 
     _, result_path_for_coordination, _ = result_paths(project_root)
+
+    # Where a rider asks the driver to announce its end; only a rider given --notify asks.
+    notify_request_path = os.path.join(os.path.dirname(result_path_for_coordination), NOTIFY_REQUEST_FILENAME)
+    rider_notify_request_path = (notify_request_path if args.should_notify else None)
+
+    # The notify flag stays out of the identity: a build a person started has to be able
+    # to adopt the result of the same build an agent started, and the other way round.
     extra_flags = []
     if args.no_strict_includes:
         extra_flags.append('--no-strict-includes')
@@ -1606,7 +1688,7 @@ def main():
                 adopted = None
             else:
                 adopted = wait_for_running_build(
-                    result_path_for_coordination, params_hash, last_edit
+                    result_path_for_coordination, params_hash, last_edit, rider_notify_request_path
                 )
 
             if adopted is not None:
@@ -1687,6 +1769,11 @@ def main():
     remove_stop_request(stop_path)
     stop_watcher = StopWatcher(stop_path)
 
+    # The same for a notify request, except one already naming this build: a rider can
+    # read this build's pid from the lease and ask before the first record is written.
+    if not is_notify_requested(notify_request_path):
+        remove_notify_request(notify_request_path)
+
     started_at = timestamp_now()
     start_monotonic = time.monotonic()
 
@@ -1712,8 +1799,16 @@ def main():
         'log_path': f'{RESULT_DIR}/{LOG_FILENAME}',
         # Its presence tells a stop button that this script honours a stop request.
         'stop_request_path': f'{RESULT_DIR}/{STOP_REQUEST_FILENAME}',
+        # Whether a display that notifies should announce this build's end. Copied into
+        # every later state of the record, the cancelled one included.
+        "notify": (args.should_notify or is_notify_requested(notify_request_path)),
     }
     write_result_file(result_path, base_payload)
+
+    def take_notify_request() -> None:
+        """Raise the record's 'notify' to true once a rider has asked for it; never lower it."""
+        if not base_payload["notify"] and is_notify_requested(notify_request_path):
+            base_payload["notify"] = True
 
     # Flush so the messages above stay ahead of Build.bat output when redirected.
     sys.stdout.flush()
@@ -1737,6 +1832,7 @@ def main():
         if holder_lease is not None:
             last_holder_lease = holder_lease
 
+        take_notify_request()
         waiting_payload = dict(base_payload)
         waiting_payload['engine_wait'] = describe_engine_wait(engine_wait_since, timestamp_now(), last_holder_lease)
         write_result_file(result_path, waiting_payload)
@@ -1762,6 +1858,7 @@ def main():
                 # A stop button needs to know whether ending this process from outside
                 # would strand a lease other sessions are waiting on.
                 base_payload['engine_lease_held'] = is_engine_lease_held
+                take_notify_request()
                 write_result_file(result_path, base_payload)
                 exit_code, error_lines, warning_count, log_tail = run_build_streaming(
                     ps_command,
@@ -1792,6 +1889,10 @@ def main():
     is_cancelled = stop_watcher.is_requested() and exit_code != 0
     remove_stop_request(stop_path)
 
+    # Read after the build lease went back: a rider asks while it sees the lease held, so
+    # only one that asked in the same moment the lease went back can be missed here. The
+    # request is spent with this record and removed below.
+    take_notify_request()
     payload = dict(base_payload)
     payload.update({
         'state': 'completed',
@@ -1828,6 +1929,8 @@ def main():
 
     process_exit_code = overall_exit_code(payload)
     write_result_file(result_path, payload)
+    if is_notify_requested(notify_request_path):
+        remove_notify_request(notify_request_path)
 
     print('')
     print(('=== BUILD CANCELLED ===' if is_cancelled else '=== BUILD RESULT ==='))

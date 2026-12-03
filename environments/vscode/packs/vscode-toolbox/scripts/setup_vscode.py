@@ -280,6 +280,8 @@ def build_tasks(
     })
 
     presentation = {'reveal': 'always', 'panel': 'dedicated', 'clear': True}
+    # A build task is started by a person, so it asks for its end to be announced (the
+    # Paseo plugin notifies only such builds). An agent's build.py runs without it.
     tasks = [
         {
             'label': 'UE: Build Editor',
@@ -287,7 +289,7 @@ def build_tasks(
                       '(engine comes from .claude/ue-project-cache.json).',
             'type': 'process',
             'command': 'python',
-            'args': [LAUNCHER, TOOLBOX_PACK, 'scripts/build.py'],
+            "args": [LAUNCHER, TOOLBOX_PACK, "scripts/build.py", "--notify"],
             'problemMatcher': ['$msCompile'],
             'group': {'kind': 'build', 'isDefault': True},
             'presentation': presentation,
@@ -301,7 +303,14 @@ def build_tasks(
                       'UHT generated code is cleaned automatically when the engine changes.',
             'type': 'process',
             'command': 'python',
-            'args': [LAUNCHER, TOOLBOX_PACK, 'scripts/build.py', '--engine-version', '${input:engineVersion}'],
+            "args": [
+                LAUNCHER,
+                TOOLBOX_PACK,
+                "scripts/build.py",
+                "--notify",
+                "--engine-version",
+                "${input:engineVersion}",
+            ],
             'problemMatcher': ['$msCompile'],
             'group': 'build',
             'presentation': presentation,

@@ -15,6 +15,7 @@ description: UEプロジェクトをビルドし、成否・エラー・警告�
 | `ubt_args` | UBT へそのまま渡す追加引数 → `--ubt-arg=<引数>`（複数回可）。例: `--ubt-arg=-NoPCH` | なし |
 | `strict_includes` | `-StrictIncludes` フラグの有効/無効 → 無効化は `--no-strict-includes` | 有効 |
 | `clean_generated` | UHT 生成コード（`Intermediate/Build/.../Inc`）をビルド前に削除する | 自動判定（エンジン変更時のみ削除） |
+| `notify` | ビルドの終了を Paseo の通知で知らせる → `--notify`。**利用者が「終わったら通知して」と頼んだときだけ**付ける | 付けない |
 
 **ユーザーの言葉からの対応付け:**
 
@@ -23,6 +24,9 @@ description: UEプロジェクトをビルドし、成否・エラー・警告�
   （エディタターゲットのまま渡すと `build.py` が終了コード 2 で拒否する）
 - 「サーバー」「専用サーバー」→ `--target-type Server`、「クライアント」→ `--target-type Client`
 - ターゲット名の候補は `Source/**/*.Target.cs` のファイル名。存在しない名前を渡すと `build.py` が候補一覧を出して終了コード 2 で止まる
+- 「終わったら通知して」「終わったら知らせて」→ `--notify`。Paseo は、記録に `notify: true` があるビルドの終了だけを通知する
+  （画面のメニューや VS Code のタスクから始めたビルドは自分で付ける）。**頼まれていないのに付けない。** エージェントのビルドを毎回通知しないための既定である。
+  複数バージョンを順にビルドするときは、利用者が待っている最後の 1 回に付ける
 - **エディタ起動チェック（手順 0）が要るのはエディタターゲットだけ。** ゲーム / クライアント / サーバーターゲットは
   エディタの DLL を置き換えないので、エディタが起動していてもそのままビルドしてよい（`build.py` も確認しない）
 
@@ -126,6 +130,11 @@ until [ -s Saved/UnrealToolbox/last-build.json ] && \
 ゲームターゲットを Shipping でビルド:
 ```bash
 {{adf:run unreal-toolbox:scripts/build.py}} --target-type Game --configuration Shipping
+```
+
+利用者に「終わったら通知して」と頼まれたとき:
+```bash
+{{adf:run unreal-toolbox:scripts/build.py}} --notify
 ```
 
 複数バージョンを指定された場合は、バージョンごとに順番に実行する:

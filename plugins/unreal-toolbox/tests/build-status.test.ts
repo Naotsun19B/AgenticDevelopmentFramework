@@ -13,6 +13,7 @@ import {
   formatDuration,
   parseBuildProgress,
   parseBuildResult,
+  shouldNotifyFinish,
   viewBuild,
 } from '../core/build-status.ts';
 
@@ -135,6 +136,23 @@ describe('build results', () => {
       updated_at: '2026-10-02T13:51:00+09:00',
     }));
     assert.equal(viewBuild(afterWait!, progress, compileStartedMs + 12 * 60_000, 120_000)?.phase, 'stalled');
+  });
+
+  test('only a build recorded with notify: true has its end announced', () => {
+    const completedWith = (extra: Record<string, unknown>) => parseBuildResult(JSON.stringify({
+      state: 'completed',
+      started_at: STARTED,
+      finished_at: '2026-10-02T10:01:00+09:00',
+      succeeded: true,
+      ...extra,
+    }));
+
+    assert.equal(shouldNotifyFinish(completedWith({ notify: true })!), true);
+    assert.equal(shouldNotifyFinish(completedWith({ notify: false })!), false);
+    // Written by a build.py from before the field existed: not announced.
+    assert.equal(shouldNotifyFinish(completedWith({})!), false);
+    // Anything but a boolean is not read as a request.
+    assert.equal(shouldNotifyFinish(completedWith({ notify: 'true' })!), false);
   });
 
   test('junk is not a build', () => {

@@ -134,6 +134,20 @@ class StopBuildTests(unittest.TestCase):
         self.assertGreater(record["duration_seconds"], 0)
         self.assertFalse(self.stop_path.exists())
 
+    def test_cancelled_record_keeps_whether_its_end_is_announced(self) -> None:
+        """A build ended from outside keeps its 'notify', so a display still announces its end as asked."""
+        for is_notify_requested in (True, False):
+            with self.subTest(is_notify_requested=is_notify_requested):
+                stand_in = self._start_stand_in()
+                self._write_record(stand_in.pid, coordinated=False, notify=is_notify_requested)
+
+                self.assertEqual(self._stop(), stop_build.OUTCOME_ENDED)
+
+                stand_in.wait(timeout=_REAP_TIMEOUT_SECONDS)
+                record = self._read_record()
+                self.assertTrue(record["cancelled"])
+                self.assertIs(record["notify"], is_notify_requested)
+
     def test_build_holding_a_lease_is_asked_to_stop_itself(self) -> None:
         """A build others may wait on gets a request naming its process, and keeps running until it reads it."""
         stand_in = self._start_stand_in()

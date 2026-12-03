@@ -63,12 +63,21 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 
 | ファイル | 内容 |
 |---|---|
-| `last-build.json` | ビルドの結果。`state`（`running` / `completed`）、`exit_code`、`succeeded`、`errors`、`warning_count`、`log_tail`、`log_path`、開始時刻と所要時間。別のビルドがエンジンを使っている間は `engine_wait`（待ちの開始、20 秒ごとの更新時刻、保持者の用途・期限・進み具合）を持ち、コンパイルが始まると `build_started_at` と `engine_wait_seconds` に置き換わる |
+| `last-build.json` | ビルドの結果。`state`（`running` / `completed`）、`exit_code`、`succeeded`、`errors`、`warning_count`、`log_tail`、`log_path`、開始時刻と所要時間。別のビルドがエンジンを使っている間は `engine_wait`（待ちの開始、20 秒ごとの更新時刻、保持者の用途・期限・進み具合）を持ち、コンパイルが始まると `build_started_at` と `engine_wait_seconds` に置き換わる。`notify`（真偽値）は、終了を通知してほしいビルドかどうか（下記） |
 | `last-build.log` | ビルドの全文ログ |
 | `build-progress.json` | UnrealBuildTool が最後に出した `[done/total]` の行。2 秒ごとに書き換わる |
 | `stop-request.json` | ビルドを止める依頼。`{"pid": <build.py の pid>}` が書かれると、`build.py` がビルドを終わらせ、結果に `cancelled` を記録する。書くのは `stop_build.py`（下記） |
+| `notify-request.json` | 走っているビルドに相乗りした `--notify` 付きの `build.py` が、そのビルドに終了の通知を頼む依頼。`{"pid": <走っているビルドの pid>}` が書かれると、そのビルドが次に記録を書くとき（遅くとも終了時）に `notify` を `true` に上げる |
 
 `state` が `completed` でない結果は、成否の根拠にしない。前回のビルドの結果が残っているだけのことがある。
+
+**終了の通知（`notify`）。** `build.py --notify` で始めたビルドは、記録に `notify: true` を残す。付けなければ `false`。終了を通知する側（Paseo の `unreal-build`）は、`notify` が `true` の記録だけを通知する。項目の無い古い記録も通知しない。
+
+- 人が始めるビルド（Paseo のメニュー、`vscode-toolbox` が作る VS Code のタスク）は `--notify` を付ける。エージェントは、利用者に「終わったら通知して」と頼まれたときだけ付ける。
+- `notify` は `params_hash` に入れない。そのため、人が始めたビルドもエージェントのビルドの結果を引き取れるし、その逆もできる。
+- 相乗りしたビルドが `--notify` 付きなら、走っているビルドの記録の `notify` を `true` に上げる（`false` へは下げない）。記録を書くのは走っているビルドだけなので、相乗りした側は `notify-request.json` で頼む。頼むのは、そのビルドが自分の最後の編集より後に始まり、結果を引き取れる場合だけ。
+- 取り消しの記録（`stop_build.py` がプロセスを終わらせた場合も、停止の依頼を読んだ `build.py` が自分で終えた場合も）にも `notify` は残る。
+- Claude Code の `work-status-band` のトーストは `notify` を見ず、これまでどおり見ていたビルドの終了で出る。
 
 これらのファイルを書くのは、このパックのスクリプトだけにする。読む側は書き換えない。
 ビルドを止めたいときは、プロジェクトのルートで `stop_build.py` を実行する。
@@ -91,7 +100,7 @@ python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/stop_build.py --sta
 ## 3. 使い方
 
 ```bash
-python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/build.py [--engine-version 5.6] [--target-type Game --configuration Shipping]
+python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/build.py [--engine-version 5.6] [--target-type Game --configuration Shipping] [--notify]
 python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/automation_test.py --test <パターン>
 python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/regenerate_project.py
 ```
@@ -128,5 +137,5 @@ python -m unittest discover -s plugins/unreal-toolbox/tests
 
 - `tests/scenarios/` は、コンパイラやエディタだけを差し替えて実物のスクリプトを動かすシナリオで、`tests/test_unreal_toolbox.py` が隔離した環境で 1 本ずつ実行する。
 - ビルドの順番待ちと、テスト実行のリースのシナリオは、リポジトリにあるランチャーと session-coordination を一時的なユーザーデータ領域へ置いて、実物どうしで動かす。このパックだけを取り出した状態では、その 2 本は飛ばされる。
-- `tests/test_stop_build.py` は、ビルドの代わりに実物のプロセスを 1 つ立てて、`stop_build.py` の 4 つの結果と、それぞれが記録に残すものを確かめる。
+- `tests/test_stop_build.py` は、ビルドの代わりに実物のプロセスを 1 つ立てて、`stop_build.py` の 4 つの結果と、それぞれが記録に残すもの（取り消しの記録に `notify` が残ることを含む）を確かめる。
 - 実際のエンジンでのビルドとテストは、このテストには含まれない。

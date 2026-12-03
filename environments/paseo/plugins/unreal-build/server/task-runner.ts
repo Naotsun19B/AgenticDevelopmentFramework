@@ -102,7 +102,8 @@ function launchLines(): string[] {
 
 /** The PowerShell script of one task, in a terminal titled `title`. */
 function scriptOf(action: UnrealTaskAction, testPattern: string, title: string): string {
-  const build = step('Build', `python ${quoted(LAUNCHER)} ${TOOLBOX_PACK} scripts/build.py`);
+  // A person started this build from the menu, so its end is announced (--notify).
+  const build = step('Build', `python ${quoted(LAUNCHER)} ${TOOLBOX_PACK} scripts/build.py --notify`);
   const test = step(
     `Tests (${testPattern})`,
     `python ${quoted(LAUNCHER)} ${TOOLBOX_PACK} scripts/automation_test.py --test ${quoted(testPattern)}`,

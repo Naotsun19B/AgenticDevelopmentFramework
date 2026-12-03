@@ -3,9 +3,11 @@
 // A workspace's UE projects are its own folder and the folders right under it
 // that hold a .uproject (a repository that keeps the project one level down).
 // Their build files are polled every few seconds; every subscribed client gets
-// the whole list again when a build moves, and a build that was seen running
-// sends one notification when it ends. The header menu's RPCs start tasks in
-// a terminal and stop builds, for watched projects only.
+// the whole list again when a build moves. A build that was seen running sends
+// one notification when it ends, if its record asks for it (`notify: true`:
+// started with build.py's --notify, as this plugin's own builds are). An
+// agent's build is not announced unless the agent was asked to. The header
+// menu's RPCs start tasks in a terminal and stop builds, for watched projects only.
 //
 // The plugin's server has no Paseo client of its own: one arrives with every
 // subscription and every agent hook, and the latest is kept to list workspaces.
@@ -206,15 +208,22 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
     projects = found;
   };
 
-  const notifyWhenFinished = (key: string, project: WatchedProject, build: ProjectBuild): void => {
+  const notifyWhenFinished = (
+    key: string,
+    project: WatchedProject,
+    build: ProjectBuild,
+    shouldNotify: boolean,
+  ): void => {
     if (LIVE_PHASES.includes(build.phase)) {
       runningBuilds.set(key, build.startedAt);
       return;
     }
 
+    // Forgotten whether or not it is announced, so a build that ends unannounced is never announced later.
     const seenRunning = runningBuilds.get(key);
     runningBuilds.delete(key);
-    const notice = (seenRunning === build.startedAt ? finishNotice(build) : undefined);
+    const isAnnounced = (seenRunning === build.startedAt && shouldNotify);
+    const notice = (isAnnounced ? finishNotice(build) : undefined);
     if (notice === undefined) {
       return;
     }
@@ -257,7 +266,7 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
         const read = await readProjectBuild(project.projectRoot, nowMs);
         if (read.kind === 'build') {
           lastBuilds.set(key, read.build);
-          notifyWhenFinished(key, project, read.build);
+          notifyWhenFinished(key, project, read.build, read.shouldNotifyFinish);
         } else if (read.kind === 'none') {
           lastBuilds.delete(key);
           runningBuilds.delete(key);
