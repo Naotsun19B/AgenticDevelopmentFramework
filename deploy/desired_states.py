@@ -48,6 +48,8 @@ from locations import (
     Locations,
 )
 from packs import (
+    FACTS_MEMORY,
+    FACTS_MEMORY_DIRECTORIES,
     FACTS_RECORDS_DIRECTORY,
     FACTS_SESSION,
     RULES_DIRECTORY,
@@ -532,7 +534,8 @@ def _harness_facts_file(repository: Repository, harnesses: tuple[str, ...], loca
 
     A directory that the sources name relative to the harness's own directory
     is written as the absolute path it has on this machine: the launcher has
-    no knowledge of where a harness keeps its files.
+    no knowledge of where a harness keeps its files. A wildcard in such a
+    path is left for the script that reads it.
     """
     installed_facts: dict[str, Any] = {}
     for harness in sorted(harnesses):
@@ -544,6 +547,13 @@ def _harness_facts_file(repository: Repository, harnesses: tuple[str, ...], loca
         if isinstance(session_facts, dict) and session_facts.get(FACTS_RECORDS_DIRECTORY):
             records_directory = locations.path_of(_HARNESS_ROOTS[harness], session_facts[FACTS_RECORDS_DIRECTORY])
             session_facts[FACTS_RECORDS_DIRECTORY] = records_directory.as_posix()
+
+        memory_facts = harness_facts.get(FACTS_MEMORY)
+        if isinstance(memory_facts, dict) and memory_facts.get(FACTS_MEMORY_DIRECTORIES):
+            memory_facts[FACTS_MEMORY_DIRECTORIES] = [
+                locations.path_of(_HARNESS_ROOTS[harness], memory_directory).as_posix()
+                for memory_directory in memory_facts[FACTS_MEMORY_DIRECTORIES]
+            ]
 
         installed_facts[harness] = harness_facts
 

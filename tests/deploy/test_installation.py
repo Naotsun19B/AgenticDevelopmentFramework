@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -83,6 +84,9 @@ _SESSION_FACTS: Final = {
     "codex": {"processNames": ["second-agent"]},
 }
 
+# Where the agent of each harness of the temporary repository keeps what it remembers.
+_MEMORY_FACTS: Final = {"claude": {"directories": ["notes/*/kept", "shared"]}}
+
 
 def _write_repository(root: Path) -> None:
     """Create a repository with a pack of one skill and one role, and a pack of one hook."""
@@ -112,7 +116,7 @@ def _write_repository(root: Path) -> None:
     for harness, session_facts in _SESSION_FACTS.items():
         (root / "harnesses" / harness).mkdir(parents=True)
         (root / "harnesses" / harness / "harness.json").write_text(
-            json.dumps({"session": session_facts}),
+            json.dumps({"session": session_facts, "memory": _MEMORY_FACTS.get(harness, {})}),
             encoding="utf-8",
         )
 
@@ -980,7 +984,7 @@ class LauncherTests(InstallationTestCase):
         facts_path = self.locations.adf_path(HARNESS_FACTS_PATH)
         self.deploy(self.desired())
         self.assertEqual(
-            adf_launch.session_environment(facts_path),
+            adf_launch.harness_environment(facts_path),
             {
                 adf_launch.SESSION_PROCESS_NAMES_VARIABLE: "first-agent.exe,first-agent,second-agent",
                 adf_launch.SESSION_PID_VARIABLES_VARIABLE: "FIRST_AGENT_PID",
@@ -988,6 +992,14 @@ class LauncherTests(InstallationTestCase):
 
                 # The directory is written as the place it has on this machine.
                 adf_launch.SESSION_RECORD_DIRECTORIES_VARIABLE: (self.sandbox / "home/.claude/live").as_posix(),
+
+                # A wildcard stays in the path for the script that reads it.
+                adf_launch.MEMORY_DIRECTORIES_VARIABLE: os.pathsep.join(
+                    (
+                        (self.sandbox / "home/.claude/notes").as_posix() + "/*/kept",
+                        (self.sandbox / "home/.claude/shared").as_posix(),
+                    )
+                ),
             },
         )
 
@@ -1000,12 +1012,13 @@ class LauncherTests(InstallationTestCase):
         )
         self.deploy(codex_only_state)
         self.assertEqual(
-            adf_launch.session_environment(facts_path),
+            adf_launch.harness_environment(facts_path),
             {
                 adf_launch.SESSION_PROCESS_NAMES_VARIABLE: "second-agent",
                 adf_launch.SESSION_PID_VARIABLES_VARIABLE: "",
                 adf_launch.SESSION_ID_VARIABLES_VARIABLE: "",
                 adf_launch.SESSION_RECORD_DIRECTORIES_VARIABLE: "",
+                adf_launch.MEMORY_DIRECTORIES_VARIABLE: "",
             },
         )
 
@@ -1090,8 +1103,8 @@ class LauncherTests(InstallationTestCase):
         """A missing or broken facts file does not stop the launcher; the script just learns nothing."""
         broken_path = self.sandbox / "broken.json"
         broken_path.write_text("[not an object", encoding="utf-8")
-        self.assertEqual(adf_launch.session_environment(self.sandbox / "absent.json"), {})
-        self.assertEqual(adf_launch.session_environment(broken_path), {})
+        self.assertEqual(adf_launch.harness_environment(self.sandbox / "absent.json"), {})
+        self.assertEqual(adf_launch.harness_environment(broken_path), {})
 
     def test_missing_or_escaping_script_fails_without_blocking(self) -> None:
         """A script that is absent, or outside the packs directory, is refused with a non-blocking exit code."""

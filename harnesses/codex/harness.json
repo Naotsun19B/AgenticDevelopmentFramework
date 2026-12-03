@@ -4,5 +4,10 @@
       "codex.exe",
       "codex"
     ]
+  },
+  "memory": {
+    "directories": [
+      "memories"
+    ]
   }
 }

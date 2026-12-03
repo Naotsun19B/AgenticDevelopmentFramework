@@ -20,9 +20,10 @@
 | `plan-work-order` | 作業順（`WorkOrder.md`）を組む・組み直す |
 | `status` | 進行中の機能の現在地を表示する（読み取りのみ） |
 | `set-delegation` | 作業を外部の作業者へ渡すかを表示・変更する（§3） |
+| `promote-memory` | エージェントのメモリ機能に溜まった知識を、承認されたものだけ長く読まれる場所へ移す（§4） |
 
 - 役割: `task-planner`（`Tasks.md` の作成）、`check-planner`（`Checks.md` の作成）、`impl-worker`（担当タスクの実装と、判断の記録）。
-- スクリプト: `decisions_registry.py`（台帳と作業順の読み書き。`work_order.py` と `markdown_regions.py` を使う）、`understanding_sync.py`（認識同期の記録）、`render_behavior_html.py`（`Behavior.md` の HTML 化）、`delegation.py`（§3）、`ai_work_parser.js`（`.ai-work/` を読んで一覧にする。表示側の拡張が使う）。
+- スクリプト: `decisions_registry.py`（台帳と作業順の読み書き。`work_order.py` と `markdown_regions.py` を使う）、`understanding_sync.py`（認識同期の記録）、`render_behavior_html.py`（`Behavior.md` の HTML 化）、`delegation.py`（§3）、`memory_inventory.py`（§4）、`ai_work_parser.js`（`.ai-work/` を読んで一覧にする。表示側の拡張が使う）。
 - 参照文書（`references/`）: `round-model.md`（ラウンドの進め方、停止の基準、完了報告の書式）、`behavior-doc.md`（文書の役割と連鎖更新）、`understanding-sync.md`、`routes.md`（規模のルート）、`grilling.md`（質問の組み立て方）、`delegation.md`（§3）。`templates/` は `init` が展開するテンプレートで、`draft-spec` と `plan-work-order` も読む。
 
 ## 2. このパックが置くファイル
@@ -59,7 +60,25 @@
   ```
 - レビューの第二意見（`discuss-draft` と `finalize-draft`）は、この設定ではなく code-review パックの設定に従う。
 
-## 4. ほかのパックとの関係
+## 4. メモリの昇格
+
+エージェントのメモリ機能に保存された知識は、そのエージェントが、その PC で読むだけで、エージェントを替えると読まれない。
+`promote-memory` スキルは、メモを 1 件ずつ分類して行き先の候補を付け、利用者が承認したものだけを移す。
+
+| 分類 | 行き先 |
+|---|---|
+| 個人のルール（毎回守られないと困るもの） | `<ユーザーデータ領域>/knowledge/rules.md` |
+| 個人の教訓（必要なときに読めばよいもの） | `<ユーザーデータ領域>/knowledge/lessons/<slug>.md` と、索引 `lessons/index.md` の 1 行 |
+| プロジェクト固有 | そのプロジェクトの指示ファイルと `.ai-work/Knowledge/`（いま開いているプロジェクトの分だけ書く） |
+| エージェント固有 | そのまま |
+| 古くなったもの、行き先にすでにあるもの | 削除 |
+
+- `knowledge/` のルールと教訓の索引は、ADF のデプロイが、どのエージェントの指示ファイルにも出す（`docs/deploy.md` §4.3.1）。
+- メモのある場所は、`memory_inventory.py` が、ランチャーの渡す環境変数 `ADF_MEMORY_DIRECTORIES` から知る（`docs/conventions.md` §6）。変数が無ければ、推測せずに終了コード 1 で終わる。
+- 最初の一覧は、フォルダごとのファイルの数だけで、中を読まない。中を読むのは、利用者が対象に含めたフォルダだけ。業務に由来するプロジェクトのメモは、個人の知識へ上げない。
+- 読めるメモの形: 先頭に front matter（`---` で挟んだ部分）を持つ Markdown。`name`、`description`、種類（`metadata.type` か `type`）を一覧に出す。front matter の無い Markdown（索引など）は、メモとして扱わない。Claude Code のメモリのフォルダで確かめた。
+
+## 5. ほかのパックとの関係
 
 このパックは単独で動く。次は、相手のパックが導入されているときだけ働く。
 
@@ -73,7 +92,7 @@
 
 UE プロジェクトでエディタを操作する作業（`手段: UAIP` のタスク、UAIP を使うテスト項目）は、UAIP の MCP サーバーが接続されている場合だけ行う。
 
-## 5. ハーネスによる違い
+## 6. ハーネスによる違い
 
 - ユーザーへの質問は、質問用のツールがあるハーネスではそのツールで、無いハーネスでは選択肢を応答の本文に示して回答を受ける。
 - 完了報告の「次の推奨コマンド」は、そのハーネスでのスキルの呼び出し形で書かれる。会話を空にするコマンドは `/clear` と書いてあり、名前が違うハーネスでは読み替える。
@@ -83,7 +102,7 @@ UE プロジェクトでエディタを操作する作業（`手段: UAIP` の�
   - **worker の文脈の見張り**: `impl-worker` の文脈が大きくなったら、区切りのよいところで引き継ぎを書いて返すよう知らせる。知らせが無いハーネスでは、worker は文脈の大きさを知らないまま続ける。
 - 書き込み前の規約チェック（code-style パックの Claude Code 向けの拡張）が無いハーネスでは、規約を読まずに書いても止められない。そのため、スタイルの機械判定はどのハーネスでも省略しない手順にしてある。
 
-## 6. テスト
+## 7. テスト
 
 ```bash
 python -m unittest discover -s plugins/workflow/tests

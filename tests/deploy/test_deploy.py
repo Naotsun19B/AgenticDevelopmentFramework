@@ -195,18 +195,22 @@ class ValidationTests(unittest.TestCase):
                 "shellSessionIdVariable": "C D",
                 "recordsDirectory": "../elsewhere",
             }
-            facts = {"session": session_facts, "extra": 1}
+            memory_facts = {"directories": ["notes/*/kept", "notes/kept*", "/rooted"], "other": 1}
+            facts = {"session": session_facts, "memory": memory_facts, "extra": 1}
             (root / "harnesses" / "claude" / "harness.json").write_text(json.dumps(facts), encoding="utf-8")
             messages = [finding.message for finding in validate_repository(load_repository(root))]
 
         self.assertEqual(
             messages,
             [
+                "'directories' must be a list of directories relative to the harness's own directory, "
+                "in which a whole path part may be '*'",
                 "'processNames' must be a list of names without commas or spaces",
                 "'recordsDirectory' must be a directory relative to the harness's own directory",
                 "'shellPidVariable' must be a name without commas or spaces",
                 "'shellSessionIdVariable' must be a name without commas or spaces",
                 "unknown keys ['extra']",
+                "unknown keys ['other'] in 'memory'",
             ],
         )
 

@@ -352,11 +352,16 @@ harnesses/<harness>/overlays/<pack>.json # マニフェストと frontmatter へ
        "shellPidVariable": "<シェルツールのプロセスへ PID を伝える環境変数の名前>",
        "shellSessionIdVariable": "<起動したプロセスへセッションの識別子を伝える環境変数の名前>",
        "recordsDirectory": "<稼働中のセッションごとの JSON 記録を置くフォルダ（ハーネスのディレクトリからの相対パス）>"
+     },
+     "memory": {
+       "directories": ["<エージェントがセッションをまたいで覚えておくメモを置くフォルダ（ハーネスのディレクトリからの相対パス）>"]
      }
    }
    ```
 
-2. スクリプトは、ランチャーが設定する環境変数（`ADF_SESSION_PROCESS_NAMES`、`ADF_SESSION_PID_VARIABLES`、`ADF_SESSION_ID_VARIABLES`、`ADF_SESSION_RECORD_DIRECTORIES`）から読む。変数が無いときは「分からない」として扱い、推測で埋めない。
+   `memory.directories` のパスは、区切りの 1 つを丸ごと `*` にすると「その位置のすべてのフォルダ」を表す（プロジェクトごとにフォルダを持つハーネスのため）。
+
+2. スクリプトは、ランチャーが設定する環境変数（`ADF_SESSION_PROCESS_NAMES`、`ADF_SESSION_PID_VARIABLES`、`ADF_SESSION_ID_VARIABLES`、`ADF_SESSION_RECORD_DIRECTORIES`、`ADF_MEMORY_DIRECTORIES`）から読む。変数が無いときは「分からない」として扱い、推測で埋めない。
 
 使えるキーは上のものだけ。新しい種類の事実が要るときは、キーと環境変数を `deploy/` に足してから使う。
 

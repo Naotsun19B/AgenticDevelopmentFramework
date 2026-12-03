@@ -18,6 +18,8 @@ from imports import HARNESS_EXTENSION_ORIGINS, PluginImport, extension_imports, 
 from packs import (
     COPIED_MANIFEST_FIELDS,
     EXTENSION_NAMESPACE,
+    FACTS_MEMORY,
+    FACTS_MEMORY_DIRECTORIES,
     FACTS_PROCESS_NAMES,
     FACTS_RECORDS_DIRECTORY,
     FACTS_SESSION,
@@ -29,6 +31,7 @@ from packs import (
     HOOKS_FILE_PATH,
     IMPORTS_FILE,
     MANIFEST_FILE_NAME,
+    MEMORY_DIRECTORY_WILDCARD,
     OPTIONAL_PACKS_KEY,
     OVERLAY_MANIFEST_KEY,
     REFERENCES_DIRECTORY,
@@ -598,9 +601,11 @@ def _validate_harness_facts(repository: Repository) -> list[Finding]:
     findings: list[Finding] = []
     for harness_name, facts in repository.harness_facts.items():
         location = f"harnesses/{harness_name}/{HARNESS_FACTS_FILE_NAME}"
-        unknown_keys = sorted(set(facts) - {FACTS_SESSION})
+        unknown_keys = sorted(set(facts) - {FACTS_SESSION, FACTS_MEMORY})
         if unknown_keys:
             findings.append(_error(location, f"unknown keys {unknown_keys}"))
+
+        findings.extend(_validate_memory_facts(location, facts.get(FACTS_MEMORY, {})))
 
         session_facts = facts.get(FACTS_SESSION, {})
         if not isinstance(session_facts, dict):
@@ -633,13 +638,46 @@ def _validate_harness_facts(repository: Repository) -> list[Finding]:
     return findings
 
 
-def _is_relative_directory(value: object) -> bool:
-    """Return whether a value names a directory below another one, without leaving it."""
+def _validate_memory_facts(location: str, memory_facts: object) -> list[Finding]:
+    """Check the facts about where a harness keeps what its agent remembers."""
+    if not isinstance(memory_facts, dict):
+        return [_error(location, f"'{FACTS_MEMORY}' must be an object")]
+
+    findings: list[Finding] = []
+    unknown_memory_keys = sorted(set(memory_facts) - {FACTS_MEMORY_DIRECTORIES})
+    if unknown_memory_keys:
+        findings.append(_error(location, f"unknown keys {unknown_memory_keys} in '{FACTS_MEMORY}'"))
+
+    memory_directories = memory_facts.get(FACTS_MEMORY_DIRECTORIES, [])
+    if (
+        not isinstance(memory_directories, list) or
+        not all(_is_relative_directory(memory_directory, True) for memory_directory in memory_directories)
+    ):
+        message = (
+            f"'{FACTS_MEMORY_DIRECTORIES}' must be a list of directories relative to the harness's own directory, "
+            f"in which a whole path part may be '{MEMORY_DIRECTORY_WILDCARD}'"
+        )
+        findings.append(_error(location, message))
+
+    return findings
+
+
+def _is_relative_directory(value: object, is_wildcard_allowed: bool = False) -> bool:
+    """Return whether a value names a directory below another one, without leaving it.
+
+    Where a wildcard is allowed, it must be a whole path part.
+    """
     if not isinstance(value, str) or value == "" or "\\" in value or ":" in value:
         return False
 
     path_parts = value.split("/")
-    return all(path_part not in ("", ".", "..") for path_part in path_parts)
+    if any(path_part in ("", ".", "..") for path_part in path_parts):
+        return False
+
+    return all(
+        MEMORY_DIRECTORY_WILDCARD not in path_part or (is_wildcard_allowed and path_part == MEMORY_DIRECTORY_WILDCARD)
+        for path_part in path_parts
+    )
 
 
 def _is_plain_word(value: object) -> bool:

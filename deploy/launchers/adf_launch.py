@@ -59,6 +59,11 @@ SESSION_ID_VARIABLES_VARIABLE: Final = "ADF_SESSION_ID_VARIABLES"
 # per live session, separated like the entries of the executable search path.
 SESSION_RECORD_DIRECTORIES_VARIABLE: Final = "ADF_SESSION_RECORD_DIRECTORIES"
 
+# Variable that tells a script the directories in which the installed harnesses keep what their agents
+# remember across sessions, separated like the entries of the executable search path. A path part that
+# is a single asterisk stands for every directory at that place.
+MEMORY_DIRECTORIES_VARIABLE: Final = "ADF_MEMORY_DIRECTORIES"
+
 # Variable that tells a script where this launcher is, so that it can run a script of another pack.
 LAUNCHER_VARIABLE: Final = "ADF_LAUNCHER"
 
@@ -96,14 +101,14 @@ def packs_root() -> Path:
     return user_data_root().joinpath(*_PACKS_DIRECTORY)
 
 
-def session_environment(facts_path: Path) -> dict[str, str]:
-    """Return the variables that describe the agent sessions of the installed harnesses.
+def harness_environment(facts_path: Path) -> dict[str, str]:
+    """Return the variables that describe the installed harnesses.
 
     Pack scripts carry no knowledge of any harness. What they need to know
-    about the harnesses - here, how to recognise the agent process - reaches
-    them through these variables. A missing or unreadable facts file yields
-    no variables: the script then reports that it cannot find its session,
-    which is better than the launcher refusing to run it.
+    about the harnesses - how to recognise the agent process, where the agent
+    keeps what it remembers - reaches them through these variables. A missing
+    or unreadable facts file yields no variables: the script then reports
+    what it cannot find, which is better than the launcher refusing to run it.
     """
     try:
         facts_document: Any = json.loads(facts_path.read_text(encoding="utf-8"))
@@ -115,8 +120,16 @@ def session_environment(facts_path: Path) -> dict[str, str]:
     pid_variables: list[str] = []
     session_id_variables: list[str] = []
     record_directories: list[str] = []
+    memory_directories: list[str] = []
     for facts in harness_facts:
         session_facts = (facts.get("session", {}) if isinstance(facts, dict) else {})
+        memory_facts = (facts.get("memory", {}) if isinstance(facts, dict) else {})
+        if isinstance(memory_facts, dict) and isinstance(memory_facts.get("directories"), list):
+            memory_directories.extend(
+                memory_directory
+                for memory_directory in memory_facts["directories"]
+                if isinstance(memory_directory, str)
+            )
         process_names.extend(session_facts.get("processNames", []))
         for fact_key, collected_values in (
             ("shellPidVariable", pid_variables),
@@ -132,6 +145,7 @@ def session_environment(facts_path: Path) -> dict[str, str]:
         SESSION_PID_VARIABLES_VARIABLE: ",".join(pid_variables),
         SESSION_ID_VARIABLES_VARIABLE: ",".join(session_id_variables),
         SESSION_RECORD_DIRECTORIES_VARIABLE: os.pathsep.join(record_directories),
+        MEMORY_DIRECTORIES_VARIABLE: os.pathsep.join(memory_directories),
     }
 
 
@@ -242,7 +256,7 @@ def main(arguments: list[str]) -> int:
     os.environ[LAUNCHER_VARIABLE] = str(Path(__file__).resolve())
 
     # A value the caller has already set wins, so that a test or a user can pin the facts.
-    for variable_name, value in session_environment(user_data_root().joinpath(*_HARNESS_FACTS_PATH)).items():
+    for variable_name, value in harness_environment(user_data_root().joinpath(*_HARNESS_FACTS_PATH)).items():
         os.environ.setdefault(variable_name, value)
 
     interpreter = (

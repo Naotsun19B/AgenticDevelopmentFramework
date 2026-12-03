@@ -254,6 +254,7 @@ python "$HOME/.adf/bin/adf_launch.py" <pack> <パック内のスクリプトの�
 | `ADF_SESSION_PID_VARIABLES` | エージェントが、シェルツールから起動したプロセスへ自分の PID を伝える環境変数の名前（カンマ区切り） | `session.shellPidVariable` |
 | `ADF_SESSION_ID_VARIABLES` | エージェントが、起動したプロセス（シェルツール、フック）へセッションの識別子を伝える環境変数の名前（カンマ区切り） | `session.shellSessionIdVariable` |
 | `ADF_SESSION_RECORD_DIRECTORIES` | ハーネスが、稼働中のセッションごとに JSON の記録を 1 つ置くフォルダ（実行ファイルの検索パスと同じ区切り）。正本にはハーネスのディレクトリからの相対パスで書き、適用時にこの PC での絶対パスになる | `session.recordsDirectory` |
+| `ADF_MEMORY_DIRECTORIES` | エージェントが、セッションをまたいで覚えておくメモを置くフォルダ（実行ファイルの検索パスと同じ区切り）。絶対パスになるのは上と同じ。パスの区切りの 1 つが `*` のときは、その位置のすべてのフォルダを表す（展開はスクリプトが行う） | `memory.directories` |
 
 - 呼ぶ側がすでに設定している変数は上書きしない（テストや利用者が値を固定できる）。
 - `dist/harnesses.json` が無い・読めないときは、変数を設定せずにスクリプトを実行する。

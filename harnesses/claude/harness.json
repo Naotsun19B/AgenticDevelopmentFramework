@@ -7,5 +7,10 @@
     "shellPidVariable": "CLAUDE_PID",
     "shellSessionIdVariable": "CLAUDE_CODE_SESSION_ID",
     "recordsDirectory": "sessions"
+  },
+  "memory": {
+    "directories": [
+      "projects/*/memory"
+    ]
   }
 }

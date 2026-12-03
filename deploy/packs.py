@@ -76,6 +76,16 @@ FACTS_SHELL_SESSION_ID_VARIABLE: Final = "shellSessionIdVariable"
 # which the harness keeps one JSON record per live session.
 FACTS_RECORDS_DIRECTORY: Final = "recordsDirectory"
 
+# Key of the harness facts that describes where the harness keeps what its agent remembers across sessions.
+FACTS_MEMORY: Final = "memory"
+
+# Key of the memory facts that lists the directories of those notes, relative to the harness's own
+# directory. A path part that is a single asterisk stands for every directory at that place.
+FACTS_MEMORY_DIRECTORIES: Final = "directories"
+
+# Path part of a memory directory that stands for every directory at that place.
+MEMORY_DIRECTORY_WILDCARD: Final = "*"
+
 # Kind of tool of a hook that applies to the tools of MCP servers.
 HOOK_TOOL_MCP: Final = "mcp"
 

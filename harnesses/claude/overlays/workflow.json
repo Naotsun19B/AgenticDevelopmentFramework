@@ -60,6 +60,12 @@
         "argument-hint": "[プロジェクトルートの絶対パス] [要望（自由記述。例: 未配置だけ / 段階を組み直す / P3 を順序の外へ）]"
       }
     },
+    "promote-memory": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, AskUserQuestion",
+        "argument-hint": "[対象のプロジェクトやフォルダ（省略時は一覧から選ぶ）]"
+      }
+    },
     "quick-fix": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
