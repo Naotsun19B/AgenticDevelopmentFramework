@@ -16,10 +16,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final, Protocol
 
-from desired_states import DesiredState, JsonKey, JsonListItem, Registration
+from desired_states import DesiredState, JsonKey, JsonListItem, Registration, TextBlock
 from json_documents import JsonDocument, JsonDocumentError, load_json_document
 from locations import Locations
 from records import InstallRecord, content_hash
+from text_blocks import TextDocumentError, load_text_document
 
 # The managed thing does not exist yet and will be created.
 ACTION_ADD: Final = "add"
@@ -78,6 +79,17 @@ class JsonListOperation:
 
 
 @dataclass(frozen=True)
+class TextBlockOperation:
+    """One change to a marked block in a shared text file."""
+
+    # What to do: ACTION_ADD and ACTION_UPDATE write the block, ACTION_REMOVE deletes it.
+    action: str
+
+    # The block and the content it gets or had.
+    text_block: TextBlock
+
+
+@dataclass(frozen=True)
 class RegistrationOperation:
     """One change to a registration with a harness."""
 
@@ -110,6 +122,9 @@ class Plan:
     # Things the user should know before applying, one sentence each.
     warnings: tuple[str, ...]
 
+    # Changes to blocks in shared text files.
+    text_block_operations: tuple[TextBlockOperation, ...] = ()
+
     @property
     def change_count(self) -> int:
         """Number of changes the plan makes."""
@@ -117,6 +132,7 @@ class Plan:
             len(self.file_operations) +
             len(self.json_key_operations) +
             len(self.json_list_operations) +
+            len(self.text_block_operations) +
             len(self.registration_operations)
         )
 
@@ -134,6 +150,7 @@ def build_plan(
     documents = _DocumentCache(locations, conflicts)
     json_key_operations = _plan_json_keys(desired_state, owned_record, documents, conflicts, warnings)
     json_list_operations = _plan_json_lists(desired_state, owned_record, documents, warnings)
+    text_block_operations = _plan_text_blocks(desired_state, owned_record, locations, conflicts, warnings)
     return Plan(
         file_operations=tuple(file_operations),
         json_key_operations=tuple(json_key_operations),
@@ -141,6 +158,7 @@ def build_plan(
         registration_operations=tuple(_plan_registrations(desired_state, owned_record, inspector)),
         conflicts=tuple(conflicts),
         warnings=tuple(warnings),
+        text_block_operations=tuple(text_block_operations),
     )
 
 
@@ -301,6 +319,78 @@ def _plan_json_lists(
         json_list_operations.append(JsonListOperation(ACTION_REMOVE, list_item))
 
     return json_list_operations
+
+
+def _plan_text_blocks(
+    desired_state: DesiredState,
+    owned_record: InstallRecord,
+    locations: Locations,
+    conflicts: list[str],
+    warnings: list[str],
+) -> list[TextBlockOperation]:
+    """Plan the changes to blocks in shared text files."""
+    owned_blocks = {_block_identity(text_block): text_block for text_block in owned_record.text_blocks}
+    desired_identities = {_block_identity(text_block) for text_block in desired_state.text_blocks}
+    text_block_operations: list[TextBlockOperation] = []
+    for text_block in desired_state.text_blocks:
+        is_usable, current_content = _read_block(text_block, locations, conflicts)
+        if not is_usable or current_content == text_block.content:
+            continue
+
+        if current_content is None:
+            text_block_operations.append(TextBlockOperation(ACTION_ADD, text_block))
+            continue
+
+        block_label = _block_label(text_block, locations)
+        owned_block = owned_blocks.get(_block_identity(text_block))
+        if owned_block is None:
+            conflicts.append(f"{block_label} exists and was not written by this tool")
+            continue
+
+        if current_content != owned_block.content:
+            warnings.append(f"{block_label} was edited after the last deploy and is written again")
+
+        text_block_operations.append(TextBlockOperation(ACTION_UPDATE, text_block))
+
+    for identity, owned_block in owned_blocks.items():
+        if identity in desired_identities:
+            continue
+
+        is_usable, current_content = _read_block(owned_block, locations, conflicts)
+        if not is_usable or current_content is None:
+            continue
+
+        if current_content != owned_block.content:
+            block_label = _block_label(owned_block, locations)
+            warnings.append(f"{block_label} was edited after the last deploy and is left alone")
+            continue
+
+        text_block_operations.append(TextBlockOperation(ACTION_REMOVE, owned_block))
+
+    return text_block_operations
+
+
+def _read_block(text_block: TextBlock, locations: Locations, conflicts: list[str]) -> tuple[bool, str | None]:
+    """Return whether the file of a block can be used and, if so, the content the block has in it now.
+
+    A file that cannot be read, or whose markers do not pair up, is reported as a conflict.
+    """
+    try:
+        document = load_text_document(locations.path_of(text_block.root_key, text_block.file_path))
+        return (True, document.block_content(text_block.name))
+    except TextDocumentError as error:
+        conflicts.append(str(error))
+        return (False, None)
+
+
+def _block_label(text_block: TextBlock, locations: Locations) -> str:
+    """Return how a block is named in a message."""
+    return f"{locations.path_of(text_block.root_key, text_block.file_path)}: the block '{text_block.name}'"
+
+
+def _block_identity(text_block: TextBlock) -> tuple[str, str, str]:
+    """Return what identifies a block apart from its content."""
+    return (text_block.root_key, text_block.file_path, text_block.name)
 
 
 def _plan_registrations(

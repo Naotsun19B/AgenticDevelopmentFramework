@@ -476,6 +476,28 @@ class GenerationTests(unittest.TestCase):
             claude_artifacts["marketplace/plugins/sample/skills/inspect/SKILL.md"],
         )
 
+    def test_rules_are_generated_for_each_harness(self) -> None:
+        """A rule is written into every plugin in that harness's notation, and its placeholders are checked."""
+        pack_directory = self._root / "plugins" / "sample"
+        rule_path = pack_directory / "rules" / "conduct.md"
+        rule_path.parent.mkdir()
+        rule_path.write_text("Run {{adf:skill sample:inspect}} first.\n", encoding="utf-8")
+        repository = load_repository(self._root)
+
+        self.assertEqual(validate_repository(repository), [])
+        self.assertEqual(
+            build_artifacts(repository, "claude").artifacts["marketplace/plugins/sample/rules/conduct.md"],
+            b"Run /sample:inspect first.\n",
+        )
+        self.assertEqual(
+            build_artifacts(repository, "codex").artifacts["marketplace/plugins/sample/rules/conduct.md"],
+            b"Run $sample:inspect first.\n",
+        )
+
+        rule_path.write_text("Run {{adf:skill sample:absent}} first.\n", encoding="utf-8")
+        messages = [finding.message for finding in validate_repository(load_repository(self._root))]
+        self.assertEqual(messages, ["the skill 'sample:absent' does not exist"])
+
     def test_hooks_outside_a_tool_call_are_generated_without_a_matcher(self) -> None:
         """A hook on the start of a session or on a submitted prompt is listed under the harness's event."""
         pack_directory = self._root / "plugins" / "sample"

@@ -46,6 +46,7 @@ from selections import (
     render_selection,
     selected_repository,
 )
+from text_blocks import TextDocumentError
 from validators import Finding, has_errors, validate_repository
 
 # Exit code when everything succeeded.
@@ -71,6 +72,9 @@ _KEY_LABELS: Final = {ACTION_ADD: "set", ACTION_REMOVE: "unset"}
 
 # Label of each list action in a printed plan.
 _LIST_LABELS: Final = {ACTION_ADD: "append", ACTION_REMOVE: "drop"}
+
+# Label of each text block action in a printed plan.
+_BLOCK_LABELS: Final = {ACTION_ADD: "insert", ACTION_UPDATE: "rewrite", ACTION_REMOVE: "cut"}
 
 # Label of each registration action in a printed plan.
 _REGISTRATION_LABELS: Final = {ACTION_ADD: "register", ACTION_REMOVE: "unregister"}
@@ -108,6 +112,7 @@ def main(arguments: list[str] | None = None) -> int:
         SelectionError,
         RecordError,
         JsonDocumentError,
+        TextDocumentError,
         RegistrationError,
         ApplyError,
         OSError,
@@ -189,7 +194,8 @@ def _run_status(repository: Repository, locations: Locations) -> int:
     committed_record = load_record(locations.adf_path(RECORD_PATH))
     print(
         f"installed: {len(committed_record.file_hashes)} file(s), {len(committed_record.json_keys)} settings key(s), "
-        f"{len(committed_record.json_list_items)} list item(s), {len(committed_record.registrations)} registration(s)"
+        f"{len(committed_record.json_list_items)} list item(s), {len(committed_record.text_blocks)} text block(s), "
+        f"{len(committed_record.registrations)} registration(s)"
     )
     if locations.adf_path(PENDING_RECORD_PATH).is_file():
         print("A deploy did not finish. Run 'apply' to complete it or 'rollback' to go back.")
@@ -299,6 +305,11 @@ def _print_plan(plan: Plan, desired_state: DesiredState, locations: Locations) -
         list_item = list_operation.list_item
         file_path = locations.path_of(list_item.root_key, list_item.file_path)
         print(f"  {_LIST_LABELS[list_operation.action]:<11}{file_path}: {'.'.join(list_item.list_path)}")
+
+    for block_operation in plan.text_block_operations:
+        text_block = block_operation.text_block
+        file_path = locations.path_of(text_block.root_key, text_block.file_path)
+        print(f"  {_BLOCK_LABELS[block_operation.action]:<11}{file_path}: block {text_block.name}")
 
     for registration_operation in plan.registration_operations:
         registration = registration_operation.registration

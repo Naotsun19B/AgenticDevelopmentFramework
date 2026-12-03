@@ -37,6 +37,9 @@ SCRIPTS_DIRECTORY: Final = "scripts"
 # Directory of the documents several skills and roles of a pack read, relative to the pack root.
 REFERENCES_DIRECTORY: Final = "references"
 
+# Directory of the rules a pack wants every session to read, relative to the pack root.
+RULES_DIRECTORY: Final = "rules"
+
 # Namespace of this framework's entries in the manifest's "extensions".
 EXTENSION_NAMESPACE: Final = "local.adf"
 

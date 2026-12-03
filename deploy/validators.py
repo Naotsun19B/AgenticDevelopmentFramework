@@ -31,6 +31,7 @@ from packs import (
     OVERLAY_MANIFEST_KEY,
     PACKS_DIRECTORY,
     REFERENCES_DIRECTORY,
+    RULES_DIRECTORY,
     SCRIPTS_DIRECTORY,
     SKILL_FILE_NAME,
     STANDALONE_OVERLAY_NAME,
@@ -158,7 +159,7 @@ _OVERLAY_KEYS: Final = ("skills", "roles", OVERLAY_MANIFEST_KEY)
 
 # Folders of a generated plugin that are filled from the neutral sources. A harness extension
 # may not put files there, so that a neutral file is never replaced by a harness-specific one.
-_GENERATED_FOLDERS: Final = ("skills", "agents", SCRIPTS_DIRECTORY, REFERENCES_DIRECTORY)
+_GENERATED_FOLDERS: Final = ("skills", "agents", SCRIPTS_DIRECTORY, REFERENCES_DIRECTORY, RULES_DIRECTORY)
 
 
 @dataclass(frozen=True)
@@ -312,9 +313,16 @@ def _validate_skill(repository: Repository, skill: Skill, optional_packs: frozen
 
 
 def _validate_references(repository: Repository, pack: Pack, optional_packs: frozenset[str]) -> list[Finding]:
-    """Check the placeholders of the documents several skills and roles of a pack read."""
+    """Check the placeholders of the documents a pack ships beside its skills and roles.
+
+    These are the documents several skills and roles read, and the rules every session reads.
+    """
     findings: list[Finding] = []
-    for document_path in sorted((pack.directory / REFERENCES_DIRECTORY).rglob("*.md")):
+    document_paths = [
+        *(pack.directory / REFERENCES_DIRECTORY).rglob("*.md"),
+        *(pack.directory / RULES_DIRECTORY).glob("*.md"),
+    ]
+    for document_path in sorted(document_paths):
         location = _relative(repository, document_path)
         document_text = document_path.read_text(encoding="utf-8")
         findings.extend(_validate_placeholders(repository, location, document_text, optional_packs))

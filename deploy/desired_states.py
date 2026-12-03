@@ -1,11 +1,12 @@
 """Describe everything a deploy should leave on the machine.
 
 The desired state is built in memory from the sources and the selection. It
-names four kinds of things, because they are owned and undone differently:
+names five kinds of things, because they are owned and undone differently:
 
 - files the tool writes as a whole,
 - single keys in JSON settings files it shares with the user,
 - single items it appends to lists in such files,
+- single marked blocks in text files it shares with the user,
 - registrations made through a harness's own command line.
 
 Nothing here touches the disk. Comparing the desired state with the machine,
@@ -30,7 +31,7 @@ from locations import (
     RUNTIME_PACKS_DIRECTORY,
     Locations,
 )
-from packs import FACTS_RECORDS_DIRECTORY, FACTS_SESSION, HookDefinition, Pack, Repository
+from packs import FACTS_RECORDS_DIRECTORY, FACTS_SESSION, RULES_DIRECTORY, HookDefinition, Pack, Repository
 from placeholders import CLAUDE_DIALECT, CODEX_DIALECT
 
 # Registration of the generated marketplace with Claude Code.
@@ -65,6 +66,29 @@ _CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
 
 # Program that runs the launcher.
 _LAUNCHER_INTERPRETER: Final = "python"
+
+# Instruction file every session of a harness reads, relative to the harness's own directory.
+_INSTRUCTION_FILES: Final = {CLAUDE_DIALECT.harness: "CLAUDE.md", CODEX_DIALECT.harness: "AGENTS.md"}
+
+# Name of the block the tool owns in an instruction file.
+_RULES_BLOCK_NAME: Final = "RULES"
+
+# First line of that block, which tells a reader where the content comes from.
+_RULES_BLOCK_NOTICE: Final = (
+    "<!-- Rules of the installed packs, written by the deploy tool. Change the packs, not this block. -->"
+)
+
+# Start of a line with which the Claude Code instruction file imports another file.
+_CLAUDE_IMPORT_PREFIX: Final = "@"
+
+# Bytes of instructions Codex reads by default. The rules share them with the user's own text.
+_CODEX_INSTRUCTION_BYTES: Final = 32 * 1024
+
+# Size of the rules block from which a deploy points out how much of that room it takes.
+_CODEX_RULES_NOTE_BYTES: Final = _CODEX_INSTRUCTION_BYTES // 2
+
+# Number of path parts of a generated rule file: marketplace/plugins/<pack>/rules/<rule>.md.
+_RULE_PATH_PART_COUNT: Final = 5
 
 
 @dataclass(frozen=True)
@@ -102,6 +126,23 @@ class JsonListItem:
 
 
 @dataclass(frozen=True)
+class TextBlock:
+    """One marked block the tool owns inside a text file it shares with the user."""
+
+    # Root the file belongs to.
+    root_key: str
+
+    # Path of the file relative to the root.
+    file_path: str
+
+    # Name of the block, written into its two marker lines.
+    name: str
+
+    # Lines between the markers, joined with line feeds.
+    content: str
+
+
+@dataclass(frozen=True)
 class Registration:
     """Something registered through a harness's own command line."""
 
@@ -135,6 +176,9 @@ class DesiredState:
     # What was lost or needs the user's attention, one sentence each.
     notes: tuple[str, ...]
 
+    # Blocks the tool owns in shared text files.
+    text_blocks: tuple[TextBlock, ...] = ()
+
 
 # State that leaves nothing of the tool on the machine.
 EMPTY_STATE: Final = DesiredState(files={}, json_keys=(), json_list_items=(), registrations=(), notes=())
@@ -159,6 +203,7 @@ def build_desired_state(
     json_keys: list[JsonKey] = []
     json_list_items: list[JsonListItem] = []
     registrations: list[Registration] = []
+    text_blocks: list[TextBlock] = []
     notes: list[str] = []
     for harness in harnesses:
         generation_result = build_artifacts(
@@ -177,6 +222,16 @@ def build_desired_state(
 
         if not repository.packs:
             continue
+
+        rules_block = _rules_block(harness, generation_result.artifacts, locations)
+        if rules_block is not None:
+            text_blocks.append(rules_block)
+            block_size = len(rules_block.content.encode("utf-8"))
+            if harness == CODEX_DIALECT.harness and block_size > _CODEX_RULES_NOTE_BYTES:
+                notes.append(
+                    f"codex: the rules of the packs take {block_size} bytes of the instruction file, "
+                    f"of which Codex reads {_CODEX_INSTRUCTION_BYTES} by default; what lies beyond is cut off"
+                )
 
         marketplace_directory = locations.adf_path(f"{DIST_DIRECTORY}/{harness}/{_MARKETPLACE_DIRECTORY}")
         if harness == CLAUDE_DIALECT.harness:
@@ -200,7 +255,54 @@ def build_desired_state(
         json_list_items=tuple(json_list_items),
         registrations=tuple(registrations),
         notes=tuple(notes),
+        text_blocks=tuple(text_blocks),
     )
+
+
+def _rules_block(harness: str, artifacts: dict[str, bytes], locations: Locations) -> TextBlock | None:
+    """Return the block that makes every session of a harness read the rules of the installed packs.
+
+    Claude Code imports files from its instruction file, so the block lists the
+    generated rule files. Codex reads its instruction file as it is, so the
+    block carries the rules themselves. Without rules there is no block.
+    """
+    rule_paths = sorted(relative_path for relative_path in artifacts if _is_rule_path(relative_path))
+    if not rule_paths:
+        return None
+
+    block_lines = [_RULES_BLOCK_NOTICE]
+    for rule_path in rule_paths:
+        if harness == CLAUDE_DIALECT.harness:
+            installed_path = locations.adf_path(f"{DIST_DIRECTORY}/{harness}/{rule_path}")
+            block_lines.append(_CLAUDE_IMPORT_PREFIX + _home_relative_path(locations, installed_path))
+        else:
+            block_lines.extend(("", artifacts[rule_path].decode("utf-8").strip("\n")))
+
+    return TextBlock(
+        root_key=_HARNESS_ROOTS[harness],
+        file_path=_INSTRUCTION_FILES[harness],
+        name=_RULES_BLOCK_NAME,
+        content="\n".join(block_lines),
+    )
+
+
+def _is_rule_path(relative_path: str) -> bool:
+    """Return whether a generated artifact is a rule file of a pack."""
+    path_parts = relative_path.split("/")
+    return (
+        len(path_parts) == _RULE_PATH_PART_COUNT and
+        path_parts[0] == _MARKETPLACE_DIRECTORY and
+        path_parts[3] == RULES_DIRECTORY and
+        path_parts[4].endswith(".md")
+    )
+
+
+def _home_relative_path(locations: Locations, path: Path) -> str:
+    """Return a path with a tilde for the user home when it lies below it, as an import line takes it."""
+    if locations.user_home in path.parents:
+        return "~/" + path.relative_to(locations.user_home).as_posix()
+
+    return path.as_posix()
 
 
 def _harness_facts_file(repository: Repository, harnesses: tuple[str, ...], locations: Locations) -> bytes:

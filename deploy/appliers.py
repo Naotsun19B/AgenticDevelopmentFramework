@@ -22,6 +22,7 @@ from json_documents import load_json_document
 from locations import PENDING_RECORD_PATH, PREVIOUS_DIRECTORY, RECORD_PATH, Locations
 from planners import ACTION_ADD, ACTION_REMOVE, Plan
 from records import InstallRecord, content_hash, load_record, record_of, save_record
+from text_blocks import load_text_document
 
 # Record of the state a deploy replaced, relative to the previous-generation directory.
 _PREVIOUS_RECORD_FILE: Final = "install-record.json"
@@ -79,6 +80,7 @@ def apply_plan(
             _write_file(locations.path_of(*managed_path), desired_state.files[managed_path])
 
     _apply_json_operations(plan, locations, ACTION_ADD)
+    _apply_text_block_operations(plan, locations, is_removal=False)
     for registration_operation in plan.registration_operations:
         if registration_operation.action == ACTION_ADD:
             registrar.add(registration_operation.registration)
@@ -88,6 +90,7 @@ def apply_plan(
             registrar.remove(registration_operation.registration)
 
     _apply_json_operations(plan, locations, ACTION_REMOVE)
+    _apply_text_block_operations(plan, locations, is_removal=True)
     for file_operation in plan.file_operations:
         if file_operation.action == ACTION_REMOVE:
             root_directory = locations.roots[file_operation.root_key]
@@ -127,6 +130,7 @@ def previous_state(locations: Locations) -> DesiredState | None:
         json_list_items=previous_record.json_list_items,
         registrations=previous_record.registrations,
         notes=tuple(notes),
+        text_blocks=previous_record.text_blocks,
     )
 
 
@@ -185,6 +189,25 @@ def _apply_json_operations(plan: Plan, locations: Locations, action: str) -> Non
                 document.append_item(list_item.list_path, list_item.item)
             else:
                 document.remove_item(list_item.list_path, list_item.item)
+
+        document.save()
+
+
+def _apply_text_block_operations(plan: Plan, locations: Locations, is_removal: bool) -> None:
+    """Write or remove the blocks of the plan in the shared text files.
+
+    Blocks are written after the files they point at exist, and removed before those files go.
+    """
+    for block_operation in plan.text_block_operations:
+        if (block_operation.action == ACTION_REMOVE) != is_removal:
+            continue
+
+        text_block = block_operation.text_block
+        document = load_text_document(locations.path_of(text_block.root_key, text_block.file_path))
+        if is_removal:
+            document.remove_block(text_block.name)
+        else:
+            document.set_block(text_block.name, text_block.content)
 
         document.save()
 

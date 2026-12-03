@@ -1,8 +1,8 @@
 """The install record: what the tool wrote on this machine.
 
 Ownership is decided by this record and by nothing else. A file, a settings
-key, a list item or a registration that is not in the record is not the
-tool's, whatever its name looks like, and is never changed or removed.
+key, a list item, a text block or a registration that is not in the record is
+not the tool's, whatever its name looks like, and is never changed or removed.
 
 The record holds no timestamp, so deploying the same sources twice leaves it
 byte for byte the same.
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
-from desired_states import DesiredState, JsonKey, JsonListItem, Registration
+from desired_states import DesiredState, JsonKey, JsonListItem, Registration, TextBlock
 from locations import ROOT_KEYS
 
 # Version of the record format.
@@ -49,6 +49,9 @@ class InstallRecord:
     # Registrations that were made.
     registrations: tuple[Registration, ...]
 
+    # Owned blocks in shared text files, with the content that was written.
+    text_blocks: tuple[TextBlock, ...] = ()
+
     # Files that only an unfinished deploy claims. Such a deploy records what it is about to write
     # before it writes, so one of these files is owned only while its content is the recorded one.
     # Derived when records are merged; never stored.
@@ -71,6 +74,7 @@ def record_of(desired_state: DesiredState) -> InstallRecord:
         json_keys=desired_state.json_keys,
         json_list_items=desired_state.json_list_items,
         registrations=desired_state.registrations,
+        text_blocks=desired_state.text_blocks,
     )
 
 
@@ -92,6 +96,7 @@ def merged_record(committed_record: InstallRecord, pending_record: InstallRecord
         json_keys=_united(committed_record.json_keys, pending_record.json_keys, _json_key_identity),
         json_list_items=_united(committed_record.json_list_items, pending_record.json_list_items, _whole_entry),
         registrations=_united(committed_record.registrations, pending_record.registrations, _registration_identity),
+        text_blocks=_united(committed_record.text_blocks, pending_record.text_blocks, _text_block_identity),
         unconfirmed_files=frozenset(set(pending_record.file_hashes) - set(committed_record.file_hashes)),
     )
 
@@ -136,6 +141,15 @@ def load_record(path: Path) -> InstallRecord:
             registrations=tuple(
                 Registration(entry["kind"], entry["name"], entry["detail"]) for entry in content["registrations"]
             ),
+            # A record written before the tool owned text blocks has no such list.
+            text_blocks=tuple(
+                TextBlock(
+                    *_checked_location(entry["root"], entry["file"]),
+                    _checked_text(entry["name"]),
+                    _checked_text(entry["content"]),
+                )
+                for entry in content.get("textBlocks", [])
+            ),
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise RecordError(f"{path}: the install record cannot be read: {error!r}") from error
@@ -162,6 +176,14 @@ def _checked_keys(key_path: object) -> tuple[str, ...]:
         raise ValueError(f"{key_path!r} is not a list of keys")
 
     return tuple(key_path)
+
+
+def _checked_text(value: object) -> str:
+    """Return a value that must be text, refusing anything else."""
+    if not isinstance(value, str):
+        raise ValueError(f"{value!r} is not text")
+
+    return value
 
 
 def save_record(record: InstallRecord, path: Path) -> None:
@@ -195,6 +217,15 @@ def save_record(record: InstallRecord, path: Path) -> None:
             {"kind": registration.kind, "name": registration.name, "detail": registration.detail}
             for registration in record.registrations
         ],
+        "textBlocks": [
+            {
+                "root": text_block.root_key,
+                "file": text_block.file_path,
+                "name": text_block.name,
+                "content": text_block.content,
+            }
+            for text_block in record.text_blocks
+        ],
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = path.with_name(path.name + _TEMPORARY_SUFFIX)
@@ -223,6 +254,11 @@ def _json_key_identity(json_key: JsonKey) -> Hashable:
 def _registration_identity(registration: Registration) -> Hashable:
     """Return what identifies a registration apart from the detail that makes it current."""
     return (registration.kind, registration.name)
+
+
+def _text_block_identity(text_block: TextBlock) -> Hashable:
+    """Return what identifies an owned block apart from its content."""
+    return (text_block.root_key, text_block.file_path, text_block.name)
 
 
 def _whole_entry(entry: Any) -> Hashable:

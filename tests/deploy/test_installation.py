@@ -450,6 +450,150 @@ class RollbackTests(InstallationTestCase):
         self.assertEqual(united_record.json_list_items, committed_record.json_list_items)
 
 
+class RuleBlockTests(InstallationTestCase):
+    """The block of pack rules in the instruction file of each harness."""
+
+    # Text the user keeps in an instruction file, saved with Windows line endings.
+    _USER_TEXT: Final = b"# Mine\r\n\r\nKeep this.\r\n"
+
+    def setUp(self) -> None:
+        """Give the review pack one rule that names a skill."""
+        super().setUp()
+
+        # The rule every session should read.
+        self.rule_path = self.sandbox / "repository/plugins/review/rules/conduct.md"
+
+        self.rule_path.parent.mkdir()
+        self.rule_path.write_text("# Conduct\n\nRun {{adf:skill review:inspect}} before answering.\n", encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+
+        # Instruction file of Claude Code below the temporary home.
+        self.claude_file = self.sandbox / "home/.claude/CLAUDE.md"
+
+        # Instruction file of Codex below the temporary home.
+        self.codex_file = self.sandbox / "home/.codex/AGENTS.md"
+
+    def test_rules_reach_both_instruction_files(self) -> None:
+        """Claude Code imports the generated rule file, and Codex gets the rule text itself."""
+        self.deploy(self.desired())
+        self.assertEqual(
+            self.claude_file.read_text(encoding="utf-8").splitlines()[0::2],
+            ["<!-- BEGIN ADF RULES -->", "@~/.adf/dist/claude/marketplace/plugins/review/rules/conduct.md"],
+        )
+        generated_rule = self.sandbox / "home/.adf/dist/claude/marketplace/plugins/review/rules/conduct.md"
+        self.assertIn("Run /review:inspect before answering.", generated_rule.read_text(encoding="utf-8"))
+
+        codex_text = self.codex_file.read_text(encoding="utf-8")
+        self.assertTrue(codex_text.startswith("<!-- BEGIN ADF RULES -->\n"))
+        self.assertTrue(codex_text.endswith("<!-- END ADF RULES -->\n"))
+        self.assertIn("# Conduct\n\nRun $review:inspect before answering.\n", codex_text)
+
+    def test_large_rules_are_pointed_out_for_codex(self) -> None:
+        """Rules that take much of the room Codex has for instructions produce a note, small ones do not."""
+        self.assertFalse(any("bytes of the instruction file" in note for note in self.desired().notes))
+        self.rule_path.write_text("# Conduct\n\n" + "Be brief. " * 2000, encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+        size_notes = [note for note in self.desired().notes if "bytes of the instruction file" in note]
+        self.assertEqual(len(size_notes), 1)
+        self.assertTrue(size_notes[0].startswith("codex: "))
+
+    def test_second_deploy_changes_nothing(self) -> None:
+        """A block that is already there is left alone, and the record reads back as it was stored."""
+        self.deploy(self.desired())
+        self.assertEqual(self.deploy(self.desired()).change_count, 0)
+        self.assertEqual(load_record(self.locations.adf_path(RECORD_PATH)), record_of(self.desired()))
+
+    def test_text_of_the_user_is_kept_byte_for_byte(self) -> None:
+        """The block is appended in the file's own line endings and leaves no trace when it goes."""
+        self.claude_file.parent.mkdir(parents=True)
+        self.claude_file.write_bytes(self._USER_TEXT)
+        self.deploy(self.desired())
+        deployed_bytes = self.claude_file.read_bytes()
+        self.assertTrue(deployed_bytes.startswith(self._USER_TEXT + b"\r\n<!-- BEGIN ADF RULES -->\r\n"))
+        self.assertNotIn(b"-->\n", deployed_bytes.replace(b"\r\n", b""))
+
+        self.deploy(EMPTY_STATE)
+        self.assertEqual(self.claude_file.read_bytes(), self._USER_TEXT)
+
+    def test_changed_rule_rewrites_only_the_block_that_carries_it(self) -> None:
+        """Codex holds the rule text, so its block changes; Claude Code's import line stays as it is."""
+        self.deploy(self.desired())
+        self.rule_path.write_text("# Conduct\n\nBe brief.\n", encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+        plan = self.deploy(self.desired())
+        self.assertEqual(
+            [(operation.action, operation.text_block.root_key) for operation in plan.text_block_operations],
+            [(ACTION_UPDATE, "codex")],
+        )
+        codex_text = self.codex_file.read_text(encoding="utf-8")
+        self.assertIn("Be brief.", codex_text)
+        self.assertNotIn("before answering", codex_text)
+        self.assertEqual(codex_text.count("<!-- BEGIN ADF RULES -->"), 1)
+
+    def test_pack_without_rules_takes_the_block_away(self) -> None:
+        """Dropping the only pack with rules removes the block and keeps the user's text."""
+        self.codex_file.parent.mkdir(parents=True)
+        self.codex_file.write_bytes(b"# Mine\n")
+        self.deploy(self.desired())
+        plan = self.deploy(self.desired(pack_names=("guard",)))
+        self.assertEqual({operation.action for operation in plan.text_block_operations}, {ACTION_REMOVE})
+        self.assertEqual(self.codex_file.read_bytes(), b"# Mine\n")
+
+    def test_block_the_tool_did_not_write_blocks_the_deploy(self) -> None:
+        """Markers with other content that the record does not know are a conflict, and nothing is written."""
+        self.claude_file.parent.mkdir(parents=True)
+        foreign_bytes = b"<!-- BEGIN ADF RULES -->\nmine\n<!-- END ADF RULES -->\n"
+        self.claude_file.write_bytes(foreign_bytes)
+        desired_state = self.desired()
+        plan = self.plan(desired_state)
+        self.assertTrue(any("was not written by this tool" in conflict for conflict in plan.conflicts))
+        with self.assertRaises(ApplyError):
+            apply_plan(plan, desired_state, EMPTY_RECORD, self.locations, self.registrar)
+
+        self.assertEqual(self.claude_file.read_bytes(), foreign_bytes)
+
+    def test_markers_that_do_not_pair_up_block_the_deploy(self) -> None:
+        """A file with half a block is never written: where the block ends would be a guess."""
+        self.deploy(self.desired())
+        broken_bytes = self.claude_file.read_bytes().replace(b"<!-- END ADF RULES -->\n", b"")
+        self.claude_file.write_bytes(broken_bytes)
+        plan = self.plan(self.desired())
+        self.assertTrue(any("do not form one pair" in conflict for conflict in plan.conflicts))
+        self.assertEqual(self.plan(EMPTY_STATE).text_block_operations[0].text_block.root_key, "codex")
+        self.assertEqual(self.claude_file.read_bytes(), broken_bytes)
+
+    def test_edited_block_is_written_again_with_a_warning(self) -> None:
+        """An owned block that was changed by hand is restored, and the plan says so."""
+        self.deploy(self.desired())
+        edited_text = self.claude_file.read_text(encoding="utf-8").replace("conduct.md", "other.md")
+        self.claude_file.write_text(edited_text, encoding="utf-8", newline="\n")
+        plan = self.deploy(self.desired())
+        self.assertTrue(any("was edited after the last deploy" in warning for warning in plan.warnings))
+        self.assertIn("rules/conduct.md", self.claude_file.read_text(encoding="utf-8"))
+
+    def test_edited_block_is_left_alone_when_it_is_no_longer_wanted(self) -> None:
+        """Removing never deletes what the user changed inside the block."""
+        self.deploy(self.desired())
+        edited_text = self.claude_file.read_text(encoding="utf-8").replace("conduct.md", "other.md")
+        self.claude_file.write_text(edited_text, encoding="utf-8", newline="\n")
+        plan = self.deploy(EMPTY_STATE)
+        self.assertTrue(any("is left alone" in warning for warning in plan.warnings))
+        self.assertEqual(self.claude_file.read_text(encoding="utf-8"), edited_text)
+
+    def test_rollback_restores_the_block(self) -> None:
+        """Going back brings the block of the deploy before."""
+        self.deploy(self.desired())
+        codex_text_before = self.codex_file.read_text(encoding="utf-8")
+        self.rule_path.write_text("# Conduct\n\nBe brief.\n", encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+        self.deploy(self.desired())
+
+        restored_state = previous_state(self.locations)
+        assert restored_state is not None
+        self.deploy(restored_state)
+        self.assertEqual(self.codex_file.read_text(encoding="utf-8"), codex_text_before)
+
+
 class RecordTests(InstallationTestCase):
     """What the tool accepts as its record of ownership."""
 
