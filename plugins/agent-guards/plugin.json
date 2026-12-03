@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agent-guards",
   "version": "0.1.0",
-  "description": "エージェントの既知の失敗（推測したパスへの待機など）を、ツール実行前に確定的に止めるガード群",
+  "description": "エージェントの既知の失敗（推測したパスへの待機、サブエージェントの英語の報告に引きずられた応答言語の変化など）を、確定的に防ぐガード群",
   "license": "MIT",
   "keywords": [
     "guards",

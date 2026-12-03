@@ -1,0 +1,24 @@
+{
+  "manifest": {
+    "userConfig": {
+      "languageLock": {
+        "type": "boolean",
+        "title": "Language lock",
+        "description": "Keep answering in the language the person last wrote in, after a subagent or background task reports in English.",
+        "default": true
+      },
+      "languageLockExcludeAgents": {
+        "type": "string",
+        "title": "Language lock: excluded agent types",
+        "description": "Comma-separated subagent_type values whose prompts are left as written (agents meant to work in English).",
+        "default": ""
+      },
+      "languageLockJaRatioThreshold": {
+        "type": "number",
+        "title": "Language lock: Japanese ratio threshold",
+        "description": "A report whose Japanese characters are below this share of its letters counts as English.",
+        "default": 0.05
+      }
+    }
+  }
+}
