@@ -1,12 +1,15 @@
-// The question-assist log as this view reads and amends it. Reading goes through
-// the workflow plugin's parser (vendored beside this folder as ai-work-parser.js),
-// the same reader the Features panel uses; writing rewrites one line in place, the
-// way the Mod itself does, and leaves every other line as it was.
+// The question-assist log as this view reads and annotates it. Reading goes
+// through the workflow pack's parser (vendored beside this folder as
+// ai-work-parser.js), the same reader the Features panel uses. The log belongs
+// to the question-assist pack, so this view has no write procedure of its own:
+// the pack's qa-log module (vendored beside this folder) says what a viewer may
+// add to a line and how, and this file only carries the text to and from disk.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 
 import * as vendoredParser from '../ai-work-parser.js';
+import { annotateRecord, type QaLogAnnotation } from '../question-assist/qa-log';
 
 /** The folders, relative to the workspace, that a log file may be rewritten in. */
 const LOG_DIRECTORIES = [['.claude', 'question-assist', 'log'], ['.ai-work', 'QaLog']] as const;
@@ -156,36 +159,20 @@ function isLogFile(directory: string, file: string): boolean {
 }
 
 /**
- * Rewrites the log line of `call` with `amend` applied to its JSON. The line is
- * found again by ID rather than by the parsed line number, because the Mod may
- * have appended or rewritten lines since the call was read.
+ * Adds `annotation` to the log line of `call`, through the question-assist
+ * pack's write procedure. The line is found again by ID rather than by the
+ * parsed line number, because the session that asked may have appended or
+ * rewritten lines since the call was read.
  */
-export function amendLoggedCall(
-  directory: string,
-  call: LoggedCall,
-  amend: (line: Record<string, unknown>) => void,
-): void {
+export function annotateLoggedCall(directory: string, call: LoggedCall, annotation: QaLogAnnotation): void {
   if (!isLogFile(directory, call.file)) {
     throw new Error('Cannot write to a file outside the Q&A log.');
   }
 
-  let isAmended = false;
-  const lines = readFileSync(call.file, 'utf8').split(/\r?\n/).filter((line) => line.trim() !== '').map((line) => {
-    try {
-      const parsed = JSON.parse(line) as Record<string, unknown>;
-      if (parsed.id === call.id) {
-        amend(parsed);
-        isAmended = true;
-        return JSON.stringify(parsed);
-      }
-    } catch {
-      // A line that does not parse is kept as it was.
-    }
-    return line;
-  });
-
-  if (!isAmended) {
+  const annotated = annotateRecord(readFileSync(call.file, 'utf8'), call.id, annotation);
+  if (annotated === undefined) {
     throw new Error('The line of this question was not found in the Q&A log.');
   }
-  writeFileSync(call.file, `${lines.join('\n')}\n`, 'utf8');
+
+  writeFileSync(call.file, annotated, 'utf8');
 }

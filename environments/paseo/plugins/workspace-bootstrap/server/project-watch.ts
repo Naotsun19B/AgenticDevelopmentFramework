@@ -19,8 +19,13 @@ import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/p
 
 import { workspaceBootstrapWatch } from '../shared/contracts';
 
-/** The folder this plugin keeps its state in, beside the staged plugins. */
-const STATE_DIRECTORY = path.join(homedir(), '.paseo-toolbox', 'workspace-bootstrap');
+/** The folder this plugin keeps its state in, in the framework's user data area. */
+const STATE_DIRECTORY = path.join(
+  process.env.ADF_HOME || path.join(homedir(), '.adf'),
+  'state',
+  'paseo',
+  'workspace-bootstrap',
+);
 
 /** The IDs of every project already seen. */
 const KNOWN_PROJECTS_FILE = path.join(STATE_DIRECTORY, 'known-projects.json');

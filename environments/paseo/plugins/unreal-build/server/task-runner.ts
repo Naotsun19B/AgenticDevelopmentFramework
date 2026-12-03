@@ -8,25 +8,19 @@
 // be read in the terminal tab, on the desktop or on a phone. A task replaces
 // the terminal its previous run left in the workspace.
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { PluginHandlerContext } from '@getpaseo/plugin/server';
 
 import type { UnrealTaskAction } from '../shared/contracts';
+import { LAUNCHER, STATE_DIRECTORY, TOOLBOX_PACK } from './pack-scripts';
 
 /** The Paseo client handlers receive. */
 type PaseoClient = PluginHandlerContext['paseo'];
 
-/** The launcher that runs a script of an installed pack, in the user data area. */
-const LAUNCHER = path.join(process.env.ADF_HOME || path.join(os.homedir(), '.adf'), 'bin', 'adf_launch.py');
-
-/** The pack whose scripts build and test a UE project. */
-const TOOLBOX_PACK = 'unreal-toolbox';
-
 /** Where the test pattern last run for each project is kept. */
-const TEST_PATTERN_FILE = path.join(os.homedir(), '.paseo-toolbox', 'unreal-build', 'test-patterns.json');
+const TEST_PATTERN_FILE = path.join(STATE_DIRECTORY, 'test-patterns.json');
 
 /** The terminal title of each task, before the project name. */
 const TASK_TITLES: Readonly<Record<UnrealTaskAction, string>> = {
@@ -157,8 +151,12 @@ async function readTestPatterns(): Promise<Record<string, string>> {
 async function saveTestPattern(projectKey: string, testPattern: string): Promise<void> {
   const patterns = await readTestPatterns();
   patterns[projectKey] = testPattern;
-  await mkdir(path.dirname(TEST_PATTERN_FILE), { recursive: true });
-  await writeFile(TEST_PATTERN_FILE, JSON.stringify(patterns, null, 2), 'utf8');
+  await mkdir(STATE_DIRECTORY, { recursive: true });
+
+  // Written beside the file first, so a reader never sees half of it.
+  const pendingFile = `${TEST_PATTERN_FILE}.pending`;
+  await writeFile(pendingFile, JSON.stringify(patterns, null, 2), 'utf8');
+  await rename(pendingFile, TEST_PATTERN_FILE);
 }
 
 /** The default test pattern the project's VS Code tasks offer, or ''. */

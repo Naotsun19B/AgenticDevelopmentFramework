@@ -131,6 +131,25 @@ if (isBuildTask({ name: 'UE: Run Automation Tests' })) fail('a test task is take
 if (isSameBuild({ pid: 1, started_at: 'a' }, { pid: 1, started_at: 'b' })) fail('a later build is taken for the stopped one');
 ok('stop path and build task decisions');
 
+// 6b. the stop goes through the pack's script, which owns the build's record
+const { stopOutcomeOf, stopScriptArguments } = extension.__test;
+const stopArguments = stopScriptArguments('2026-01-01T12:00:00+09:00', false);
+if (path.basename(stopArguments[0]) !== 'adf_launch.py') fail('the stop script is not run through the launcher');
+if (stopArguments[1] !== 'unreal-toolbox' || stopArguments[2] !== 'scripts/stop_build.py') {
+    fail('the stop does not address stop_build.py of the unreal-toolbox pack');
+}
+if (stopArguments[stopArguments.indexOf('--started-at') + 1] !== '2026-01-01T12:00:00+09:00') {
+    fail('the stop does not name the build by its start time');
+}
+if (stopArguments.includes('--force')) fail('a stop that was not forced passes --force');
+if (!stopScriptArguments('x', true).includes('--force')) fail('a forced stop does not pass --force');
+if (stopOutcomeOf('noise\n{"outcome": "requested"}\n') !== 'requested') fail('the outcome is not read from the last line');
+if (stopOutcomeOf('') !== null || stopOutcomeOf('not json') !== null) fail('output without an outcome is taken for one');
+if (/writeFileSync|renameSync|taskkill/.test(fs.readFileSync(path.join(EXT_DIR, 'extension.js'), 'utf8'))) {
+    fail('the extension writes or ends something itself instead of leaving it to the stop script');
+}
+ok('stop runs the pack script and writes no build file itself');
+
 // 7. the project list a folder above its projects offers in the picker
 const { resolveProjects, samePath } = extension.__test;
 const folderPath = path.resolve('workspace-root');

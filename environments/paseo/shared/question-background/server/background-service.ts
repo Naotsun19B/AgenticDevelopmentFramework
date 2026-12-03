@@ -17,7 +17,7 @@ import {
   type QuestionBackground,
 } from '../../../shared/vendored-modules/question-background/contracts';
 import { askHaiku } from './haiku-runner';
-import { amendLoggedCall, findLoggedCall, type LoggedCall } from './logged-questions';
+import { annotateLoggedCall, findLoggedCall, type LoggedCall } from './logged-questions';
 import { readSectionExcerpt } from './section-excerpt';
 
 /** The system prompt of the explanation; its instructions travel in the prompt itself, as in the Mod. */
@@ -141,9 +141,7 @@ export async function explainCall(selector: CallSelector): Promise<{ explanation
   const call = requireCall(selector);
   const entry = toPromptEntry(call, referencesWithExcerpts(selector.directory, call));
   const explanation = await askHaiku(EXPLAIN_SYSTEM, buildExplainPrompt(entry));
-  amendLoggedCall(selector.directory, call, (line) => {
-    line.explanation = explanation;
-  });
+  annotateLoggedCall(selector.directory, call, { explanation });
   return { explanation };
 }
 
@@ -155,10 +153,7 @@ export async function askAboutCall(selector: CallSelector & { question: string }
   const prompt = buildFollowUpPrompt(entry, selector.question);
   const reply = await askHaiku(FOLLOW_UP_SYSTEM, `${prompt.context}\n\n${prompt.conversation}`);
   const followUp: BackgroundFollowUp = { question: selector.question, reply, askedAt };
-  amendLoggedCall(selector.directory, call, (line) => {
-    const earlier = (Array.isArray(line.followUps) ? line.followUps : []);
-    line.followUps = [...earlier, followUp];
-  });
+  annotateLoggedCall(selector.directory, call, { followUp });
   return { followUp };
 }
 

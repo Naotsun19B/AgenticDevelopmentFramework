@@ -2,6 +2,7 @@
 
 const { execFile } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 
@@ -25,9 +26,20 @@ const BUILD_RUNNING_KEY = 'unrealTaskBar.isBuildRunning';
 
 // Written by unreal-toolbox/scripts/build.py. The record says whether a build is
 // running and which process runs it, whoever started it - this button or an agent.
+// This extension only reads it: the pack's stop_build.py is what stops a build.
 const RESULT_DIR = path.join('Saved', 'UnrealToolbox');
 const RESULT_FILENAME = 'last-build.json';
-const STOP_REQUEST_FILENAME = 'stop-request.json';
+
+// The launcher that runs a script of an installed pack, and the script that
+// stops a build as the launcher addresses it.
+const LAUNCHER = path.join(process.env.ADF_HOME || path.join(os.homedir(), '.adf'), 'bin', 'adf_launch.py');
+const STOP_SCRIPT = ['unreal-toolbox', 'scripts/stop_build.py'];
+
+// Who the stop request and the cancelled record name as the stopper.
+const STOPPER_NAME = 'unreal-task-bar';
+
+// How long the stop script gets; ending a process tree takes a few seconds.
+const STOP_SCRIPT_TIMEOUT_MILLISECONDS = 30000;
 
 // Builds started from VS Code are known from their task before build.py has
 // written its record (it first checks for a running editor and waits for leases).
@@ -297,12 +309,6 @@ function readJson(file) {
     }
 }
 
-function writeJsonAtomically(file, value) {
-    const temporary = file + '.tmp';
-    fs.writeFileSync(temporary, JSON.stringify(value, null, 2), 'utf8');
-    fs.renameSync(temporary, file);
-}
-
 function processAlive(pid) {
     if (!pid) {
         return false;
@@ -370,13 +376,56 @@ async function refreshBuildState() {
     await vscode.commands.executeCommand('setContext', BUILD_RUNNING_KEY, isRunning);
 }
 
-/** End a process and everything it started, as Visual Studio and Rider do. */
-function killProcessTree(pid) {
+/** The arguments that run the pack's stop script for the build of `startedAt`. */
+function stopScriptArguments(startedAt, isForced) {
+    return [
+        LAUNCHER,
+        ...STOP_SCRIPT,
+        '--started-at',
+        String(startedAt),
+        '--requested-by',
+        STOPPER_NAME,
+        ...(isForced ? ['--force'] : []),
+    ];
+}
+
+/** The outcome in the stop script's output, whose last line is {"outcome": "..."}; null when there is none. */
+function stopOutcomeOf(scriptOutput) {
+    const lastLine = String(scriptOutput).trim().split(/\r?\n/).pop() || '';
+    try {
+        const outcome = JSON.parse(lastLine).outcome;
+        return typeof outcome === 'string' ? outcome : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+/** Stop a build through the pack's stop script, which owns the build's record.
+ *
+ * A build that holds a lease is asked to stop itself unless isForced; any other
+ * build has its process tree ended, as Visual Studio and Rider do, and is
+ * recorded as cancelled. Resolves to the outcome the script printed
+ * ('not-running', 'requested', 'needs-force' or 'ended'), or to null when the
+ * script could not be run, which the user is told.
+ */
+function runStopScript(build, isForced) {
     return new Promise((resolve) => {
-        execFile('taskkill', ['/T', '/F', '/PID', String(pid)], (error, stdout, stderr) => {
-            log(`taskkill ${pid}: ${error ? (stderr || error.message).trim() : 'ok'}`);
-            resolve();
-        });
+        execFile(
+            'python',
+            stopScriptArguments(build.record.started_at, isForced),
+            { cwd: build.root, timeout: STOP_SCRIPT_TIMEOUT_MILLISECONDS, windowsHide: true },
+            (error, stdout, stderr) => {
+                const outcome = error ? null : stopOutcomeOf(stdout);
+                log(`stop script (${isForced ? 'forced' : 'not forced'}): `
+                    + (error ? (stderr || error.message).trim() : (outcome || 'no outcome printed')));
+                if (outcome === null) {
+                    vscode.window.showErrorMessage(
+                        'Could not stop the UE build. See the Unreal Task Bar output for the reason.'
+                    );
+                }
+                resolve(outcome);
+            }
+        );
     });
 }
 
@@ -398,85 +447,26 @@ async function waitForBuildToEnd(build, timeoutMilliseconds) {
     return false;
 }
 
-/** Record a build this extension ended as cancelled rather than leaving it 'running'.
- *
- * build.py cannot write its own result once its process tree has been ended, and
- * without this the status bar would report the build as interrupted, which is
- * what a crash looks like. Only the record of the very build that was stopped is
- * touched, and only once its process is gone.
- */
-function recordCancelled(build) {
-    const resultPath = path.join(build.root, RESULT_DIR, RESULT_FILENAME);
-    const record = readJson(resultPath);
-    if (!isSameBuild(record, build.record) || record.state !== 'running' || processAlive(record.pid)) {
-        return;
-    }
-    const startedAt = Date.parse(record.started_at);
-    const finishedAt = new Date();
-    const rest = { ...record };
-    delete rest.engine_wait;
-    try {
-        writeJsonAtomically(resultPath, {
-            ...rest,
-            state: 'completed',
-            exit_code: null,
-            succeeded: false,
-            finished_at: finishedAt.toISOString(),
-            duration_seconds: Number.isNaN(startedAt)
-                ? null
-                : Math.round((finishedAt.getTime() - startedAt) / 100) / 10,
-            error_count: 0,
-            errors: [],
-            warning_count: 0,
-            failure_stage: 'cancelled',
-            cancelled: true,
-            cancelled_by: 'unreal-task-bar (process tree ended)',
-            post_build_hooks: [],
-        });
-    } catch (error) {
-        log(`could not record the cancellation in ${resultPath}: ${error.message}`);
-    }
-}
-
-/** Stop the way Visual Studio and Rider do: end the build's process tree. */
-async function forceStop(build) {
-    if (build) {
-        await killProcessTree(build.record.pid);
-        await waitForBuildToEnd(build, 5000);
-        recordCancelled(build);
-    }
+/** End the build tasks VS Code itself is running. */
+async function endBuildTasks() {
     for (const execution of Array.from(buildExecutions)) {
         execution.terminate();
     }
     await refreshBuildState();
 }
 
-/** Ask build.py to stop itself, so it releases its leases on the way out. */
-async function requestStop(build) {
-    const stopPath = path.join(build.root, RESULT_DIR, STOP_REQUEST_FILENAME);
-    try {
-        writeJsonAtomically(stopPath, {
-            schema: 1,
-            pid: build.record.pid,
-            requested_at: new Date().toISOString(),
-            requested_by: 'unreal-task-bar',
-        });
-    } catch (error) {
-        vscode.window.showErrorMessage(`Could not write the stop request ${stopPath}: ${error.message}`);
-        return;
+/** Stop the way Visual Studio and Rider do: end the build's process tree. */
+async function forceStop(build) {
+    if (build) {
+        await runStopScript(build, true);
     }
+    await endBuildTasks();
+}
 
-    const hasEnded = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: 'Stopping the UE build and releasing its leases...' },
-        () => waitForBuildToEnd(build, STOP_GRACE_MILLISECONDS)
-    );
-    await refreshBuildState();
-    if (hasEnded) {
-        return;
-    }
-
+/** Offer the force stop that is left when a build cannot be asked to stop, or did not stop. */
+async function offerForceStop(build, message) {
     const choice = await vscode.window.showWarningMessage(
-        `The build did not stop within ${STOP_GRACE_MILLISECONDS / 1000} seconds.`,
+        message,
         {
             modal: true,
             detail: 'Force stop ends its process tree from outside. Its leases are then left to run out '
@@ -486,6 +476,18 @@ async function requestStop(build) {
     );
     if (choice === 'Force Stop') {
         await forceStop(build);
+    }
+}
+
+/** Wait for a build that was asked to stop itself, so it releases its leases on the way out. */
+async function awaitRequestedStop(build) {
+    const hasEnded = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Stopping the UE build and releasing its leases...' },
+        () => waitForBuildToEnd(build, STOP_GRACE_MILLISECONDS)
+    );
+    await refreshBuildState();
+    if (!hasEnded) {
+        await offerForceStop(build, `The build did not stop within ${STOP_GRACE_MILLISECONDS / 1000} seconds.`);
     }
 }
 
@@ -514,27 +516,24 @@ async function stopBuild() {
         return;
     }
 
-    if (!isShared) {
-        await forceStop(build);
-        return;
-    }
-    if (build.record.stop_request_path) {
-        await requestStop(build);
+    if (!build) {
+        // Only a task is known: build.py has not written its record yet.
+        await endBuildTasks();
         return;
     }
 
-    // A build.py from before stop requests existed never reads one.
-    const fallback = await vscode.window.showWarningMessage(
-        'This build was started by a build.py that does not accept stop requests.',
-        {
-            modal: true,
-            detail: 'Force stop ends its process tree from outside. Its leases are then left to run out '
-                + 'their TTL, so builds in other sessions may wait for up to 20 minutes.',
-        },
-        'Force Stop'
-    );
-    if (fallback === 'Force Stop') {
-        await forceStop(build);
+    // The script decides from the record as it is now, which may have gained a
+    // lease since the question above was asked.
+    const outcome = await runStopScript(build, false);
+    if (outcome === 'requested') {
+        await awaitRequestedStop(build);
+    } else if (outcome === 'needs-force') {
+        // A build.py from before stop requests existed never reads one.
+        await offerForceStop(build, 'This build was started by a build.py that does not accept stop requests.');
+    } else if (outcome === 'ended') {
+        await endBuildTasks();
+    } else {
+        await refreshBuildState();
     }
 }
 
@@ -632,5 +631,13 @@ module.exports = {
     activate,
     deactivate,
     // Exposed for tests/verify_taskbar.js, which checks the pure decisions directly.
-    __test: { holdsLease, isBuildTask, isSameBuild, resolveProjects, samePath },
+    __test: {
+        holdsLease,
+        isBuildTask,
+        isSameBuild,
+        resolveProjects,
+        samePath,
+        stopOutcomeOf,
+        stopScriptArguments,
+    },
 };

@@ -66,9 +66,27 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 | `last-build.json` | ビルドの結果。`state`（`running` / `completed`）、`exit_code`、`succeeded`、`errors`、`warning_count`、`log_tail`、`log_path`、開始時刻と所要時間。別のビルドがエンジンを使っている間は `engine_wait`（待ちの開始、20 秒ごとの更新時刻、保持者の用途・期限・進み具合）を持ち、コンパイルが始まると `build_started_at` と `engine_wait_seconds` に置き換わる |
 | `last-build.log` | ビルドの全文ログ |
 | `build-progress.json` | UnrealBuildTool が最後に出した `[done/total]` の行。2 秒ごとに書き換わる |
-| `stop-request.json` | ビルドを止める依頼。読む側が `{"pid": <build.py の pid>}` を書くと、`build.py` がビルドを終わらせ、結果に `cancelled` を記録する |
+| `stop-request.json` | ビルドを止める依頼。`{"pid": <build.py の pid>}` が書かれると、`build.py` がビルドを終わらせ、結果に `cancelled` を記録する。書くのは `stop_build.py`（下記） |
 
 `state` が `completed` でない結果は、成否の根拠にしない。前回のビルドの結果が残っているだけのことがある。
+
+これらのファイルを書くのは、このパックのスクリプトだけにする。読む側は書き換えない。
+ビルドを止めたいときは、プロジェクトのルートで `stop_build.py` を実行する。
+
+```bash
+python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/stop_build.py --started-at <記録の started_at> [--force] [--requested-by <名前>]
+```
+
+1 行の JSON（`{"outcome": "..."}`）を出す。
+
+| `outcome` | 意味 |
+|---|---|
+| `not-running` | その開始時刻のビルドは、生きたプロセスでは動いていない |
+| `requested` | リースを持つ（ほかのセッションが待っているかもしれない）ビルドなので、`stop-request.json` で止めるよう頼んだ。数秒で自分から終わり、リースを返す |
+| `needs-force` | リースを持つが、停止の依頼を読まない古い `build.py` が始めたビルド。`--force` でしか止められない |
+| `ended` | プロセスツリーを終わらせ、結果に `cancelled` を記録した。リースを持たないビルドと、`--force` を付けたときの動き |
+
+`--force` でリースを持つビルドを止めると、リースは期限切れまで残る（ほかのセッションのビルドが最大 20 分待つ）。
 
 ## 3. 使い方
 
@@ -110,4 +128,5 @@ python -m unittest discover -s plugins/unreal-toolbox/tests
 
 - `tests/scenarios/` は、コンパイラやエディタだけを差し替えて実物のスクリプトを動かすシナリオで、`tests/test_unreal_toolbox.py` が隔離した環境で 1 本ずつ実行する。
 - ビルドの順番待ちと、テスト実行のリースのシナリオは、リポジトリにあるランチャーと session-coordination を一時的なユーザーデータ領域へ置いて、実物どうしで動かす。このパックだけを取り出した状態では、その 2 本は飛ばされる。
+- `tests/test_stop_build.py` は、ビルドの代わりに実物のプロセスを 1 つ立てて、`stop_build.py` の 4 つの結果と、それぞれが記録に残すものを確かめる。
 - 実際のエンジンでのビルドとテストは、このテストには含まれない。

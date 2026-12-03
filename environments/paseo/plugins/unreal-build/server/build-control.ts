@@ -1,166 +1,81 @@
-// Stops a running UE build the way the VS Code unreal-task-bar does.
+// Stops a running UE build through the unreal-toolbox pack's stop_build.py.
 //
-// A build other sessions may be waiting on (it holds the repository lease, or
-// holds or waits for the engine lease) is asked to stop through build.py's stop
-// request, so it releases its leases on the way out: a holder killed from
-// outside is not reliably seen as dead on Windows, and its leases would block
-// the others until their TTL ran out. Any other build has its process tree
-// ended, as Visual Studio and Rider do, and is then recorded as cancelled,
-// since build.py can no longer write its own result.
+// The build's record and its stop request belong to the pack, so this plugin
+// writes neither: it names the build by its start time and the script decides
+// how to stop it. A build other sessions may be waiting on is asked to stop
+// itself, so it releases its leases on the way out; any other build has its
+// process tree ended and is recorded as cancelled.
 
 import { execFile } from 'node:child_process';
-import { readFile, rename, writeFile } from 'node:fs/promises';
 
 import type { UnrealStopOutcome } from '../shared/contracts';
-import { isProcessAlive, isSharedRecord, RESULT_FILE_NAME, resultPath } from './build-files';
+import { LAUNCHER, TOOLBOX_PACK } from './pack-scripts';
 
-/** The file build.py polls for a stop request, next to its result file. */
-const STOP_REQUEST_FILE_NAME = 'stop-request.json';
-
-/** How long a build gets to leave 'running' after its process tree was ended. */
-const KILL_SETTLE_MS = 5000;
-
-/** How often the result file is read while waiting for the build to end. */
-const SETTLE_POLL_MS = 500;
+/** The pack's script that stops a build, as the launcher addresses it. */
+const STOP_SCRIPT = 'scripts/stop_build.py';
 
 /** Who the stop request and the cancelled record name as the stopper. */
 const STOPPER_NAME = 'paseo unreal-build';
 
-/** A build recorded as running with a live process. */
-interface RunningBuild {
-  // The parsed last-build.json.
-  record: Record<string, unknown>;
+/** How long the script gets; ending a process tree and waiting for it takes a few seconds. */
+const STOP_TIMEOUT_MS = 30000;
 
-  // build.py's process ID.
-  pid: number;
-}
+/** Every outcome the script prints. */
+const STOP_OUTCOMES: readonly UnrealStopOutcome[] = ['not-running', 'requested', 'ended', 'needs-force'];
 
-/** Reads last-build.json as an object, or undefined when it is missing or half-written. */
-async function readRecord(projectRoot: string): Promise<Record<string, unknown> | undefined> {
+/** The outcome in the script's output: the last line is `{"outcome": "..."}`. */
+function outcomeOf(output: string): UnrealStopOutcome {
+  const lastLine = output.trim().split(/\r?\n/).pop() ?? '';
+  let outcome: unknown;
   try {
-    const parsed: unknown = JSON.parse(await readFile(resultPath(projectRoot, RESULT_FILE_NAME), 'utf8'));
-    return (typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : undefined);
+    outcome = (JSON.parse(lastLine) as { outcome?: unknown }).outcome;
   } catch {
-    return undefined;
-  }
-}
-
-/** Writes a JSON file through a temporary file, so a reader never sees half of it. */
-async function writeJsonAtomically(filePath: string, value: unknown): Promise<void> {
-  const temporaryPath = `${filePath}.tmp`;
-  await writeFile(temporaryPath, JSON.stringify(value, null, 2), 'utf8');
-  await rename(temporaryPath, filePath);
-}
-
-/** The build of `startedAt` if it is still recorded as running with a live process. */
-async function findRunningBuild(projectRoot: string, startedAt: string): Promise<RunningBuild | undefined> {
-  const record = await readRecord(projectRoot);
-  if (record === undefined || record.state !== 'running' || record.started_at !== startedAt) {
-    return undefined;
+    outcome = undefined;
   }
 
-  const pid = record.pid;
-  if (typeof pid !== 'number' || !isProcessAlive(pid)) {
-    return undefined;
+  const known = STOP_OUTCOMES.find((candidate) => candidate === outcome);
+  if (known === undefined) {
+    throw new Error(`The stop script printed no outcome: ${lastLine}`);
   }
 
-  return { record, pid };
-}
-
-/** Ends a process and everything it started. */
-function killProcessTree(pid: number): Promise<void> {
-  return new Promise((resolve) => {
-    execFile('taskkill', ['/T', '/F', '/PID', String(pid)], (error, _stdout, stderr) => {
-      if (error !== null) {
-        console.error(`[unreal-build] taskkill ${pid}: ${(stderr || error.message).trim()}`);
-      }
-      resolve();
-    });
-  });
-}
-
-/** Waits until the build is no longer running with a live process, or the time runs out. */
-async function waitForBuildToEnd(projectRoot: string, startedAt: string, timeoutMs: number): Promise<void> {
-  const deadlineMs = Date.now() + timeoutMs;
-  while (Date.now() < deadlineMs) {
-    if (await findRunningBuild(projectRoot, startedAt) === undefined) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
-  }
-}
-
-/**
- * Records the stopped build as cancelled rather than leaving it 'running', which
- * would read as a crash. Only the record of that very build is touched, and only
- * once its process is gone.
- */
-async function recordCancelled(projectRoot: string, startedAt: string): Promise<void> {
-  const record = await readRecord(projectRoot);
-  if (
-    record === undefined ||
-    record.state !== 'running' ||
-    record.started_at !== startedAt ||
-    (typeof record.pid === 'number' && isProcessAlive(record.pid))
-  ) {
-    return;
-  }
-
-  const startedMs = Date.parse(startedAt);
-  const finishedAt = new Date();
-  const { engine_wait: _engineWait, ...rest } = record;
-  try {
-    await writeJsonAtomically(resultPath(projectRoot, RESULT_FILE_NAME), {
-      ...rest,
-      state: 'completed',
-      exit_code: null,
-      succeeded: false,
-      finished_at: finishedAt.toISOString(),
-      duration_seconds: (
-        Number.isNaN(startedMs) ?
-        null :
-        Math.round((finishedAt.getTime() - startedMs) / 100) / 10
-      ),
-      error_count: 0,
-      errors: [],
-      warning_count: 0,
-      failure_stage: 'cancelled',
-      cancelled: true,
-      cancelled_by: `${STOPPER_NAME} (process tree ended)`,
-      post_build_hooks: [],
-    });
-  } catch (error: unknown) {
-    console.error('[unreal-build] could not record the cancellation:', error);
-  }
+  return known;
 }
 
 /**
  * Stops the build of `startedAt` in a project. A shared build is asked to stop
  * unless `isForced`; the caller offers a force stop when it has not ended in time.
  */
-export async function stopBuild(projectRoot: string, startedAt: string, isForced: boolean): Promise<UnrealStopOutcome> {
-  const build = await findRunningBuild(projectRoot, startedAt);
-  if (build === undefined) {
-    return 'not-running';
-  }
+export function stopBuild(projectRoot: string, startedAt: string, isForced: boolean): Promise<UnrealStopOutcome> {
+  const scriptArguments = [
+    LAUNCHER,
+    TOOLBOX_PACK,
+    STOP_SCRIPT,
+    '--started-at',
+    startedAt,
+    '--requested-by',
+    STOPPER_NAME,
+    ...(isForced ? ['--force'] : []),
+  ];
 
-  if (!isForced && isSharedRecord(build.record)) {
-    if (typeof build.record.stop_request_path !== 'string' || build.record.stop_request_path === '') {
-      // A build.py from before stop requests existed never reads one.
-      return 'needs-force';
-    }
+  return new Promise((resolve, reject) => {
+    execFile(
+      'python',
+      scriptArguments,
+      { cwd: projectRoot, timeout: STOP_TIMEOUT_MS, windowsHide: true },
+      (error, stdout, stderr) => {
+        if (error !== null) {
+          const reason = (stderr || error.message).trim();
+          console.error(`[unreal-build] could not stop the build: ${reason}`);
+          reject(new Error(`Could not stop the build: ${reason}`));
+          return;
+        }
 
-    await writeJsonAtomically(resultPath(projectRoot, STOP_REQUEST_FILE_NAME), {
-      schema: 1,
-      pid: build.pid,
-      requested_at: new Date().toISOString(),
-      requested_by: STOPPER_NAME,
-    });
-    return 'requested';
-  }
-
-  await killProcessTree(build.pid);
-  await waitForBuildToEnd(projectRoot, startedAt, KILL_SETTLE_MS);
-  await recordCancelled(projectRoot, startedAt);
-  return 'ended';
+        try {
+          resolve(outcomeOf(stdout));
+        } catch (parseError: unknown) {
+          reject(parseError);
+        }
+      },
+    );
+  });
 }
