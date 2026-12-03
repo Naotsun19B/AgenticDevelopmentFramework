@@ -776,12 +776,8 @@ function pacingLines(label, percent, resetsAt) {
     return lines;
 }
 
-/** The colour ramp statusline.py paints its dots with, reproduced exactly:
- * green at 0%, yellow around 50%, red at 100%.
- *
- * Kept byte-for-byte in step with the `gradient()` in
- * ~/.claude/scripts/statusline.py so the bar and the terminal status line never
- * disagree about how bad a number looks. Change one, change the other.
+/** The colour ramp of the usage bar: green at 0%, yellow around 50%, red at
+ * 100%.
  */
 function gradient(percent) {
     const pct = Math.min(100, Math.max(0, percent));
