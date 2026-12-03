@@ -111,6 +111,10 @@ class ScenarioTests(_IsolatedTestCase):
         """The hook before shell commands takes the index lease and refuses what would collide."""
         self._run_scenario("shell_hook_scenario")
 
+    def test_shell_after_hook(self) -> None:
+        """The hook after shell commands gives the index lease back once a raw commit has emptied the index."""
+        self._run_scenario("shell_after_hook_scenario")
+
     def test_editor_hook(self) -> None:
         """The hook before editor tools holds the editor for the session that drives it."""
         self._run_scenario("editor_hook_scenario")

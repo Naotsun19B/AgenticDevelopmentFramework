@@ -197,11 +197,16 @@ def split_simple_commands(command: str) -> list[list[str]] | None:
     return [words for words in commands if words]
 
 
-def git_invocation_directory(words: list[str], current_directory: str | None) -> tuple[bool, str | None]:
+def git_invocation_directory(
+    words: list[str],
+    current_directory: str | None,
+    subcommands: frozenset[str] = INDEX_WRITING_SUBCOMMANDS,
+) -> tuple[bool, str | None]:
     """
-    For one simple command, whether it runs an index-writing git subcommand and the
-    directory git will run in. The directory is None when it cannot be known without
-    running the shell (a variable in it, or an unknown directory before it).
+    For one simple command, whether it runs one of the given git subcommands (by
+    default every one that writes the index) and the directory git will run in. The
+    directory is None when it cannot be known without running the shell (a variable
+    in it, or an unknown directory before it).
     """
     position = 0
     while position < len(words) and re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', words[position]):
@@ -227,15 +232,25 @@ def git_invocation_directory(words: list[str], current_directory: str | None) ->
         return False, directory
 
     subcommand = words[position]
+    if subcommand not in subcommands:
+        return False, directory
+
     if subcommand == 'restore':
         return '--staged' in words[position + 1:], directory
-    return subcommand in INDEX_WRITING_SUBCOMMANDS, directory
+    return True, directory
 
 
-def index_writing_targets(command: str, session_directory: str) -> list[str]:
+def index_writing_targets(
+    command: str,
+    session_directory: str,
+    subcommands: frozenset[str] = INDEX_WRITING_SUBCOMMANDS,
+) -> list[str]:
     """
     The directories to coordinate the index lease in for command, one per distinct
     index it writes.
+
+    Only the git subcommands in subcommands count as writes; the hook after a shell
+    command passes `commit` alone, to find the repositories a raw commit ran in.
 
     Each index-writing git invocation is followed through `git -C <path>` and
     `cd <path> && ...` chains to the directory git will run in, and that directory's
@@ -271,7 +286,7 @@ def index_writing_targets(command: str, session_directory: str) -> list[str]:
             current_directory = (os.path.join(current_directory, native_path(words[1])) if is_resolvable else None)
             continue
 
-        is_index_writing, directory = git_invocation_directory(words, current_directory)
+        is_index_writing, directory = git_invocation_directory(words, current_directory, subcommands)
         if not is_index_writing:
             continue
         has_seen_index_write = True

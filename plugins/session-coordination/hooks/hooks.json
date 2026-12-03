@@ -23,6 +23,13 @@
       "script": "scripts/hook_after_edit.py"
     },
     {
+      "name": "index-release",
+      "event": "after-tool",
+      "tool": "shell",
+      "runtime": "python",
+      "script": "scripts/hook_after_shell.py"
+    },
+    {
       "name": "lease-release",
       "event": "session-end",
       "runtime": "python",
