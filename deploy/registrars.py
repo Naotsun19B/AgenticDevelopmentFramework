@@ -93,11 +93,11 @@ class Registrar:
         """Return whether the registration exists exactly as described."""
         if registration.kind == REGISTRATION_CLAUDE_MARKETPLACE:
             marketplace = self._claude_marketplaces().get(registration.name, {})
-            return _is_same_path(marketplace.get("installLocation", ""), registration.detail)
+            return is_same_path(marketplace.get("installLocation", ""), registration.detail)
 
         if registration.kind == REGISTRATION_CODEX_MARKETPLACE:
             marketplace = self._codex_config().get("marketplaces", {}).get(registration.name, {})
-            return _is_same_path(marketplace.get("source", ""), registration.detail)
+            return is_same_path(marketplace.get("source", ""), registration.detail)
 
         plugin_name, _separator, marketplace_name = registration.name.partition("@")
         cache_directory = self._locations.path_of(
@@ -177,6 +177,37 @@ class Registrar:
             return {}
 
 
+class RoutedRegistrar:
+    """Hands each registration to the registrar that knows its kind."""
+
+    def __init__(self, default_registrar: Registrar, registrars_by_kind: dict[str, Any]) -> None:
+        # Registrar of every kind that has no registrar of its own.
+        self._default_registrar = default_registrar
+
+        # Registrar of each kind that has one of its own.
+        self._registrars_by_kind = registrars_by_kind
+
+    def is_current(self, registration: Registration) -> bool:
+        """Return whether the registration exists exactly as described."""
+        return self._registrar_of(registration).is_current(registration)
+
+    def is_present(self, registration: Registration) -> bool:
+        """Return whether something is registered under the registration's name."""
+        return self._registrar_of(registration).is_present(registration)
+
+    def add(self, registration: Registration) -> None:
+        """Make or refresh a registration."""
+        self._registrar_of(registration).add(registration)
+
+    def remove(self, registration: Registration) -> None:
+        """Undo a registration."""
+        self._registrar_of(registration).remove(registration)
+
+    def _registrar_of(self, registration: Registration) -> Any:
+        """Return the registrar that handles a registration."""
+        return self._registrars_by_kind.get(registration.kind, self._default_registrar)
+
+
 def codex_enabled_plugins(locations: Locations) -> list[str]:
     """Return the "<plugin>@<marketplace>" names Codex has enabled."""
     config_path = locations.path_of(ROOT_CODEX, _CODEX_CONFIG_FILE)
@@ -188,7 +219,7 @@ def codex_enabled_plugins(locations: Locations) -> list[str]:
     return [selector for selector, plugin in plugins.items() if isinstance(plugin, dict) and plugin.get("enabled")]
 
 
-def _is_same_path(first_path: str, second_path: str) -> bool:
+def is_same_path(first_path: str, second_path: str) -> bool:
     """Return whether two path strings name the same location, whatever their spelling."""
     if not first_path or not second_path:
         return False

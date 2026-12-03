@@ -7,7 +7,8 @@ names five kinds of things, because they are owned and undone differently:
 - single keys in JSON settings files it shares with the user,
 - single items it appends to lists in such files,
 - single marked blocks in text files it shares with the user,
-- registrations made through a harness's own command line.
+- registrations made through the command line of a harness or of a
+  development environment.
 
 Nothing here touches the disk. Comparing the desired state with the machine,
 and changing the machine, are separate steps.
@@ -15,16 +16,19 @@ and changing the machine, are separate steps.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
+from environments import PaseoPlugin, content_identity, paseo_plugin_files
 from generators import HOOK_EVENTS, MARKETPLACE_NAME, build_artifacts, build_runtime_artifacts, hook_group_of
 from locations import (
     DIST_DIRECTORY,
     HARNESS_FACTS_PATH,
     LAUNCHER_PATH,
+    PASEO_PLUGINS_DIRECTORY,
     ROOT_ADF,
     ROOT_CLAUDE,
     ROOT_CODEX,
@@ -42,6 +46,9 @@ REGISTRATION_CODEX_MARKETPLACE: Final = "codex-marketplace"
 
 # Installation of one generated plugin into Codex.
 REGISTRATION_CODEX_PLUGIN: Final = "codex-plugin"
+
+# A generated Paseo plugin that the Paseo daemon runs. The detail is the hash of its content.
+REGISTRATION_PASEO_PLUGIN: Final = "paseo-plugin"
 
 # Directory of the generated artifacts that form a marketplace.
 _MARKETPLACE_DIRECTORY: Final = "marketplace"
@@ -144,16 +151,16 @@ class TextBlock:
 
 @dataclass(frozen=True)
 class Registration:
-    """Something registered through a harness's own command line."""
+    """Something registered through the command line of a harness or of an environment."""
 
     # Kind of registration, one of the REGISTRATION_ constants.
     kind: str
 
-    # Marketplace name, or "<plugin>@<marketplace>" for a plugin.
+    # Marketplace name, "<plugin>@<marketplace>" for a harness plugin, or the ID of a Paseo plugin.
     name: str
 
     # What must match for the registration to be current: the marketplace
-    # directory, or the plugin version.
+    # directory, the plugin version, or the content hash of a Paseo plugin.
     detail: str
 
 
@@ -189,11 +196,44 @@ def build_desired_state(
     harnesses: tuple[str, ...],
     locations: Locations,
     launcher_source: bytes,
+    paseo_plugins: tuple[PaseoPlugin, ...] = (),
 ) -> DesiredState:
-    """Build the desired state for the given packs and skills on the given harnesses."""
-    if not harnesses or not (repository.packs or repository.standalone_skills):
+    """Build the desired state for the given packs and skills on the given harnesses.
+
+    The Paseo plugins are deployed whether or not a harness is selected: they
+    carry copies of what they take from the packs and reach the pack scripts
+    through the launcher, which is only there when a harness is selected.
+    """
+    has_harness_content = bool(harnesses) and bool(repository.packs or repository.standalone_skills)
+    if not has_harness_content and not paseo_plugins:
         return EMPTY_STATE
 
+    harness_state = (
+        _harness_state(repository, harnesses, locations, launcher_source)
+        if has_harness_content
+        else EMPTY_STATE
+    )
+    files = dict(harness_state.files)
+    registrations = list(harness_state.registrations)
+    for paseo_plugin in paseo_plugins:
+        plugin_files = paseo_plugin_files(repository.root, paseo_plugin)
+        for relative_path, content in plugin_files.items():
+            files[(ROOT_ADF, f"{PASEO_PLUGINS_DIRECTORY}/{paseo_plugin.plugin_id}/{relative_path}")] = content
+
+        registrations.append(
+            Registration(REGISTRATION_PASEO_PLUGIN, paseo_plugin.plugin_id, content_identity(plugin_files))
+        )
+
+    return dataclasses.replace(harness_state, files=files, registrations=tuple(registrations))
+
+
+def _harness_state(
+    repository: Repository,
+    harnesses: tuple[str, ...],
+    locations: Locations,
+    launcher_source: bytes,
+) -> DesiredState:
+    """Build what the packs and the standalone skills leave on the machine for the given harnesses."""
     files: dict[tuple[str, str], bytes] = {(ROOT_ADF, LAUNCHER_PATH): launcher_source}
     for relative_path, content in build_runtime_artifacts(repository).items():
         files[(ROOT_ADF, f"{RUNTIME_PACKS_DIRECTORY}/{relative_path}")] = content

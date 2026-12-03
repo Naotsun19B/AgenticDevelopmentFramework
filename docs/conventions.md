@@ -1,6 +1,6 @@
 # パックとスキルの規約
 
-ADF の正本（`plugins/` と `skills/`）の書き方。ここに書いた決まりは `deploy/adf_deploy.py validate` が検査し、違反があるとデプロイは何も書かずに止まる。
+ADF の正本（`plugins/`、`skills/`、`harnesses/`、`environments/`）の書き方。ここに書いた決まりは `deploy/adf_deploy.py validate` が検査し、違反があるとデプロイは何も書かずに止まる。
 
 ## 1. 層と依存の向き
 
@@ -9,7 +9,7 @@ ADF の正本（`plugins/` と `skills/`）の書き方。ここに書いた決�
 | `plugins/<pack>/` | 機能パック。ハーネスにも開発環境にも依存しない | なし |
 | `skills/<skill>/` | パックにしない単体スキル（例外） | なし |
 | `harnesses/<harness>/` | そのハーネスでしか意味を持たないもの（overlay、固有の拡張） | `plugins/`、`skills/` |
-| `environments/<environment>/` | 開発環境（ADE / IDE）固有の表示と接続 | `plugins/`、`skills/` |
+| `environments/<environment>/` | 開発環境（ADE / IDE）固有の表示と接続 | `plugins/`、`skills/`。特定のハーネスの状態を表示するものに限り、`harnesses/<harness>/core/`（§8.2 に宣言する） |
 | `deploy/` | 検証・生成・適用 | すべて（読むだけ） |
 
 `plugins/` と `skills/` には、特定のハーネスの名前が付いたもの（ツール名、環境変数、設定ディレクトリのパス、変数の記法）を書かない。利用者のホームディレクトリ配下の絶対パスも書かない。検査対象の語は `deploy/validators.py` にある。
@@ -82,6 +82,14 @@ plugins/<pack>/
 - スキルの本文と同じく中立の表記（§3.1）で書く。ハーネスごとに置き換えて生成される。
 - 見出しは `#` から始め、何のパックのルールかが見出しで分かるようにする。ほかのパックのルールと 1 つのブロックに並ぶ。
 - 利用者個人の決まりごとは、パックのルールにしない。指示ファイルの、管理ブロックの外に書く。
+
+### 2.5 表示側へ埋め込むモジュール（core）
+
+`core/` には、開発環境の拡張やハーネス固有の拡張が**自分の中へ複製して使う**モジュールを置く。同じ判定（ビルドの状態、質問の分類、コマンド行の抽出など）を、どの表示でも同じ実装で行うためのもの。
+
+- 参照してよいのは、言語と実行環境の標準ライブラリと、同じ `core/` の中のファイル（相対パス）だけ。ハーネス・開発環境・ほかのパックの API を参照しない。
+- 複製は正本に置かない。使う側が `imports.json` に宣言し、デプロイが生成物へ複製する（§8.2）。
+- 特定のハーネスの設定や状態に触れるモジュールは、パックではなく `harnesses/<harness>/core/<pack>/` に置く（§3.4）。
 
 ## 3. スキル
 
@@ -161,6 +169,17 @@ harnesses/<harness>/overlays/<pack>.json # "manifest": そのハーネス向け�
 - `manifest` で、正本のマニフェストが持つキー（`name`、`version`、`description` など）は変えられない。
 - 拡張は、パックの `scripts/` を呼んでよい（依存の向きは 固有層 → パック）。パックの側は、拡張が無いハーネスでも成立するように書く。
 - 拡張のテストは `extensions/<pack>/tests/` に置き、そのハーネスのテスト機構で走らせる。ハーネスの API に触れない純粋な部分は、Node 標準のランナーでも走る（§7）。
+
+### 3.4 ハーネス固有の、表示側へ埋め込むモジュール
+
+開発環境の拡張が特定のハーネスの設定や状態を扱うとき（例: あるハーネスの設定ファイルへフックを登録する）、その知識はハーネスの層に置く。
+
+```text
+harnesses/<harness>/core/<pack>/   # 表示側が複製して使う、そのハーネス固有のモジュール
+```
+
+- 対応するパックの `core/` と同じ相対パスで置けば、使う側はパックの `core/` を複製した上へ重ねられる（§8.2）。
+- そのハーネス向けのプラグインには入らない（`extensions/<pack>/` とは別物）。
 
 ## 4. 役割
 
@@ -287,3 +306,48 @@ node --import ./harnesses/claude/tests/support/resolve-ts.mjs --test harnesses/c
 ```
 
 `tests/repository` は、正本全体が検証を通ることと、追跡対象のファイルに個人や PC を特定する情報（ホームディレクトリのパス、メールアドレス、個人の禁止語）が無いことを確かめる。禁止語は `~/.adf/config/publication-denylist.txt` に 1 行 1 語で書く（個人のファイルなのでリポジトリには置かない）。
+
+## 8. 開発環境の拡張
+
+開発環境（ADE / IDE）に固有の表示と接続は `environments/<environment>/` に置く。パックに依存してよいが、パックの側から参照してはならない。
+
+### 8.1 Paseo
+
+```text
+environments/paseo/
+├── plugins/<id>/            # Paseo プラグイン 1 つ（フォルダ名はプラグインの ID）
+│   ├── paseo-plugin.json    # Paseo のマニフェスト。`id` はフォルダ名と同じ
+│   ├── package.json         # 依存と、型チェックのスクリプト（`typecheck`）
+│   ├── imports.json         # ほかの場所から取り込むもの（無ければ不要）
+│   └── index.server.ts、index.client.tsx、server/、client/、shared/
+└── shared/<name>/           # 複数の Paseo プラグインが使うコード
+```
+
+- プラグインは `paseo plugin init` が作る形のまま書く。ADF 独自の記法は無い。
+- 依存を固定するファイル（`package-lock.json`）は置かない。
+- `node_modules/` と `vendored-modules/` は生成物で、Git の管理に入れない。
+
+### 8.2 取り込みの宣言（imports.json）
+
+パックや共有フォルダのコードを使うプラグインは、複製を自分のフォルダに持たず、取り込み元を宣言する。デプロイが、生成するプラグインへ複製する。
+
+```json
+{
+  "imports": [
+    { "to": "server/vendored-modules/unreal-toolbox/build-status.ts", "from": "pack:unreal-toolbox/core/build-status.ts" },
+    { "to": "server/vendored-modules/service-status", "from": "pack:service-status/core" },
+    { "to": "server/vendored-modules/service-status/local/hookInstaller.js", "from": "harness:claude/core/service-status/local/hookInstaller.js" }
+  ]
+}
+```
+
+| `from` の先頭 | 指す場所 |
+|---|---|
+| `pack:` | `plugins/`（続けて `<pack>/<パック内のパス>`） |
+| `shared:` | その開発環境の `shared/` |
+| `harness:` | `harnesses/`（続けて `<harness>/core/<pack>/...`）。特定のハーネスに結び付く取り込みであることが、この 1 行で分かる |
+
+- `from` はファイルでもフォルダでもよい。フォルダは中身ごと複製される。
+- `to` は、プラグインのフォルダからの相対パスで、`vendored-modules` という名前のフォルダの中でなければならない。プラグインのコードは、その場所から相対パスで import する。
+- 宣言は上から順に複製され、後のものが前のものを上書きする（フォルダを取り込み、その中の 1 ファイルを別の場所のもので差し替えられる）。
+- 取り込み元を変えると、それを取り込むプラグインは次の適用で作り直される。

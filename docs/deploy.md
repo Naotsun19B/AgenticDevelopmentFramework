@@ -1,6 +1,6 @@
 # デプロイ
 
-正本（`plugins/`、`skills/`、`harnesses/`）から各ハーネス向けの生成物を作り、この PC へ適用する。実装は `deploy/`（Python の標準ライブラリだけで動く）。
+正本（`plugins/`、`skills/`、`harnesses/`、`environments/`）から各ハーネスと開発環境向けの生成物を作り、この PC へ適用する。実装は `deploy/`（Python 3.12 以降の標準ライブラリだけで動く）。
 
 ## 1. 使い方
 
@@ -25,8 +25,9 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 | ADF のユーザーデータ領域 | `~/.adf` | `ADF_HOME` |
 | Claude Code の設定ディレクトリ | `~/.claude` | `CLAUDE_CONFIG_DIR` |
 | Codex のホーム | `~/.codex` | `CODEX_HOME` |
+| Paseo のホーム | `~/.paseo` | `PASEO_HOME` |
 
-環境変数は各製品が自分で解釈するものと同じなので、ツールと製品が同じ場所を見る。3 つとも一時フォルダへ向ければ、実環境に触れずに試せる。
+上の 3 つの環境変数は各製品が自分で解釈するものと同じなので、ツールと製品が同じ場所を見る。Paseo はホームをコマンドのオプション（`--home`）で受け取るので、`PASEO_HOME` を設定したときは、ツールが Paseo のコマンドを呼ぶたびにその場所を渡す。すべて一時フォルダへ向ければ、実環境に触れずに試せる。
 
 ```text
 ~/.adf/
@@ -36,9 +37,12 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 │   ├── claude/marketplace/            # Claude Code 向けのマーケットプレイス
 │   ├── codex/marketplace/             # Codex 向けのマーケットプレイス
 │   ├── packs/<pack>/scripts/          # ランチャーが実行するスクリプト
+│   ├── paseo/plugins/<id>/            # Paseo プラグイン（Paseo はこのフォルダをその場で実行する）
 │   └── harnesses.json                 # 導入したハーネスの事実（ランチャーが読む）
 └── state/deploy/
     ├── install-record.json            # インストール記録
+    ├── paseo-plugins.json             # Paseo に最後に読み込ませた内容（プラグインごとのハッシュ）
+    ├── check/                         # 書き込む前の検査に使う作業フォルダ（検査が済めば消える）
     └── previous/                      # 直前の変更で置き換えたもの（1 世代）
 ```
 
@@ -53,12 +57,16 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
   "skills": [],
   "commands": {
     "codex": ["node", "<codex の実体へのパス>"]
+  },
+  "environments": {
+    "paseo": { "plugins": ["features-panel", "unreal-build"] }
   }
 }
 ```
 
 - `packs` と `skills` から外したものは、次の `apply` で生成物と登録が消える。
-- `commands` は、ハーネスのコマンドの起動方法。書かなければ `PATH` から探す。`PATH` 上のコマンドがラッパーで、プラグイン操作のたびに余計な処理が走る場合は、ここに実体を書く。
+- `commands` は、ツールが呼ぶコマンド（ハーネスの `claude` / `codex`、Paseo の `paseo`、パッケージ管理の `npm`）の起動方法。書かなければ `PATH` から探す。`PATH` 上のコマンドがラッパーで、プラグイン操作のたびに余計な処理が走る場合は、ここに実体を書く。`paseo` は、`PATH` に無ければデスクトップアプリに同梱のものを使う。
+- `environments.paseo.plugins` は、導入する Paseo プラグインの ID。`init` は、Paseo のホームがある PC でだけ全プラグインを初期値にする。
 
 ## 4. 適用で起きること
 
@@ -73,12 +81,13 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 | Claude Code | `dist/claude/marketplace/` | マーケットプレイスの登録（Claude Code のコマンド）と、`settings.json` の `enabledPlugins` のキー。Claude Code はこのフォルダをその場で読むので、プラグインのインストールはしない。フックはプラグインに同梱し、コマンドはランチャーを呼ぶ |
 | Codex | `dist/codex/marketplace/`、`~/.codex/agents/<pack>-<role>.toml` | マーケットプレイスの登録とプラグインのインストール（Codex のコマンド。Codex は自分のキャッシュへ複製するので、版が変わるたびに入れ直す）。フックは `~/.codex/hooks.json` の末尾へ 1 件ずつ足す |
 | 単体スキル | 各ハーネスの `skills/<skill>/` | なし |
+| Paseo | `dist/paseo/plugins/<id>/`（プラグインの正本に、`imports.json` で宣言した取り込みを複製したもの） | `paseo plugin install` / `reload`（§4.5） |
 
 各ハーネス向けのプラグインは、正本（スキル、役割、スクリプト、フック）から生成したものに、そのハーネスの層にある拡張（`harnesses/<harness>/extensions/<pack>/` のファイルと、overlay の `manifest` のキー）を足して作る。拡張があるパックは、そのハーネスでだけ追加の機能を持つ（`conventions.md` §3.3）。
 
 ### 4.1 所有と衝突
 
-**このツールが変更・削除するのは、インストール記録に載っているものだけ。** 名前がそれらしくても、記録に無いものには触れない。
+**このツールが変更・削除するのは、インストール記録に載っているものだけ。**（例外は、Paseo プラグインのフォルダに導入した依存 `node_modules`。プラグインを外すときに一緒に消す。） 名前がそれらしくても、記録に無いものには触れない。
 
 次の場合は「衝突」として表示し、何も書かずに終わる。
 
@@ -121,6 +130,27 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 `rollback` は、直前の `apply` / `uninstall` / `rollback` が置き換えた状態へ戻す。残っているのは 1 世代だけ。戻したあとも選択ファイルは変わらないので、もう一度 `apply` すると選択どおりの状態になる。
 
 途中で止まった適用は、`apply` をやり直せば最後まで進み、`rollback` すれば元へ戻る。
+
+### 4.5 Paseo プラグイン
+
+Paseo は、プラグインをインストール元のフォルダからその場で実行する。生成したフォルダがそのまま実行されるので、ほかの対象より手順が多い。
+
+1. **書き込む前の検査**: 読み込み直すプラグインごとに、生成物を作業フォルダ（`state/deploy/check/paseo/<id>/`）へ並べて型チェックする（`npm run typecheck`）。依存（`node_modules`）は、`package.json` が前回と同じなら導入済みのものを借り（リンクを張る。複製しない）、変わっていれば作業フォルダへ導入する。あわせて、Paseo のデーモンが動いていることと、プラグインが有効（`pluginsEnabled`）であることを確かめる。**1 つでも失敗したら、何も書かずに終了コード 1 で終わる。** 動いているプラグインはそのまま残る。
+2. **書き込み**: ほかのファイルと同じ手順で `dist/paseo/plugins/<id>/` を更新する。
+3. **読み込み**: 依存を整え（検査で導入したものがあれば移す）、Paseo に読み込ませる。
+
+   | Paseo の状態 | 行うこと |
+   |---|---|
+   | その ID が未登録 | `paseo plugin install <フォルダ> --id <id>` |
+   | 同じフォルダから登録済み | `paseo plugin reload <id>` |
+   | 別のフォルダから登録済み | `paseo plugin remove <id>` のあと `install`（Paseo は登録済みの ID への `install` を拒む） |
+
+4. **確認**: `paseo plugin ls <id>` の状態が `running` であることを確かめ、読み込ませた内容のハッシュを `state/deploy/paseo-plugins.json` に残す。`running` でなければ、Paseo が返した理由を出して終了コード 2 で終わる（`apply` をやり直せば、残りから続く）。
+
+- `--dry-run` は検査を行わない（計画の表示だけ）。
+- `pluginsEnabled` は、信頼したコードをデーモンで動かすという利用者の判断なので、ツールは書き換えない。
+- プラグインを選択から外すと、`paseo plugin remove` で登録を消し、フォルダを依存ごと削除する。
+- 依存の導入では `package-lock.json` を作らない（生成物に無いファイルを、ツールが所有するフォルダへ残さないため）。
 
 ## 5. ランチャー
 

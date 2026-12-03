@@ -9,7 +9,8 @@ Commands:
     init        Write the install selection for this machine if there is none.
     apply       Validate, then make the machine match the selection: write the
                 generated files, merge the settings entries and register with
-                the harnesses. With --dry-run, print the plan and stop.
+                the harnesses and the development environments. With --dry-run,
+                print the plan and stop.
     uninstall   Remove everything the tool installed. The selection is kept.
     rollback    Return to the state the last apply, uninstall or rollback replaced.
     status      Show where things are and whether the machine is up to date.
@@ -28,15 +29,17 @@ from pathlib import Path
 from typing import Final
 
 from appliers import ApplyError, apply_plan, previous_state
-from desired_states import EMPTY_STATE, DesiredState, build_desired_state
+from desired_states import EMPTY_STATE, REGISTRATION_PASEO_PLUGIN, DesiredState, build_desired_state
 from duplicates import find_duplicates
+from environments import PaseoPlugin, load_paseo_plugins, validate_paseo_plugins
 from generators import SUPPORTED_HARNESSES, build_artifacts, compare_with_directory, write_artifacts
 from json_documents import JsonDocumentError
 from locations import PENDING_RECORD_PATH, RECORD_PATH, ROOT_KEYS, SELECTION_PATH, Locations, resolve_locations
 from packs import Repository, RepositoryError, load_repository
+from paseo_registrars import PaseoRegistrar
 from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan
 from records import RecordError, load_record, merged_record
-from registrars import Registrar, RegistrationError
+from registrars import Registrar, RegistrationError, RoutedRegistrar
 from selections import (
     Selection,
     SelectionError,
@@ -44,6 +47,7 @@ from selections import (
     load_selection,
     problems_of,
     render_selection,
+    selected_paseo_plugins,
     selected_repository,
 )
 from text_blocks import TextDocumentError
@@ -87,26 +91,33 @@ def main(arguments: list[str] | None = None) -> int:
     locations = resolve_locations(os.environ, Path.home())
     try:
         repository = load_repository(repository_root)
-        findings = validate_repository(repository)
+        paseo_plugins = load_paseo_plugins(repository_root)
+        findings = validate_repository(repository) + validate_paseo_plugins(repository_root, paseo_plugins)
         _print_findings(findings)
         if has_errors(findings):
             print("Validation failed. Nothing was written.")
             return EXIT_INVALID
 
         if parsed_arguments.command == "validate":
-            print(_summary(repository))
+            print(_summary(repository, paseo_plugins))
             return EXIT_SUCCESS
 
         if parsed_arguments.command == "generate":
             return _run_generate(repository, parsed_arguments)
 
         if parsed_arguments.command == "init":
-            return _run_init(repository, locations)
+            return _run_init(repository, paseo_plugins, locations)
 
         if parsed_arguments.command == "status":
-            return _run_status(repository, locations)
+            return _run_status(repository, paseo_plugins, locations)
 
-        return _run_planned_command(repository, locations, parsed_arguments.command, parsed_arguments.dry_run)
+        return _run_planned_command(
+            repository,
+            paseo_plugins,
+            locations,
+            parsed_arguments.command,
+            parsed_arguments.dry_run,
+        )
     except (
         RepositoryError,
         SelectionError,
@@ -170,14 +181,14 @@ def _run_generate(repository: Repository, parsed_arguments: argparse.Namespace) 
     return EXIT_SUCCESS
 
 
-def _run_init(repository: Repository, locations: Locations) -> int:
+def _run_init(repository: Repository, paseo_plugins: tuple[PaseoPlugin, ...], locations: Locations) -> int:
     """Write the install selection for this machine, unless one exists."""
     selection_path = locations.adf_path(SELECTION_PATH)
     if selection_path.exists():
         print(f"The selection already exists and was left as it is: {selection_path}")
         return EXIT_SUCCESS
 
-    selection_text = render_selection(default_selection(repository, locations))
+    selection_text = render_selection(default_selection(repository, locations, paseo_plugins))
     selection_path.parent.mkdir(parents=True, exist_ok=True)
     selection_path.write_text(selection_text, encoding="utf-8", newline="\n")
     print(f"Wrote {selection_path}:")
@@ -186,7 +197,7 @@ def _run_init(repository: Repository, locations: Locations) -> int:
     return EXIT_SUCCESS
 
 
-def _run_status(repository: Repository, locations: Locations) -> int:
+def _run_status(repository: Repository, paseo_plugins: tuple[PaseoPlugin, ...], locations: Locations) -> int:
     """Show the locations, what is installed and whether the selection is fully applied."""
     for root_key in ROOT_KEYS:
         print(f"{root_key:<8}{locations.roots[root_key]}")
@@ -206,13 +217,17 @@ def _run_status(repository: Repository, locations: Locations) -> int:
         return EXIT_SUCCESS
 
     selection = load_selection(selection_path)
-    selection_problems = problems_of(selection, repository)
+    selection_problems = problems_of(selection, repository, paseo_plugins)
     if selection_problems:
         _print_lines("error", selection_problems)
         return EXIT_INVALID
 
-    desired_state = _desired_state_of(repository, selection, locations)
-    plan = _plan(desired_state, locations, Registrar(locations, selection.commands))
+    desired_state = _desired_state_of(repository, paseo_plugins, selection, locations)
+    registrar = RoutedRegistrar(
+        Registrar(locations, selection.commands),
+        {REGISTRATION_PASEO_PLUGIN: PaseoRegistrar(locations, selection.commands)},
+    )
+    plan = _plan(desired_state, locations, registrar)
     if plan.change_count == 0 and not plan.conflicts:
         print("up to date")
     else:
@@ -221,7 +236,13 @@ def _run_status(repository: Repository, locations: Locations) -> int:
     return EXIT_SUCCESS
 
 
-def _run_planned_command(repository: Repository, locations: Locations, command: str, is_dry_run: bool) -> int:
+def _run_planned_command(
+    repository: Repository,
+    paseo_plugins: tuple[PaseoPlugin, ...],
+    locations: Locations,
+    command: str,
+    is_dry_run: bool,
+) -> int:
     """Plan one of the commands that change the machine and, unless it is a dry run, apply the plan."""
     selection_path = locations.adf_path(SELECTION_PATH)
     if command == "apply" and not selection_path.is_file():
@@ -231,16 +252,16 @@ def _run_planned_command(repository: Repository, locations: Locations, command: 
     selection = (
         load_selection(selection_path)
         if selection_path.is_file()
-        else default_selection(repository, locations)
+        else default_selection(repository, locations, paseo_plugins)
     )
     desired_state: DesiredState | None = EMPTY_STATE
     if command == "apply":
-        selection_problems = problems_of(selection, repository)
+        selection_problems = problems_of(selection, repository, paseo_plugins)
         if selection_problems:
             _print_lines("error", selection_problems)
             return EXIT_INVALID
 
-        desired_state = _desired_state_of(repository, selection, locations)
+        desired_state = _desired_state_of(repository, paseo_plugins, selection, locations)
     elif command == "rollback":
         desired_state = previous_state(locations)
 
@@ -248,7 +269,11 @@ def _run_planned_command(repository: Repository, locations: Locations, command: 
         print("Nothing was kept to roll back to.")
         return EXIT_SUCCESS
 
-    registrar = Registrar(locations, selection.commands)
+    paseo_registrar = PaseoRegistrar(locations, selection.commands)
+    registrar = RoutedRegistrar(
+        Registrar(locations, selection.commands),
+        {REGISTRATION_PASEO_PLUGIN: paseo_registrar},
+    )
     plan = _plan(desired_state, locations, registrar)
     _print_plan(plan, desired_state, locations)
     if plan.conflicts:
@@ -259,6 +284,14 @@ def _run_planned_command(repository: Repository, locations: Locations, command: 
         print(f"dry run: {plan.change_count} change(s) would be made")
         return EXIT_SUCCESS
 
+    # The Paseo daemon runs a plugin from the folder the files are written to, so a plugin
+    # that does not pass its checks must be found before the first file is written.
+    check_failures = paseo_registrar.check(plan, desired_state)
+    if check_failures:
+        _print_lines("error", check_failures)
+        print(f"{len(check_failures)} check(s) failed. Nothing was written.")
+        return EXIT_INVALID
+
     apply_plan(plan, desired_state, load_record(locations.adf_path(RECORD_PATH)), locations, registrar)
     if plan.change_count == 0:
         print("up to date")
@@ -268,7 +301,12 @@ def _run_planned_command(repository: Repository, locations: Locations, command: 
     return EXIT_SUCCESS
 
 
-def _desired_state_of(repository: Repository, selection: Selection, locations: Locations) -> DesiredState:
+def _desired_state_of(
+    repository: Repository,
+    paseo_plugins: tuple[PaseoPlugin, ...],
+    selection: Selection,
+    locations: Locations,
+) -> DesiredState:
     """Build the desired state for a selection."""
     launcher_source = (Path(__file__).resolve().parent / _LAUNCHER_SOURCE).read_bytes().replace(b"\r\n", b"\n")
     return build_desired_state(
@@ -276,10 +314,11 @@ def _desired_state_of(repository: Repository, selection: Selection, locations: L
         selection.harnesses,
         locations,
         launcher_source,
+        selected_paseo_plugins(paseo_plugins, selection),
     )
 
 
-def _plan(desired_state: DesiredState, locations: Locations, registrar: Registrar) -> Plan:
+def _plan(desired_state: DesiredState, locations: Locations, registrar: RoutedRegistrar) -> Plan:
     """Plan the changes towards a desired state, counting duplicates as conflicts."""
     owned_record = merged_record(
         load_record(locations.adf_path(RECORD_PATH)),
@@ -332,11 +371,14 @@ def _is_inside(path: Path, parent: Path) -> bool:
     return path == parent or parent in path.parents
 
 
-def _summary(repository: Repository) -> str:
+def _summary(repository: Repository, paseo_plugins: tuple[PaseoPlugin, ...]) -> str:
     """Describe what was loaded, in one line."""
     skill_count = sum(len(pack.skills) for pack in repository.packs) + len(repository.standalone_skills)
     role_count = sum(len(pack.roles) for pack in repository.packs)
-    return f"Valid: {len(repository.packs)} pack(s), {skill_count} skill(s), {role_count} role(s)."
+    return (
+        f"Valid: {len(repository.packs)} pack(s), {skill_count} skill(s), {role_count} role(s), "
+        f"{len(paseo_plugins)} Paseo plugin(s)."
+    )
 
 
 def _print_findings(findings: list[Finding]) -> None:
