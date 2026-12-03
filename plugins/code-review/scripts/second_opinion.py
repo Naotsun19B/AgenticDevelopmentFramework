@@ -25,6 +25,11 @@ Usage:
 The setting is one per user and lives in the user data area, so every harness
 and every project reads the same choice. An external reviewer is never used
 from a session of its own kind: asking oneself is not a second opinion.
+
+A reviewer is started with its command from the search path. Where that
+command is a wrapper that does not pass standard input on, the prompt never
+arrives; the settings can then name the command line to start instead, as a
+list under "commands" and the reviewer's name.
 """
 
 from __future__ import annotations
@@ -63,6 +68,9 @@ _KEY_SECOND_OPINION: Final = "secondOpinion"
 
 # Key below it that names the provider.
 _KEY_PROVIDER: Final = "provider"
+
+# Key below it that maps the name of a reviewer to the command line that starts it.
+_KEY_COMMANDS: Final = "commands"
 
 # Stands for the project root in the arguments of an external reviewer.
 _PROJECT_ROOT_VARIABLE: Final = "{project_root}"
@@ -119,7 +127,34 @@ def configured_provider(config: dict[str, object]) -> str:
     return (provider if isinstance(provider, str) else PROVIDER_ROLE)
 
 
-def decide(provider: str, host_harness: str, find_executable: ExecutableFinder) -> tuple[bool, str]:
+def configured_command(config: dict[str, object], provider: str) -> tuple[str, ...]:
+    """Return the command line the settings name for a reviewer, or an empty tuple when they name none."""
+    second_opinion = config.get(_KEY_SECOND_OPINION)
+    stored_commands = (second_opinion.get(_KEY_COMMANDS) if isinstance(second_opinion, dict) else None)
+    command = (stored_commands.get(provider) if isinstance(stored_commands, dict) else None)
+    is_usable = (
+        isinstance(command, list) and
+        len(command) > 0 and
+        all(isinstance(part, str) and part != "" for part in command)
+    )
+    return (tuple(command) if is_usable else ())
+
+
+def start_command(reviewer: ExternalReviewer, reviewer_command: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the command line that starts a reviewer, before the arguments of one run.
+
+    It is the reviewer's own command unless the settings name another one. Its
+    first part is looked up on the search path either way.
+    """
+    return (reviewer_command if reviewer_command else (reviewer.executable,))
+
+
+def decide(
+    provider: str,
+    host_harness: str,
+    find_executable: ExecutableFinder,
+    reviewer_command: tuple[str, ...] = (),
+) -> tuple[bool, str]:
     """Return whether an external reviewer is used and, if so, its name; otherwise the reason it is not."""
     if provider == PROVIDER_ROLE:
         return (False, "the role is configured")
@@ -131,8 +166,9 @@ def decide(provider: str, host_harness: str, find_executable: ExecutableFinder) 
     if reviewer.harness == host_harness:
         return (False, f"{provider} is the harness that is asking")
 
-    if find_executable(reviewer.executable) is None:
-        return (False, f"the '{reviewer.executable}' command was not found")
+    program = start_command(reviewer, reviewer_command)[0]
+    if find_executable(program) is None:
+        return (False, f"the '{program}' command was not found")
 
     return (True, provider)
 
@@ -146,7 +182,10 @@ def main(arguments: list[str]) -> int:
     if parsed_arguments.command == "set":
         return _set_provider(parsed_arguments.provider)
 
-    is_external, name_or_reason = decide(configured_provider(load_config()), parsed_arguments.host, shutil.which)
+    config = load_config()
+    provider = configured_provider(config)
+    reviewer_command = configured_command(config, provider)
+    is_external, name_or_reason = decide(provider, parsed_arguments.host, shutil.which, reviewer_command)
     if parsed_arguments.command == "provider":
         answer = (f"{ANSWER_EXTERNAL} {name_or_reason}" if is_external else f"{PROVIDER_ROLE} ({name_or_reason})")
         print(answer)
@@ -156,7 +195,7 @@ def main(arguments: list[str]) -> int:
         print(f"error: no external reviewer to run: {name_or_reason}", file=sys.stderr)
         return EXIT_USAGE
 
-    return _run_reviewer(EXTERNAL_REVIEWERS[name_or_reason], parsed_arguments.project_root)
+    return _run_reviewer(EXTERNAL_REVIEWERS[name_or_reason], reviewer_command, parsed_arguments.project_root)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -177,11 +216,12 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_reviewer(reviewer: ExternalReviewer, project_root: str) -> int:
+def _run_reviewer(reviewer: ExternalReviewer, reviewer_command: tuple[str, ...], project_root: str) -> int:
     """Start the reviewer with this process's standard streams and return its exit code."""
-    executable_path = shutil.which(reviewer.executable)
+    program, *leading_arguments = start_command(reviewer, reviewer_command)
+    executable_path = shutil.which(program)
     if executable_path is None:
-        print(f"error: the '{reviewer.executable}' command was not found", file=sys.stderr)
+        print(f"error: the '{program}' command was not found", file=sys.stderr)
         return EXIT_USAGE
 
     reviewer_arguments = [
@@ -189,7 +229,10 @@ def _run_reviewer(reviewer: ExternalReviewer, project_root: str) -> int:
         for argument in reviewer.arguments
     ]
     try:
-        completed_process = subprocess.run([executable_path, *reviewer_arguments], check=False)
+        completed_process = subprocess.run(
+            [executable_path, *leading_arguments, *reviewer_arguments],
+            check=False,
+        )
     except OSError as error:
         print(f"error: cannot start {reviewer.executable}: {error}", file=sys.stderr)
         return EXIT_USAGE
@@ -202,10 +245,15 @@ def _print_status() -> int:
     settings_path = config_path()
     settings_note = ("" if settings_path.is_file() else " (not created yet)")
     print(f"settings : {settings_path}{settings_note}")
-    print(f"provider : {configured_provider(load_config())}")
+    config = load_config()
+    print(f"provider : {configured_provider(config)}")
     for name, reviewer in EXTERNAL_REVIEWERS.items():
-        availability = ("available" if shutil.which(reviewer.executable) is not None else "command not found")
+        reviewer_command = configured_command(config, name)
+        program = start_command(reviewer, reviewer_command)[0]
+        availability = ("available" if shutil.which(program) is not None else "command not found")
         print(f"reviewer : {name} ({availability}; not used from a {reviewer.harness} session)")
+        if reviewer_command:
+            print(f"command  : {name} is started with: {' '.join(reviewer_command)}")
 
     return 0
 

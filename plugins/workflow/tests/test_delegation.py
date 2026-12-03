@@ -185,6 +185,50 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(command_line[command_line.index("-C") + 1], "/work/project")
         self.assertNotIn("--sandbox", command_line)
 
+    def _store_command(self, command: object) -> None:
+        """Choose the worker and name a command line for it in the settings."""
+        self._run(["set", "codex"])
+        stored_settings = json.loads(self.settings_path.read_text(encoding="utf-8"))
+        stored_settings["delegation"]["commands"] = {"codex": command}
+        self.settings_path.write_text(json.dumps(stored_settings), encoding="utf-8")
+
+    def test_configured_command_starts_the_worker(self) -> None:
+        """A command line named in the settings replaces the command from the search path."""
+        self._store_command(["node", "/tools/codex.js"])
+        completed_process = mock.Mock(returncode=0)
+        with mock.patch.object(delegation.subprocess, "run", return_value=completed_process) as run_mock:
+            exit_code, _output_text = self._run(["run", "fix", "--host", "claude", "--project-root", "/work/project"])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(run_mock.call_args.args[0][:3], ["/bin/node", "/tools/codex.js", "exec"])
+        self.assertIn("is started with: node /tools/codex.js", self._run(["status"])[1])
+
+    def test_configured_command_survives_a_change_of_settings(self) -> None:
+        """Choosing a worker or switching an area keeps the command line."""
+        self._store_command(["node", "/tools/codex.js"])
+        self._run(["disable", "test"])
+        self._run(["set", "codex"])
+        stored_settings = json.loads(self.settings_path.read_text(encoding="utf-8"))
+        self.assertEqual(stored_settings["delegation"]["commands"], {"codex": ["node", "/tools/codex.js"]})
+
+    def test_configured_command_that_is_missing_keeps_the_work(self) -> None:
+        """The program of a configured command line is the one that has to be found."""
+
+        def _only_codex(executable: str) -> str | None:
+            """Pretend only the worker's own command is on the search path."""
+            return (f"/bin/{executable}" if executable == "codex" else None)
+
+        self._store_command(["node", "/tools/codex.js"])
+        self.assertEqual(
+            self._run(["worker", "build", "--host", "claude"], _only_codex)[1].strip(),
+            "self (the 'node' command was not found)",
+        )
+
+    def test_unusable_command_setting_is_ignored(self) -> None:
+        """A command setting that is not a list of words leaves the command from the search path in use."""
+        self._store_command("node codex.js")
+        self.assertEqual(self._run(["worker", "build", "--host", "claude"])[1].strip(), "external codex")
+
 
 if __name__ == "__main__":
     unittest.main()

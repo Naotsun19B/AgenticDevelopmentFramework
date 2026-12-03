@@ -136,6 +136,50 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn("read-only", command_line)
         self.assertEqual(command_line[command_line.index("-C") + 1], "/work/project")
 
+    def test_configured_command_starts_the_reviewer(self) -> None:
+        """A command line named in the settings replaces the command from the search path."""
+        self._run(["set", "codex"])
+        settings_path = self.user_data_directory / "config" / "code-review.json"
+        stored_settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        stored_settings["secondOpinion"]["commands"] = {"codex": ["node", "/tools/codex.js"]}
+        settings_path.write_text(json.dumps(stored_settings), encoding="utf-8")
+
+        completed_process = mock.Mock(returncode=0)
+        with mock.patch.object(second_opinion.subprocess, "run", return_value=completed_process) as run_mock:
+            exit_code, _output_text = self._run(["run", "--host", "claude", "--project-root", "/work/project"])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(run_mock.call_args.args[0][:3], ["/bin/node", "/tools/codex.js", "exec"])
+        self.assertIn("is started with: node /tools/codex.js", self._run(["status"])[1])
+
+    def test_configured_command_that_is_missing_means_the_role(self) -> None:
+        """The program of a configured command line is the one that has to be found."""
+
+        def _only_codex(executable: str) -> str | None:
+            """Pretend only the reviewer's own command is on the search path."""
+            return (f"/bin/{executable}" if executable == "codex" else None)
+
+        self._run(["set", "codex"])
+        settings_path = self.user_data_directory / "config" / "code-review.json"
+        stored_settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        stored_settings["secondOpinion"]["commands"] = {"codex": ["node", "/tools/codex.js"]}
+        settings_path.write_text(json.dumps(stored_settings), encoding="utf-8")
+
+        self.assertEqual(
+            self._run(["provider", "--host", "claude"], _only_codex)[1].strip(),
+            "role (the 'node' command was not found)",
+        )
+
+    def test_unusable_command_setting_is_ignored(self) -> None:
+        """A command setting that is not a list of words leaves the command from the search path in use."""
+        self._run(["set", "codex"])
+        settings_path = self.user_data_directory / "config" / "code-review.json"
+        stored_settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        stored_settings["secondOpinion"]["commands"] = {"codex": "node codex.js"}
+        settings_path.write_text(json.dumps(stored_settings), encoding="utf-8")
+
+        self.assertEqual(self._run(["provider", "--host", "claude"])[1].strip(), "external codex")
+
 
 if __name__ == "__main__":
     unittest.main()
