@@ -49,6 +49,27 @@ Usage:
   coord.py window-close   --engine V [--result SESSION=EXIT_CODE=REPORT_DIR]... [--abort REASON]
   coord.py window-result  --engine V
   coord.py retire [--session-id ID] [--pid AGENT_PID]
+  coord.py overview
+  coord.py evict <resource> (--key KEY | --repo PATH | --shared PATH) --holder SESSION --acquired-at TIME
+                 [--reason TEXT] [--requested-by NAME]
+
+Looking from outside (a person, not a session):
+  `overview` prints, as one JSON document, every repository and shared resource
+  under the state root that has a lease or a present session: its leases with
+  their holders and how each stands, the sessions present there, and the live
+  agent sessions. A key is a hash of the path it was made from, so the path is
+  looked up in what the key's own records name (see Coordinator.key_path) and
+  is null when none names it.
+
+  `evict` removes one lease whoever holds it, for a person who has decided the
+  lease is in the way. It is not `release`: that one refuses every caller but
+  the holder, because a session releasing somebody else's lease is a bug. The
+  caller names the lease as it saw it - the holder and the acquisition time -
+  and the lease is removed only while it is still that one, so a lease that was
+  given back and taken again while the person looked is left alone. --key is a
+  key directory as `overview` printed it; with it, a shared lease cannot be
+  looked for on the repository side by mistake. The event log records the
+  removal as `release-forced`, with the reason.
 
 Ending a session:
   `retire` gives back, under every repository and shared resource, the leases
@@ -73,8 +94,14 @@ Exit codes:
   3 = the resource is held by another live session (`acquire`, `window-open`,
       `window-collect`)
   4 = there is no such window, or the caller is not its driver, or `window-wait`
-      ran out of time
+      ran out of time; for `evict`, the lease was not removed: there is none, it
+      is no longer the one the caller saw, another process is moving it right
+      now, or it could not be deleted (the printed `outcome` says which)
   1 = usage error
+
+  `evict` fails open like every command: when coordination is unavailable it
+  exits with 0 and prints nothing on stdout. A caller reads the outcome from the
+  printed JSON, never from the exit code alone.
 """
 
 import argparse
@@ -202,6 +229,27 @@ WINDOWS_PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
 # Exit code Windows reports for a process that has not exited yet.
 WINDOWS_STILL_ACTIVE: Final = 259
 
+# Kind of the event-log line written when a person removes a lease that may be somebody else's.
+FORCED_RELEASE_EVENT: Final = "release-forced"
+
+# Exit code of `evict` when the lease was not removed (see the module docstring).
+EVICT_NOT_REMOVED_EXIT_CODE: Final = 4
+
+# How each lease stands in `overview`: inside its lifetime with a holder that may be working.
+LEASE_STATE_HELD: Final = "held"
+
+# How each lease stands in `overview`: past its expiry time.
+LEASE_STATE_EXPIRED: Final = "expired"
+
+# How each lease stands in `overview`: inside its lifetime, but the process it names has ended.
+LEASE_STATE_HOLDER_GONE: Final = "holder-gone"
+
+# What a key directory coordinates: a repository, keyed by its top level.
+KEY_KIND_REPOSITORY: Final = "repository"
+
+# What a key directory coordinates: a resource no repository owns, keyed with SHARED_KEY_PREFIX.
+KEY_KIND_SHARED: Final = "shared"
+
 
 class CoordinationUnavailable(Exception):
     """Raised when coordination cannot be evaluated. Always resolves to fail-open."""
@@ -326,6 +374,33 @@ def repo_key(repo_root):
     normalized = normalize_repo_path(repo_root)
     digest = hashlib.sha1(normalized.encode('utf-8')).hexdigest()
     return digest, normalized
+
+
+def key_kind(key: str) -> str:
+    """Whether a key directory's name is that of a repository or of a shared resource."""
+    return (KEY_KIND_SHARED if key.startswith(SHARED_KEY_PREFIX) else KEY_KIND_REPOSITORY)
+
+
+def key_of_normalized_path(normalized_path: str, kind: str) -> str:
+    """The key directory name an already normalized path of the given kind is kept under."""
+    digest = hashlib.sha1(normalized_path.encode("utf-8")).hexdigest()
+    return (SHARED_KEY_PREFIX + digest if kind == KEY_KIND_SHARED else digest)
+
+
+def is_key_name(text: str) -> bool:
+    """True for a name that can only be one directory directly under the state root."""
+    return (
+        bool(text) and
+        text not in (".", "..") and
+        "/" not in text and
+        "\\" not in text and
+        ":" not in text
+    )
+
+
+def one_line(text: str) -> str:
+    """Text with its tabs and line breaks turned into spaces, so it stays one field of the event log."""
+    return " ".join(text.split())
 
 
 def session_id(explicit=None):
@@ -1194,6 +1269,124 @@ class Coordinator:
             return []
         return lines[-limit:]
 
+    def key_path(self) -> tuple[str | None, str | None]:
+        """
+        The path this key was made from, and which record named it; (None, None) when none does.
+
+        The key is a hash, and nothing stores the path beside it on purpose. What
+        does store it: every presence record (`repo`, the normalized path the
+        writer keyed by, for a shared resource as well) and, for a repository,
+        a lease that names the holder's project root. A candidate counts only
+        when hashing it gives this very key, so a record that wandered into the
+        wrong directory can never put a wrong name on it.
+        """
+        kind = key_kind(self.key)
+        try:
+            presence_paths = sorted(self.sessions_dir.glob("*.json"))
+        except OSError:
+            presence_paths = []
+
+        for presence_path in presence_paths:
+            presence = self.read_json(presence_path)
+            candidate = (presence.get("repo") if isinstance(presence, dict) else None)
+            if isinstance(candidate, str) and candidate and key_of_normalized_path(candidate, kind) == self.key:
+                return candidate, "presence"
+
+        if kind != KEY_KIND_REPOSITORY:
+            # A shared lease's project root is where its holder works, not the shared resource itself.
+            return None, None
+
+        try:
+            lease_paths = sorted(self.leases_dir.glob("*.json"))
+        except OSError:
+            lease_paths = []
+
+        for lease_path in lease_paths:
+            lease = self.read_json(lease_path)
+            project_root = (lease.get("project_root") if isinstance(lease, dict) else None)
+            if not isinstance(project_root, str) or not project_root:
+                continue
+
+            try:
+                candidate = normalize_repo_path(project_root)
+            except (OSError, RuntimeError, ValueError):
+                continue
+
+            if key_of_normalized_path(candidate, kind) == self.key:
+                return candidate, "lease"
+
+        return None, None
+
+    def force_release(
+        self,
+        resource: str,
+        seen_holder: str,
+        seen_acquired_at: str,
+        reason: str,
+        requested_by: str,
+    ) -> dict:
+        """
+        Remove one lease whoever holds it, if it is still the one the caller saw.
+
+        For a person who has decided the lease is in the way, which is why the
+        holder is not asked. What the person saw is the holder and the time the
+        lease was taken: a renewal moves only the expiry, so a lease that is
+        merely kept alive is still the one they chose, while one given back and
+        taken again - by anybody - has a new acquisition time and is left alone.
+
+        Serialised on the same eviction right an eviction uses, so that the
+        re-check is still true when the file goes; a caller that loses that race
+        is told so rather than waiting, since a person is watching.
+
+        Returns the outcome (released, absent, changed, busy or failed), the
+        lease as it was when removed or as it is now, and whether its holder was
+        live at the moment of removal.
+        """
+        path = self.lease_path(resource)
+        lock_path = Path(f"{path}{EVICTION_RIGHT_SUFFIX}")
+        if not path.exists():
+            return {"outcome": "absent", "lease": None}
+
+        if not self.take_eviction_right(lock_path):
+            return {"outcome": "busy", "lease": self.read_json(path, retries=REPLACE_RETRY_ATTEMPTS)}
+
+        try:
+            current = self.read_json(path, retries=REPLACE_RETRY_ATTEMPTS)
+            if current is None:
+                return {"outcome": ("failed" if path.exists() else "absent"), "lease": None}
+
+            is_same_lease = (
+                (current.get("holder") or "") == seen_holder and
+                (current.get("acquired_at") or "") == seen_acquired_at
+            )
+            if not is_same_lease:
+                return {"outcome": "changed", "lease": current}
+
+            was_holder_live = not self.lease_is_expired(current)
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                return {"outcome": "absent", "lease": None}
+            except OSError as error:
+                self.log_event("release-forced-failed", f"{resource} {error}")
+                return {"outcome": "failed", "lease": current, "error": str(error)}
+
+            detail = " ".join([
+                resource,
+                f"holder={current.get('holder')}",
+                f"acquired_at={current.get('acquired_at')}",
+                f"holder_live={was_holder_live}",
+                f"by={one_line(requested_by) or '-'}",
+                f"reason={one_line(reason) or '-'}",
+            ])
+            self.log_event(FORCED_RELEASE_EVENT, detail)
+            return {"outcome": "released", "lease": current, "was_holder_live": was_holder_live}
+        finally:
+            try:
+                os.unlink(lock_path)
+            except OSError:
+                pass
+
     # -- peers ------------------------------------------------------------
 
     def peers(self) -> list[dict]:
@@ -1646,6 +1839,169 @@ def retire_session(session: str, agent_pid: int | None) -> list[dict]:
     return summaries
 
 
+def describe_lease(lease_path: Path, lease: dict, records_by_session: dict[str, dict]) -> dict:
+    """
+    One lease as a person reads it: who holds it, what for, until when, and how it stands.
+
+    The state separates the two ways a lease ends on its own: its expiry time has
+    passed (`expired`), or the process it names has ended while the time has not
+    (`holder-gone`). Everything else is `held`, including a lease with no pid,
+    whose holder cannot be checked and is taken to be working until the expiry,
+    as everywhere else in this file.
+    """
+    now = utc_now()
+    expires_at = parse_iso(lease.get("expires_at"))
+    is_past_expiry = (expires_at is None or now >= expires_at)
+    lease_pid = lease.get("pid")
+    has_pid = (isinstance(lease_pid, int) and not isinstance(lease_pid, bool) and lease_pid > 0)
+    is_process_alive = (is_pid_alive(lease_pid) if has_pid else None)
+    if is_past_expiry:
+        state = LEASE_STATE_EXPIRED
+    elif is_process_alive is False:
+        state = LEASE_STATE_HOLDER_GONE
+    else:
+        state = LEASE_STATE_HELD
+
+    holder = lease.get("holder")
+    holder_record = (records_by_session.get(holder, {}) if isinstance(holder, str) else {})
+    return {
+        "resource": str(lease.get("resource") or lease_path.stem),
+        "holder": holder,
+        "holder_name": holder_record.get("name"),
+        "is_holder_session_live": bool(holder_record),
+        "purpose": lease.get("purpose") or "",
+        "acquired_at": lease.get("acquired_at"),
+        "expires_at": lease.get("expires_at"),
+        "remaining_seconds": (None if expires_at is None else int((expires_at - now).total_seconds())),
+        "is_expired": is_past_expiry,
+        "pid": (lease_pid if has_pid else None),
+        "is_pid_alive": is_process_alive,
+        "state": state,
+        "is_holder_live": (state == LEASE_STATE_HELD),
+        "project_root": lease.get("project_root") or None,
+        "params_hash": lease.get("params_hash") or "",
+    }
+
+
+def resolve_paths_from_session_directories(key_entries: list[dict], session_records: list[dict]) -> None:
+    """
+    Name the repositories no record under their key names, from where the live sessions work.
+
+    A repository whose presence records were all removed (their sessions ended)
+    and whose leases name no project root - a build still running after its
+    session ended - would otherwise be shown by its hash alone. Asking git for
+    the top level of each live session's directory and hashing it recovers the
+    ones somebody is still working in. Only runs when such a key exists, since
+    it starts one git process per directory.
+    """
+    unresolved_entries = {
+        key_entry["key"]: key_entry
+        for key_entry in key_entries
+        if key_entry["path"] is None and key_entry["kind"] == KEY_KIND_REPOSITORY
+    }
+    if not unresolved_entries:
+        return
+
+    directories = sorted({record["cwd"] for record in session_records if isinstance(record.get("cwd"), str)})
+    for directory in directories:
+        top_level = find_repo_root(directory)
+        if not top_level:
+            continue
+
+        candidate = normalize_repo_path(top_level)
+        key_entry = unresolved_entries.pop(key_of_normalized_path(candidate, KEY_KIND_REPOSITORY), None)
+        if key_entry is not None:
+            key_entry["path"] = candidate
+            key_entry["path_source"] = "session-cwd"
+
+        if not unresolved_entries:
+            return
+
+
+def state_overview() -> dict:
+    """
+    Every repository and shared resource with a lease or a present session, and the live agent sessions.
+
+    Reads only. A key directory with neither leases nor present sessions is left
+    out (and counted), since a state root collects one per repository ever
+    coordinated and nothing removes them.
+    """
+    state_root = coordination_root()
+    try:
+        key_directories = sorted(entry for entry in state_root.iterdir() if entry.is_dir())
+    except FileNotFoundError:
+        key_directories = []
+    except OSError as error:
+        raise CoordinationUnavailable(f"cannot list {state_root}: {error}")
+
+    session_records = read_session_records()
+    records_by_session = {str(record.get("sessionId")): record for record in session_records}
+    key_entries: list[dict] = []
+    idle_key_count = 0
+    for key_directory in key_directories:
+        coordinator = Coordinator("", session="overview", state_directory=key_directory)
+        try:
+            lease_paths = sorted(coordinator.leases_dir.glob("*.json"))
+        except OSError:
+            lease_paths = []
+
+        leases: list[dict] = []
+        for lease_path in lease_paths:
+            lease = coordinator.read_json(lease_path)
+            if isinstance(lease, dict):
+                leases.append(describe_lease(lease_path, lease, records_by_session))
+
+        present_sessions = [
+            {
+                "session": presence.get("session"),
+                "name": records_by_session.get(str(presence.get("session")), {}).get("name"),
+                "is_live": str(presence.get("session")) in records_by_session,
+                "last_seen": presence.get("last_seen"),
+                "age_seconds": presence.get("age_seconds"),
+                "last_edit": presence.get("last_edit"),
+            }
+            for presence in coordinator.live_sessions()
+        ]
+        if not leases and not present_sessions:
+            idle_key_count += 1
+            continue
+
+        key_path, path_source = coordinator.key_path()
+        key_entries.append({
+            "key": coordinator.key,
+            "kind": key_kind(coordinator.key),
+            "path": key_path,
+            "path_source": path_source,
+            "leases": leases,
+            "present_sessions": present_sessions,
+        })
+
+    resolve_paths_from_session_directories(key_entries, session_records)
+    key_entries.sort(
+        key=lambda key_entry: (
+            key_entry["kind"] != KEY_KIND_REPOSITORY,
+            key_entry["path"] is None,
+            key_entry["path"] or key_entry["key"],
+        ),
+    )
+    return {
+        "state_root": state_root.as_posix(),
+        "generated_at": to_iso(utc_now()),
+        "keys": key_entries,
+        "idle_key_count": idle_key_count,
+        "sessions": [
+            {
+                "session": record.get("sessionId"),
+                "name": record.get("name"),
+                "status": record.get("status"),
+                "cwd": record.get("cwd"),
+                "kind": record.get("kind"),
+            }
+            for record in session_records
+        ],
+    }
+
+
 def _seconds(value):
     from datetime import timedelta
     return timedelta(seconds=float(value))
@@ -2036,6 +2392,72 @@ def command_retire(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_overview(args: argparse.Namespace) -> int:
+    """Print every lease and present session under the state root, for a person looking from outside."""
+    del args
+    print_json(state_overview())
+    return 0
+
+
+def evict_coordinator(args: argparse.Namespace) -> Coordinator | None:
+    """
+    The coordinator of the key `evict` acts on, or None when --key names no directory there is.
+
+    --key is taken as a directory name under the state root, never as a path,
+    so that it cannot reach outside it. Without --key, --repo and --shared are
+    resolved exactly as `acquire` resolves them.
+
+    The session column of the event log names the person's tool (--requested-by)
+    when the caller gives no session of its own: a clock-derived identity would
+    tell a later reader nothing.
+    """
+    session = (args.session_id or args.requested_by or None)
+    if not args.key:
+        return build_coordinator(argparse.Namespace(**{**vars(args), "session_id": session}))
+
+    key_directory = coordination_root() / args.key
+    if not key_directory.is_dir():
+        return None
+
+    return Coordinator("", session=session, state_directory=key_directory)
+
+
+def command_evict(args: argparse.Namespace) -> int:
+    """Remove one lease whoever holds it, if it is still the one the caller saw, and print the outcome."""
+    usage_errors: list[str] = []
+    if not args.resource:
+        usage_errors.append("evict requires a resource name")
+
+    if args.holder is None or args.acquired_at is None:
+        usage_errors.append("evict requires --holder and --acquired-at, as the caller saw the lease")
+
+    if sum(1 for scope in (args.key, args.repo, args.shared) if scope) != 1:
+        usage_errors.append("evict takes exactly one of --key, --repo or --shared")
+
+    if args.key and not is_key_name(args.key):
+        usage_errors.append(f"--key must be a directory name under the state root, got {args.key!r}")
+
+    if usage_errors:
+        for usage_error in usage_errors:
+            print(f"coord: {usage_error}", file=sys.stderr)
+        return 1
+
+    coordinator = evict_coordinator(args)
+    if coordinator is None:
+        print_json({"outcome": "absent", "key": args.key, "resource": args.resource, "lease": None})
+        return EVICT_NOT_REMOVED_EXIT_CODE
+
+    result = coordinator.force_release(
+        args.resource,
+        args.holder,
+        args.acquired_at,
+        args.reason or "",
+        args.requested_by or "",
+    )
+    print_json({"key": coordinator.key, "resource": args.resource, **result})
+    return (0 if result["outcome"] == "released" else EVICT_NOT_REMOVED_EXIT_CODE)
+
+
 def command_window_result(args: argparse.Namespace) -> int:
     """Print the outcome the last window for the engine left this session."""
     coordinator = build_coordinator(args)
@@ -2067,6 +2489,8 @@ COMMANDS: Final = {
     'window-close': command_window_close,
     'window-result': command_window_result,
     "retire": command_retire,
+    "overview": command_overview,
+    "evict": command_evict,
 }
 
 # Commands that act on one engine version's window or requests.
@@ -2143,6 +2567,14 @@ def main(argv=None):
         help='SESSION=EXIT_CODE=REPORT_DIR for a requester whose tests ran (window-close). Repeatable.',
     )
     parser.add_argument('--abort', help='Close the window without running it, for this reason (window-close).')
+    parser.add_argument(
+        "--key",
+        help="Key directory under the state root, as overview printed it (evict). Instead of --repo or --shared.",
+    )
+    parser.add_argument("--holder", help="Holder of the lease as the caller saw it (evict).")
+    parser.add_argument("--acquired-at", help="Acquisition time of the lease as the caller saw it (evict).")
+    parser.add_argument("--reason", help="Why the lease is removed; written to the event log (evict).")
+    parser.add_argument("--requested-by", help="Who removes the lease, such as the name of a tool (evict).")
     args = parser.parse_args(argv)
 
     if args.command in ENGINE_COMMANDS:

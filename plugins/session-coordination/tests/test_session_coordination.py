@@ -127,6 +127,10 @@ class ScenarioTests(_IsolatedTestCase):
         """The hook at the end of a session gives back the ending session's leases and presence, and nothing else."""
         self._run_scenario("session_end_scenario")
 
+    def test_overview_and_eviction(self) -> None:
+        """A person's view lists every lease and how it stands; a person removes exactly the lease they saw."""
+        self._run_scenario("overview_scenario")
+
 
 class StateRootTests(_IsolatedTestCase):
     """Where the state lives."""
