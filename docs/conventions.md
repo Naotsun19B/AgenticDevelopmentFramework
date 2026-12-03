@@ -182,8 +182,8 @@ harnesses/<harness>/overlays/<pack>.json # "manifest": そのハーネス向け�
 
 | キー | 値 |
 |---|---|
-| `event` | `before-tool`（ツール実行の前）/ `after-tool`（ツール実行の後） |
-| `tool` | `shell`（シェルコマンド）/ `edit`（ファイルの編集）/ `mcp`（MCP サーバーのツール）。空にするとすべてのツール |
+| `event` | `before-tool`（ツール実行の前）/ `after-tool`（ツール実行の後）/ `session-start`（セッションの開始）/ `prompt-submit`（ユーザーがプロンプトを送ったとき） |
+| `tool` | `shell`（シェルコマンド）/ `edit`（ファイルの編集）/ `mcp`（MCP サーバーのツール）。空にするとすべてのツール。`before-tool` と `after-tool` でだけ書ける |
 | `server` | `tool` が `mcp` のときだけ書く。対象にする MCP サーバーの名前の先頭部分 |
 | `runtime` | `python` / `node` |
 | `script` | `scripts/` 配下のスクリプト |
@@ -210,6 +210,28 @@ harnesses/<harness>/overlays/<pack>.json # "manifest": そのハーネス向け�
 
 - **終了コードで判定を伝えない。** フックをシェル経由で起動し、0 以外の終了コードを区別しないハーネスがある。
 - 読めない入力や内部の失敗では拒否しない。壊れたガードが作業を止めないようにする。
+
+### 5.2 スクリプトの契約（文脈を足すフック）
+
+`session-start`、`prompt-submit`、`after-tool` のフックは、エージェントの文脈に文章を足せる。
+
+- 入力は標準入力の JSON。セッションの識別子は `session_id` に、作業ディレクトリは `cwd` にある。`prompt-submit` では、送られた文章が `prompt` にある。
+- 足すものが無いときは、何も出力せず終了コード 0 で終わる。
+- 足すときは、終了コード 0 で、標準出力に次の JSON を 1 つ出す。`hookEventName` は、入力の `hook_event_name` をそのまま返す。
+
+  ```json
+  {
+    "systemMessage": "<ユーザーに見せる 1 行（任意）>",
+    "hookSpecificOutput": {
+      "hookEventName": "<入力の hook_event_name>",
+      "additionalContext": "<エージェントの文脈に足す文章>"
+    }
+  }
+  ```
+
+- **上に無いキーを出さない。** 知らないキーを受け取ると、そのフックの実行を失敗として扱うハーネスがある。特定のハーネスだけが持つ出力を使いたいときは、そのハーネスの層（`harnesses/<harness>/extensions/<pack>/`）に置く。
+- 内部の失敗でも終了コード 0 で終わる。フックの失敗でセッションの開始やプロンプトの送信を止めない。
+- フックには時間の上限があり、ハーネスごとに違う（30 秒のハーネスがある）。時間のかかる処理は、上限で打ち切られても次の実行で続きができるように書く。
 
 ## 6. ハーネスについての知識
 

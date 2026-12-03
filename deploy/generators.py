@@ -59,7 +59,12 @@ _CLAUDE_MODELS: Final = {"high": "opus", "standard": "sonnet", "fast": "haiku"}
 _CLAUDE_READ_ONLY_TOOLS: Final = "Read, Grep, Glob"
 
 # Harness event name for each neutral hook event (the same in Claude Code and Codex).
-HOOK_EVENTS: Final = {"before-tool": "PreToolUse", "after-tool": "PostToolUse"}
+HOOK_EVENTS: Final = {
+    "before-tool": "PreToolUse",
+    "after-tool": "PostToolUse",
+    "session-start": "SessionStart",
+    "prompt-submit": "UserPromptSubmit",
+}
 
 # Tool matcher of each harness for each neutral kind of tool that names fixed tools.
 HOOK_TOOL_MATCHERS: Final = {

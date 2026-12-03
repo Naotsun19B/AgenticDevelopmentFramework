@@ -87,8 +87,11 @@ ROLE_ACCESS_VALUES: Final = ("read-only", "read-write")
 # Values of a role's "model-tier" field.
 ROLE_MODEL_TIERS: Final = ("high", "standard", "fast")
 
+# Neutral hook events that belong to one tool call, so that a hook on them can be limited to a kind of tool.
+HOOK_TOOL_EVENTS: Final = ("before-tool", "after-tool")
+
 # Neutral hook events the tool can generate for.
-HOOK_EVENTS: Final = ("before-tool", "after-tool")
+HOOK_EVENTS: Final = (*HOOK_TOOL_EVENTS, "session-start", "prompt-submit")
 
 # Neutral kinds of tool a hook can be limited to. The empty string means every tool.
 HOOK_TOOLS: Final = ("", "shell", "edit", HOOK_TOOL_MCP)
@@ -358,6 +361,10 @@ def _validate_hooks(repository: Repository, pack: Pack) -> list[Finding]:
 
         if hook.tool not in HOOK_TOOLS:
             findings.append(_error(location, f"hook '{hook_label}': 'tool' must be one of {list(HOOK_TOOLS)}"))
+
+        if hook.tool and hook.event in HOOK_EVENTS and hook.event not in HOOK_TOOL_EVENTS:
+            message = f"hook '{hook_label}': 'tool' is only for the events {list(HOOK_TOOL_EVENTS)}"
+            findings.append(_error(location, message))
 
         if hook.tool == HOOK_TOOL_MCP and not _MCP_SERVER_PATTERN.match(hook.server):
             message = f"hook '{hook_label}': 'server' must be the start of an MCP server name"

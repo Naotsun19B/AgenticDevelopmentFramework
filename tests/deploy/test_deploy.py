@@ -407,6 +407,46 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(hook_matcher("codex", repository.packs[0].hooks[0]), "apply_patch")
         self.assertEqual(hook_matcher("codex", repository.packs[0].hooks[1]), "mcp__editor.*")
 
+    def test_hooks_outside_a_tool_call_are_generated_without_a_matcher(self) -> None:
+        """A hook on the start of a session or on a submitted prompt is listed under the harness's event."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "scripts").mkdir()
+        (pack_directory / "scripts" / "guard.py").write_text("print('guard')\n", encoding="utf-8")
+        (pack_directory / "hooks").mkdir()
+        start_hook = {"name": "start", "event": "session-start", "runtime": "python", "script": "scripts/guard.py"}
+        prompt_hook = {"name": "prompt", "event": "prompt-submit", "runtime": "python", "script": "scripts/guard.py"}
+        hooks_file_text = json.dumps({"hooks": [start_hook, prompt_hook]})
+        (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
+        manifest = json.loads(json.dumps(_MANIFEST))
+        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        repository = load_repository(self._root)
+        self.assertEqual(validate_repository(repository), [])
+        claude_artifacts = build_artifacts(repository, "claude").artifacts
+        hook_groups = json.loads(claude_artifacts["marketplace/plugins/sample/hooks/hooks.json"])["hooks"]
+        self.assertEqual(sorted(hook_groups), ["SessionStart", "UserPromptSubmit"])
+        self.assertNotIn("matcher", hook_groups["SessionStart"][0])
+        self.assertTrue(hook_groups["UserPromptSubmit"][0]["hooks"][0]["command"].endswith("sample scripts/guard.py"))
+
+    def test_hook_outside_a_tool_call_names_no_tool(self) -> None:
+        """Limiting a hook to a kind of tool is refused for an event that belongs to no tool call."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "scripts").mkdir()
+        (pack_directory / "scripts" / "guard.py").write_text("print('guard')\n", encoding="utf-8")
+        (pack_directory / "hooks").mkdir()
+        start_hook = {**_hook_entry("scripts/guard.py"), "name": "start", "event": "session-start"}
+        (pack_directory / "hooks" / "hooks.json").write_text(json.dumps({"hooks": [start_hook]}), encoding="utf-8")
+        manifest = json.loads(json.dumps(_MANIFEST))
+        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        messages = [finding.message for finding in validate_repository(load_repository(self._root))]
+        self.assertEqual(
+            messages,
+            ["hook 'start': 'tool' is only for the events ['before-tool', 'after-tool']"],
+        )
+
     def test_hook_server_belongs_to_the_mcp_tool(self) -> None:
         """A server is required for a hook on MCP tools and refused for any other hook."""
         pack_directory = self._root / "plugins" / "sample"
