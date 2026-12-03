@@ -95,6 +95,11 @@ def apply_plan(
 
     _apply_json_operations(plan, locations, ACTION_ADD)
     _apply_text_block_operations(plan, locations, is_removal=False)
+    # Files the new state drops go before any registration is added: a harness or
+    # environment loads a plugin when it is registered, and may resolve an import
+    # without an extension to a stale file of the old name. Removing a registration
+    # needs only its name, so nothing below depends on these files.
+    _remove_dropped_files(plan, locations)
     for registration_operation in plan.registration_operations:
         if registration_operation.action == ACTION_ADD:
             registrar.add(registration_operation.registration)
@@ -105,10 +110,9 @@ def apply_plan(
 
     _apply_json_operations(plan, locations, ACTION_REMOVE)
     _apply_text_block_operations(plan, locations, is_removal=True)
-    for file_operation in plan.file_operations:
-        if file_operation.action == ACTION_REMOVE:
-            root_directory = locations.roots[file_operation.root_key]
-            _remove_file(root_directory / file_operation.relative_path, root_directory)
+    # Removing a registration may empty a directory the dropped files lay in (a
+    # plugin's dependencies, say); a second pass prunes what is empty now.
+    _remove_dropped_files(plan, locations)
 
     save_record(new_record, locations.adf_path(RECORD_PATH))
     locations.adf_path(PENDING_RECORD_PATH).unlink(missing_ok=True)
@@ -315,6 +319,14 @@ def _write_file(file_path: Path, content: bytes) -> None:
     temporary_path = file_path.with_name(file_path.name + _TEMPORARY_SUFFIX)
     temporary_path.write_bytes(content)
     os.replace(temporary_path, file_path)
+
+
+def _remove_dropped_files(plan: Plan, locations: Locations) -> None:
+    """Remove every file the plan drops, with the directories that leaves empty. Safe to repeat."""
+    for file_operation in plan.file_operations:
+        if file_operation.action == ACTION_REMOVE:
+            root_directory = locations.roots[file_operation.root_key]
+            _remove_file(root_directory / file_operation.relative_path, root_directory)
 
 
 def _remove_file(file_path: Path, root_directory: Path) -> None:

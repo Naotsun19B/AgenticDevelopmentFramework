@@ -226,6 +226,38 @@ class InstallationTestCase(unittest.TestCase):
 class DeployTests(InstallationTestCase):
     """Applying a desired state, and applying it again."""
 
+    def test_renamed_file_is_gone_before_the_registrations_change(self) -> None:
+        """A file the new state drops is removed before a registration is added.
+
+        A harness or environment that loads the plugin on registration may resolve
+        an import without an extension to the stale file of the old name.
+        """
+        scripts_directory = self.repository.root / "plugins" / "guard" / "scripts"
+        (scripts_directory / "helper.ts").write_text("// old\n", encoding="utf-8")
+        self.repository = load_repository(self.repository.root)
+        self.deploy(self.desired())
+        stale_path = self.locations.adf_path("dist/packs/guard/scripts/helper.ts")
+        self.assertTrue(stale_path.is_file())
+
+        (scripts_directory / "helper.ts").unlink()
+        (scripts_directory / "helper.js").write_text("// new\n", encoding="utf-8")
+        self.repository = load_repository(self.repository.root)
+        stale_seen_by: list[str] = []
+        recording_add = self.registrar.add
+
+        def add_and_look(registration: Registration) -> None:
+            """Register, noting whether the stale file was still there at that moment."""
+            if stale_path.exists():
+                stale_seen_by.append(registration.name)
+            recording_add(registration)
+
+        self.registrar.add = add_and_look  # type: ignore[method-assign]
+        self.deploy(self.desired())
+
+        self.assertTrue(any(call.startswith("add guard") for call in self.registrar.calls[-4:]))
+        self.assertEqual(stale_seen_by, [])
+        self.assertFalse(stale_path.exists())
+
     def test_first_deploy_writes_everything(self) -> None:
         """Files, settings keys, hook entries and registrations all arrive, in a safe order."""
         self.deploy(self.desired())
