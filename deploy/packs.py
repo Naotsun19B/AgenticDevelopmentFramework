@@ -376,8 +376,23 @@ def _load_extensions(harnesses_root: Path) -> dict[str, dict[str, Path]]:
 
 
 def packs_of(repository: Repository, harness: str) -> tuple[Pack, ...]:
-    """Return the packs that are generated for a harness: the common ones and the ones bound to it."""
-    return tuple(pack for pack in repository.packs if pack.harness in (None, harness))
+    """Return the packs that are generated for a harness.
+
+    These are the packs bound to it, and the common packs that hold something its agent can use.
+    A common pack that only holds code other parts take in, or that is extended for another
+    harness only, would reach this harness as an empty plugin, so it is left out.
+    """
+    return tuple(pack for pack in repository.packs if _is_generated_for(repository, pack, harness))
+
+
+def _is_generated_for(repository: Repository, pack: Pack, harness: str) -> bool:
+    """Return whether a pack leaves anything in the plugin of a harness besides its scripts."""
+    if pack.harness is not None:
+        return pack.harness == harness
+
+    has_rules = any((pack.directory / RULES_DIRECTORY).glob("*.md"))
+    has_agent_content = bool(pack.skills or pack.roles or pack.hooks or has_rules)
+    return has_agent_content or pack.name in repository.extensions.get(harness, {})
 
 
 def extension_files(repository: Repository, harness: str, pack_name: str) -> dict[str, bytes]:

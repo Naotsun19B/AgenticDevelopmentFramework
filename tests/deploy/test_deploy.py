@@ -768,6 +768,42 @@ class HarnessExtensionTests(unittest.TestCase):
         with self.assertRaises(RepositoryError):
             load_repository(self._root)
 
+    def _write_core_only_pack(self) -> None:
+        """Create a common pack named 'shared' that holds nothing but code other parts take in."""
+        core_directory = self._root / "plugins" / "shared" / "core"
+        core_directory.mkdir(parents=True)
+        manifest = {"$schema": _MANIFEST["$schema"], "name": "shared", "version": "1.0.0"}
+        (core_directory.parent / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (core_directory / "shape.ts").write_bytes(b"export const shape = 1;\n")
+
+    def _marketplace_names(self, harness: str, marketplace_path: str) -> list[str]:
+        """Return the names of the plugins the marketplace of a harness lists."""
+        artifacts = build_artifacts(load_repository(self._root), harness).artifacts
+        return [plugin["name"] for plugin in json.loads(artifacts[marketplace_path])["plugins"]]
+
+    def test_pack_with_nothing_for_an_agent_becomes_no_plugin(self) -> None:
+        """A common pack that only holds code for other parts is generated for no harness."""
+        self._write_core_only_pack()
+        self.assertEqual(self._messages(), [])
+
+        self.assertNotIn("shared", self._marketplace_names("claude", "marketplace/.claude-plugin/marketplace.json"))
+        self.assertNotIn("shared", self._marketplace_names("codex", "marketplace/.agents/plugins/marketplace.json"))
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        self.assertFalse(any("/plugins/shared/" in artifact_path for artifact_path in claude_artifacts))
+
+    def test_pack_extended_for_one_harness_becomes_a_plugin_of_that_harness_only(self) -> None:
+        """A common pack whose only agent-facing part is written for one harness reaches that harness alone."""
+        self._write_core_only_pack()
+        shared_extension_directory = self._root / "harnesses" / "claude" / "extensions" / "shared" / "hooks"
+        shared_extension_directory.mkdir(parents=True)
+        (shared_extension_directory / "module.ts").write_bytes(b"export const view = 1;\n")
+        self.assertEqual(self._messages(), [])
+
+        self.assertIn("shared", self._marketplace_names("claude", "marketplace/.claude-plugin/marketplace.json"))
+        self.assertNotIn("shared", self._marketplace_names("codex", "marketplace/.agents/plugins/marketplace.json"))
+        codex_artifacts = build_artifacts(load_repository(self._root), "codex").artifacts
+        self.assertFalse(any("/plugins/shared/" in artifact_path for artifact_path in codex_artifacts))
+
     def _write_imports(self, *declared_imports: tuple[str, str]) -> None:
         """Declare what the extension takes from elsewhere, as pairs of destination and source."""
         imports_document = {
