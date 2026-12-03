@@ -18,6 +18,7 @@ import path from 'node:path';
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
 import { workspaceBootstrapWatch } from '../shared/contracts';
+import { openOnCreatePatch } from './vendored-modules/open-on-create/marks';
 
 /** The folder this plugin keeps its state in, in the framework's user data area. */
 const STATE_DIRECTORY = path.join(
@@ -95,7 +96,11 @@ async function hasVisibleWorkspace(paseo: PaseoClient, projectId: string): Promi
   return listing.entries.some((workspace) => !workspace.archivingAt);
 }
 
-/** Creates a workspace on the project's own folder, without a worktree or an agent. */
+/**
+ * Creates a workspace on the project's own folder, without a worktree or an agent, and marks it
+ * so that the Q&A and Folders panels open in its Explorer (their plugins watch for the marks).
+ * A host that cannot store metadata gets the workspace without the marks.
+ */
 async function createRootWorkspace(paseo: PaseoClient, project: ListedProject): Promise<void> {
   const workspace = await paseo.workspaces.create({
     source: { kind: 'directory', path: project.projectRootPath, projectId: project.projectId },
@@ -104,6 +109,12 @@ async function createRootWorkspace(paseo: PaseoClient, project: ListedProject): 
     `[workspace-bootstrap] created workspace ${workspace.id} for ${project.projectDisplayName} ` +
     `(${project.projectRootPath})`,
   );
+
+  try {
+    await workspace.setMetadata(openOnCreatePatch(Date.now()));
+  } catch (error: unknown) {
+    console.error(`[workspace-bootstrap] could not mark workspace ${workspace.id} to open its panels:`, error);
+  }
 }
 
 /** Waits the given time. */

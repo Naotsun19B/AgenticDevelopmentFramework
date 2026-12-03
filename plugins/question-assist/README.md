@@ -3,9 +3,9 @@
 エージェントがユーザーへ出す質問を、会話をさかのぼらずに答えられるようにする。
 質問のたびに AI で解説を作るのではなく、**質問を書く側（エージェント）に文脈を書かせ、表示はトークンを使わずに作る**方針を取っている。
 
-パックの共通部分（`core/`）は、質問の検査、参照の抽出、解説のプロンプト、Q&A ログの形を持つ。
+パックの共通部分（`core/`）は、質問の検査、参照の抽出、解説のプロンプト、Q&A ログの形、回答の読み取りを持つ。
 質問を受け取って検査し、ペインを描き、ログを書く部分は、ハーネスごとの拡張が持つ（今あるのは Claude Code の拡張だけ）。
-開発環境の表示のうち、Paseo の質問の背景は、同じ `core/` を取り込んで使う。VS Code の Features パネルの Q&A タブは `core/` を取り込まず、`workflow` パックの `ai_work_parser.js` で Q&A ログを読む。
+開発環境の表示のうち、Paseo の質問の背景と、チャットで答え終わった質問の行の描き直しは、同じ `core/` を取り込んで使う。VS Code の Features パネルの Q&A タブは `core/` を取り込まず、`workflow` パックの `ai_work_parser.js` で Q&A ログを読む。
 
 ## 構成
 
@@ -15,8 +15,19 @@
 | `core/references.ts` | 質問文から `.ai-work` の項目への参照を拾い、該当箇所を引く |
 | `core/explain-prompt.ts` | 解説と、追加の質問への回答を小さなモデルに作らせるプロンプト |
 | `core/qa-log.ts` | Q&A ログの行の形、質問したセッションによる書き換え、セッションの外からの書き足し |
+| `core/answer-summary.ts` | 答え終わった質問の結果の文字列から、問ごとに選んだ選択肢・自由入力・メモを読み取る（読めない形・拒否・取り消しも見分ける） |
 | `core/text-layout.ts` / `core/types.d.ts` | 表示用の整形と、共通の型 |
 | `harnesses/claude/extensions/question-assist/` | Claude Code の拡張モジュール（検査、ペイン、ログの書き込み、コマンド） |
+| `environments/paseo/plugins/question-assist/` | Paseo のプラグイン（待っている質問の背景のピル、答え終わった質問の行の描き直し） |
+
+## Paseo のチャットでの回答の表示
+
+Paseo は答え終わった質問の行に、入力と結果をそのまま出す。Paseo のプラグインはその行を、問ごとに「見出し・質問・選んだ答え（ラベル）とその説明・メモ」の形に描き直し、選ばなかった選択肢は畳む（「N other options」を押すと開く）。
+選択肢に無い自由入力は、その文字列をそのまま答えとして出す。答えは、エージェントが受け取った結果の文字列から読む（`core/answer-summary.ts`）。
+
+- 待っている間の行は描き直さない（Paseo の質問フォームのまま）
+- 答えずに閉じた・拒否した・取り消した、または結果が読めない形のときは「Not answered」と理由を出し、元の結果の文字列を畳んで残す
+- プラグインが出す文言は英語。質問と答えの本文は元のまま
 
 ## 3 つの層
 
@@ -92,7 +103,8 @@ T / C / DEC は機能ごとに番号が振られるので、質問が名指し�
 ## テスト
 
 ```bash
-# 検査・参照・ログの形（リポジトリのルートで）
+# 検査・参照・ログの形・回答の読み取り（リポジトリのルートで）
+node --import ./tests/support/resolve-ts.mjs --test plugins/question-assist/tests/answer-summary.test.ts
 node --import ./tests/support/resolve-ts.mjs --test plugins/question-assist/tests/qa-log.test.ts
 node --import ./tests/support/resolve-ts.mjs --test plugins/question-assist/tests/question-lint.test.ts
 node --import ./tests/support/resolve-ts.mjs --test plugins/question-assist/tests/references.test.ts

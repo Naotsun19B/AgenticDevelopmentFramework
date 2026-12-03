@@ -50,7 +50,7 @@ ADF が持つ機能を、置き場所の層ごとに並べ、どのハーネス�
 | `mcp-supervisor` | stdio の MCP サーバーを無加工で中継し、セッションの中から再起動できるようにする（開発環境専用） | スキル 1、スクリプト | ○ | ○ | － | － |
 | `peer` | 別のエージェント（または任意の CLI）を別プロセスで起動し、第二意見（読み取り専用）や作業（プロジェクトの中への書き込み）を頼む。相手と用途ごとの既定は利用者の設定で決める。`code-review` の第二意見と `workflow` の移譲もこれを使う | スキル 3、スクリプト | ○ | ○ | － | － |
 | `peer-message-view` | セッション間メッセージの送信の行を、宛先・本文・配達の結果として描き直す | `core/`（要約）、拡張モジュール、Paseo プラグイン | ○ | － プラグインにならない | ○ `peer-message-view`（Claude のエージェントだけ） | － |
-| `question-assist` | エージェントの質問を検査し、質問の背景を示すペインを出し、質問と回答を記録する | `core/`（検査、参照の抽出、解説のプロンプト、Q&A ログ）、拡張モジュール、Paseo プラグイン | ○ | － プラグインにならない | ○ `question-assist`、`features-panel` の Q&A | ○ `ai-work-features-panel` が Q&A ログを読む |
+| `question-assist` | エージェントの質問を検査し、質問の背景を示すペインを出し、質問と回答を記録する | `core/`（検査、参照の抽出、解説のプロンプト、Q&A ログ、回答の読み取り）、拡張モジュール、Paseo プラグイン | ○ | － プラグインにならない | ○ `question-assist`、`features-panel` の Q&A | ○ `ai-work-features-panel` が Q&A ログを読む |
 | `service-status` | モデル提供元の障害状況（公式のステータスページと、手元で観測した過負荷）を監視する | `core/` だけ | － プラグインにならない（過負荷の検出は、表示側が Claude Code の設定へフックを登録して受け取る。§4.4） | － | ○ `claude-status` | ○ `claude-status-monitor` |
 | `session-coordination` | 同じリポジトリを複数のセッションが触るときの協調（ビルド・git index・エディタのリース、エンジン窓） | スキル 3、フック 4、スクリプト、拡張モジュール（エンジン窓の通知への応答） | ○ | △ スキルとフック。エンジン窓の通知への応答と、保持者の宛先名の表示は無い | － | － |
 | `unreal-plugin-release` | UE プラグインの複数エンジン版でのビルド、zip 化、アップロード、版の更新 | スキル 8、スクリプト | ○ | ○ | － | － |
@@ -169,18 +169,19 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 | `auto-resume-status` | 失敗したターンを待ってから再開する実行役。予約中と中止の状態を入力欄の上のピルに出し、通知を送る | `auto-resume` の `core/` | ハーネスが失敗を報告するエージェント（いまは Claude Code だけ） |
 | `claude-status` | モデル提供元の障害状況を、サイドバーの下の行に出す | `service-status` の `core/`、§4.4 のモジュール | 開発環境の全体 |
 | `command-buttons` | 直近の返答が勧めるコマンドを、入力欄の上のピルに出す。押すと順に送る | `command-buttons` の `core/` | Claude のエージェント |
-| `features-panel` | ワークスペースの `.ai-work` の文書（機能、人の対応を待つ項目、作業順）を表示する。Q&A ログを検索するパネルも持つ | `workflow` の `ai_work_parser.js`、`question-assist` の `core/`、共有コード `question-background` | `.ai-work` の表示はハーネスに依らない。Q&A は `question-assist` のログがあるとき |
+| `features-panel` | ワークスペースの `.ai-work` の文書（機能、人の対応を待つ項目、作業順）を表示する。Q&A ログを検索するパネルも持つ。`workspace-bootstrap` が作ったワークスペースでは、Q&A のパネルを Explorer に自動で開く | `workflow` の `ai_work_parser.js`、`question-assist` の `core/`、共有コード `question-background`・`open-on-create` | `.ai-work` の表示はハーネスに依らない。Q&A は `question-assist` のログがあるとき |
 | `lr-status` | ターン終了とルーティングの直近の判定を、入力欄の上のピルに出す | `lightweight-router` の `core/session-status.ts` | Claude のエージェント |
 | `mcp-status` | ワークスペースの MCP サーバーと接続の可否を一覧し、再接続する | なし | Claude Code と Codex のエージェント（それぞれの設定を読む） |
-| `multi-root` | ワークスペースのフォルダと、追加したほかのフォルダを 1 つのツリーに出す | なし | ハーネスに依らない |
+| `multi-root` | ワークスペースのフォルダと、追加したほかのフォルダを 1 つのツリーに出す。`workspace-bootstrap` が作ったワークスペースでは、Folders のパネルを Explorer に自動で開き、前に出す | 共有コード `open-on-create` | ハーネスに依らない |
 | `new-chat-defaults` | 新しいチャットの既定のモードと思考の強さを設定する | なし | Claude の新しいチャット |
 | `peer-message-view` | メッセージ送信のツール呼び出しの行を、宛先・本文・配達の結果として描き直す | `peer-message-view` の `core/summary.ts` | Claude のエージェント |
-| `question-assist` | エージェントが質問で待っている間、質問の背景（直前の説明、参照先の `.ai-work` の項目、求めたときだけ作る解説、追加の質問）を出す | `question-assist` の `core/`、`workflow` の `ai_work_parser.js`、共有コード `question-background` | Claude のエージェント |
+| `question-assist` | エージェントが質問で待っている間、質問の背景（直前の説明、参照先の `.ai-work` の項目、求めたときだけ作る解説、追加の質問）を出す。答え終わった質問の行を、問ごとの見出し・質問・選んだ答えとその説明・メモとして描き直す（ほかの選択肢は畳む） | `question-assist` の `core/`、`workflow` の `ai_work_parser.js`、共有コード `question-background` | Claude のエージェント |
 | `unreal-build` | UE ビルドの進み具合をワークスペースの行のバッジに出し、通知を求めたビルド（メニューや VS Code のタスクから始めたビルドと、`build.py --notify` で始めたビルド）の終了を通知する。エージェントのビルドは、頼まれて `--notify` を付けたときだけ通知する。ビルド・エディタの起動・テストの実行・停止のメニューを持つ | `unreal-toolbox` の `core/build-status.ts`。スクリプトはランチャー経由で呼ぶ | ハーネスに依らない |
 | `usage-status` | 利用量の要約を、サイドバーの下の行に出す | なし | 開発環境の全体 |
-| `workspace-bootstrap` | 新しく足したプロジェクトに、そのフォルダのワークスペースを作る | なし | ハーネスに依らない |
+| `workspace-bootstrap` | 新しく足したプロジェクトに、そのフォルダのワークスペースを作る。作ったワークスペースのメタデータに、Folders と Q&A のパネルを開く印を付ける | 共有コード `open-on-create` の `marks.ts` | ハーネスに依らない |
 
 `environments/paseo/shared/question-background/` は、`features-panel` と `question-assist` が使う共有コード。
+`environments/paseo/shared/open-on-create/` は、`workspace-bootstrap` が付ける印のキーと、`multi-root` と `features-panel` が印を見て自分のパネルを開く処理。印はパネルごとに別のキー（`adf.open-on-create.<パネル>`）で、受け取った側が印を消してから開く。Q&A を先に、Folders を後に開くので、Folders が前に出る。作ってから 10 分を過ぎた印は、開かずに消す。
 
 ### 5.2 VS Code 拡張（`environments/vscode/extensions/`）
 
@@ -291,7 +292,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 | `mcp-supervisor` | Claude Code の新しいセッションで、`restart-server` → ランチャー経由の監視役が自分のセッションを特定 → 再起動でサーバーのプロセスが入れ替わること | 直結と監視役越しで、応答がバイト単位で一致すること | Codex でのセッションの特定 |
 | `peer` | 記録なし（導入の前） | 相手の選択、設定の読み書きとひな形、起動・記録・無出力での停止・最後の応答の取り出し（偽の相手）、作業依頼の差分の要約（実際の Git）、作業依頼どうしのリース | 実際の相手（Claude Code、Codex）での読み取りと書き込み。Codex のセッションから Claude Code を相手にすること。相手の中で ADF のフックが走るか |
 | `peer-message-view` | Claude Code での拡張モジュールの読み込みと検証まで | 要約、拡張モジュール | Claude Code と Paseo の画面での行の表示 |
-| `question-assist` | Claude Code での拡張モジュールの読み込みと検証まで | 質問の検査、参照の抽出、Q&A ログの読み書き、拡張モジュール | ペインの表示。実際のセッションでの質問の差し戻し。Paseo の画面から解説を作り、Q&A ログの行に残ること。質問の検査と、質問の言語のガードが、同じ質問に当たるときの順序。解説のプロンプト（`explain-prompt.ts`）と表示用の整形（`text-layout.ts`）には、テストが無い |
+| `question-assist` | Claude Code での拡張モジュールの読み込みと検証まで | 質問の検査、参照の抽出、Q&A ログの読み書き、回答の読み取り（結果の文字列の 2 つの前置き、複数選択、自由入力、メモ、読めない形）、拡張モジュール | ペインの表示。実際のセッションでの質問の差し戻し。Paseo の画面から解説を作り、Q&A ログの行に残ること。Paseo のチャットで、答え終わった質問の行が描き直されること（履歴を開き直したときを含む）。質問の検査と、質問の言語のガードが、同じ質問に当たるときの順序。解説のプロンプト（`explain-prompt.ts`）と表示用の整形（`text-layout.ts`）には、テストが無い |
 | `service-status` | Paseo の `claude-status` が読み込まれて動いていること、VS Code の `claude-status-monitor` が導入されていることまで | `core/`、VS Code 拡張の回帰チェック（状態の集約、過負荷の規則、設定へのフックの足し引き、受け口への通し） | Paseo と VS Code の画面の表示。実際の過負荷の検出 |
 | `session-coordination` | Claude Code の新しいセッションで、別のセッションが git index のリースを持つときに `git add` がフックに拒否されること、編集のあとの最終編集時刻の記録、`status` が保持者を表示すること。UE のビルドの間、ビルドとエンジンのリースが保持され、終わると返されること | 複数のセッションを実際のコマンドラインで演じるシナリオ（リース、8 セッションの同時取得、シェルのフック、エディタのフック、エンジン窓、セッションの終了時の返却）、Windows の PID の生死判定、エンジン窓の拡張モジュール | Codex のフック。エディタのフックの、実際のセッションでの発火。セッションの終了時のフックの、実際のセッションでの発火（会話を消したとき・終了したとき）と、そのときの環境変数の識別子。2 つ以上の実セッションでのエンジン窓の通し。staging からコミットの完了までのリースの受け渡し。実際の UE のビルドどうしの待ち合わせ |
 | `unreal-plugin-release` | ランチャー経由のプラグインのビルドの成功（import 表の検査を含む）と、エンジンのリースの保持と返却。Claude Code の新しいセッションで、スキル 8 の読み込みと、`build`・`upload` の最初の手順 | パックのテスト（設定とトークンの置き場所、表示の伏せ字、エンジンのリースを含む） | zip 化、サインインとアップロード、`release` の修正ループ、`bump-version`、`setup` と `init` の対話、複数のエンジン版でのビルド、Codex での動作 |
@@ -374,6 +375,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 | Codex のセッションの自動再開 | Codex に失敗時のフックが無く、Paseo に届く失敗は自由文だけで、種別が無い | Codex は対象外（§6.2） |
 | `usage-status`、`mcp-status` | 利用量の報告の読み取りと、エージェントの再読み込みは、プラグイン向けの公開の API に無い | プラグインが、デーモンへ自前のクライアントでつなぐ。公開の API ができたら置き換える |
 | `multi-root` | フォルダを選ぶダイアログは、プラグイン向けの公開の API に無い | デスクトップアプリが画面に置く、公開されていない入口を使う。公開の API ができたら置き換える |
+| Explorer の既定のタブ（`workspace-bootstrap`、`multi-root`、`features-panel`） | Explorer の既定のタブ（Files と Changes）は Paseo のアプリに直書きで、プラグインから既定のタブを指定する API も、タブを閉じる API も無い。プラグインが開けるのは自分のパネルだけで、開くとそのワークスペースへ画面が移る。ワークスペースを開いたことを知る手段も無い | Files と Changes は消せないので、`workspace-bootstrap` が作ったワークスペースにだけ、Folders と Q&A を足して開く（タブは 4 つ、Folders が前）。既存のワークスペースは変えない。本体への要望（既定のタブの指定か、タブを閉じる API）が通れば置き換える |
 | Codex の質問ツール | 計画モードでしか動かない | 質問は本文に書く（§6.1） |
 | 拡張モジュールからのファイルの削除 | 拡張モジュールが使えるファイルの操作に、削除が無い | 古い状態ファイルの片付けは、パックのスクリプトをランチャー経由で実行する（`conventions.md` §8.5） |
 

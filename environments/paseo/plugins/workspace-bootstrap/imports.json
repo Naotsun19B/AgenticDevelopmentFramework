@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "server/vendored-modules/open-on-create/marks.ts",
+      "from": "shared:open-on-create/marks.ts"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "id": "workspace-bootstrap",
   "name": "Workspace bootstrap",
-  "description": "Gives each newly added project a workspace on its own folder, so the project shows in the sidebar without starting a chat first. Projects that already have a workspace, and projects seen before, are left alone.",
+  "description": "Gives each newly added project a workspace on its own folder, so the project shows in the sidebar without starting a chat first. Projects that already have a workspace, and projects seen before, are left alone. Marks the workspace it creates so that the Folders and Q&A panels open in its Explorer (Folders in front); Paseo's Files and Changes tabs stay, since a plugin cannot close them.",
   "requirements": {
     "paseo": ">=0.18.1"
   }

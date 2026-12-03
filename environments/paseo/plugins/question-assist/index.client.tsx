@@ -2,6 +2,14 @@ import type { PluginButtonContentProps, PluginButtonRegistration, PluginClientCo
 import type { ComponentType, ReactElement } from 'react';
 import { View } from 'react-native';
 
+import {
+  ANSWER_ROW_KIND,
+  ANSWER_ROW_VERSION,
+  AnswerRowView,
+  QUESTION_TOOL,
+  answerRowSchema,
+  buildAnswerRow,
+} from './client/answer-row';
 import { QuestionBackgroundView } from './client/vendored-modules/question-background/question-background-view';
 import { pendingQuestionsWatch, type PendingQuestion } from './shared/contracts';
 
@@ -50,8 +58,44 @@ function backgroundPopover(pending: PendingQuestion): ComponentType<PluginButton
  * none elsewhere. The daemon sends the whole list on every change, so each event
  * adds the missing pills, points moved ones at their new question, and removes
  * the rest.
+ *
+ * Also replaces each finished AskUserQuestion call in Claude's timeline with a row
+ * showing, question by question, what the person picked; Paseo otherwise shows the
+ * raw input and result. A call still waiting keeps Paseo's own row and its form.
+ * Only the drawing changes: the agent's transcript is untouched.
  */
 export default function contribute(client: PluginClientContext): () => void {
+  const removeRenderer = client.addTimelineRenderer({
+    kind: ANSWER_ROW_KIND,
+    version: ANSWER_ROW_VERSION,
+    schema: answerRowSchema,
+    Component: AnswerRowView,
+  });
+
+  const removeTransformer = client.addTimelineTransformer({
+    id: 'question-answer',
+    query: { itemType: 'tool_call' },
+    transform({ item, phase }) {
+      if (item.name !== QUESTION_TOOL || phase !== 'complete' || item.status === 'running') {
+        return undefined;
+      }
+
+      const detail = item.detail;
+      if (detail.type !== 'unknown') {
+        return undefined;
+      }
+
+      const row = buildAnswerRow(detail.input, detail.output, item.error, item.status);
+      if (row === undefined) {
+        return undefined;
+      }
+
+      return {
+        items: [{ type: 'plugin', kind: ANSWER_ROW_KIND, version: ANSWER_ROW_VERSION, data: row }],
+      };
+    },
+  });
+
   // The pill of each waiting agent, by agent ID.
   const pills = new Map<string, ShownPill>();
 
@@ -84,6 +128,8 @@ export default function contribute(client: PluginClientContext): () => void {
   });
 
   return () => {
+    void removeTransformer();
+    void removeRenderer();
     subscription();
     for (const shown of pills.values()) {
       shown.registration.remove();

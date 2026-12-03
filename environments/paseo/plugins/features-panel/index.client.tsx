@@ -3,6 +3,7 @@ import type { PluginButtonRegistration, PluginClientContext } from '@getpaseo/pl
 import { createFeaturesPanel } from './client/features-panel';
 import { QaPanel } from './client/qa-panel';
 import { requestQaFeature } from './client/qa-request';
+import { watchOpenOnCreate } from './client/vendored-modules/open-on-create/open-on-create';
 import { aiWorkPresence } from './shared/contracts';
 
 /** The panel's ID, shared by its registration and everything that opens it. */
@@ -42,7 +43,8 @@ function buttonIdOf(prefix: string, workspaceId: string): string {
  * opens the panels. Paseo 0.18.1's phone app can run another workspace's button
  * when several workspaces have one (seen with test workspaces sharing a folder);
  * the desktop app runs the right one. Paseo removes every registration when the
- * plugin stops.
+ * plugin stops. In a workspace that workspace-bootstrap created for a newly added
+ * project, the Q&A panel opens by itself in the Explorer, before Folders.
  */
 export default function contribute(client: PluginClientContext): () => void {
   // A feature card's Q&A link opens the Q&A panel narrowed to that feature.
@@ -84,6 +86,11 @@ export default function contribute(client: PluginClientContext): () => void {
     onSelect({ openPanel }) {
       openPanel(QA_PANEL_ID, { location: 'explorer' });
     },
+  });
+
+  // Opens the Q&A panel in a new workspace's Explorer before Folders, so Folders ends in front.
+  const stopOpenOnCreate = watchOpenOnCreate(client, 'qa-history', (workspaceId) => {
+    client.openPanel(QA_PANEL_ID, { workspaceId, location: 'explorer' });
   });
 
   // The Features button of each workspace with an .ai-work folder, by workspace ID.
@@ -195,6 +202,7 @@ export default function contribute(client: PluginClientContext): () => void {
     isStopped = true;
     clearTimeout(refreshTimer);
     unsubscribe();
+    stopOpenOnCreate();
     for (const buttons of [featuresButtons, qaButtons]) {
       for (const registration of buttons.values()) {
         registration.remove();

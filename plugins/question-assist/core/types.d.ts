@@ -60,6 +60,54 @@ export interface QaQuestion {
   options: QaOption[];
 }
 
+/** How the host reports the end of a call that asks the person. */
+export type QaCallEnd = 'completed' | 'failed' | 'canceled';
+
+/**
+ * What became of a finished call that asks the person: answered, replied to in the person's
+ * own words instead, closed without an answer, refused, cancelled, or a result that could not be read.
+ */
+export type QaAnswerOutcome = 'answered' | 'responded' | 'unanswered' | 'refused' | 'cancelled' | 'unreadable';
+
+/** One question of a finished call, with what the person picked. */
+export interface QaAnsweredQuestion {
+  /** The question as it was asked. */
+  question: QaQuestion;
+
+  /** Whether the result carries an answer or notes for this question. */
+  isAnswered: boolean;
+
+  /** The options picked, in the order the answer names them. */
+  chosenOptions: QaOption[];
+
+  /** The options not picked, in dialog order. */
+  otherOptions: QaOption[];
+
+  /** The part of the answer that names no option (text the person typed), '' when none. */
+  freeText: string;
+
+  /** The person's notes on the answer, '' when none. */
+  notes: string;
+
+  /** The preview the person had selected, '' when none. */
+  preview: string;
+}
+
+/** A finished call that asks the person, read for drawing. */
+export interface QaAnswerSummary {
+  /** What became of the call. */
+  outcome: QaAnswerOutcome;
+
+  /** Every question asked, in dialog order; nothing is picked unless the outcome is 'answered'. */
+  questions: QaAnsweredQuestion[];
+
+  /** The person's own words instead of picking options when the outcome is 'responded', else ''. */
+  response: string;
+
+  /** The result text as the agent received it, kept so that a result that could not be read is not lost. */
+  resultText: string;
+}
+
 /** One `.ai-work` entry a question names or touches. */
 export interface QaReference {
   /** The id as written (`D-140`, `T-101`) or, for a feature, its folder name. */

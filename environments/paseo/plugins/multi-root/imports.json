@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "client/vendored-modules/open-on-create",
+      "from": "shared:open-on-create"
+    }
+  ]
+}
