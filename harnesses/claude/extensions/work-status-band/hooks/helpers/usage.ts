@@ -12,9 +12,6 @@ export const CLAUDE_CACHE_FILE = 'claude.json';
 /** The shared Codex cache, in that folder. */
 export const CODEX_CACHE_FILE = 'codex.json';
 
-/** The statusLine command's cache in the user's `.claude` directory, used when the shared Claude cache is empty. */
-export const STATUSLINE_CACHE_FILE = 'statusline_cache.json';
-
 /** The endpoint `/usage` reads. */
 export const USAGE_ENDPOINT = 'https://api.anthropic.com/api/oauth/usage';
 
@@ -125,40 +122,23 @@ export function parseUsageResponse(text: string): UsageWindow[] | undefined {
   return (windows.length === 0 ? undefined : windows);
 }
 
-/** Reads the statusLine cache's windows, the fallback for Claude. */
-export function parseStatuslineCache(text: string | undefined): UsageWindow[] {
-  const cache = parseUsageCache(text);
-  const pick = (block: unknown, label: string): UsageWindow | undefined => {
-    const record = block as { used_percentage?: unknown; resets_at?: unknown } | null | undefined;
-    if (record === null || record === undefined || typeof record.used_percentage !== 'number') {
-      return undefined;
-    }
-
-    return { label, percent: record.used_percentage, resetsAt: toEpochSeconds(record.resets_at) };
-  };
-
-  return [pick(cache.five_hour, '5h'), pick(cache.seven_day, '7d')]
-    .filter((window): window is UsageWindow => window !== undefined);
-}
-
-/** Builds the reading for one provider from its cache. */
-export function readingOf(
-  prefix: string,
-  cache: UsageCache,
-  fallback: readonly UsageWindow[],
-  nowMs: number,
-): UsageReading | undefined {
+/**
+ * Builds the reading for one provider from its cache, or undefined when the cache has none.
+ *
+ * There is no second source: the statusLine cache that once stood in for an empty
+ * Claude cache has no writer any more, so it could only ever show old numbers.
+ */
+export function readingOf(prefix: string, cache: UsageCache, nowMs: number): UsageReading | undefined {
   const hasCache = (cache.windows !== undefined && cache.windows.length > 0 && cache.fetchedAt !== undefined);
-  if (hasCache) {
-    return {
-      prefix,
-      windows: cache.windows ?? [],
-      isStale: nowMs - (cache.fetchedAt ?? 0) > STALE_AFTER_MS,
-    };
+  if (!hasCache) {
+    return undefined;
   }
 
-  // The statusLine cache carries no fetch time, so its age is unknown: drawn as stale.
-  return (fallback.length === 0 ? undefined : { prefix, windows: fallback, isStale: true });
+  return {
+    prefix,
+    windows: cache.windows ?? [],
+    isStale: nowMs - (cache.fetchedAt ?? 0) > STALE_AFTER_MS,
+  };
 }
 
 /**
@@ -206,8 +186,8 @@ export function withFetchResult(
 }
 
 /**
- * The colour of a usage share, the same formula as statusline.py and the
- * VS Code extension: green to yellow below half, yellow to red above.
+ * The colour of a usage share, the same formula as the VS Code extension:
+ * green to yellow below half, yellow to red above.
  */
 export function usageColor(percent: number): string {
   const clamped = Math.max(0, Math.min(100, percent));

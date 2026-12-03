@@ -7,7 +7,6 @@ import { describe, expect, test } from 'claude-code/testing';
 import { bandSegments, bandText } from '../hooks/helpers/band';
 import { parseBuildResult, viewBuild } from '../hooks/vendored-modules/unreal-toolbox/build-status';
 import {
-  parseStatuslineCache,
   parseUsageResponse,
   readingOf,
   shouldFetch,
@@ -32,16 +31,16 @@ describe('usage', () => {
     expect(parseUsageResponse('{}')).toBe(undefined);
   });
 
-  test('the statusline cache is the fallback and always reads as stale', () => {
-    const fallback = parseStatuslineCache(JSON.stringify({ five_hour: { used_percentage: 31, resets_at: 1 } }));
-    expect(readingOf('', {}, fallback, 0)).toEqual({ prefix: '', windows: fallback, isStale: true });
-    expect(readingOf('', {}, [], 0)).toBe(undefined);
+  test('a cache without windows or a fetch time gives no reading', () => {
+    expect(readingOf('', {}, 0)).toBe(undefined);
+    expect(readingOf('', { windows: [], fetchedAt: 0 }, 0)).toBe(undefined);
+    expect(readingOf('', { windows: [{ label: '5h', percent: 10 }] }, 0)).toBe(undefined);
   });
 
   test('a cache older than half an hour is stale', () => {
     const cache = { windows: [{ label: '5h', percent: 10 }], fetchedAt: 0 };
-    expect(readingOf('', cache, [], 29 * 60_000)?.isStale).toBe(false);
-    expect(readingOf('', cache, [], 31 * 60_000)?.isStale).toBe(true);
+    expect(readingOf('', cache, 29 * 60_000)?.isStale).toBe(false);
+    expect(readingOf('', cache, 31 * 60_000)?.isStale).toBe(true);
   });
 
   test('the claim protocol keeps fetchers apart', () => {
@@ -63,7 +62,7 @@ describe('usage', () => {
     expect(withFetchResult(claimed, 200, { error: 'HTTP 500' }).blockedUntil).toBe(300_200);
   });
 
-  test('colours follow the statusline formula', () => {
+  test('colours follow the VS Code extension formula', () => {
     expect(usageColor(0)).toBe('#00c850');
     expect(usageColor(44)).toBe('#e0c850');
     expect(usageColor(75)).toBe('#ff643c');

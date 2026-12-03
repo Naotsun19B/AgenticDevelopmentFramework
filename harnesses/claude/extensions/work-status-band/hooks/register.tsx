@@ -31,12 +31,10 @@ import {
 import {
   CLAUDE_CACHE_FILE,
   CODEX_CACHE_FILE,
-  parseStatuslineCache,
   parseUsageCache,
   parseUsageResponse,
   readingOf,
   shouldFetch,
-  STATUSLINE_CACHE_FILE,
   USAGE_CACHE_DIRECTORY,
   USAGE_ENDPOINT,
   type UsageCache,
@@ -113,9 +111,6 @@ let config: BandConfig = {
   shouldFetchUsage: true,
   shouldToastOnBuildEnd: true,
 };
-
-// The user's `.claude` directory, forward slashes, once known.
-let claudeDirectory: string | undefined;
 
 // The folder of the shared usage caches, forward slashes, once known.
 let usageDirectory: string | undefined;
@@ -308,26 +303,13 @@ async function pollUsage($: EngineInterface): Promise<void> {
     claudeCache = parseUsageCache(await readOptional($, claudeCachePath));
   }
 
-  const statuslineText = (
-    claudeDirectory === undefined ?
-    undefined :
-    await readOptional($, `${claudeDirectory}/${STATUSLINE_CACHE_FILE}`)
-  );
-  const statusline = parseStatuslineCache(statuslineText);
   const codexCache = parseUsageCache(await readOptional($, `${usageDirectory}/${CODEX_CACHE_FILE}`));
-  claudeReading = readingOf('', claudeCache, statusline, nowMs);
-  codexReading = readingOf('cx', codexCache, [], nowMs);
+  claudeReading = readingOf('', claudeCache, nowMs);
+  codexReading = readingOf('cx', codexCache, nowMs);
   lastReadAtMs.usage = nowMs;
   errors.usage = undefined;
 
   redrawIfChanged($);
-}
-
-/** Finds the user's `.claude` directory from the environment. */
-async function findClaudeDirectory($: EngineInterface): Promise<string | undefined> {
-  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'));
-
-  return (home === undefined ? undefined : `${home.replace(/\\/g, '/')}/.claude`);
 }
 
 /** Finds the folder of the shared usage caches, in the framework's user data area. */
@@ -349,7 +331,6 @@ async function startPolling($: EngineInterface): Promise<void> {
   }
 
   timers = [];
-  claudeDirectory = await findClaudeDirectory($);
   usageDirectory = await findUsageDirectory($);
 
   if (config.shouldShowBuild) {

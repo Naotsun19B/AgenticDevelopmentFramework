@@ -3,33 +3,27 @@
 // Reads rate-limit usage for Claude Code and Codex. No conversation content is
 // parsed: only the rate-limit percentage fields.
 //
-//   Claude : primary   https://api.anthropic.com/api/oauth/usage
+//   Claude : only      https://api.anthropic.com/api/oauth/usage
 //                      the endpoint `/usage` itself calls, authorised with the
 //                      OAuth access token Claude Code already stores locally
-//            fallback  ~/.claude/statusline_cache.json
-//                      {"five_hour":{"used_percentage":31,"resets_at":<epoch s>},
-//                       "seven_day":{...}}
-//                      written by the statusLine command in settings.json
 //   Codex  : primary   https://chatgpt.com/backend-api/codex/usage
 //                      the same shape of endpoint, authorised with the token in
 //                      ~/.codex/auth.json
 //            fallback  ~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-*.jsonl
 //                      the last event_msg whose payload carries `rate_limits`
 //
-// Why the API is the primary source: both local files are written as a side
-// effect of the tool running, not of the account being used. The statusLine
-// command only runs while a *terminal* Claude Code session renders its status
-// line - sessions started from the VS Code panel (entrypoint `claude-vscode`)
-// never execute it - and a Codex rollout stops moving the moment Codex is idle.
-// Measured: the statusline cache sat at 22% while the account was at 58%, and
-// the newest rollout was 46 hours old.
+// Why the API is the primary source: a local file is written as a side effect
+// of the tool running, not of the account being used. A Codex rollout stops
+// moving the moment Codex is idle (measured: the newest rollout was 46 hours
+// old). Claude has no local fallback: the statusLine cache that once served as
+// one has no writer any more, so it could only ever show old numbers.
 //
 // Request budget: the endpoint rate-limits bursts (8 requests inside 2s earns a
 // 429 with `Retry-After: 281`). Two guards keep well clear of it — polling runs
 // every `apiIntervalSeconds`, and the result goes through a cache file shared by
 // every VS Code window, so N open windows still produce one request per
-// interval rather than N. A 429 is honoured to the second and simply falls back
-// to the statusline cache, which is exactly the pre-API behaviour.
+// interval rather than N. A 429 is honoured to the second; meanwhile the last
+// successful reading stays on show, dimmed as it ages.
 //
 // The refresh token is deliberately never used. Claude Code rewrites
 // .credentials.json whenever it refreshes, so re-reading the file each poll is
@@ -43,7 +37,6 @@ const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 
-const CLAUDE_CACHE = path.join(os.homedir(), '.claude', 'statusline_cache.json');
 const CLAUDE_CREDENTIALS = path.join(os.homedir(), '.claude', '.credentials.json');
 const CODEX_CREDENTIALS = path.join(os.homedir(), '.codex', 'auth.json');
 const CODEX_SESSIONS = path.join(os.homedir(), '.codex', 'sessions');
@@ -126,14 +119,6 @@ function resetSuffix(epochSeconds) {
     return sameDay
         ? ` →${clock}`
         : ` →${when.getMonth() + 1}/${when.getDate()} ${clock}`;
-}
-
-function ageMinutes(file) {
-    try {
-        return (Date.now() - fs.statSync(file).mtimeMs) / 60000;
-    } catch (error) {
-        return Infinity;
-    }
 }
 
 function readJsonFile(file) {
@@ -385,31 +370,12 @@ function readRemoteSource(name) {
     };
 }
 
-function readStatuslineSource() {
-    const raw = readJsonFile(CLAUDE_CACHE);
-    if (!raw) {
-        return null;
-    }
-    const pick = (block, label) => (block && typeof block.used_percentage === 'number'
-        ? { label, percent: block.used_percentage, resetsAt: block.resets_at }
-        : null);
-    const windows = [pick(raw.five_hour, '5h'), pick(raw.seven_day, '7d')].filter(Boolean);
-    if (!windows.length) {
-        return null;
-    }
-    return {
-        windows,
-        age: ageMinutes(CLAUDE_CACHE),
-        origin: 'statusline cache',
-        source: CLAUDE_CACHE,
-    };
-}
-
 /** Pick the freshest source for a provider.
  *
  * The API wins while it is reachable; the local file wins when it is the only
  * thing still being updated. Comparing by age rather than preferring one
  * outright means a 429 backoff degrades to the local reading automatically.
+ * A provider without a local file passes a source that always returns null.
  */
 function readProvider(name, localSource, emptyMessage) {
     maybeFetchRemote(name);
@@ -420,8 +386,7 @@ function readProvider(name, localSource, emptyMessage) {
 }
 
 function readClaude() {
-    return readProvider('claude', readStatuslineSource,
-        `no usage data in ${CLAUDE_REMOTE} or ${CLAUDE_CACHE}`);
+    return readProvider('claude', () => null, `no usage data in ${CLAUDE_REMOTE}`);
 }
 
 function newestRollouts(limit) {
@@ -471,9 +436,9 @@ function readCodex() {
 
 /** Codex usage as recorded in the newest rollout transcripts.
  *
- * The local counterpart to Claude's statusline cache: it only moves when Codex
- * itself runs, so it goes stale the moment the tool sits idle. Kept as the
- * fallback for when the API is unreachable or the login has lapsed.
+ * It only moves when Codex itself runs, so it goes stale the moment the tool
+ * sits idle. Kept as the fallback for when the API is unreachable or the login
+ * has lapsed.
  */
 function readCodexRollouts() {
     const candidates = newestRollouts(ROLLOUTS_TO_TRY);

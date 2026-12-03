@@ -153,7 +153,7 @@ check('claude 5h carries its reset time',
 check('claude reset times read as a clock',
     /→(\d+\/\d+ )?\d{2}:\d{2}/.test(claude5h.text), claude5h.text);
 check('claude tooltip names its source file',
-    claude5h.tooltip.includes('statusline_cache.json') || claude5h.tooltip.includes('claude.json'),
+    claude5h.tooltip.includes('claude.json'),
     claude5h.tooltip.split('\n').pop());
 check('no reset time reads as "unknown"', !claude5h.tooltip.includes('resets unknown'));
 

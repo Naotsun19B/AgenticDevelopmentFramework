@@ -1,7 +1,7 @@
 {
 	"name": "ai-usage-status",
 	"displayName": "AI Usage Status",
-	"description": "Shows Claude Code and Codex rate-limit usage in the status bar, read from the usage API with a local-file fallback.",
+	"description": "Shows Claude Code and Codex rate-limit usage in the status bar, read from the usage API (Codex also from its local transcripts).",
 	"version": "0.1.20",
 	"publisher": "naotsun",
 	"private": true,
@@ -57,7 +57,7 @@
 				"aiUsageStatus.useApi": {
 					"type": "boolean",
 					"default": true,
-					"description": "Read usage from each tool's own usage endpoint, using the OAuth token that tool already stores locally. Turn this off to fall back to ~/.claude/statusline_cache.json and the Codex rollout transcripts, which only update while the corresponding tool is actually running."
+					"description": "Read usage from each tool's own usage endpoint, using the OAuth token that tool already stores locally. Turn this off and Claude shows no usage, while Codex falls back to its rollout transcripts, which only update while Codex is actually running."
 				},
 				"aiUsageStatus.apiIntervalSeconds": {
 					"type": "number",
