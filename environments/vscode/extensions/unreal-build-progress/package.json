@@ -3,7 +3,7 @@
 	"displayName": "Unreal Build Progress",
 	"description": "Shows the running UE build as a progress bar in the status bar, read from the result file unreal-toolbox writes. Clicking it tails the build log.",
 	"version": "0.2.2",
-	"publisher": "naotsun",
+	"publisher": "Naotsun",
 	"private": true,
 	"license": "MIT",
 	"engines": {

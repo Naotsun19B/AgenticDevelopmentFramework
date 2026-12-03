@@ -35,7 +35,7 @@
 	// to offer here and only competes with the real project.
 	"dotnet.projects.enableFileBasedPrograms": false,
 	// Appended to the palette in common (layers join lists).
-	// These scopes are produced by the local naotsun.unreal-cpp-syntax grammar,
+	// These scopes are produced by the local Naotsun.unreal-cpp-syntax grammar,
 	// which colours what cpptools does not model: reflection specifiers.
 	// Rider calls this ReSharper.CPP_UE4_REFLECTION_SPECIFIER_IDENTIFIER,
 	// #b9771e with FONT_TYPE 2 (italic).

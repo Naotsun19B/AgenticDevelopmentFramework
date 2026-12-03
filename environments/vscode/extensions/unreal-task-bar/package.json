@@ -3,7 +3,7 @@
 	"displayName": "Unreal Task Bar",
 	"description": "Editor title bar buttons for the UE build, test and project-file tasks, in the spirit of Rider's run toolbar. The build button turns into a stop button while a build runs. A folder above several UE projects gets a status bar picker for the project the buttons act on.",
 	"version": "0.5.3",
-	"publisher": "naotsun",
+	"publisher": "Naotsun",
 	"private": true,
 	"license": "MIT",
 	"engines": {

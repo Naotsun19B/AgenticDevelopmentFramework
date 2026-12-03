@@ -3,7 +3,7 @@
 	"displayName": "Code Style Diagnostics",
 	"description": "Runs the code-style plugin's check_style.py on save and shows its findings in the Problems panel, so code a person writes is checked against the same profile as code Claude writes.",
 	"version": "0.1.0",
-	"publisher": "naotsun",
+	"publisher": "Naotsun",
 	"private": true,
 	"license": "MIT",
 	"engines": {

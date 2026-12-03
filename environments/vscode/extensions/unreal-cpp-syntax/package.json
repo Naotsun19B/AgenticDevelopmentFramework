@@ -3,7 +3,7 @@
 	"displayName": "Unreal C++ Reflection Syntax",
 	"description": "Colours Unreal Engine reflection macros and their specifiers in C++, matching Rider's Visual Assist Dark scheme.",
 	"version": "0.1.1",
-	"publisher": "naotsun",
+	"publisher": "Naotsun",
 	"private": true,
 	"license": "MIT",
 	"engines": {

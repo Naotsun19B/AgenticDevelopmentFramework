@@ -12,11 +12,11 @@
 //
 // Routing double-click here needs the association as well, because the editor is
 // registered with priority "option" so the plain text editor stays reachable:
-//   "workbench.editorAssociations": { "*.html": "naotsun.htmlIntegratedBrowser" }
+//   "workbench.editorAssociations": { "*.html": "Naotsun.htmlIntegratedBrowser" }
 
 const vscode = require('vscode');
 
-const VIEW_TYPE = 'naotsun.htmlIntegratedBrowser';
+const VIEW_TYPE = 'Naotsun.htmlIntegratedBrowser';
 const OPEN_IN_BROWSER = 'workbench.action.browser.openFile';
 
 const provider = {

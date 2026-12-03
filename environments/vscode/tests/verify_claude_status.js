@@ -610,7 +610,7 @@ async function endToEnd() {
     }
 
     const health = await get(configValues['localDetection.port'], '/health');
-    if (health.status !== 200 || JSON.parse(health.body).extension !== 'naotsun.claude-status-monitor') {
+    if (health.status !== 200 || JSON.parse(health.body).extension !== 'Naotsun.claude-status-monitor') {
         fail('/health does not identify the extension: ' + health.body);
     } else {
         ok('/health identifies the extension, which is how a second window recognises it');

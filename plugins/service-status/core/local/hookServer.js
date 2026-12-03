@@ -19,7 +19,7 @@ const http = require('http');
 
 const { Repeater } = require('../util/timers');
 
-const IDENTITY = 'naotsun.claude-status-monitor';
+const IDENTITY = 'Naotsun.claude-status-monitor';
 const HOOK_PATH = '/v1/claude-hook';
 const HEALTH_PATH = '/health';
 const STATE_PATH = '/v1/state';

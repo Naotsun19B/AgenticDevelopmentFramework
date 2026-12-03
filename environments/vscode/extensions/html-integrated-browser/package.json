@@ -3,7 +3,7 @@
 	"displayName": "HTML in Integrated Browser",
 	"description": "Opens HTML files in VS Code's integrated browser instead of the text editor.",
 	"version": "0.1.0",
-	"publisher": "naotsun",
+	"publisher": "Naotsun",
 	"private": true,
 	"license": "MIT",
 	"engines": {
@@ -14,12 +14,12 @@
 	],
 	"main": "./extension.js",
 	"activationEvents": [
-		"onCustomEditor:naotsun.htmlIntegratedBrowser"
+		"onCustomEditor:Naotsun.htmlIntegratedBrowser"
 	],
 	"contributes": {
 		"customEditors": [
 			{
-				"viewType": "naotsun.htmlIntegratedBrowser",
+				"viewType": "Naotsun.htmlIntegratedBrowser",
 				"displayName": "Integrated Browser",
 				"selector": [
 					{

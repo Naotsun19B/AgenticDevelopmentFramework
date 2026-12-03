@@ -430,11 +430,11 @@
 	// title bar, which is where Rider's run toolbar sits.
 	"workbench.editor.editorActionsLocation": "titleBar",
 	// Double-clicking an .html file opens it in the integrated browser via the
-	// local naotsun.html-integrated-browser extension. To edit one instead:
+	// local Naotsun.html-integrated-browser extension. To edit one instead:
 	// right-click -> "Open With…" -> "Text Editor".
 	"workbench.editorAssociations": {
-		"*.html": "naotsun.htmlIntegratedBrowser",
-		"*.htm": "naotsun.htmlIntegratedBrowser"
+		"*.html": "Naotsun.htmlIntegratedBrowser",
+		"*.htm": "Naotsun.htmlIntegratedBrowser"
 	},
 	// The workspace recommends its own extension set; the popup on top of that
 	// is noise, and the C/C++ Extension Pack suggestion in particular drags in

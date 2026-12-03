@@ -8,7 +8,7 @@ const manifest = require('./package.json');
 const CONTEXT_KEY = 'aiWorkFeaturesPanel.hasFeatures';
 const VIEW_TYPE = 'aiWorkFeaturesPanel.panel';
 // The custom editor contributed by the local html-integrated-browser extension.
-const HTML_VIEWER = 'naotsun.htmlIntegratedBrowser';
+const HTML_VIEWER = 'Naotsun.htmlIntegratedBrowser';
 
 let output;
 // Every live Features panel. More than one can exist: a tab restored after a

@@ -3,7 +3,7 @@
 	"displayName": "Claude Status Monitor",
 	"description": "Shows the Anthropic / Claude Code service status in the status bar, from the official status page plus a local 529 signal Claude Code reports through a hook.",
 	"version": "0.1.0",
-	"publisher": "naotsun",
+	"publisher": "Naotsun",
 	"private": true,
 	"license": "MIT",
 	"engines": {

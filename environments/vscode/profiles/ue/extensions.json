@@ -20,15 +20,15 @@
 	],
 	"local": [
 		{
-			"id": "naotsun.unreal-build-progress",
+			"id": "Naotsun.unreal-build-progress",
 			"why": "Progress bar in the status bar for the build build.py is running, read from Saved/UnrealToolbox/last-build.json. An agent starts the build in the background, so without this a build in flight and a finished conversation look identical. Clicking it tails the build log."
 		},
 		{
-			"id": "naotsun.unreal-task-bar",
+			"id": "Naotsun.unreal-task-bar",
 			"why": "Build / Build and Launch / Test / Regenerate buttons in the editor title bar, wired to the tasks in .vscode/tasks.json."
 		},
 		{
-			"id": "naotsun.unreal-cpp-syntax",
+			"id": "Naotsun.unreal-cpp-syntax",
 			"why": "Colours UPROPERTY / UFUNCTION reflection specifiers, which cpptools does not model."
 		}
 	]

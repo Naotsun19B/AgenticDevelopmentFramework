@@ -3,7 +3,7 @@
 	"displayName": "AI Usage Status",
 	"description": "Shows Claude Code and Codex rate-limit usage in the status bar, read from the usage API (Codex also from its local transcripts).",
 	"version": "0.1.20",
-	"publisher": "naotsun",
+	"publisher": "Naotsun",
 	"private": true,
 	"license": "MIT",
 	"engines": {
