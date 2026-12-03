@@ -5,6 +5,7 @@ export const EN_MESSAGES = {
   panel: {
     featuresTitle: 'Features',
     qaTitle: 'Q&A',
+    documentTitle: 'Document',
   },
   commands: {
     openFeatures: 'Open the Features panel',
@@ -66,6 +67,7 @@ export const EN_MESSAGES = {
     openFileAtLine: 'Open the md at line {{line}}',
     openFailed: 'Could not open: {{error}}',
     truncated: 'Truncated because it is long.',
+    noDocument: 'Choose a document in the Features or Q&A panel to show it here.',
   },
   workOrder: {
     missing: '.ai-work/Knowledge/WorkOrder.md is missing. Order the D-### / B-### items with /workflow:plan-work-order to see the work order here.',

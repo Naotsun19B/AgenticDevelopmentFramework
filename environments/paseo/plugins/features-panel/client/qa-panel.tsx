@@ -4,6 +4,7 @@ import {
   useTabState,
   useTranslation,
   useWorkspace,
+  useWorkspaceLayout,
 } from '@getpaseo/plugin/client';
 import { Loading, ScrollView, copyText, useToast } from '@getpaseo/plugin/client/ui';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
@@ -13,7 +14,7 @@ import { z } from 'zod';
 import { qaWatch } from '../shared/contracts';
 import type { QaSummary } from '../shared/feature-model';
 import { Notice } from './common-parts';
-import { DocumentReader } from './document-reader';
+import { openDocumentTab } from './document-reader';
 import { PanelServicesContext, type PanelServices } from './panel-context';
 import { createPanelStyles } from './panel-styles';
 import { takeQaRequest, usePendingQaRequest } from './qa-request';
@@ -36,15 +37,6 @@ type TabState = z.infer<typeof TAB_STATE_SCHEMA>;
 /** A fresh tab: everything folded, no filter. */
 const DEFAULT_TAB_STATE: TabState = { expanded: [], feature: null, query: '' };
 
-/** What the reader shows: a document, and the item's line in it when opened from one. */
-interface ReaderTarget {
-  // The document's path.
-  file: string;
-
-  // The zero-based line of the item it was opened from, if any.
-  line?: number;
-}
-
 /** Props of {@link QaPanelBody}. */
 interface QaPanelBodyProps extends PluginWorkspacePanelProps {
   // The workspace directory, known by now.
@@ -65,7 +57,7 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
   const toast = useToast();
   const { t } = useTranslation(messages);
   const [summary, setSummary] = useState<QaSummary | null>(null);
-  const [readerTarget, setReaderTarget] = useState<ReaderTarget | null>(null);
+  const workspaceLayout = useWorkspaceLayout(workspaceId);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const subscription = useSubscription(qaWatch, { directory }, setSummary);
   const request = usePendingQaRequest(workspaceId);
@@ -111,7 +103,13 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
         }
         updateTabState({ expanded: next.slice(-MAX_EXPANDED_KEYS) });
       },
-      openDocument: (file, line) => setReaderTarget({ file, line }),
+      openDocument: (file, line) => {
+        try {
+          openDocumentTab(workspaceLayout, { file, line });
+        } catch (error: unknown) {
+          toast.error(t('reader.openFailed', { error: String(error) }));
+        }
+      },
       copyCommand: (command) => {
         copyText(command).then(
           () => toast.show(t('common.copied', { command }), { variant: 'success' }),
@@ -120,7 +118,7 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
       },
       showQa: showFeature,
     };
-  }, [directory, styles, theme.colors, tabState.expanded, updateTabState, toast, t, showFeature]);
+  }, [directory, styles, theme.colors, tabState.expanded, updateTabState, workspaceLayout, toast, t, showFeature]);
 
   const onQueryChange = useCallback((query: string) => updateTabState({ query }), [updateTabState]);
 
@@ -153,11 +151,6 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
             onQueryChange={onQueryChange}
           />
         </ScrollView>
-        <DocumentReader
-          file={readerTarget?.file ?? null}
-          line={readerTarget?.line}
-          onClose={() => setReaderTarget(null)}
-        />
       </View>
     </PanelServicesContext.Provider>
   );

@@ -4,6 +4,7 @@ import {
   useTabState,
   useTranslation,
   useWorkspace,
+  useWorkspaceLayout,
 } from '@getpaseo/plugin/client';
 import { Loading, ScrollView, copyText, useToast } from '@getpaseo/plugin/client/ui';
 import { useCallback, useMemo, useState, type ComponentType, type ReactElement } from 'react';
@@ -14,7 +15,7 @@ import { featuresWatch } from '../shared/contracts';
 import type { FeaturesSnapshot } from '../shared/feature-model';
 import { AttentionView } from './attention-view';
 import { Notice } from './common-parts';
-import { DocumentReader } from './document-reader';
+import { openDocumentTab } from './document-reader';
 import { FeatureListView } from './feature-list-view';
 import { attentionRows, unplacedCount } from './feature-queries';
 import { PanelServicesContext, type PanelServices } from './panel-context';
@@ -49,15 +50,6 @@ const DEFAULT_TAB_STATE: TabState = { view: 'features', expanded: [] };
 /** Opens the Q&A panel of a workspace, narrowed to one feature or to every feature when null. */
 export type OpenQaPanel = (workspaceId: string, feature: string | null) => void;
 
-/** What the reader shows: a document, and the item's line in it when opened from one. */
-interface ReaderTarget {
-  // The document's path.
-  file: string;
-
-  // The zero-based line of the item it was opened from, if any.
-  line?: number;
-}
-
 /** Props of {@link FeaturesPanelBody}. */
 interface FeaturesPanelBodyProps extends PluginWorkspacePanelProps {
   // The workspace directory, known by now.
@@ -72,7 +64,7 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
   const toast = useToast();
   const { t } = useTranslation(messages);
   const [snapshot, setSnapshot] = useState<FeaturesSnapshot | null>(null);
-  const [readerTarget, setReaderTarget] = useState<ReaderTarget | null>(null);
+  const workspaceLayout = useWorkspaceLayout(workspaceId);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const subscription = useSubscription(featuresWatch, { directory }, setSnapshot);
   const styles = useMemo(() => createPanelStyles(theme.colors, layout.compact), [theme, layout.compact]);
@@ -97,7 +89,13 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
         }
         updateTabState({ expanded: next.slice(-MAX_EXPANDED_KEYS) });
       },
-      openDocument: (file, line) => setReaderTarget({ file, line }),
+      openDocument: (file, line) => {
+        try {
+          openDocumentTab(workspaceLayout, { file, line });
+        } catch (error: unknown) {
+          toast.error(t('reader.openFailed', { error: String(error) }));
+        }
+      },
       copyCommand: (command) => {
         copyText(command).then(
           () => toast.show(t('common.copied', { command }), { variant: 'success' }),
@@ -106,7 +104,19 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
       },
       showQa: (feature) => openQa(workspaceId, feature),
     };
-  }, [directory, styles, theme.colors, layout.compact, tabState, updateTabState, toast, t, openQa, workspaceId]);
+  }, [
+    directory,
+    styles,
+    theme.colors,
+    layout.compact,
+    tabState,
+    updateTabState,
+    workspaceLayout,
+    toast,
+    t,
+    openQa,
+    workspaceId,
+  ]);
 
   if (snapshot === null) {
     return (
@@ -169,11 +179,6 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
           {(tabState.view === 'attention' ? <AttentionView rows={attention} /> : null)}
           {(tabState.view === 'order' ? <WorkOrderView order={snapshot.workOrder} /> : null)}
         </ScrollView>
-        <DocumentReader
-          file={readerTarget?.file ?? null}
-          line={readerTarget?.line}
-          onClose={() => setReaderTarget(null)}
-        />
       </View>
     </PanelServicesContext.Provider>
   );

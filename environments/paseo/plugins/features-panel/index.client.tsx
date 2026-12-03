@@ -1,5 +1,7 @@
 import type { PluginButtonRegistration, PluginClientContext, PluginText } from '@getpaseo/plugin/client';
 
+import { DocumentReaderPanel } from './client/document-reader';
+import { DOCUMENT_PANEL_ID } from './client/document-request';
 import { createFeaturesPanel } from './client/features-panel';
 import { QaPanel } from './client/qa-panel';
 import { requestQaFeature } from './client/qa-request';
@@ -16,6 +18,9 @@ const PANEL_ICON = 'LayoutList';
 /** The Q&A panel's ID and Lucide icon. */
 const QA_PANEL_ID = 'qa-history';
 const QA_PANEL_ICON = 'MessagesSquare';
+
+/** The document tab's Lucide icon. */
+const DOCUMENT_PANEL_ICON = 'FileText';
 
 /** How many workspaces one page of the listing asks for. */
 const WORKSPACE_PAGE_LIMIT = 200;
@@ -43,7 +48,8 @@ function buttonIdOf(prefix: string, workspaceId: string): string {
  * when several workspaces have one (seen with test workspaces sharing a folder);
  * the desktop app runs the right one. Paseo removes every registration when the
  * plugin stops. In a workspace that workspace-bootstrap created for a newly added
- * project, the Q&A panel opens by itself in the Explorer, before Folders.
+ * project, the Q&A panel opens by itself in the Explorer, before Folders. A
+ * document chosen in either panel opens in a document tab beside it.
  */
 export default function contribute(client: PluginClientContext): () => void {
   // A feature card's Q&A link opens the Q&A panel narrowed to that feature.
@@ -67,6 +73,13 @@ export default function contribute(client: PluginClientContext): () => void {
     onSelect({ openPanel }) {
       openPanel(PANEL_ID);
     },
+  });
+
+  client.addWorkspacePanel({
+    id: DOCUMENT_PANEL_ID,
+    title: messages.message('panel.documentTitle'),
+    icon: DOCUMENT_PANEL_ICON,
+    Component: DocumentReaderPanel,
   });
 
   client.addWorkspacePanel({

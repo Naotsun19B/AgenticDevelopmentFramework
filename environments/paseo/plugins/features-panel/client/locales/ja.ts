@@ -9,6 +9,7 @@ export const JA_MESSAGES = {
   panel: {
     featuresTitle: '機能一覧',
     qaTitle: 'Q&A',
+    documentTitle: '文書',
   },
   commands: {
     openFeatures: '機能一覧を開く',
@@ -68,6 +69,7 @@ export const JA_MESSAGES = {
     openFileAtLine: 'Markdown ファイルの {{line}} 行目を開く',
     openFailed: '開けませんでした：{{error}}',
     truncated: '長いため、一部を省略しています。',
+    noDocument: '機能一覧か Q&A のパネルで文書を選ぶと、ここに表示されます。',
   },
   workOrder: {
     missing: '.ai-work/Knowledge/WorkOrder.md がありません。/workflow:plan-work-order で D-### / B-### の作業順を決めると、ここに表示されます。',

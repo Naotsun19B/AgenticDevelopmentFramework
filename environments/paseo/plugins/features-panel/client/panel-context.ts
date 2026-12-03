@@ -23,8 +23,8 @@ export interface PanelServices {
   toggleExpanded(key: string): void;
 
   /**
-   * Shows a document under .ai-work in the panel's reader. `line` is the zero-based
-   * line of the item it was opened from, which the reader's link to the file tab goes to.
+   * Shows a document under .ai-work in the workspace's document tab. `line` is the
+   * zero-based line of the item it was opened from, which the tab's link to the file tab goes to.
    */
   openDocument(file: string, line?: number): void;
 
