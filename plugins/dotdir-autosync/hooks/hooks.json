@@ -1,0 +1,10 @@
+{
+  "hooks": [
+    {
+      "name": "sync-on-stop",
+      "event": "stop",
+      "runtime": "python",
+      "script": "scripts/sync_on_stop.py"
+    }
+  ]
+}

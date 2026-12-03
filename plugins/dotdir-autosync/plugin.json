@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dotdir-autosync",
+  "version": "0.1.0",
+  "description": "Git で管理している設定フォルダ（ホームのドットディレクトリなど）を、ターンの終了時に自動でコミット・push する。秘密情報と実行時の出力は、コミットの前にステージから外す。対象のリポジトリは利用者の設定で決め、設定が無ければ何もしない",
+  "license": "MIT",
+  "keywords": [
+    "git",
+    "sync",
+    "hooks"
+  ],
+  "extensions": {
+    "local.adf": {
+      "hooks": "hooks/hooks.json",
+      "optionalPacks": [
+        "session-coordination"
+      ]
+    }
+  }
+}
