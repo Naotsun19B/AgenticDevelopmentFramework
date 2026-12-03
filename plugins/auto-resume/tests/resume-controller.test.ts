@@ -25,10 +25,18 @@ import {
   runAfterAnswer,
   runAfterCancel,
   runAfterResume,
+  runOfStatus,
   statusOfRun,
 } from '../core/resume-controller.ts';
 import { classifyFailure, type FailureVerdict } from '../core/resume-policy.ts';
-import { DEFAULT_RESUME_SETTINGS, parseResumeSettings, type ResumeSettings } from '../core/resume-settings.ts';
+import {
+  DEFAULT_RESUME_SETTINGS,
+  isUsageLimitResumed,
+  parseResumeSettings,
+  type ResumeSettings,
+} from '../core/resume-settings.ts';
+import type { ResumeSessionStatus } from '../core/session-status.ts';
+import { SAMPLE_PROFILE } from './sample-provider-profile.ts';
 
 /** The case shared with the Python tests of scripts/report_failure.py. */
 interface FailureReportSample {
@@ -98,7 +106,8 @@ describe('the failure report', () => {
   test('the shared sample is classified as an overload by its message', () => {
     const report = parseFailureReport(JSON.stringify(readSample().report));
     assert.ok(report !== undefined);
-    assert.equal(classifyFailure(report.error, failureDetailsOf(report)).label, 'overloaded');
+    const reported = { error: report.error, details: failureDetailsOf(report) };
+    assert.equal(classifyFailure(SAMPLE_PROFILE.failure, reported, undefined).label, 'overloaded');
   });
 
   test('a text that is not a JSON object is no report', () => {
@@ -168,23 +177,69 @@ describe('the settings', () => {
     }
   });
 
-  test('the defaults are the values the resume always ran with', () => {
+  test('the defaults are the values the resume always ran with, and a usage limit resumes after a minute', () => {
     assert.deepEqual(DEFAULT_RESUME_SETTINGS, {
       isEnabled: true,
       delaysSeconds: [60, 180, 600],
       maxConsecutive: 3,
       maxPerHour: 6,
+      usageLimit: { isEnabled: true, marginSeconds: 60 },
+      providers: {},
     });
   });
 
   test('valid values are kept as they are', () => {
-    const stored = { enabled: false, delaysSeconds: [1, 2.5, 86_400], maxConsecutive: 20, maxPerHour: 1 };
+    const stored = {
+      enabled: false,
+      delaysSeconds: [1, 2.5, 86_400],
+      maxConsecutive: 20,
+      maxPerHour: 1,
+      usageLimit: { enabled: false, marginSeconds: 3600 },
+      providers: { 'provider-a': { usageLimit: false }, 'provider-b': {} },
+    };
     assert.deepEqual(parseResumeSettings(JSON.stringify(stored)), {
       isEnabled: false,
       delaysSeconds: [1, 2.5, 86_400],
       maxConsecutive: 20,
       maxPerHour: 1,
+      usageLimit: { isEnabled: false, marginSeconds: 3600 },
+      providers: { 'provider-a': { isUsageLimitEnabled: false }, 'provider-b': { isUsageLimitEnabled: true } },
     });
+  });
+
+  test('a usage-limit value of the wrong type or outside its range falls back on its own', () => {
+    for (const marginSeconds of [-1, 3601, 1.5, '60', null]) {
+      const settings = parseResumeSettings(JSON.stringify({ usageLimit: { enabled: false, marginSeconds } }));
+      assert.deepEqual(settings.usageLimit, { isEnabled: false, marginSeconds: 60 }, String(marginSeconds));
+    }
+
+    for (const usageLimit of ['off', [], null, 5]) {
+      const settings = parseResumeSettings(JSON.stringify({ usageLimit, maxPerHour: 10 }));
+      assert.deepEqual(settings.usageLimit, DEFAULT_RESUME_SETTINGS.usageLimit, JSON.stringify(usageLimit));
+      assert.equal(settings.maxPerHour, 10);
+    }
+
+    const zeroMargin = parseResumeSettings(JSON.stringify({ usageLimit: { marginSeconds: 0, enabled: 'no' } }));
+    assert.deepEqual(zeroMargin.usageLimit, { isEnabled: true, marginSeconds: 0 });
+  });
+
+  test('a provider entry that is not an object is left out, and a flag of the wrong type reads as on', () => {
+    const stored = { providers: { 'provider-a': true, 'provider-b': { usageLimit: 'no' }, 'provider-c': [] } };
+    assert.deepEqual(parseResumeSettings(JSON.stringify(stored)).providers, {
+      'provider-b': { isUsageLimitEnabled: true },
+    });
+    assert.deepEqual(parseResumeSettings(JSON.stringify({ providers: ['provider-a'] })).providers, {});
+  });
+
+  test('a usage limit is resumed unless it is off as a whole or for the provider', () => {
+    const settings = parseResumeSettings(JSON.stringify({ providers: { 'provider-a': { usageLimit: false } } }));
+    assert.equal(isUsageLimitResumed(settings, 'provider-a'), false);
+    assert.equal(isUsageLimitResumed(settings, 'provider-b'), true);
+    assert.equal(isUsageLimitResumed(settings, undefined), true);
+    assert.equal(isUsageLimitResumed(settings, 'constructor'), true);
+
+    const turnedOff = settingsWith({ usageLimit: { isEnabled: false, marginSeconds: 60 } });
+    assert.equal(isUsageLimitResumed(turnedOff, 'provider-b'), false);
   });
 
   test('a limit outside its range or not a whole number falls back on its own', () => {
@@ -379,8 +434,9 @@ describe('what a display shows', () => {
 
   test('an idle run publishes no failure, no time and no run start', () => {
     const run = runWith({ consecutiveCount: 1, streakStartedAtMs: START_MS - 60_000 });
-    assert.deepEqual(statusOfRun(run, 'session-1', START_MS, DEFAULT_RESUME_SETTINGS), {
+    assert.deepEqual(statusOfRun(run, 'session-1', 'agent-1', START_MS, DEFAULT_RESUME_SETTINGS), {
       session_id: 'session-1',
+      agent_id: 'agent-1',
       updated_at: '2026-12-03T04:00:00.000Z',
       phase: 'idle',
       label: null,
@@ -397,8 +453,9 @@ describe('what a display shows', () => {
       streakStartedAtMs: START_MS - 60_000,
       pending: { label: 'overloaded', dueAtMs: START_MS + 180_000 },
     });
-    assert.deepEqual(statusOfRun(run, 'session-1', START_MS, settingsWith({ maxConsecutive: 5 })), {
+    assert.deepEqual(statusOfRun(run, 'session-1', 'agent-1', START_MS, settingsWith({ maxConsecutive: 5 })), {
       session_id: 'session-1',
+      agent_id: 'agent-1',
       updated_at: '2026-12-03T04:00:00.000Z',
       phase: 'waiting',
       label: 'overloaded',
@@ -411,8 +468,9 @@ describe('what a display shows', () => {
 
   test('a run that gave up publishes the failure it gave up on and no due time', () => {
     const run = runWith({ consecutiveCount: 3, streakStartedAtMs: START_MS - 60_000, gaveUpLabel: 'server_error' });
-    assert.deepEqual(statusOfRun(run, 'session-1', START_MS, DEFAULT_RESUME_SETTINGS), {
+    assert.deepEqual(statusOfRun(run, 'session-1', 'agent-1', START_MS, DEFAULT_RESUME_SETTINGS), {
       session_id: 'session-1',
+      agent_id: 'agent-1',
       updated_at: '2026-12-03T04:00:00.000Z',
       phase: 'gave_up',
       label: 'server_error',
@@ -426,7 +484,86 @@ describe('what a display shows', () => {
   test('the published attempt of a scheduled resume is the attempt the decision names', () => {
     const decision = decideOnFailure(runWith({ consecutiveCount: 1 }), OVERLOADED, START_MS, DEFAULT_RESUME_SETTINGS);
     assert.ok(decision.kind === 'scheduled');
-    assert.equal(statusOfRun(decision.run, 'session-1', START_MS, DEFAULT_RESUME_SETTINGS).attempt, decision.attempt);
+    const status = statusOfRun(decision.run, 'session-1', 'agent-1', START_MS, DEFAULT_RESUME_SETTINGS);
+    assert.equal(status.attempt, decision.attempt);
+  });
+});
+
+describe('a run rebuilt from its status file', () => {
+  /** Returns the status a waiting run publishes, with some fields replaced. */
+  function waitingStatus(fields: Partial<ResumeSessionStatus>): Partial<ResumeSessionStatus> {
+    const run = runWith({
+      consecutiveCount: 1,
+      streakStartedAtMs: START_MS - 60_000,
+      pending: { label: 'usage_limit', dueAtMs: START_MS + (5 * HOUR_MS) },
+    });
+
+    return { ...statusOfRun(run, 'session-1', 'agent-1', START_MS, DEFAULT_RESUME_SETTINGS), ...fields };
+  }
+
+  test('a waiting run comes back with its resume, its count and the start of its run', () => {
+    assert.deepEqual(runOfStatus(waitingStatus({})), {
+      consecutiveCount: 1,
+      resumedAtMs: [],
+      streakStartedAtMs: START_MS - 60_000,
+      pending: { label: 'usage_limit', dueAtMs: START_MS + (5 * HOUR_MS) },
+      gaveUpLabel: null,
+    });
+  });
+
+  test('a run that gave up comes back given up', () => {
+    const run = runWith({ consecutiveCount: 3, streakStartedAtMs: START_MS - 60_000, gaveUpLabel: 'overloaded' });
+    const status = statusOfRun(run, 'session-1', 'agent-1', START_MS, DEFAULT_RESUME_SETTINGS);
+
+    assert.deepEqual(runOfStatus(status), run);
+  });
+
+  test('an idle status, or one missing its failure or its time, holds nothing to carry on with', () => {
+    assert.equal(runOfStatus(waitingStatus({ phase: 'idle', label: null, due_at: null })), undefined);
+    assert.equal(runOfStatus(waitingStatus({ label: null })), undefined);
+    assert.equal(runOfStatus(waitingStatus({ due_at: 'not a time' })), undefined);
+    assert.equal(runOfStatus({}), undefined);
+  });
+
+  test('a missing count or start reads as the first resume of a run of unknown start', () => {
+    const { attempt: _attempt, streak_started_at: _streak, ...fields } = waitingStatus({});
+    const run = runOfStatus(fields);
+
+    assert.equal(run?.consecutiveCount, 0);
+    assert.equal(run?.streakStartedAtMs, null);
+  });
+});
+
+describe('a failure that waits for a used-up quota', () => {
+  const RESET_AT_MS = START_MS + (30 * HOUR_MS);
+  const USAGE_LIMITED: FailureVerdict = { shouldResume: true, label: 'usage_limit', dueAtMs: RESET_AT_MS };
+  const settings = DEFAULT_RESUME_SETTINGS;
+
+  test('waits until the reset, however long, instead of the configured waits', () => {
+    const decision = decideOnFailure(IDLE_RUN, USAGE_LIMITED, START_MS, DEFAULT_RESUME_SETTINGS);
+
+    assert.ok(decision.kind === 'scheduled');
+    assert.equal(decision.delayMs, 30 * HOUR_MS);
+    assert.deepEqual(decision.run.pending, { label: 'usage_limit', dueAtMs: START_MS + (30 * HOUR_MS) });
+  });
+
+  test('waits for nothing when the reset has passed', () => {
+    const decision = decideOnFailure(IDLE_RUN, { ...USAGE_LIMITED, dueAtMs: START_MS - 1 }, START_MS, settings);
+
+    assert.ok(decision.kind === 'scheduled');
+    assert.equal(decision.delayMs, 0);
+  });
+
+  test('counts toward the limit of resumes in a row', () => {
+    const run = runWith({ consecutiveCount: 3, streakStartedAtMs: START_MS - 60_000 });
+
+    assert.equal(decideOnFailure(run, USAGE_LIMITED, START_MS, DEFAULT_RESUME_SETTINGS).kind, 'gave-up');
+  });
+
+  test('counts toward the hourly limit', () => {
+    const resumedAtMs = [1, 2, 3, 4, 5, 6].map((minutes) => START_MS - (minutes * 60_000));
+
+    assert.equal(decideOnFailure(runWith({ resumedAtMs }), USAGE_LIMITED, START_MS, settings).kind, 'gave-up');
   });
 });
 
@@ -445,7 +582,7 @@ describe('a whole run', () => {
       assert.equal(decision.run.streakStartedAtMs, START_MS);
       assert.equal(phaseOfRun(decision.run), 'waiting');
 
-      const status = statusOfRun(decision.run, 'session-1', nowMs, settings);
+      const status = statusOfRun(decision.run, 'session-1', 'agent-1', nowMs, settings);
       assert.equal(status.attempt, attempt);
       assert.equal(status.streak_started_at, new Date(START_MS).toISOString());
 

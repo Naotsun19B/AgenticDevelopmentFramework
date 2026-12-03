@@ -93,7 +93,12 @@ export function decideOnFailure(
     return { kind: 'gave-up', run: { ...run, streakStartedAtMs, pending: null, gaveUpLabel: verdict.label } };
   }
 
-  const delayMs = delayForAttempt(run.consecutiveCount, settings.delaysSeconds);
+  // A used-up quota waits for its reset however many resumes ran; it still counts toward both limits.
+  const delayMs = (
+    verdict.dueAtMs === undefined ?
+      delayForAttempt(run.consecutiveCount, settings.delaysSeconds) :
+      Math.max(0, verdict.dueAtMs - nowMs)
+  );
 
   return {
     kind: 'scheduled',
@@ -141,6 +146,7 @@ export function phaseOfRun(run: Readonly<ResumeRun>): ResumePhase {
 export function statusOfRun(
   run: Readonly<ResumeRun>,
   sessionId: string,
+  agentId: string,
   nowMs: number,
   settings: Readonly<ResumeSettings>,
 ): ResumeSessionStatus {
@@ -149,6 +155,7 @@ export function statusOfRun(
 
   return {
     session_id: sessionId,
+    agent_id: agentId,
     updated_at: new Date(nowMs).toISOString(),
     phase,
     label: run.pending?.label ?? run.gaveUpLabel,
@@ -157,4 +164,40 @@ export function statusOfRun(
     max_consecutive: settings.maxConsecutive,
     streak_started_at: (hasStreak ? new Date(run.streakStartedAtMs ?? nowMs).toISOString() : null),
   };
+}
+
+/** Returns a time the file holds in milliseconds, or null when it holds none. */
+function timeOfStatus(value: string | null | undefined): number | null {
+  const timeMs = (typeof value === 'string' ? Date.parse(value) : Number.NaN);
+
+  return (Number.isNaN(timeMs) ? null : timeMs);
+}
+
+/**
+ * Rebuilds a run from the status file a supervisor wrote before it stopped, so
+ * a waiting resume outlives a restart. Only a waiting or given-up status has a
+ * run worth rebuilding. The times of the past hour's resumes are not in the
+ * file, so the hourly limit starts over.
+ *
+ * @returns The run, or undefined when the status holds nothing to carry on with.
+ */
+export function runOfStatus(status: Readonly<Partial<ResumeSessionStatus>>): ResumeRun | undefined {
+  const label = (typeof status.label === 'string' && status.label !== '' ? status.label : null);
+  const attempt = (typeof status.attempt === 'number' && Number.isInteger(status.attempt) ? status.attempt : 1);
+  const run: ResumeRun = {
+    ...IDLE_RUN,
+    consecutiveCount: Math.max(0, attempt - 1),
+    streakStartedAtMs: timeOfStatus(status.streak_started_at),
+  };
+  if (label === null) {
+    return undefined;
+  }
+
+  if (status.phase === 'waiting') {
+    const dueAtMs = timeOfStatus(status.due_at);
+
+    return (dueAtMs === null ? undefined : { ...run, pending: { label, dueAtMs } });
+  }
+
+  return (status.phase === 'gave_up' ? { ...run, gaveUpLabel: label } : undefined);
 }

@@ -20,13 +20,19 @@ export interface ResumeSessionStatus {
   /** The agent session the file belongs to. */
   session_id: string;
 
+  /**
+   * The agent of the development environment the session runs in, so a
+   * restarted supervisor finds whom to resume. Files of older writers lack it.
+   */
+  agent_id: string;
+
   /** When the file was last written, as an ISO time. */
   updated_at: string;
 
   /** Idle, waiting for a scheduled resume, or given up at a limit. */
   phase: ResumePhase;
 
-  /** The failure's label, such as `overloaded`; null when idle. */
+  /** The failure's label, such as `overloaded` or `usage_limit`; null when idle. */
   label: string | null;
 
   /** When the waiting resume fires, as an ISO time; null unless waiting. */
