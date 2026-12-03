@@ -16,7 +16,7 @@ def get_work_directory():
     work_dir = cache.get("work_directory", "")
     if not work_dir:
         raise RuntimeError(
-            "Global work_directory is not configured. Run /unreal-plugin-release:init first."
+            "Global work_directory is not configured. Run the init skill of unreal-plugin-release first."
         )
     os.makedirs(work_dir, exist_ok=True)
     return work_dir.replace("\\", "/")

@@ -159,7 +159,7 @@ def main():
     project_root = os.path.abspath(args.project_root)
     cache = load_cache(project_root)
     if cache is None:
-        print("ERROR: project cache not found. Run /unreal-plugin-release:setup first.", file=sys.stderr)
+        print("ERROR: project cache not found. Run the setup skill of unreal-plugin-release first.", file=sys.stderr)
         sys.exit(2)
 
     uplugin_path = cache.get("uplugin_path", "")

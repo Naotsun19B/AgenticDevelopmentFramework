@@ -551,7 +551,7 @@ def main():
     if cache is None:
         print(
             f"ERROR: project cache not found at {project_root}/.claude/ue-plugin-cache.json. "
-            f"Run /unreal-plugin-release:setup first.",
+            f"Run the setup skill of unreal-plugin-release first.",
             file=sys.stderr,
         )
         sys.exit(2)
@@ -580,7 +580,7 @@ def main():
     if not uat_path:
         print(
             f"ERROR: RunUAT.bat for engine {args.engine_version} not found. "
-            f"Re-run /unreal-plugin-release:init to refresh engine installations.",
+            f"Re-run the init skill of unreal-plugin-release to refresh engine installations.",
             file=sys.stderr,
         )
         sys.exit(2)

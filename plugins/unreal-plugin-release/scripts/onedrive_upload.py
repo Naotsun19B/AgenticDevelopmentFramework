@@ -31,7 +31,7 @@ CHUNK_SIZE = 10 * 1024 * 1024  # 10 MiB, must be a multiple of 320 KiB.
 def _ensure_valid_access_token(cache):
     onedrive = cache.get("onedrive", {})
     if not onedrive.get("access_token") or not onedrive.get("refresh_token"):
-        raise RuntimeError("OneDrive is not authenticated. Run /unreal-plugin-release:auth-onedrive first.")
+        raise RuntimeError("OneDrive is not authenticated. Run the auth-onedrive skill of unreal-plugin-release first.")
     expiry = int(onedrive.get("token_expiry", 0))
     if time.time() < expiry - 60:
         return onedrive["access_token"]
