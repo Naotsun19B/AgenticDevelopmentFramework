@@ -452,8 +452,14 @@
 		"editor.lineHeight": 1.5,
 		// The word-based suggestion popup fires on every IME composition and
 		// covers the line being typed. Nothing in a .md file is completed from
-		// a language server, so there is nothing to lose here.
-		"editor.quickSuggestions": false,
+		// a language server, so there is nothing to lose here. Written in the
+		// object form VS Code itself stores, so a settings edit does not turn
+		// it into a change the next deploy would undo.
+		"editor.quickSuggestions": {
+			"comments": "off",
+			"strings": "off",
+			"other": "off"
+		},
 		// Full-width punctuation (：、（） and friends) is flagged as ambiguous
 		// and boxed in yellow by default, which makes Japanese text unreadable.
 		"editor.unicodeHighlight.ambiguousCharacters": false
