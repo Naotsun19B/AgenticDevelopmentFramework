@@ -407,6 +407,54 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(hook_matcher("codex", repository.packs[0].hooks[0]), "apply_patch")
         self.assertEqual(hook_matcher("codex", repository.packs[0].hooks[1]), "mcp__editor.*")
 
+    def test_reference_documents_are_generated_for_each_harness(self) -> None:
+        """A shared document is written into every plugin in that harness's notation, and texts name its path."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "references").mkdir()
+        (pack_directory / "references" / "guide.md").write_text(
+            "Start `{{adf:skill sample:inspect}}`.\n",
+            encoding="utf-8",
+        )
+        (pack_directory / "references" / "table.csv").write_bytes(b"{{adf:harness}},1\n")
+        skill_text = _SKILL_TEXT + "Read `{{adf:reference sample:guide.md}}` first.\n"
+        (pack_directory / "skills" / "inspect" / "SKILL.md").write_text(skill_text, encoding="utf-8")
+
+        repository = load_repository(self._root)
+        self.assertEqual(validate_repository(repository), [])
+        claude_artifacts = build_artifacts(repository, "claude").artifacts
+        codex_artifacts = build_artifacts(repository, "codex", distribution_root="/data/dist").artifacts
+        self.assertEqual(
+            claude_artifacts["marketplace/plugins/sample/references/guide.md"],
+            b"Start `/sample:inspect`.\n",
+        )
+        self.assertEqual(
+            codex_artifacts["marketplace/plugins/sample/references/guide.md"],
+            b"Start `$sample:inspect`.\n",
+        )
+        self.assertEqual(claude_artifacts["marketplace/plugins/sample/references/table.csv"], b"{{adf:harness}},1\n")
+        self.assertIn(
+            b"Read `$HOME/.adf/dist/claude/marketplace/plugins/sample/references/guide.md` first.",
+            claude_artifacts["marketplace/plugins/sample/skills/inspect/SKILL.md"],
+        )
+        self.assertIn(
+            b"Read `/data/dist/codex/marketplace/plugins/sample/references/guide.md` first.",
+            codex_artifacts["marketplace/plugins/sample/skills/inspect/SKILL.md"],
+        )
+
+    def test_reference_document_must_exist_and_be_valid(self) -> None:
+        """A text may only name a document the pack has, and a document's own placeholders are checked."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "references").mkdir()
+        (pack_directory / "references" / "guide.md").write_text("Start `{{adf:skill sample:absent}}`.\n", encoding="utf-8")
+        skill_text = _SKILL_TEXT + "Read `{{adf:reference sample:missing.md}}` first.\n"
+        (pack_directory / "skills" / "inspect" / "SKILL.md").write_text(skill_text, encoding="utf-8")
+
+        messages = [finding.message for finding in validate_repository(load_repository(self._root))]
+        self.assertEqual(
+            messages,
+            ["the skill 'sample:absent' does not exist", "the reference document 'sample:missing.md' does not exist"],
+        )
+
     def test_hooks_outside_a_tool_call_are_generated_without_a_matcher(self) -> None:
         """A hook on the start of a session or on a submitted prompt is listed under the harness's event."""
         pack_directory = self._root / "plugins" / "sample"

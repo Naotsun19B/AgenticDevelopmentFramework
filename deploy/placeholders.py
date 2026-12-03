@@ -31,12 +31,31 @@ KIND_RUN: Final = "run"
 # Placeholder kind: the means by which the agent asks the user to choose between options.
 KIND_ASK: Final = "ask"
 
+# Placeholder kind: the path of a shared reference document of a pack ("pack:path/of/document").
+KIND_REFERENCE: Final = "reference"
+
 # Every placeholder kind the deploy tool understands.
-KNOWN_KINDS: Final = (KIND_ARGUMENTS, KIND_SKILL, KIND_ROLE, KIND_HARNESS, KIND_RUN, KIND_ASK)
+KNOWN_KINDS: Final = (
+    KIND_ARGUMENTS,
+    KIND_SKILL,
+    KIND_ROLE,
+    KIND_HARNESS,
+    KIND_RUN,
+    KIND_ASK,
+    KIND_REFERENCE,
+)
 
 # Start of the command line that runs a pack script through the launcher, when the user data
 # area is at its default place. The home variable is expanded by every shell the harnesses use.
 DEFAULT_LAUNCHER_COMMAND: Final = 'python "$HOME/.adf/bin/adf_launch.py"'
+
+# Directory the generated plugins of every harness are installed below, when the user data
+# area is at its default place. A text names a reference document by its path below it.
+DEFAULT_DISTRIBUTION_ROOT: Final = "$HOME/.adf/dist"
+
+# Path of a reference document below the distribution root. Receives the harness, the pack
+# and the path of the document in the pack's folder of references.
+REFERENCE_PATH_FORMAT: Final = "{harness}/marketplace/plugins/{pack}/references/{path}"
 
 # "{{adf:kind}}" or "{{adf:kind argument}}".
 _PLACEHOLDER_PATTERN: Final = re.compile(r"\{\{adf:([a-z-]+)(?: +([^{}]+?))?\}\}")
@@ -85,6 +104,9 @@ class Dialect:
 
     # Start of the command line that runs a pack script: the interpreter and the launcher.
     launcher_command: str = DEFAULT_LAUNCHER_COMMAND
+
+    # Directory the generated plugins of every harness are installed below.
+    distribution_root: str = DEFAULT_DISTRIBUTION_ROOT
 
 
 # Claude Code: skills are namespaced by plugin and receive their arguments through a variable.
@@ -181,6 +203,10 @@ def _expand(placeholder: Placeholder, dialect: Dialect) -> str:
     pack_name, member_name = split_reference(placeholder.argument)
     if placeholder.kind == KIND_RUN:
         return f"{dialect.launcher_command} {pack_name} {member_name}"
+
+    if placeholder.kind == KIND_REFERENCE:
+        reference_path = REFERENCE_PATH_FORMAT.format(harness=dialect.harness, pack=pack_name, path=member_name)
+        return f"{dialect.distribution_root}/{reference_path}"
 
     if placeholder.kind == KIND_SKILL:
         if pack_name:

@@ -30,6 +30,7 @@ from packs import (
     OPTIONAL_PACKS_KEY,
     OVERLAY_MANIFEST_KEY,
     PACKS_DIRECTORY,
+    REFERENCES_DIRECTORY,
     SCRIPTS_DIRECTORY,
     SKILL_FILE_NAME,
     STANDALONE_OVERLAY_NAME,
@@ -47,6 +48,7 @@ from placeholders import (
     KIND_ARGUMENTS,
     KIND_ASK,
     KIND_HARNESS,
+    KIND_REFERENCE,
     KIND_ROLE,
     KIND_RUN,
     KIND_SKILL,
@@ -156,7 +158,7 @@ _OVERLAY_KEYS: Final = ("skills", "roles", OVERLAY_MANIFEST_KEY)
 
 # Folders of a generated plugin that are filled from the neutral sources. A harness extension
 # may not put files there, so that a neutral file is never replaced by a harness-specific one.
-_GENERATED_FOLDERS: Final = ("skills", "agents", SCRIPTS_DIRECTORY)
+_GENERATED_FOLDERS: Final = ("skills", "agents", SCRIPTS_DIRECTORY, REFERENCES_DIRECTORY)
 
 
 @dataclass(frozen=True)
@@ -185,6 +187,7 @@ def validate_repository(repository: Repository) -> list[Finding]:
         for role in pack.roles:
             findings.extend(_validate_role(repository, role, optional_packs))
 
+        findings.extend(_validate_references(repository, pack, optional_packs))
         findings.extend(_validate_hooks(repository, pack))
 
     for skill in repository.standalone_skills:
@@ -308,6 +311,17 @@ def _validate_skill(repository: Repository, skill: Skill, optional_packs: frozen
     return findings
 
 
+def _validate_references(repository: Repository, pack: Pack, optional_packs: frozenset[str]) -> list[Finding]:
+    """Check the placeholders of the documents several skills and roles of a pack read."""
+    findings: list[Finding] = []
+    for document_path in sorted((pack.directory / REFERENCES_DIRECTORY).rglob("*.md")):
+        location = _relative(repository, document_path)
+        document_text = document_path.read_text(encoding="utf-8")
+        findings.extend(_validate_placeholders(repository, location, document_text, optional_packs))
+
+    return findings
+
+
 def _validate_role(repository: Repository, role: Role, optional_packs: frozenset[str]) -> list[Finding]:
     """Check one neutral role definition."""
     location = _relative(repository, role.path)
@@ -410,6 +424,12 @@ def _validate_placeholders(
         for script_path in (pack.directory / SCRIPTS_DIRECTORY).rglob("*")
         if script_path.is_file()
     }
+    pack_references = {
+        (pack.name, document_path.relative_to(pack.directory / REFERENCES_DIRECTORY).as_posix())
+        for pack in repository.packs
+        for document_path in (pack.directory / REFERENCES_DIRECTORY).rglob("*")
+        if document_path.is_file()
+    }
 
     findings: list[Finding] = []
     for placeholder in find_placeholders(text):
@@ -423,6 +443,9 @@ def _validate_placeholders(
             continue
         elif placeholder.kind == KIND_RUN and (pack_name, member_name) not in pack_scripts:
             findings.append(_error(location, f"the script '{placeholder.argument}' does not exist"))
+        elif placeholder.kind == KIND_REFERENCE and (pack_name, member_name) not in pack_references:
+            message = f"the reference document '{placeholder.argument}' does not exist"
+            findings.append(_error(location, message))
         elif placeholder.kind == KIND_ROLE and (pack_name, member_name) not in pack_roles:
             findings.append(_error(location, f"the role '{placeholder.argument}' does not exist"))
         elif (

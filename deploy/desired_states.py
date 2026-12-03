@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final
 
 from generators import HOOK_EVENTS, MARKETPLACE_NAME, build_artifacts, build_runtime_artifacts, hook_group_of
@@ -160,7 +161,12 @@ def build_desired_state(
     registrations: list[Registration] = []
     notes: list[str] = []
     for harness in harnesses:
-        generation_result = build_artifacts(repository, harness, launcher_prefix(locations))
+        generation_result = build_artifacts(
+            repository,
+            harness,
+            launcher_prefix(locations),
+            distribution_root(locations),
+        )
         notes.extend(generation_result.notes)
         root_key = _HARNESS_ROOTS[harness]
         for relative_path, content in generation_result.artifacts.items():
@@ -239,13 +245,23 @@ def launcher_command(locations: Locations, pack_name: str, script_path: str) -> 
 
 def launcher_prefix(locations: Locations) -> str:
     """Return the start of every launcher command line: the interpreter and the launcher."""
-    launcher_path = locations.adf_path(LAUNCHER_PATH)
-    if locations.user_home in launcher_path.parents:
-        portable_path = "$HOME/" + launcher_path.relative_to(locations.user_home).as_posix()
-    else:
-        portable_path = launcher_path.as_posix()
+    return f'{_LAUNCHER_INTERPRETER} "{_portable_path(locations, locations.adf_path(LAUNCHER_PATH))}"'
 
-    return f'{_LAUNCHER_INTERPRETER} "{portable_path}"'
+
+def distribution_root(locations: Locations) -> str:
+    """Return the directory the generated plugins are installed below, as texts name it."""
+    return _portable_path(locations, locations.adf_path(DIST_DIRECTORY))
+
+
+def _portable_path(locations: Locations, path: Path) -> str:
+    """Return a path through the home variable when it lies below the user home.
+
+    The text is then the same on every machine and for every user.
+    """
+    if locations.user_home in path.parents:
+        return "$HOME/" + path.relative_to(locations.user_home).as_posix()
+
+    return path.as_posix()
 
 
 def _claude_plugin_key(pack: Pack) -> JsonKey:

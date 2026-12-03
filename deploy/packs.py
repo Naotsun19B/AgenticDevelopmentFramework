@@ -34,6 +34,9 @@ HOOKS_FILE_PATH: Final = "hooks/hooks.json"
 # Directory of the scripts a pack ships, relative to the pack root.
 SCRIPTS_DIRECTORY: Final = "scripts"
 
+# Directory of the documents several skills and roles of a pack read, relative to the pack root.
+REFERENCES_DIRECTORY: Final = "references"
+
 # Namespace of this framework's entries in the manifest's "extensions".
 EXTENSION_NAMESPACE: Final = "local.adf"
 
