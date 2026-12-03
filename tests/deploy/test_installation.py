@@ -1181,35 +1181,10 @@ class LauncherTests(InstallationTestCase):
             (3, "launcher:adf_launch.py argument:value"),
         )
 
-    def test_pack_that_still_lives_elsewhere_is_found_through_the_users_list(self) -> None:
-        """A pack that is not installed is run from the directory the user lists for it, and only then."""
-        legacy_directory = self.sandbox / "old-place" / "former"
-        (legacy_directory / "scripts").mkdir(parents=True)
-        (legacy_directory / "scripts" / "echo.py").write_text("print('from the old place')\n", encoding="utf-8")
-        (self.sandbox / "old-place" / "secret.py").write_text("print('outside')\n", encoding="utf-8")
-
-        unlisted_process = self._run_installed_launcher("former", "scripts/echo.py")
-        self.assertEqual(unlisted_process.returncode, adf_launch.EXIT_LAUNCH_FAILURE)
-
-        config_path = self.locations.adf_path("config/legacy-packs.json")
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        legacy_packs = {"former": str(legacy_directory), "guard": str(legacy_directory)}
-        config_path.write_text(json.dumps({"packs": legacy_packs}), encoding="utf-8")
-
-        listed_process = self._run_installed_launcher("former", "scripts/echo.py")
-        self.assertEqual((listed_process.returncode, listed_process.stdout.strip()), (0, "from the old place"))
-        escaping_process = self._run_installed_launcher("former", "../secret.py")
-        self.assertEqual(escaping_process.returncode, adf_launch.EXIT_LAUNCH_FAILURE)
-
-        # An installed pack wins over an entry of the same name in the list.
-        installed_process = subprocess.run(
-            [sys.executable, str(self.locations.adf_path(LAUNCHER_PATH)), "guard", "scripts/echo.py"],
-            input="payload",
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(installed_process.stdout.strip(), "seen:payload")
+    def test_pack_that_is_not_installed_is_not_run(self) -> None:
+        """The launcher runs only installed packs; a pack that is not installed fails to launch."""
+        absent_process = self._run_installed_launcher("former", "scripts/echo.py")
+        self.assertEqual(absent_process.returncode, adf_launch.EXIT_LAUNCH_FAILURE)
 
     def test_locating_a_script_answers_without_running_it(self) -> None:
         """A script can ask whether another pack's script is installed; absence is a quiet answer."""

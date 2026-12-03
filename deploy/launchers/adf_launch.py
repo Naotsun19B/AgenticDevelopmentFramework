@@ -71,10 +71,6 @@ LAUNCHER_VARIABLE: Final = "ADF_LAUNCHER"
 # lookup finds the wrong one.
 SHELL_VARIABLE: Final = "ADF_BASH"
 
-# File in which the user lists packs that are not installed here but still live at another place,
-# relative to the user data area. It bridges the time until those packs are installed.
-_LEGACY_PACKS_PATH: Final = ("config", "legacy-packs.json")
-
 # Program that runs each kind of script that is neither Python nor a shell script.
 _INTERPRETERS: Final = {".js": "node", ".mjs": "node", ".cjs": "node", ".ts": "node"}
 
@@ -159,24 +155,6 @@ def resolve_script(root: Path, pack_name: str, script_path: str) -> Path | None:
     return candidate_path
 
 
-def legacy_pack_roots(config_path: Path) -> dict[str, Path]:
-    """Return the directories of the packs the user lists as living outside the installed packs.
-
-    The file maps a pack name to the directory that holds that pack's ``scripts`` folder. It is
-    the user's own file: the framework never writes it. A missing or unreadable file lists nothing.
-    """
-    try:
-        config_document: Any = json.loads(config_path.read_text(encoding="utf-8"))
-        listed_packs = config_document["packs"]
-        return {
-            pack_name: Path(pack_directory)
-            for pack_name, pack_directory in listed_packs.items()
-            if isinstance(pack_directory, str)
-        }
-    except (OSError, ValueError, KeyError, AttributeError, TypeError):
-        return {}
-
-
 def shell_command() -> str:
     """Return the POSIX shell that runs shell scripts.
 
@@ -201,22 +179,8 @@ def shell_command() -> str:
 
 
 def find_script(pack_name: str, script_path: str) -> Path | None:
-    """Return the script of an installed pack or, failing that, of a pack listed as living elsewhere."""
-    resolved_script = resolve_script(packs_root(), pack_name, script_path)
-    if resolved_script is not None:
-        return resolved_script
-
-    legacy_root = legacy_pack_roots(user_data_root().joinpath(*_LEGACY_PACKS_PATH)).get(pack_name)
-    if legacy_root is None or not legacy_root.is_dir():
-        return None
-
-    # The listed directory is the whole of what the user vouched for, so the script must lie below it.
-    resolved_root = legacy_root.resolve()
-    candidate_path = (resolved_root / script_path).resolve()
-    if resolved_root not in candidate_path.parents or not candidate_path.is_file():
-        return None
-
-    return candidate_path
+    """Return the script of an installed pack, or None when that pack or script is not installed."""
+    return resolve_script(packs_root(), pack_name, script_path)
 
 
 def locate(arguments: list[str]) -> int:
