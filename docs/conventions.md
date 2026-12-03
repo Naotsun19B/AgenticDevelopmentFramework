@@ -35,7 +35,9 @@ plugins/<pack>/
 
 - `name` はフォルダ名と同じにする。
 - `version` は人が決める版。生成物の版には、内容から計算したハッシュが自動で付く（`1.2.0+adf.<12 桁>`）。内容を変えただけなら `version` を上げなくてよい。
-- 標準に無い要素（役割とフック）の所在は `extensions` の `local.adf` に書く。
+- 標準に無い要素（役割とフック）の所在は `extensions` の `io.github.naotsun19b.adf` に書く。
+  名前空間は、Agent Plugins の仕様（§8）が求める、管理するドメインに基づく逆ドメインの名前で、リポジトリを公開する GitHub の持ち主の名前から作る。
+  定数は `deploy/packs.py` の `EXTENSION_NAMESPACE`。ほかの名前空間は、値がオブジェクトであることだけを確かめ、中身は読まない。`extensions` は生成物のマニフェストにも版のハッシュにも入らない。
 
 ```json
 {
@@ -43,7 +45,7 @@ plugins/<pack>/
   "version": "1.2.0",
   "description": "...",
   "extensions": {
-    "local.adf": {
+    "io.github.naotsun19b.adf": {
       "roles": ["design-critic", "adversarial-critic"],
       "hooks": "hooks/hooks.json"
     }
@@ -59,7 +61,7 @@ plugins/<pack>/
 
 ```json
 "extensions": {
-  "local.adf": {
+  "io.github.naotsun19b.adf": {
     "optionalPacks": ["code-style", "workflow"]
   }
 }
@@ -73,6 +75,13 @@ plugins/<pack>/
 ### 2.3 スクリプト
 
 `scripts/` に置けるのは、Python（`.py`）、Node.js（`.js` / `.mjs` / `.cjs` / `.ts`）、POSIX シェル（`.sh`）のスクリプトと、それらが読むデータ。スクリプトが使うテンプレートなどのデータは `scripts/` の下に置く（ランチャーが実行する複製には `scripts/` しか含まれない）。
+
+スクリプトの起動は、どこからでも**インタープリタを明示する**（`bash "$SCRIPT_DIR/check-lfs.sh"`、`python "$ADF_LAUNCHER" ...`、`awk -f "$SCRIPT_DIR/parse-history.awk"`）。スクリプトが隣のスクリプトを呼ぶとき、テスト、文書で案内する使い方も同じ。
+デプロイは生成物をファイルの中身だけで書き（実行ビットを付けない）、ハーネスがプラグインを自分の場所へ写すときにモードを保つかも分からないので、生成物の実行ビットに依る起動（`"$SCRIPT_DIR/x.sh"`、`./x.sh`）は POSIX で `Permission denied` になりうる。
+シェルのライブラリを `.` で読み込むのは起動ではないので、この決まりの外。検証は、`.sh` の中で隣のスクリプトを直接実行している行を拒否する。
+
+正本の git の index では、シバン（`#!`）で始まる追跡済みのファイルをすべて `100755` にする（リポジトリを POSIX で clone した人が直接実行できるように。生成物には写らない）。
+`core.fileMode=false` の作業ツリー（Windows の既定）では、作業ツリーの `chmod` は index に入らないので、`git update-index --chmod=+x <パス>` で付ける。
 
 ### 2.4 ルール
 

@@ -39,7 +39,7 @@ _MANIFEST: Final = {
     "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
     "name": "sample",
     "version": "1.0.0",
-    "extensions": {"local.adf": {"roles": ["checker"]}},
+    "extensions": {"io.github.naotsun19b.adf": {"roles": ["checker"]}},
 }
 
 # A valid neutral skill that uses every placeholder kind.
@@ -246,6 +246,47 @@ class ValidationTests(unittest.TestCase):
         skill_text = _SKILL_TEXT + "See C:\\Users\\someone\\notes.md.\n"
         self.assertTrue(any("home directory" in message for message in self._messages(skill_text=skill_text)))
 
+    def _script_messages(self, script_text: str) -> list[str]:
+        """Validate the sample repository with one shell script in its pack and return the finding messages."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            _write_repository(root)
+            scripts_directory = root / "plugins" / "sample" / "scripts"
+            scripts_directory.mkdir()
+            (scripts_directory / "run.sh").write_text(script_text, encoding="utf-8")
+            return [finding.message for finding in validate_repository(load_repository(root))]
+
+    def test_script_that_runs_a_sibling_directly_is_rejected(self) -> None:
+        """A shell script that runs another script without naming its interpreter is an error, line by line."""
+        script_text = (
+            "#!/usr/bin/env bash\n"
+            '"$SCRIPT_DIR/first.sh" .\n'
+            'OUT="$("$SCRIPT_DIR/second.py")" || EXIT=$?\n'
+            "./third.sh\n"
+        )
+        self.assertEqual(
+            self._script_messages(script_text),
+            [
+                f"line {line_number} runs a script directly; name its interpreter (bash, python, ...)"
+                for line_number in (2, 3, 4)
+            ],
+        )
+
+    def test_script_that_names_the_interpreter_is_accepted(self) -> None:
+        """Calls through an interpreter, sourced libraries, assignments and comments are not direct calls."""
+        script_text = (
+            "#!/usr/bin/env bash\n"
+            "# Usage: ./run.sh <path>\n"
+            '. "$SCRIPT_DIR/library.sh"\n'
+            'bash "$SCRIPT_DIR/first.sh" .\n'
+            'OUT="$(bash "$SCRIPT_DIR/first.sh" .)"\n'
+            'exec "$PY" -I "$SCRIPT_DIR/second.py"\n'
+            'awk -f "$SCRIPT_DIR/parse.awk"\n'
+            'CHECKER="$SCRIPT_DIR/second.py"\n'
+            'echo "run ./third.sh by hand"\n'
+        )
+        self.assertEqual(self._script_messages(script_text), [])
+
     def test_reference_to_a_missing_role_is_rejected(self) -> None:
         """A role placeholder must point at an existing role."""
         skill_text = _SKILL_TEXT.replace("sample:checker", "sample:absent")
@@ -266,7 +307,10 @@ class ValidationTests(unittest.TestCase):
             _write_repository(root, skill_text=skill_text)
             undeclared_messages = [finding.message for finding in validate_repository(load_repository(root))]
 
-            manifest = {**_MANIFEST, "extensions": {"local.adf": {"roles": ["checker"], "optionalPacks": ["other"]}}}
+            manifest = {
+                **_MANIFEST,
+                "extensions": {"io.github.naotsun19b.adf": {"roles": ["checker"], "optionalPacks": ["other"]}},
+            }
             (root / "plugins" / "sample" / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
             declared_messages = [finding.message for finding in validate_repository(load_repository(root))]
 
@@ -287,7 +331,7 @@ class ValidationTests(unittest.TestCase):
             second_manifest = {
                 **_MANIFEST,
                 "name": "second",
-                "extensions": {"local.adf": {"optionalPacks": ["sample"]}},
+                "extensions": {"io.github.naotsun19b.adf": {"optionalPacks": ["sample"]}},
             }
             (second_directory / "plugin.json").write_text(json.dumps(second_manifest), encoding="utf-8")
             (second_directory / "skills" / "start" / "SKILL.md").write_text(
@@ -370,7 +414,7 @@ class GenerationTests(unittest.TestCase):
         hooks_file_text = json.dumps({"hooks": [_hook_entry("scripts/guard.py")]})
         (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
         manifest = json.loads(json.dumps(_MANIFEST))
-        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        manifest["extensions"]["io.github.naotsun19b.adf"]["hooks"] = "hooks/hooks.json"
         (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
 
         repository = load_repository(self._root)
@@ -405,7 +449,7 @@ class GenerationTests(unittest.TestCase):
         hooks_file_text = json.dumps({"hooks": [edit_hook, server_hook, every_tool_hook]})
         (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
         manifest = json.loads(json.dumps(_MANIFEST))
-        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        manifest["extensions"]["io.github.naotsun19b.adf"]["hooks"] = "hooks/hooks.json"
         (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
 
         repository = load_repository(self._root)
@@ -429,7 +473,7 @@ class GenerationTests(unittest.TestCase):
         hooks_file_text = json.dumps({"hooks": [question_hook, stop_hook]})
         (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
         manifest = json.loads(json.dumps(_MANIFEST))
-        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        manifest["extensions"]["io.github.naotsun19b.adf"]["hooks"] = "hooks/hooks.json"
         (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
 
         repository = load_repository(self._root)
@@ -454,7 +498,7 @@ class GenerationTests(unittest.TestCase):
         hooks_file_text = json.dumps({"hooks": [failure_hook]})
         (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
         manifest = json.loads(json.dumps(_MANIFEST))
-        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        manifest["extensions"]["io.github.naotsun19b.adf"]["hooks"] = "hooks/hooks.json"
         (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
 
         repository = load_repository(self._root)
@@ -572,7 +616,7 @@ class GenerationTests(unittest.TestCase):
         hooks_file_text = json.dumps({"hooks": [start_hook, prompt_hook]})
         (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
         manifest = json.loads(json.dumps(_MANIFEST))
-        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        manifest["extensions"]["io.github.naotsun19b.adf"]["hooks"] = "hooks/hooks.json"
         (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
 
         repository = load_repository(self._root)
@@ -592,7 +636,7 @@ class GenerationTests(unittest.TestCase):
         end_hook = {"name": "cleanup", "event": "session-end", "runtime": "python", "script": "scripts/cleanup.py"}
         (pack_directory / "hooks" / "hooks.json").write_text(json.dumps({"hooks": [end_hook]}), encoding="utf-8")
         manifest = json.loads(json.dumps(_MANIFEST))
-        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        manifest["extensions"]["io.github.naotsun19b.adf"]["hooks"] = "hooks/hooks.json"
         (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
 
         repository = load_repository(self._root)
@@ -619,7 +663,7 @@ class GenerationTests(unittest.TestCase):
         start_hook = {**_hook_entry("scripts/guard.py"), "name": "start", "event": "session-start"}
         (pack_directory / "hooks" / "hooks.json").write_text(json.dumps({"hooks": [start_hook]}), encoding="utf-8")
         manifest = json.loads(json.dumps(_MANIFEST))
-        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        manifest["extensions"]["io.github.naotsun19b.adf"]["hooks"] = "hooks/hooks.json"
         (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
 
         messages = [finding.message for finding in validate_repository(load_repository(self._root))]
@@ -639,7 +683,7 @@ class GenerationTests(unittest.TestCase):
         hooks_file_text = json.dumps({"hooks": [unnamed_server_hook, misplaced_server_hook]})
         (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
         manifest = json.loads(json.dumps(_MANIFEST))
-        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        manifest["extensions"]["io.github.naotsun19b.adf"]["hooks"] = "hooks/hooks.json"
         (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
         messages = [finding.message for finding in validate_repository(load_repository(self._root))]
         self.assertEqual(
@@ -785,7 +829,7 @@ class HarnessExtensionTests(unittest.TestCase):
         hooks_file_text = json.dumps({"hooks": [_hook_entry("scripts/guard.py")]})
         (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
         manifest = json.loads(json.dumps(_MANIFEST))
-        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        manifest["extensions"]["io.github.naotsun19b.adf"]["hooks"] = "hooks/hooks.json"
         (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     def test_extension_adds_to_the_generated_hook_file(self) -> None:

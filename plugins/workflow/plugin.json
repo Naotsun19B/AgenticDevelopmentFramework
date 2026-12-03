@@ -10,7 +10,7 @@
     "adr"
   ],
   "extensions": {
-    "local.adf": {
+    "io.github.naotsun19b.adf": {
       "roles": [
         "check-planner",
         "impl-worker",

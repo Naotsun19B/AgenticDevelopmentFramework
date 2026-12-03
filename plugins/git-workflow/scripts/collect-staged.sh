@@ -68,14 +68,14 @@ echo " $(git rev-parse --show-toplevel))"
 echo ""
 echo "=== COMMIT LANGUAGE ==="
 # Stored by git-workflow:init or the commit skill; "unset" means nobody chose yet.
-"$SCRIPT_DIR/commit-language.sh" . | sed 's/^commit_language: /COMMIT_LANGUAGE=/'
+bash "$SCRIPT_DIR/commit-language.sh" . | sed 's/^commit_language: /COMMIT_LANGUAGE=/'
 
 echo ""
 echo "=== LFS CHECK ==="
 # Reported here so that a mismatch is known before a message is written;
 # commit-staged.sh runs the same check again as the actual gate.
 LFS_EXIT=0
-"$SCRIPT_DIR/check-lfs.sh" . "$STAGED_PATHS_FILE" || LFS_EXIT=$?
+bash "$SCRIPT_DIR/check-lfs.sh" . "$STAGED_PATHS_FILE" || LFS_EXIT=$?
 if [ "$LFS_EXIT" -ne 0 ] && [ "$LFS_EXIT" -ne "$GW_EXIT_LFS_MISMATCH" ]; then
   echo "(LFS check could not run: exit ${LFS_EXIT})"
 fi

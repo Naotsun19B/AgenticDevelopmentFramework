@@ -152,6 +152,18 @@ _USER_PATH_PATTERN: Final = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]|/Users/[A-Za-
 # File types scanned by the boundary check.
 _TEXT_SUFFIXES: Final = (".md", ".json", ".py", ".js", ".ts", ".sh", ".ps1", ".txt", ".toml", ".yaml", ".yml")
 
+# A shell command that runs a script file itself ("$SCRIPT_DIR/x.sh", "${HERE}/x.py", ./x.sh) instead of
+# handing it to an interpreter. It needs the file's executable bit, which the deployed copies do not carry.
+# The path has to stand where a command starts: at the start of the line, after a pipe, a list operator,
+# an opening parenthesis or "$(", after a keyword that is followed by a command, or after variable
+# assignments that prefix the command. Sourcing a library with "." or "source" is not a command start.
+_DIRECT_SCRIPT_CALL_PATTERN: Final = re.compile(
+    r"(?:^|[;&|(]|\b(?:if|then|do|else|elif|while|until|exec|time)\s)\s*"
+    r"(?:\w+=(?:\"[^\"]*\"|'[^']*'|[^\s\"'();|&]*)\s+)*"
+    r"\"?(?:\$\{?\w+\}?/[\w./-]*|\./)[\w.-]+\.(?:sh|bash|py|awk|js|mjs|cjs|ts)\"?"
+    r"(?=\s|$|[;&|)])"
+)
+
 # Frontmatter fields an overlay may not set, because the neutral source owns them.
 _OVERLAY_PROTECTED_FIELDS: Final = ("name", "description")
 
@@ -202,6 +214,7 @@ def validate_repository(repository: Repository) -> list[Finding]:
     findings.extend(_validate_extensions(repository))
     findings.extend(_validate_harness_facts(repository))
     findings.extend(_validate_boundary(repository))
+    findings.extend(_validate_script_calls(repository))
     return sorted(findings, key=lambda finding: (finding.location, finding.message))
 
 
@@ -743,5 +756,36 @@ def _validate_boundary(repository: Repository) -> list[Finding]:
 
             if _USER_PATH_PATTERN.search(text):
                 findings.append(_error(location, "a path inside a user's home directory in a common source"))
+
+    return findings
+
+
+def _validate_script_calls(repository: Repository) -> list[Finding]:
+    """Refuse shell scripts that run another script file directly instead of through an interpreter.
+
+    Deployed files are written without an executable bit, and a harness that copies a plugin may drop the
+    mode as well, so on POSIX a direct call ends in "Permission denied". Comment lines are skipped: they
+    describe usage rather than run anything.
+    """
+    findings: list[Finding] = []
+    scanned_roots = [pack.directory for pack in repository.packs]
+    scanned_roots.append(repository.root / STANDALONE_SKILLS_DIRECTORY)
+    for scanned_root in scanned_roots:
+        if not scanned_root.is_dir():
+            continue
+
+        for file_path in sorted(scanned_root.rglob("*.sh")):
+            if not file_path.is_file() or "node_modules" in file_path.parts:
+                continue
+
+            location = _relative(repository, file_path)
+            lines = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            for line_number, line in enumerate(lines, start=1):
+                if line.lstrip().startswith("#"):
+                    continue
+
+                if _DIRECT_SCRIPT_CALL_PATTERN.search(line):
+                    message = f"line {line_number} runs a script directly; name its interpreter (bash, python, ...)"
+                    findings.append(_error(location, message))
 
     return findings

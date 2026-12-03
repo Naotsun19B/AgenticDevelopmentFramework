@@ -8,7 +8,7 @@
     "video"
   ],
   "extensions": {
-    "local.adf": {
+    "io.github.naotsun19b.adf": {
       "roles": [
         "build-agent",
         "narration-agent",

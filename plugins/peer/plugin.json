@@ -10,7 +10,7 @@
     "review"
   ],
   "extensions": {
-    "local.adf": {
+    "io.github.naotsun19b.adf": {
       "optionalPacks": [
         "session-coordination"
       ]

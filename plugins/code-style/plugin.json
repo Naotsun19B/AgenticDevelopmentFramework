@@ -9,7 +9,7 @@
     "review"
   ],
   "extensions": {
-    "local.adf": {
+    "io.github.naotsun19b.adf": {
       "roles": [
         "curator",
         "fixer",

@@ -49,7 +49,7 @@ add_without_lfs() {
 }
 
 snapshot() {
-  "$VC/collect-staged.sh" "$REPO" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-
+  bash "$VC/collect-staged.sh" "$REPO" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-
 }
 
 cleanup() {
@@ -66,10 +66,10 @@ head -c 200000 /dev/urandom > Hero.uasset
 git add Hero.uasset
 check "staged blob is a pointer" "$(git cat-file -s :Hero.uasset | awk '{print ($1 < 1024) ? "pointer-sized" : "large"}')" "pointer-sized"
 SNAP="$(snapshot)"
-OUT="$("$VC/check-lfs.sh" "$REPO" "$SNAP")"
+OUT="$(bash "$VC/check-lfs.sh" "$REPO" "$SNAP")"
 check "check exit code" "$?" "0"
 check "check verdict" "$(printf '%s\n' "$OUT" | tail -n 1)" "lfs: ok"
-printf 'feat: hero\n' | "$VC/commit-staged.sh" "$REPO" --paths-from "$SNAP" >/dev/null 2>&1
+printf 'feat: hero\n' | bash "$VC/commit-staged.sh" "$REPO" --paths-from "$SNAP" >/dev/null 2>&1
 check "commit exit code" "$?" "0"
 check "committed as a pointer" "$(git cat-file -p HEAD:Hero.uasset | head -n 1)" "version https://git-lfs.github.com/spec/v1"
 
@@ -80,12 +80,12 @@ git add .gitattributes && git commit -qm attrs
 head -c 200000 /dev/urandom > Villain.uasset
 add_without_lfs Villain.uasset
 check "staged blob is the whole file" "$(git cat-file -s :Villain.uasset)" "200000"
-COLLECT_OUT="$("$VC/collect-staged.sh" "$REPO")"
+COLLECT_OUT="$(bash "$VC/collect-staged.sh" "$REPO")"
 check "collect still succeeds" "$?" "0"
 check "collect reports the mismatch" "$(printf '%s\n' "$COLLECT_OUT" | grep -c '^LFS_MISMATCH: Villain.uasset')" "1"
 SNAP="$(printf '%s\n' "$COLLECT_OUT" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
 HEAD_BEFORE="$(git rev-parse HEAD)"
-COMMIT_OUT="$(printf 'feat: villain\n' | "$VC/commit-staged.sh" "$REPO" --paths-from "$SNAP" 2>&1)"
+COMMIT_OUT="$(printf 'feat: villain\n' | bash "$VC/commit-staged.sh" "$REPO" --paths-from "$SNAP" 2>&1)"
 check "commit refused with the LFS exit code" "$?" "4"
 check "HEAD did not move" "$(git rev-parse HEAD)" "$HEAD_BEFORE"
 check "the file is still staged as it was" "$(git cat-file -s :Villain.uasset)" "200000"
@@ -97,7 +97,7 @@ new_repo
 printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 12345\n' 0 > Orphan.bin
 git add Orphan.bin
 SNAP="$(snapshot)"
-OUT="$("$VC/check-lfs.sh" "$REPO" "$SNAP")"
+OUT="$(bash "$VC/check-lfs.sh" "$REPO" "$SNAP")"
 check "check exit code" "$?" "0"
 check "warning printed" "$(printf '%s\n' "$OUT" | grep -c '^LFS_WARNING: Orphan.bin')" "1"
 
@@ -106,11 +106,11 @@ new_repo
 head -c 300000 /dev/urandom > big.dat
 git add big.dat
 SNAP="$(snapshot)"
-OUT="$("$VC/check-lfs.sh" "$REPO" "$SNAP")"
+OUT="$(bash "$VC/check-lfs.sh" "$REPO" "$SNAP")"
 check "check exit code" "$?" "0"
 check "verdict" "$(printf '%s\n' "$OUT" | tail -n 1)" "lfs: not-used"
 check "no warnings" "$(printf '%s\n' "$OUT" | grep -c '^LFS_')" "0"
-printf 'feat: big\n' | "$VC/commit-staged.sh" "$REPO" --paths-from "$SNAP" >/dev/null 2>&1
+printf 'feat: big\n' | bash "$VC/commit-staged.sh" "$REPO" --paths-from "$SNAP" >/dev/null 2>&1
 check "commit exit code" "$?" "0"
 
 # --- running from a subdirectory of the repository -------------------------------
@@ -125,15 +125,15 @@ mkdir assets
 head -c 200000 /dev/urandom > assets/Villain.uasset
 add_without_lfs assets/Villain.uasset
 cd "$REPO/assets"
-COLLECT_OUT="$("$VC/collect-staged.sh")"
+COLLECT_OUT="$(bash "$VC/collect-staged.sh")"
 check "collect still succeeds" "$?" "0"
 check "collect reports the mismatch by its root-relative path" \
   "$(printf '%s\n' "$COLLECT_OUT" | grep -c '^LFS_MISMATCH: assets/Villain.uasset')" "1"
 SNAP="$(printf '%s\n' "$COLLECT_OUT" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
-"$VC/check-lfs.sh" . "$SNAP" >/dev/null 2>&1
+bash "$VC/check-lfs.sh" . "$SNAP" >/dev/null 2>&1
 check "check refuses with the LFS exit code" "$?" "4"
 HEAD_BEFORE="$(git rev-parse HEAD)"
-printf 'feat: villain\n' | "$VC/commit-staged.sh" . --paths-from "$SNAP" >/dev/null 2>&1
+printf 'feat: villain\n' | bash "$VC/commit-staged.sh" . --paths-from "$SNAP" >/dev/null 2>&1
 check "commit refused with the LFS exit code" "$?" "4"
 check "HEAD did not move" "$(git rev-parse HEAD)" "$HEAD_BEFORE"
 
@@ -145,11 +145,11 @@ mkdir assets
 head -c 200000 /dev/urandom > assets/Hero.uasset
 git add assets/Hero.uasset
 cd "$REPO/assets"
-SNAP="$("$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
-OUT="$("$VC/check-lfs.sh" . "$SNAP")"
+SNAP="$(bash "$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
+OUT="$(bash "$VC/check-lfs.sh" . "$SNAP")"
 check "check exit code" "$?" "0"
 check "check verdict" "$(printf '%s\n' "$OUT" | tail -n 1)" "lfs: ok"
-printf 'feat: hero\n' | "$VC/commit-staged.sh" . --paths-from "$SNAP" >/dev/null 2>&1
+printf 'feat: hero\n' | bash "$VC/commit-staged.sh" . --paths-from "$SNAP" >/dev/null 2>&1
 check "commit exit code" "$?" "0"
 check "committed as a pointer" "$(git cat-file -p HEAD:assets/Hero.uasset | head -n 1)" \
   "version https://git-lfs.github.com/spec/v1"

@@ -95,7 +95,11 @@ def _write_repository(root: Path) -> None:
     review_directory = root / "plugins" / "review"
     (review_directory / "skills" / "inspect").mkdir(parents=True)
     (review_directory / "roles").mkdir()
-    review_manifest = {"name": "review", "version": "1.0.0", "extensions": {"local.adf": {"roles": ["checker"]}}}
+    review_manifest = {
+        "name": "review",
+        "version": "1.0.0",
+        "extensions": {"io.github.naotsun19b.adf": {"roles": ["checker"]}},
+    }
     (review_directory / "plugin.json").write_text(json.dumps(review_manifest), encoding="utf-8")
     (review_directory / "skills" / "inspect" / "SKILL.md").write_text(
         "---\nname: inspect\ndescription: Inspect a target.\n---\n\nInspect it.\n",
@@ -109,7 +113,11 @@ def _write_repository(root: Path) -> None:
     guard_directory = root / "plugins" / "guard"
     (guard_directory / "hooks").mkdir(parents=True)
     (guard_directory / "scripts").mkdir()
-    guard_manifest = {"name": "guard", "version": "0.1.0", "extensions": {"local.adf": {"hooks": "hooks/hooks.json"}}}
+    guard_manifest = {
+        "name": "guard",
+        "version": "0.1.0",
+        "extensions": {"io.github.naotsun19b.adf": {"hooks": "hooks/hooks.json"}},
+    }
     hook = {"name": "echo", "event": "before-tool", "tool": "shell", "runtime": "python", "script": "scripts/echo.py"}
     (guard_directory / "plugin.json").write_text(json.dumps(guard_manifest), encoding="utf-8")
     (guard_directory / "hooks" / "hooks.json").write_text(json.dumps({"hooks": [hook]}), encoding="utf-8")

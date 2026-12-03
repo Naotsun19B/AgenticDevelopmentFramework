@@ -41,12 +41,12 @@ new_repo() {
 
 # snapshot -- run collect-staged.sh and print the snapshot path.
 snapshot() {
-  "$VC/collect-staged.sh" "$REPO" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-
+  bash "$VC/collect-staged.sh" "$REPO" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-
 }
 
 commit_with() {
   local paths_file="$1" message="$2"
-  printf '%s\n' "$message" | "$VC/commit-staged.sh" "$REPO" --paths-from "$paths_file" >/dev/null 2>&1
+  printf '%s\n' "$message" | bash "$VC/commit-staged.sh" "$REPO" --paths-from "$paths_file" >/dev/null 2>&1
 }
 
 cleanup() {
@@ -126,8 +126,8 @@ new_repo
 echo a1 > a.txt; echo b1 > b.txt
 git add a.txt b.txt
 SNAP="$(snapshot)"
-PART1="$("$VC/write-paths-file.sh" --from "$SNAP" "$REPO" part1 a.txt)"
-PART2="$("$VC/write-paths-file.sh" --from "$SNAP" "$REPO" part2 b.txt)"
+PART1="$(bash "$VC/write-paths-file.sh" --from "$SNAP" "$REPO" part1 a.txt)"
+PART2="$(bash "$VC/write-paths-file.sh" --from "$SNAP" "$REPO" part2 b.txt)"
 echo b2 > b.txt  # edited in the working tree between the two commits
 commit_with "$PART1" "feat: a"
 check "part 1 holds a.txt" "$(git show --name-only --format= HEAD)" "a.txt"
@@ -135,7 +135,7 @@ check "b.txt is still staged after part 1" "$(git diff --cached --name-only)" "b
 commit_with "$PART2" "feat: b"
 check "part 2 holds b.txt" "$(git show --name-only --format= HEAD)" "b.txt"
 check "part 2 committed the staged b1" "$(git show HEAD:b.txt)" "b1"
-"$VC/write-paths-file.sh" --from "$SNAP" "$REPO" bogus nosuch.txt >/dev/null 2>&1
+bash "$VC/write-paths-file.sh" --from "$SNAP" "$REPO" bogus nosuch.txt >/dev/null 2>&1
 check "a path outside the snapshot is refused" "$?" "1"
 
 echo "--- rename, deletion, spaces and Japanese in paths ---"
@@ -254,24 +254,24 @@ conflict_paths() {
 echo "--- from a subdirectory: collect, split by both spellings, commit ---"
 new_repo_with_subdir
 cd "$REPO/proj"
-SNAP="$("$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
+SNAP="$(bash "$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
 check "snapshot paths are relative to the repository root" "$(snapshot_paths "$SNAP")" \
   "proj/src/a.txt|proj/src/b.txt|root.txt|"
-PART1="$("$VC/write-paths-file.sh" --from "$SNAP" . part1 src/a.txt)"
+PART1="$(bash "$VC/write-paths-file.sh" --from "$SNAP" . part1 src/a.txt)"
 check "a path relative to the subdirectory is accepted" "$?" "0"
 check "it is recorded by its root-relative path" "$(snapshot_paths "$PART1")" "proj/src/a.txt|"
-PART2="$("$VC/write-paths-file.sh" --from "$SNAP" . part2 proj/src/b.txt root.txt)"
+PART2="$(bash "$VC/write-paths-file.sh" --from "$SNAP" . part2 proj/src/b.txt root.txt)"
 check "a path relative to the repository root is accepted" "$?" "0"
 check "both root-relative paths are recorded" "$(snapshot_paths "$PART2")" "proj/src/b.txt|root.txt|"
-"$VC/write-paths-file.sh" --from "$SNAP" . bogus src/nosuch.txt >/dev/null 2>&1
+bash "$VC/write-paths-file.sh" --from "$SNAP" . bogus src/nosuch.txt >/dev/null 2>&1
 check "a path in neither spelling is refused" "$?" "1"
-OUT="$(printf 'feat: a\n' | "$VC/commit-staged.sh" --paths-from "$PART1" 2>&1)"
+OUT="$(printf 'feat: a\n' | bash "$VC/commit-staged.sh" --paths-from "$PART1" 2>&1)"
 check "part 1 exit code" "$?" "0"
 check "no conflict is reported for an untouched index" "$(printf '%s\n' "$OUT" | grep -c 'CONFLICT')" "0"
 check "part 1 holds a.txt" "$(git show --name-only --format= HEAD)" "proj/src/a.txt"
 check "the rest is still staged after part 1" "$(git diff --cached --name-only | tr '\n' '|')" \
   "proj/src/b.txt|root.txt|"
-printf 'feat: b and root\n' | "$VC/commit-staged.sh" . --paths-from "$PART2" >/dev/null 2>&1
+printf 'feat: b and root\n' | bash "$VC/commit-staged.sh" . --paths-from "$PART2" >/dev/null 2>&1
 check "part 2 exit code" "$?" "0"
 check "part 2 holds b.txt and root.txt" "$(git show --name-only --format= HEAD | tr '\n' '|')" \
   "proj/src/b.txt|root.txt|"
@@ -280,11 +280,11 @@ check "nothing remains staged" "$(git diff --cached --name-only)" ""
 echo "--- from a subdirectory: only a real re-stage is a conflict ---"
 new_repo_with_subdir
 cd "$REPO/proj"
-SNAP="$("$VC/collect-staged.sh" . | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
+SNAP="$(bash "$VC/collect-staged.sh" . | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
 echo a2 > src/a.txt && git add src/a.txt
 HEAD_BEFORE="$(git rev-parse HEAD)"
 INDEX_BEFORE="$(git ls-files -s)"
-OUT="$(printf 'feat: all three\n' | "$VC/commit-staged.sh" . --paths-from "$SNAP" 2>&1)"
+OUT="$(printf 'feat: all three\n' | bash "$VC/commit-staged.sh" . --paths-from "$SNAP" 2>&1)"
 check "refused with the conflict exit code" "$?" "3"
 check "only the re-staged path is listed" "$(conflict_paths "$OUT")" "proj/src/a.txt|"
 check "HEAD did not move" "$(git rev-parse HEAD)" "$HEAD_BEFORE"
@@ -293,20 +293,20 @@ check "the index is untouched" "$(git ls-files -s)" "$INDEX_BEFORE"
 echo "--- from a subdirectory: a path unstaged after the snapshot is a conflict ---"
 new_repo_with_subdir
 cd "$REPO/proj/src"
-SNAP="$("$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
+SNAP="$(bash "$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
 git reset -q -- b.txt
-OUT="$(printf 'feat: all three\n' | "$VC/commit-staged.sh" --paths-from "$SNAP" 2>&1)"
+OUT="$(printf 'feat: all three\n' | bash "$VC/commit-staged.sh" --paths-from "$SNAP" 2>&1)"
 check "refused with the conflict exit code" "$?" "3"
 check "only the unstaged path is listed" "$(conflict_paths "$OUT")" "proj/src/b.txt|"
 
 echo "--- a subdirectory given as the repository path, caller elsewhere ---"
 new_repo_with_subdir
 cd /
-SNAP="$("$VC/collect-staged.sh" "$REPO/proj" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
-PART1="$("$VC/write-paths-file.sh" --from "$SNAP" "$REPO/proj" part1 src/a.txt src/b.txt)"
+SNAP="$(bash "$VC/collect-staged.sh" "$REPO/proj" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
+PART1="$(bash "$VC/write-paths-file.sh" --from "$SNAP" "$REPO/proj" part1 src/a.txt src/b.txt)"
 check "paths relative to the given subdirectory are accepted" "$(snapshot_paths "$PART1")" \
   "proj/src/a.txt|proj/src/b.txt|"
-printf 'feat: a and b\n' | "$VC/commit-staged.sh" "$REPO/proj" --paths-from "$PART1" >/dev/null 2>&1
+printf 'feat: a and b\n' | bash "$VC/commit-staged.sh" "$REPO/proj" --paths-from "$PART1" >/dev/null 2>&1
 check "exit code" "$?" "0"
 cd "$REPO"
 check "commit holds a.txt and b.txt" "$(git show --name-only --format= HEAD | tr '\n' '|')" \
@@ -316,13 +316,13 @@ check "root.txt is still staged" "$(git diff --cached --name-only)" "root.txt"
 echo "--- a relative snapshot path is relative to where the caller stands ---"
 new_repo_with_subdir
 cd "$REPO/proj"
-SNAP="$("$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
+SNAP="$(bash "$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
 # The snapshot lives under <root>/.git/, which is ../.git/ from proj/.
 REL_SNAP="../.git/${SNAP#*/.git/}"
 check "the relative spelling names the snapshot" "$([ -f "$REL_SNAP" ] && echo yes || echo no)" "yes"
-PART1="$("$VC/write-paths-file.sh" --from "$REL_SNAP" . part1 src/a.txt)"
+PART1="$(bash "$VC/write-paths-file.sh" --from "$REL_SNAP" . part1 src/a.txt)"
 check "write-paths-file.sh resolves a relative --from" "$(snapshot_paths "$PART1")" "proj/src/a.txt|"
-printf 'feat: all three\n' | "$VC/commit-staged.sh" . --paths-from "$REL_SNAP" >/dev/null 2>&1
+printf 'feat: all three\n' | bash "$VC/commit-staged.sh" . --paths-from "$REL_SNAP" >/dev/null 2>&1
 check "commit-staged.sh resolves a relative --paths-from" "$?" "0"
 check "commit holds all three paths" "$(git show --name-only --format= HEAD | tr '\n' '|')" \
   "proj/src/a.txt|proj/src/b.txt|root.txt|"
@@ -334,12 +334,12 @@ echo outer > same.txt
 echo inner > proj/same.txt
 git add same.txt proj/same.txt
 cd "$REPO/proj"
-SNAP="$("$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
-"$VC/write-paths-file.sh" --from "$SNAP" . part1 same.txt >/dev/null 2>&1
+SNAP="$(bash "$VC/collect-staged.sh" | grep '^STAGED_PATHS_FILE=' | cut -d= -f2-)"
+bash "$VC/write-paths-file.sh" --from "$SNAP" . part1 same.txt >/dev/null 2>&1
 check "a name that fits both spellings is refused" "$?" "1"
-PART1="$("$VC/write-paths-file.sh" --from "$SNAP" "$REPO" part1 same.txt)"
+PART1="$(bash "$VC/write-paths-file.sh" --from "$SNAP" "$REPO" part1 same.txt)"
 check "from the repository root it names the root file" "$(snapshot_paths "$PART1")" "same.txt|"
-PART2="$("$VC/write-paths-file.sh" --from "$SNAP" . part2 proj/same.txt)"
+PART2="$(bash "$VC/write-paths-file.sh" --from "$SNAP" . part2 proj/same.txt)"
 check "the root-relative spelling of the inner file is unambiguous" "$(snapshot_paths "$PART2")" \
   "proj/same.txt|"
 

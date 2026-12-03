@@ -139,7 +139,7 @@ echo "Committing ${PATH_COUNT} path(s) with the content recorded in the snapshot
 
 # --- LFS gate -----------------------------------------------------------------
 LFS_EXIT=0
-LFS_OUTPUT="$("$SCRIPT_DIR/check-lfs.sh" . "$PATHS_FILE")" || LFS_EXIT=$?
+LFS_OUTPUT="$(bash "$SCRIPT_DIR/check-lfs.sh" . "$PATHS_FILE")" || LFS_EXIT=$?
 if [ "$LFS_EXIT" -eq "$GW_EXIT_LFS_MISMATCH" ]; then
   printf '%s\n' "$LFS_OUTPUT"
   exit "$GW_EXIT_LFS_MISMATCH"

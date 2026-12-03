@@ -9,7 +9,7 @@
     "reliability"
   ],
   "extensions": {
-    "local.adf": {
+    "io.github.naotsun19b.adf": {
       "hooks": "hooks/hooks.json"
     }
   }

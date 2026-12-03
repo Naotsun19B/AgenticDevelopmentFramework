@@ -200,9 +200,9 @@ fi
 
 # --- commit message language ---
 if [ -n "$COMMIT_LANG" ]; then
-  "$SCRIPT_DIR/commit-language.sh" --set "$COMMIT_LANG" .
+  bash "$SCRIPT_DIR/commit-language.sh" --set "$COMMIT_LANG" .
 else
-  "$SCRIPT_DIR/commit-language.sh" .
+  bash "$SCRIPT_DIR/commit-language.sh" .
 fi
 
 if [ "$LFS_ENABLED" != true ]; then

@@ -10,7 +10,7 @@
     "hooks"
   ],
   "extensions": {
-    "local.adf": {
+    "io.github.naotsun19b.adf": {
       "hooks": "hooks/hooks.json",
       "optionalPacks": [
         "session-coordination"

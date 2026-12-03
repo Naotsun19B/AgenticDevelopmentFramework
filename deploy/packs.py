@@ -49,8 +49,9 @@ REFERENCES_DIRECTORY: Final = "references"
 # Directory of the rules a pack wants every session to read, relative to the pack root.
 RULES_DIRECTORY: Final = "rules"
 
-# Namespace of this framework's entries in the manifest's "extensions".
-EXTENSION_NAMESPACE: Final = "local.adf"
+# Namespace of this framework's entries in the manifest's "extensions". Agent Plugins asks for a
+# reverse-domain name the client controls; this one is built from the GitHub owner of the repository.
+EXTENSION_NAMESPACE: Final = "io.github.naotsun19b.adf"
 
 # Key of the manifest extension that lists the packs this pack can use but does not need.
 OPTIONAL_PACKS_KEY: Final = "optionalPacks"
