@@ -331,9 +331,13 @@ harnesses/<harness>/overlays/<pack>.json # マニフェストと frontmatter へ
   ```json
   {
     "decision": "block",
-    "reason": "<理由と、何をし直すか>"
+    "reason": "<理由と、何をし直すか>",
+    "systemMessage": "<ユーザーに見せる 1 行（任意）>"
   }
   ```
+
+- 差し戻しは、ハーネスがフックの名前を出さない表示（Claude Code のデスクトップでは「stop hook problem」）で人に見える。失敗と読まれないよう、どのガードが何をしたかを `systemMessage` に書く。
+  `systemMessage` は Claude Code と Codex のどちらでも全フック共通の出力（Codex は実行ファイルの出力の定義で確認）。
 
 - **`stop_hook_active` が真のときは、必ず終えさせる。** 差し戻しを繰り返すと、エージェントが止まれなくなる。
   この値は、どのガードが差し戻したかに関わらず真になる。つまり、1 回の停止で差し戻せるのは 1 回で、やり直しの応答はどのガードも検査しない。

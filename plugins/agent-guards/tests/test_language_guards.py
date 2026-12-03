@@ -96,7 +96,10 @@ class ReplyLanguageGuardTests(HookTestCase):
         self.assertIn("ビルドを直してください", output["reason"])
         self.assertIn(ENGLISH_REPLY, output["reason"])
         self.assertIn("keep it unchanged", output["reason"])
-        self.assertEqual(sorted(output), ["decision", "reason"])
+        self.assertEqual(sorted(output), ["decision", "reason", "systemMessage"])
+
+        # The person sees which guard refused the stop, in Japanese.
+        self.assertIn("応答の言語のガード", output["systemMessage"])
 
     def test_japanese_reply_is_let_through(self) -> None:
         """A reply with Japanese prose ends the turn."""

@@ -23,8 +23,8 @@ Contract with the harness: the payload arrives as JSON on standard input with
 ``stop_hook_active``, the final text at ``last_assistant_message`` (read from the
 record at ``transcript_path`` when the payload does not carry it), and the path
 of the session's record. The process always exits with code 0. To refuse the stop
-it prints one JSON object with ``decision`` "block" and the reason; to let the
-turn end it prints nothing.
+it prints one JSON object with ``decision`` "block", the reason, and a line for
+the person at ``systemMessage``; to let the turn end it prints nothing.
 
 One line per run is appended to a log in the user data area, so that whether the
 hook runs at all can be checked. The line holds the time and the decision, and
@@ -76,6 +76,10 @@ _REFUSAL_MESSAGE: Final = (
     "Last user message used for the judgement: {person_excerpt}\n"
     "Final message judged: {reply_excerpt}"
 )
+
+# Line shown to the person beside the harness's own label for a refused stop, which names no
+# guard and reads like a failure. The refusal only happens when the person writes Japanese.
+NOTICE_MESSAGE: Final = "応答の言語のガード: 英語で書かれた最後の応答を差し戻し、日本語で書き直させました（正常な動作です）"
 
 
 def decide(payload: dict[str, Any]) -> tuple[str, str | None]:
@@ -129,7 +133,7 @@ def main() -> int:
     decision, reason = decide(payload)
     write_log(decision_log_path(), decision, datetime.datetime.now())
     if reason is not None:
-        write_output({"decision": "block", "reason": reason})
+        write_output({"decision": "block", "reason": reason, "systemMessage": NOTICE_MESSAGE})
 
     return EXIT_SUCCESS
 
