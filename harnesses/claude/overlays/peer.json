@@ -1,0 +1,22 @@
+{
+  "skills": {
+    "ask": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash",
+        "argument-hint": "[問い] [--peer <相手の名前>]"
+      }
+    },
+    "delegate": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash",
+        "argument-hint": "[作業の内容] [--peer <相手の名前>] [プロジェクトルートの絶対パス]"
+      }
+    },
+    "settings": {
+      "frontmatter": {
+        "allowed-tools": "Bash",
+        "argument-hint": "[init | use <用途> <相手> | enable/disable <用途> | same-harness <用途> allow/deny]"
+      }
+    }
+  }
+}

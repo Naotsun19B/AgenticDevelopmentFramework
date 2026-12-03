@@ -1,0 +1,101 @@
+"""Choose the peer of one request, or say why there is none.
+
+The checks run in a fixed order, and the first one that fails gives the reason:
+
+1. a peer is named (on the command line, or by the use in the settings);
+2. the use is on;
+3. the peer is defined;
+4. the peer has arguments for the direction of the request;
+5. the peer is not of the asking harness, unless the use allows that;
+6. the peer's program can be found.
+
+Asking an agent of one's own kind is not a second view of the same matter, so a
+use goes to a peer of the asking harness only when the user allowed it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Final
+
+from peer_settings import (
+    ExecutableFinder,
+    LoadedSettings,
+    PeerDefinition,
+    find_program,
+    parse_peer,
+    resolve_command,
+    stored_peers,
+    use_settings,
+)
+
+# First word of the answer when a peer takes the request.
+ANSWER_EXTERNAL: Final = "external"
+
+# First word of the answer when no peer takes the request.
+ANSWER_NONE: Final = "none"
+
+
+@dataclass(frozen=True)
+class PeerChoice:
+    """The outcome of choosing a peer."""
+
+    # Peer that takes the request, or None when there is none.
+    peer: PeerDefinition | None
+
+    # Why no peer takes the request. Empty when one does.
+    reason: str
+
+    # Command line that starts the peer before its arguments, the program as a full path. Empty without a peer.
+    command: tuple[str, ...]
+
+    def answer(self) -> str:
+        """Return the one-line answer: "external <name>" or "none (<reason>)"."""
+        return (f"{ANSWER_EXTERNAL} {self.peer.name}" if self.peer is not None else f"{ANSWER_NONE} ({self.reason})")
+
+
+def choose(
+    settings: LoadedSettings,
+    use_name: str,
+    mode: str,
+    host_harness: str,
+    explicit_peer: str | None,
+    find_executable: ExecutableFinder,
+    deploy_commands: dict[str, tuple[str, ...]],
+) -> PeerChoice:
+    """Return the peer that takes a request of a use in a direction, asked from a session of a harness."""
+    if not settings.exists:
+        return _no_peer("no settings: run 'peer.py init'")
+
+    use = use_settings(settings.content, use_name)
+    peer_name = (explicit_peer if explicit_peer else use.peer_name)
+    if peer_name is None:
+        return _no_peer(f"no peer is set for '{use_name}'")
+
+    if not use.is_enabled:
+        return _no_peer(f"the use '{use_name}' is off")
+
+    peer = parse_peer(peer_name, stored_peers(settings.content).get(peer_name))
+    if peer is None:
+        return _no_peer(f"unknown peer '{peer_name}'")
+
+    if peer.arguments_for(mode) is None:
+        return _no_peer(f"{peer_name} has no {mode} arguments")
+
+    if peer.harness is not None and peer.harness == host_harness and not use.allows_same_harness:
+        return _no_peer(f"{peer_name} is the harness that is asking")
+
+    command = resolve_command(peer, deploy_commands)
+    if not command:
+        return _no_peer(f"{peer_name} has no command")
+
+    program_path = find_program(command[0], find_executable)
+    if program_path is None:
+        return _no_peer(f"the '{command[0]}' command was not found")
+
+    return PeerChoice(peer=peer, reason="", command=(program_path, *command[1:]))
+
+
+def _no_peer(reason: str) -> PeerChoice:
+    """Return the choice of no peer, for the given reason."""
+    return PeerChoice(peer=None, reason=reason, command=())

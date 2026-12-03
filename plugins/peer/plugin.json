@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "peer",
+  "version": "0.1.0",
+  "description": "別のエージェント（または任意の CLI）を別プロセスで起動し、第二意見（読み取り専用）や作業（プロジェクトの中への書き込み）を頼む。相手と用途ごとの既定は利用者の設定で決め、提供者を名指ししない。code-review の第二意見と workflow の移譲もこれを使う",
+  "license": "MIT",
+  "keywords": [
+    "second-opinion",
+    "delegation",
+    "review"
+  ],
+  "extensions": {
+    "local.adf": {
+      "optionalPacks": [
+        "session-coordination"
+      ]
+    }
+  }
+}

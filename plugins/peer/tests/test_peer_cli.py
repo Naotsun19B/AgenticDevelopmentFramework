@@ -1,0 +1,371 @@
+"""Tests of the command line of peer.py, end to end, with fake peers.
+
+Run from the repository root:
+
+    python -m unittest discover -s plugins/peer/tests
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+
+from peer_fixtures import IsolatedTestCase, initialize_repository, read_launcher_calls
+
+import peer_settings  # noqa: E402
+
+
+class SettingsCommandTests(IsolatedTestCase):
+    """init, status, use, enable, disable and same-harness."""
+
+    def test_choose_without_settings_asks_for_init(self) -> None:
+        """Before init, every request has no peer, and the exit code is still 0."""
+        exit_code, output_text, _error_text = self.run_peer_command(
+            ["choose", "--use", "opinion", "--mode", "read", "--host", "claude"],
+        )
+        self.assertEqual((exit_code, output_text.strip()), (0, "none (no settings: run 'peer.py init')"))
+
+    def test_init_writes_the_template_once(self) -> None:
+        """init writes the template's peers and no use, and never overwrites the file afterwards."""
+        exit_code, output_text, _error_text = self.run_peer_command(["init"])
+        self.assertEqual(exit_code, 0)
+        self.assertIn("created", output_text)
+        stored_settings = self.read_settings()
+        self.assertEqual(stored_settings, {"peers": peer_settings.load_template(), "uses": {}})
+
+        stored_settings["peers"]["codex"]["command"] = ["node", "D:/Tools/codex.js"]
+        del stored_settings["peers"]["claude"]
+        self.write_settings(stored_settings)
+        settings_text = self.settings_path.read_text(encoding="utf-8")
+        exit_code, output_text, _error_text = self.run_peer_command(["init"])
+        self.assertEqual(exit_code, 0)
+        self.assertIn("nothing was written", output_text)
+        self.assertIn("missing from the settings: claude", output_text)
+        self.assertIn("differs from the template: codex", output_text)
+        self.assertEqual(self.settings_path.read_text(encoding="utf-8"), settings_text)
+
+    def test_init_leaves_a_broken_file_alone(self) -> None:
+        """A file that cannot be read is not replaced by the template."""
+        self.settings_path.parent.mkdir(parents=True)
+        self.settings_path.write_text("{ broken", encoding="utf-8")
+        exit_code, output_text, _error_text = self.run_peer_command(["init"])
+        self.assertEqual(exit_code, 0)
+        self.assertIn("cannot be read", output_text)
+        self.assertEqual(self.settings_path.read_text(encoding="utf-8"), "{ broken")
+
+    def test_status_shows_peers_uses_and_records(self) -> None:
+        """The status names each peer with what it can do, each use with its switches, and the records."""
+        self.run_peer_command(["init"])
+        self.run_peer_command(["use", "opinion", "codex"])
+        self.run_peer_command(["disable", "workflow-test"])
+        _exit_code, output_text, _error_text = self.run_peer_command(["status"])
+        self.assertIn(f"settings : {self.settings_path}\n", output_text)
+        self.assertIn("peer     : codex (harness codex; command 'codex' ", output_text)
+        self.assertIn("read arguments yes; write arguments yes; last message file)", output_text)
+        self.assertIn("use      : opinion -> codex (same harness denied; on)", output_text)
+        self.assertIn("use      : workflow-test -> none (same harness denied; off)", output_text)
+        self.assertIn("template : the settings have every peer of the template as it is", output_text)
+        self.assertIn(f"runs     : {self.runs_directory}", output_text)
+
+    def test_status_without_settings(self) -> None:
+        """Before init the status says where the settings will be."""
+        _exit_code, output_text, _error_text = self.run_peer_command(["status"])
+        self.assertIn("(not created yet)", output_text)
+        self.assertIn("(written by init)", output_text)
+
+    def test_status_shows_a_command_from_the_install_selection(self) -> None:
+        """A command line the install selection names for a peer's command is shown."""
+        self.run_peer_command(["init"])
+        selection_path = self.user_data_directory / "config" / "deploy.json"
+        selection_path.write_text(json.dumps({"commands": {"codex": ["node", "D:/Tools/codex.js"]}}), encoding="utf-8")
+        _exit_code, output_text, _error_text = self.run_peer_command(["status"])
+        self.assertIn("command  : codex is started with: node D:/Tools/codex.js", output_text)
+
+    def test_use_keeps_the_other_keys(self) -> None:
+        """Choosing a peer keeps the other keys of the use and of the file; 'none' clears the peer."""
+        self.run_peer_command(["init"])
+        stored_settings = self.read_settings()
+        stored_settings["keepRuns"] = 7
+        stored_settings["uses"] = {"opinion": {"note": "kept", "enabled": False}}
+        self.write_settings(stored_settings)
+        self.assertEqual(self.run_peer_command(["use", "opinion", "claude"])[0], 0)
+        stored_settings = self.read_settings()
+        self.assertEqual(stored_settings["keepRuns"], 7)
+        self.assertEqual(stored_settings["uses"]["opinion"], {"note": "kept", "enabled": False, "peer": "claude"})
+        self.run_peer_command(["use", "opinion", "none"])
+        self.assertIsNone(self.read_settings()["uses"]["opinion"]["peer"])
+
+    def test_use_refuses_an_unknown_peer(self) -> None:
+        """A peer the settings do not define is refused, and the file is not touched."""
+        self.run_peer_command(["init"])
+        settings_text = self.settings_path.read_text(encoding="utf-8")
+        exit_code, _output_text, error_text = self.run_peer_command(["use", "opinion", "nobody"])
+        self.assertEqual(exit_code, 2)
+        self.assertIn("unknown peer 'nobody'", error_text)
+        self.assertEqual(self.settings_path.read_text(encoding="utf-8"), settings_text)
+
+    def test_switches_survive_a_change_of_peer(self) -> None:
+        """Clearing the peer of a use and setting it again brings back the same switch."""
+        self.write_settings({"peers": {"fake": self.fake_peer("stdout")}, "uses": {}})
+        for area in ("build", "test", "fix"):
+            self.run_peer_command(["use", f"workflow-{area}", "fake"])
+
+        self.run_peer_command(["disable", "workflow-fix"])
+        for area in ("build", "test", "fix"):
+            self.run_peer_command(["use", f"workflow-{area}", "none"])
+
+        none_answer = self.run_peer_command(
+            ["choose", "--mode", "write", "--host", "claude", "--use", "workflow-build"],
+        )[1].strip()
+        self.assertEqual(none_answer, "none (no peer is set for 'workflow-build')")
+        for area in ("build", "test", "fix"):
+            self.run_peer_command(["use", f"workflow-{area}", "fake"])
+
+        choose_arguments = ["choose", "--mode", "write", "--host", "claude"]
+        build_answer = self.run_peer_command([*choose_arguments, "--use", "workflow-build"])[1].strip()
+        fix_answer = self.run_peer_command([*choose_arguments, "--use", "workflow-fix"])[1].strip()
+        self.assertEqual(build_answer, "external fake")
+        self.assertEqual(fix_answer, "none (the use 'workflow-fix' is off)")
+        self.assertEqual(self.run_peer_command(["enable", "workflow-fix"])[0], 0)
+        fix_answer = self.run_peer_command([*choose_arguments, "--use", "workflow-fix"])[1]
+        self.assertEqual(fix_answer.strip(), "external fake")
+
+    def test_same_harness_switch(self) -> None:
+        """Allowing the same harness lets a session ask its own kind, and denying takes it back."""
+        self.write_settings({"peers": {"fake": self.fake_peer("stdout")}, "uses": {"opinion": {"peer": "fake"}}})
+        choose_arguments = ["choose", "--use", "opinion", "--mode", "read", "--host", "fake"]
+        same_harness_answer = self.run_peer_command(choose_arguments)[1]
+        self.assertEqual(same_harness_answer.strip(), "none (fake is the harness that is asking)")
+        self.run_peer_command(["same-harness", "opinion", "allow"])
+        self.assertEqual(self.run_peer_command(choose_arguments)[1].strip(), "external fake")
+        self.run_peer_command(["same-harness", "opinion", "deny"])
+        self.assertEqual(self.read_settings()["uses"]["opinion"], {"peer": "fake", "allowSameHarness": False})
+
+    def test_changes_are_refused_without_usable_settings(self) -> None:
+        """Without settings, or with settings that cannot be read, nothing is written."""
+        for command_line in (["use", "opinion", "none"], ["enable", "opinion"], ["same-harness", "opinion", "allow"]):
+            with self.subTest(command_line=command_line):
+                exit_code, _output_text, error_text = self.run_peer_command(command_line)
+                self.assertEqual(exit_code, 2)
+                self.assertIn("run 'peer.py init' first", error_text)
+                self.assertFalse(self.settings_path.exists())
+
+        self.settings_path.parent.mkdir(parents=True)
+        self.settings_path.write_text("{ broken", encoding="utf-8")
+        exit_code, _output_text, error_text = self.run_peer_command(["disable", "opinion"])
+        self.assertEqual(exit_code, 2)
+        self.assertIn("cannot be read", error_text)
+        self.assertEqual(self.settings_path.read_text(encoding="utf-8"), "{ broken")
+
+
+class RunCommandTests(IsolatedTestCase):
+    """run, from the choice to the report."""
+
+    def setUp(self) -> None:
+        """Create a project folder for the runs."""
+        super().setUp()
+
+        # Folder the peers work in.
+        self.project_root = self.temporary_root / "project"
+        self.project_root.mkdir()
+
+    def _use_fake_peer(self, behaviour: str, last_message: str = "stdout", **settings: object) -> None:
+        """Write settings whose uses "opinion" and "work" go to a fake peer that behaves as told."""
+        stored_peer = self.fake_peer(behaviour, last_message=last_message)
+        self.write_settings(
+            {
+                "peers": {"fake": stored_peer},
+                "uses": {"opinion": {"peer": "fake"}, "work": {"peer": "fake"}},
+                **settings,
+            },
+        )
+
+    def _run(self, use_name: str, mode: str, prompt: str = "日本語の問い", *extra: str) -> tuple[int, str, str]:
+        """Run peer.py run for the project root; return the exit code and both outputs."""
+        arguments = [
+            "run",
+            "--use",
+            use_name,
+            "--mode",
+            mode,
+            "--host",
+            "claude",
+            "--project-root",
+            str(self.project_root),
+        ]
+        return self.run_peer_command([*arguments, *extra], prompt)
+
+    def _run_folder(self, output_text: str) -> Path:
+        """Return the run folder the report names."""
+        log_line = next(line for line in output_text.splitlines() if line.startswith("log: "))
+        return Path(log_line[len("log: "):])
+
+    def test_read_request_reports_the_last_message(self) -> None:
+        """A read request prints the header, the log folder and the last message, and no changes."""
+        self._use_fake_peer("file", last_message="file")
+        exit_code, output_text, _error_text = self._run("opinion", "read")
+        self.assertEqual(exit_code, 0)
+        output_lines = output_text.splitlines()
+        self.assertEqual(output_lines[0], "peer: fake (read, exit 0)")
+        self.assertTrue(output_lines[1].startswith("log: "))
+        self.assertEqual(output_lines[2:], ["--- last message ---", "answer from file: 日本語の問い"])
+        run_folder = self._run_folder(output_text)
+        self.assertEqual(run_folder.parent, self.runs_directory)
+        self.assertEqual((run_folder / "prompt.md").read_text(encoding="utf-8"), "日本語の問い")
+        run_record = json.loads((run_folder / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            (run_record["use"], run_record["peer"], run_record["mode"], run_record["exitCode"], run_record["stopped"]),
+            ("opinion", "fake", "read", 0, False),
+        )
+        self.assertIsNone(run_record["changes"])
+        self.assertIn(str(run_folder / "last-message.md"), run_record["command"])
+        self.assertNotIn("日本語の問い", json.dumps(run_record["command"], ensure_ascii=False))
+
+    def test_exit_code_of_the_peer_is_passed_on(self) -> None:
+        """The exit code of the peer is the exit code of the request, and the answer is still shown."""
+        stored_peer = self.fake_peer("stream-json", last_message="stream-json", extra_arguments=("--exit-code", "7"))
+        self.write_settings({"peers": {"fake": stored_peer}, "uses": {"opinion": {"peer": "fake"}}})
+        exit_code, output_text, _error_text = self._run("opinion", "read")
+        self.assertEqual(exit_code, 7)
+        self.assertIn("peer: fake (read, exit 7)", output_text)
+        self.assertIn("final answer: 日本語の問い", output_text)
+
+    def test_missing_last_message_is_said(self) -> None:
+        """A peer that wrote no last message is reported as such."""
+        self._use_fake_peer("stdout", last_message="file")
+        _exit_code, output_text, _error_text = self._run("opinion", "read")
+        self.assertIn("--- last message ---\n(no last message; see output.log)", output_text)
+
+    def test_run_without_a_peer_is_refused(self) -> None:
+        """A request without a peer starts nothing and says why."""
+        self.write_settings({"peers": {}, "uses": {}})
+        exit_code, output_text, error_text = self._run("opinion", "read")
+        self.assertEqual((exit_code, output_text), (2, ""))
+        self.assertIn("error: no peer to run: no peer is set for 'opinion'", error_text)
+        self.assertEqual(self.run_folders(), [])
+
+    def test_empty_prompt_is_refused(self) -> None:
+        """Nothing is started without a prompt."""
+        self._use_fake_peer("stdout")
+        exit_code, _output_text, error_text = self._run("opinion", "read", "  \n")
+        self.assertEqual(exit_code, 2)
+        self.assertIn("the prompt on standard input is empty", error_text)
+
+    def test_silent_peer_is_stopped_with_exit_code_124(self) -> None:
+        """A peer that stays silent is stopped, and the report and the record say so."""
+        self._use_fake_peer("silent", idleTimeoutSeconds=1)
+        exit_code, output_text, _error_text = self._run("opinion", "read")
+        self.assertEqual(exit_code, 124)
+        self.assertIn("peer: fake (read, exit 124, stopped after 1 s without output)", output_text)
+        run_record = json.loads((self._run_folder(output_text) / "run.json").read_text(encoding="utf-8"))
+        self.assertTrue(run_record["stopped"])
+
+    def test_old_records_are_pruned(self) -> None:
+        """Only the configured number of run folders is kept."""
+        self._use_fake_peer("stdout", keepRuns=2)
+        for _ in range(3):
+            self.assertEqual(self._run("opinion", "read")[0], 0)
+
+        self.assertEqual(len(self.run_folders()), 2)
+
+    def test_project_root_defaults_to_the_git_root(self) -> None:
+        """Without a project root, the peer works in the root of the repository of this directory."""
+        initialize_repository(self.project_root, {"src/code.txt": "code\n"})
+        self._use_fake_peer("stdout")
+        previous_directory = Path.cwd()
+        os.chdir(self.project_root / "src")
+        self.addCleanup(os.chdir, previous_directory)
+        exit_code, output_text, _error_text = self.run_peer_command(
+            ["run", "--use", "opinion", "--mode", "read", "--host", "claude"],
+            "question",
+        )
+        self.assertEqual(exit_code, 0)
+        output_log = (self._run_folder(output_text) / "output.log").read_text(encoding="utf-8")
+        peer_report = json.loads(output_log.splitlines()[0])
+        self.assertEqual(Path(peer_report["cwd"]).resolve(), self.project_root.resolve())
+
+    def test_peer_started_through_the_install_selection(self) -> None:
+        """A peer whose command is a name is started with the command line the install selection gives it."""
+        stored_peer = self.fake_peer("stdout")
+        stored_peer["command"] = "fakepeer"
+        self.write_settings({"peers": {"fake": stored_peer}, "uses": {"opinion": {"peer": "fake"}}})
+        selection_path = self.user_data_directory / "config" / "deploy.json"
+        selection_path.write_text(
+            json.dumps({"commands": {"fakepeer": [sys.executable, str(self.fake_peer_path)]}}),
+            encoding="utf-8",
+        )
+        exit_code, output_text, _error_text = self._run("opinion", "read")
+        self.assertEqual(exit_code, 0)
+        self.assertIn("plain answer: 日本語の問い", output_text)
+
+    def test_write_request_summarizes_the_changes(self) -> None:
+        """A write request holds the lease, and reports what the peer changed and what lies outside the scope."""
+        initialize_repository(self.project_root, {"src/code.txt": "code\n", "docs/guide.txt": "guide\n"})
+        log_path = self.install_fake_launcher()
+        stored_peer = self.fake_peer(
+            "edit",
+            extra_arguments=("--write", "src/code.txt=new|lines|", "--write", "docs/guide.txt=changed|"),
+        )
+        self.write_settings({"peers": {"fake": stored_peer}, "uses": {"work": {"peer": "fake"}}})
+        exit_code, output_text, _error_text = self._run("work", "write", "change the code", "--scope", "src")
+        self.assertEqual(exit_code, 0)
+        changes_text = output_text.split("--- changes ---\n", 1)[1]
+        self.assertEqual(
+            changes_text.splitlines(),
+            [
+                "changed: 2 file(s)",
+                "  M docs/guide.txt (+1/-1)",
+                "  M src/code.txt (+2/-1)",
+                "outside scope: 1",
+                "  docs/guide.txt",
+            ],
+        )
+        run_record = json.loads((self._run_folder(output_text) / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(run_record["changes"]["outsideScope"], ["docs/guide.txt"])
+        commands = [
+            next(word for word in call if word in ("acquire", "release"))
+            for call in read_launcher_calls(log_path)
+        ]
+        self.assertEqual(commands, ["acquire", "release"])
+
+    def test_write_request_reports_a_commit(self) -> None:
+        """A peer that commits is caught by the moved HEAD."""
+        initialize_repository(self.project_root, {"code.txt": "code\n"})
+        stored_peer = self.fake_peer("edit", extra_arguments=("--write", "code.txt=new|", "--commit"))
+        self.write_settings({"peers": {"fake": stored_peer}, "uses": {"work": {"peer": "fake"}}})
+        _exit_code, output_text, _error_text = self._run("work", "write", "change the code")
+        self.assertIn("(the peer must not commit)", output_text)
+        self.assertIn("  M code.txt (+1/-1)", output_text)
+
+    def test_write_request_outside_git_is_not_tracked(self) -> None:
+        """Outside a git work tree the changes are not tracked, and the report says so."""
+        self._use_fake_peer("stdout")
+        exit_code, output_text, _error_text = self._run("work", "write", "change something")
+        self.assertEqual(exit_code, 0)
+        self.assertTrue(output_text.endswith("--- changes ---\n(not a git work tree: changes were not tracked)\n"))
+
+    def test_busy_repository_starts_nothing(self) -> None:
+        """When another work request holds the repository, the peer is not started."""
+        initialize_repository(self.project_root, {"code.txt": "code\n"})
+        self.install_fake_launcher(acquire_exit_code=3)
+        stored_peer = self.fake_peer("edit", extra_arguments=("--write", "code.txt=changed|"))
+        self.write_settings({"peers": {"fake": stored_peer}, "uses": {"work": {"peer": "fake"}}})
+        exit_code, output_text, error_text = self._run("work", "write", "change the code")
+        self.assertEqual((exit_code, output_text), (3, ""))
+        self.assertIn("error: another work request is running in this repository", error_text)
+        self.assertEqual((self.project_root / "code.txt").read_text(encoding="utf-8"), "code\n")
+        self.assertEqual(self.run_folders(), [])
+
+    def test_read_request_takes_no_lease(self) -> None:
+        """Only a write request asks for the lease."""
+        log_path = self.install_fake_launcher(acquire_exit_code=3)
+        self._use_fake_peer("stdout")
+        self.assertEqual(self._run("opinion", "read")[0], 0)
+        self.assertEqual(read_launcher_calls(log_path), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

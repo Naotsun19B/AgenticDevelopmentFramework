@@ -1,0 +1,18 @@
+{
+  "peers": {
+    "codex": {
+      "harness": "codex",
+      "command": "codex",
+      "readArguments": ["exec", "--sandbox", "read-only", "--ephemeral", "-C", "{project_root}", "-o", "{last_message_file}", "-"],
+      "writeArguments": ["exec", "--sandbox", "workspace-write", "--ephemeral", "-C", "{project_root}", "-o", "{last_message_file}", "-"],
+      "lastMessage": "file"
+    },
+    "claude": {
+      "harness": "claude",
+      "command": "claude",
+      "readArguments": ["-p", "--permission-mode", "plan", "--permission-prompts", "none", "--output-format", "stream-json", "--verbose", "--no-session-persistence"],
+      "writeArguments": ["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--output-format", "stream-json", "--verbose", "--no-session-persistence"],
+      "lastMessage": "stream-json"
+    }
+  }
+}
