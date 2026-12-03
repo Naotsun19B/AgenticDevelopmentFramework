@@ -80,6 +80,15 @@ def denied_terms() -> list[str]:
     return [line.strip() for line in lines if line.strip() and not line.startswith("#")]
 
 
+def denied_term_pattern(term: str) -> re.Pattern[str]:
+    """Return a case-insensitive pattern for a denylist term that starts a word.
+
+    A term may run on into a longer name (a project name as the start of a build target), but it must not
+    begin inside another word: a short code name would otherwise match ordinary words that contain it.
+    """
+    return re.compile(r"(?<![A-Za-z0-9])" + re.escape(term), re.IGNORECASE)
+
+
 def personal_data_in(text: str, terms: list[str]) -> list[str]:
     """Return a description of every piece of personal or machine-specific data in a text."""
     problems: list[str] = []
@@ -94,11 +103,10 @@ def personal_data_in(text: str, terms: list[str]) -> list[str]:
             if email_match.group(1).lower() not in _PLACEHOLDER_DOMAINS and not is_ssh_remote:
                 problems.append(f"line {line_number}: an e-mail address: {excerpt}")
 
-        lowered_line = line.lower()
         problems.extend(
             f"line {line_number}: a term from the personal denylist"
             for term in terms
-            if term.lower() in lowered_line
+            if denied_term_pattern(term).search(line)
         )
 
     return problems
@@ -124,9 +132,10 @@ class PublicationSafetyTests(unittest.TestCase):
                 "cd /home/jdoe/work",
                 "mail jdoe@corp.co.jp",
                 "by SecretHandle",
+                "build SecretHandleEditor",
             )
         )
-        self.assertEqual(len(personal_data_in(flagged_text, ["secrethandle"])), 4)
+        self.assertEqual(len(personal_data_in(flagged_text, ["secrethandle"])), 5)
 
         allowed_text = "\n".join(
             (
@@ -138,6 +147,9 @@ class PublicationSafetyTests(unittest.TestCase):
             )
         )
         self.assertEqual(personal_data_in(allowed_text, []), [])
+
+        # A short term inside an ordinary word is not the name.
+        self.assertEqual(personal_data_in('run "tasklist"', ["ask"]), [])
 
     def test_tracked_files_carry_no_personal_data(self) -> None:
         """Every text file Git tracks, or would track, is free of personal and machine-specific data."""
