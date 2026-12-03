@@ -1,7 +1,7 @@
 """
 Generic UE project build helper.
 
-Reads .claude/ue-project-cache.json from the current working directory (creates it
+Reads .agents/unreal-toolbox/ue-project-cache.json from the current working directory (creates it
 automatically via setup_cache.py if missing), derives the build target from the
 project name (or uses explicit 'build_target' field), then invokes Build.bat via
 PowerShell so that paths with spaces are handled correctly.
@@ -28,7 +28,7 @@ wait took. 'started_at' and 'duration_seconds' keep their meaning: they cover th
 script's whole run, wait included.
 
 After a successful build, any commands declared under the 'post_build_hooks' key of
-.claude/ue-project-cache.json are run from the project root, in order. Each entry is
+.agents/unreal-toolbox/ue-project-cache.json are run from the project root, in order. Each entry is
 {'command': [argv...], 'blocking': bool, 'timeout_seconds': int (optional)}. argv
 entries may reference '{engine_root}', '{project_root}', or '{python}' (this
 interpreter's own path); they are substituted with this build's own values, since
@@ -115,7 +115,7 @@ from typing import Final
 
 sys.path.insert(0, os.path.dirname(__file__))
 import pack_calls  # noqa: E402
-from setup_cache import CACHE_FILENAME, ensure_cache, find_ubt  # noqa: E402
+from setup_cache import CACHE_FILENAME, cache_path_of, ensure_cache, find_ubt  # noqa: E402
 
 # Where the machine-readable result and the full log are written, relative to the
 # project root. Fixed names on purpose: a caller reading them never has to build a
@@ -885,7 +885,7 @@ def overall_exit_code(payload):
 #
 # Extension point for per-project follow-up commands that only make sense to run
 # against binaries that actually got built (e.g. an import-table audit). Declared
-# in .claude/ue-project-cache.json rather than a new file: that cache already
+# in .agents/unreal-toolbox/ue-project-cache.json rather than a new file: that cache already
 # preserves fields this script did not write itself (build_target, ue_git_repo),
 # so 'post_build_hooks' is one more entry in a schema that was already meant to
 # grow this way (see setup_cache.save_cache and skills/setup-project-cache).
@@ -965,7 +965,7 @@ def load_post_build_hooks(project_root):
     a 'post_build_hooks' value that is not a list and to an unreadable cache.
     Only an absent key (or an empty list) means "no hooks".
     """
-    cache_path = os.path.join(project_root, CACHE_FILENAME)
+    cache_path = cache_path_of(project_root)
     if not os.path.exists(cache_path):
         return []
     try:
@@ -1608,7 +1608,7 @@ def main():
         sys.exit(exit_code)
 
     cached_target = ''
-    cache_path = os.path.join(project_root, CACHE_FILENAME)
+    cache_path = cache_path_of(project_root)
     if os.path.exists(cache_path):
         with open(cache_path, encoding='utf-8') as cache_file:
             cached_target = json.load(cache_file).get('build_target', '')

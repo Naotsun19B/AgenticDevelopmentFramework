@@ -11,8 +11,12 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import * as vendoredParser from '../ai-work-parser.js';
 import { annotateRecord, type QaLogAnnotation } from '../question-assist/qa-log';
 
-/** The folders, relative to the workspace, that a log file may be rewritten in. */
-const LOG_DIRECTORIES = [['.claude', 'question-assist', 'log'], ['.ai-work', 'QaLog']] as const;
+/** The folders, relative to the workspace, that a log file may be rewritten in: the current one and two older ones. */
+const LOG_DIRECTORIES = [
+  ['.agents', 'question-assist', 'log'],
+  ['.claude', 'question-assist', 'log'],
+  ['.ai-work', 'QaLog'],
+] as const;
 
 /** One option of a logged question. */
 export interface LoggedOption {

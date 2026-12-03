@@ -275,8 +275,9 @@ function activate(context) {
     }, undefined, context.subscriptions);
     context.subscriptions.push(watcher);
 
-    // The question-assist log, behind each feature's Q&A count, lives outside .ai-work.
-    const qaWatcher = vscode.workspace.createFileSystemWatcher('**/.claude/question-assist/log/*.jsonl');
+    // The question-assist log, behind each feature's Q&A count, lives outside .ai-work
+    // (in .agents, and in the legacy .claude for logs written before the move).
+    const qaWatcher = vscode.workspace.createFileSystemWatcher('**/{.agents,.claude}/question-assist/log/*.jsonl');
     qaWatcher.onDidChange(scheduleRefresh, undefined, context.subscriptions);
     qaWatcher.onDidCreate(scheduleRefresh, undefined, context.subscriptions);
     qaWatcher.onDidDelete(scheduleRefresh, undefined, context.subscriptions);

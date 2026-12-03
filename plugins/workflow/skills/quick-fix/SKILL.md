@@ -26,7 +26,7 @@ Direct ルートの実装とテストを 1 ラウンドで行う。ルートの�
 
 ## Step 2: 実装
 
-- lead（このスキル自身）がコードを書く。着手前に `<プロジェクトルート>/.claude/code-style/cache-manifest.md` を確認し、対象ファイルの種類に対応する `.claude/code-style/rules/*.generated.md` を Read する（書き込み前の規約チェックがあるハーネスでは、読まずに書くと最初の書き込みが拒否される）。**manifest が無ければ、書く前に round-model.md「規約のキャッシュが無いプロジェクト」に従って 1 回だけ確認する**（Notes.md の冒頭に回答の行があれば尋ねない）
+- lead（このスキル自身）がコードを書く。着手前に `<プロジェクトルート>/.agents/code-style/cache-manifest.md`（無ければ旧い場所の `.claude/code-style/cache-manifest.md`）を確認し、対象ファイルの種類に対応する、manifest と同じフォルダの `rules/*.generated.md` を Read する（書き込み前の規約チェックがあるハーネスでは、読まずに書くと最初の書き込みが拒否される）。**manifest が無ければ、書く前に round-model.md「規約のキャッシュが無いプロジェクト」に従って 1 回だけ確認する**（Notes.md の冒頭に回答の行があれば尋ねない）
 - 完了した `## 作業` の項目は `- [x]` にし、直下に 1 行のサマリを `>` で付ける
 - 判断が生じたら Notes.md の `## 判断` に `### DEC-NNN:` で記録する（round-model.md のエントリ形式）
 - 自動テストを足すなら、テストコードもこの Step で書く（実行は Step 4）

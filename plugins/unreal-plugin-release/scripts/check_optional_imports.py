@@ -40,8 +40,9 @@ The per-module requirements (step 5) are supplied with --requirements, in one of
     directive lines inside it are skipped, so both arms of an #if read as one list.
 
 Without --requirements, the file named by build_options.optional_import_check.requirements in
-<working directory>/.claude/ue-plugin-cache.json is used (relative to the working directory), and
-one "Requirements (from ...)" line names it. This is the table the release build passes, so a
+<working directory>/.agents/unreal-plugin-release/ue-plugin-cache.json (or, when that is missing,
+in the legacy .claude/ue-plugin-cache.json) is used (relative to the working directory),
+and one "Requirements (from ...)" line names it. This is the table the release build passes, so a
 manual run from the project root judges the same table. With neither, no table is read.
 
 --extra-requirements adds more rows from further files (same two forms; repeat the option for
@@ -83,9 +84,18 @@ import os
 import re
 import struct
 import sys
+from typing import Final
 
 sys.path.insert(0, os.path.dirname(__file__))
 from engine_discovery import load_global_cache  # noqa: E402
+from plugin_cache import find_cache_path  # noqa: E402
+
+# The unreal-toolbox pack's project cache, relative to the working directory, the new place first.
+# The second is where earlier versions kept it (legacy), read when the new one is missing.
+PROJECT_CACHE_PATHS: Final = (
+    os.path.join(".agents", "unreal-toolbox", "ue-project-cache.json"),
+    os.path.join(".claude", "ue-project-cache.json"),  # legacy
+)
 
 EXIT_CLEAN = 0
 EXIT_VIOLATIONS = 1
@@ -878,8 +888,15 @@ def resolve_engine_root(engine_root, engine_version, working_directory):
         if entry and entry.get("root"):
             return entry["root"]
         raise CheckInputError(f"engine {engine_version} is not in the engine installations cache")
-    project_cache = os.path.join(working_directory, ".claude", "ue-project-cache.json")
-    if os.path.isfile(project_cache):
+    project_cache = next(
+        (
+            os.path.join(working_directory, relative_path)
+            for relative_path in PROJECT_CACHE_PATHS
+            if os.path.isfile(os.path.join(working_directory, relative_path))
+        ),
+        "",
+    )
+    if project_cache:
         try:
             ubt_path = (read_json_file(project_cache).get("ubt_path") or "").replace("\\", "/")
         except (OSError, ValueError):
@@ -910,7 +927,7 @@ def infer_project_root(plugin_root):
 def resolve_plugin_root(plugin_root, working_directory):
     if plugin_root:
         return plugin_root
-    plugin_cache = os.path.join(working_directory, ".claude", "ue-plugin-cache.json")
+    plugin_cache = find_cache_path(working_directory)
     if os.path.isfile(plugin_cache):
         uplugin_path = (read_json_file(plugin_cache).get("uplugin_path") or "")
         if uplugin_path:
@@ -927,7 +944,7 @@ def resolve_requirements_path(
     """Return (requirements file, where it came from) for the main requirements table.
 
     --requirements wins. Without it, the table configured for the release build
-    (build_options.optional_import_check.requirements of .claude/ue-plugin-cache.json in the
+    (build_options.optional_import_check.requirements of the project settings in the
     working directory) is used, so a manual run judges the same table the build does instead of
     reporting every deferred module as lacking a row. (None, None) when neither names a file.
     """
@@ -939,7 +956,7 @@ def resolve_requirements_path(
         )
         return explicit_path, None
 
-    plugin_cache = os.path.join(working_directory, ".claude", "ue-plugin-cache.json")
+    plugin_cache = find_cache_path(working_directory)
     if not os.path.isfile(plugin_cache):
         return None, None
 
@@ -1009,15 +1026,16 @@ def main():
     parser = argparse.ArgumentParser(description="Check a built UE plugin's DLL imports against optional plugins.")
     parser.add_argument("--plugin-root", default=None,
                         help="Plugin folder (development tree or BuildPlugin package output). "
-                        "Default: the uplugin_path of .claude/ue-plugin-cache.json in the working directory.")
+                        "Default: the uplugin_path of the project settings of unreal-plugin-release "
+                        "in the working directory.")
     parser.add_argument("--engine-root", default=None, help="Engine install root or its Engine folder.")
     parser.add_argument("--engine-version", default=None, help="Resolve the engine root from the engine installations cache.")
     parser.add_argument("--project-root", default=None,
                         help="Project whose Plugins folder may hold imported plugins. Default: nearest ancestor with a .uproject.")
     parser.add_argument("--requirements", default=None,
                         help="Module -> RequiredPlugins / DependsOnModules, as JSON or a C++ table source. "
-                        "Default: build_options.optional_import_check.requirements of .claude/ue-plugin-cache.json "
-                        "in the working directory.")
+                        "Default: build_options.optional_import_check.requirements of the project settings "
+                        "of unreal-plugin-release in the working directory.")
     parser.add_argument("--extra-requirements", action="append", default=[], metavar="FILE",
                         help="Further requirement rows (JSON or C++ table), merged with --requirements. "
                         "May be repeated. A module listed in two files is an error.")

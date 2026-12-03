@@ -7,8 +7,12 @@ const os = require('os');
 const path = require('path');
 
 // Written by the code-style init skill. Its presence marks the project root the checker
-// reads its profile selection from.
-const MANIFEST_RELATIVE_PATH = path.join('.claude', 'code-style', 'cache-manifest.md');
+// reads its profile selection from. Earlier versions wrote it to the legacy place, which
+// still counts for a project not set up again since; the new place is looked at first.
+const MANIFEST_RELATIVE_PATHS = [
+	path.join('.agents', 'code-style', 'cache-manifest.md'),
+	path.join('.claude', 'code-style', 'cache-manifest.md'), // legacy
+];
 
 // The launcher that runs a script of an installed pack, and the checker as the launcher addresses it.
 const LAUNCHER = path.join(process.env.ADF_HOME || path.join(os.homedir(), '.adf'), 'bin', 'adf_launch.py');
@@ -18,7 +22,7 @@ const DEFAULT_CHECKER = [LAUNCHER, 'code-style', 'scripts/check_style.py'];
 function findStyleRoot(filePath) {
 	let directory = path.dirname(filePath);
 	for (;;) {
-		if (fs.existsSync(path.join(directory, MANIFEST_RELATIVE_PATH))) {
+		if (MANIFEST_RELATIVE_PATHS.some((relativePath) => fs.existsSync(path.join(directory, relativePath)))) {
 			return directory;
 		}
 		const parent = path.dirname(directory);

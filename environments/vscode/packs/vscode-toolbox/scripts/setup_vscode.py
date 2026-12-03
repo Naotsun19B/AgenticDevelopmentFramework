@@ -58,8 +58,28 @@ TOOLBOX_PACK: Final = 'unreal-toolbox'
 # This script, as the launcher addresses it.
 OWN_ADDRESS: Final = ('vscode-toolbox', 'scripts/setup_vscode.py')
 
-# Creates .claude/ue-project-cache.json, which every task of a project reads.
+# Creates the project cache, which every task of a project reads (and moves a legacy one to its place).
 SETUP_CACHE_SCRIPT: Final = 'scripts/setup_cache.py'
+
+# The unreal-toolbox pack's project cache, relative to the project root.
+PROJECT_CACHE: Final = '.agents/unreal-toolbox/ue-project-cache.json'
+
+# Where earlier versions of that pack kept it (legacy), read when the new one is missing.
+LEGACY_PROJECT_CACHE: Final = '.claude/ue-project-cache.json'
+
+# PowerShell that loads the project cache into $cache, from the legacy place when the new one is
+# missing. Single quotes only: see the double quote note in build_tasks().
+READ_PROJECT_CACHE_COMMAND: Final = (
+    f"$cachePath = '{PROJECT_CACHE}'; "
+    f"if (-not (Test-Path $cachePath)) {{ $cachePath = '{LEGACY_PROJECT_CACHE}' }}; "  # legacy
+    '$cache = Get-Content -Raw -Encoding UTF8 $cachePath | ConvertFrom-Json; '
+)
+
+# The unreal-plugin-release pack's project settings, relative to the project root.
+PLUGIN_CACHE: Final = '.agents/unreal-plugin-release/ue-plugin-cache.json'
+
+# Where earlier versions of that pack kept them (legacy), read when the new file is missing.
+LEGACY_PLUGIN_CACHE: Final = '.claude/ue-plugin-cache.json'
 
 # Environment variable through which the launcher hands its own path to the scripts it runs.
 LAUNCHER_VARIABLE: Final = 'ADF_LAUNCHER'
@@ -164,6 +184,14 @@ def read_json(path):
         return json.load(handle)
 
 
+def read_project_file(project_root: str, relative_path: str, legacy_relative_path: str) -> dict | None:
+    """Read a pack's JSON file in a project, from its legacy place when the new one is missing."""
+    data = read_json(os.path.join(project_root, relative_path))
+    if data is None:
+        data = read_json(os.path.join(project_root, legacy_relative_path))
+    return data
+
+
 def detect_engine_versions(project_root, uproject_name):
     """Engine versions offered by the 'Select Engine' task.
 
@@ -171,7 +199,7 @@ def detect_engine_versions(project_root, uproject_name):
     A GUID association means a source build, which build.py cannot resolve by
     number, so no picker is offered.
     """
-    plugin_cache = read_json(os.path.join(project_root, '.claude', 'ue-plugin-cache.json'))
+    plugin_cache = read_project_file(project_root, PLUGIN_CACHE, LEGACY_PLUGIN_CACHE)
     if plugin_cache and plugin_cache.get('engine_versions'):
         return list(plugin_cache['engine_versions'])
 
@@ -286,7 +314,7 @@ def build_tasks(
         {
             'label': 'UE: Build Editor',
             'detail': 'Build the editor target via the unreal-toolbox pack\'s build.py '
-                      '(engine comes from .claude/ue-project-cache.json).',
+                      '(engine comes from ' + PROJECT_CACHE + ').',
             'type': 'process',
             'command': 'python',
             "args": [LAUNCHER, TOOLBOX_PACK, "scripts/build.py", "--notify"],
@@ -327,7 +355,7 @@ def build_tasks(
     # splits on its spaces. Use single quotes, string concatenation, and
     # [char]34 where a literal double quote has to reach the child process.
     launch_command = (
-        "$cache = Get-Content -Raw -Encoding UTF8 '.claude/ue-project-cache.json' | ConvertFrom-Json; "
+        READ_PROJECT_CACHE_COMMAND +
         '$binaries = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $cache.ubt_path)); '
         "$editor = Join-Path $binaries 'Win64/UnrealEditor.exe'; "
         "if (-not (Test-Path $editor)) { Write-Error ('Editor not found: ' + $editor); exit 1 }; "
@@ -361,8 +389,8 @@ def build_tasks(
         # can add or remove .Build.cs files from the rules project. Re-running
         # setup_vscode.py restores both, so C# IntelliSense does not quietly
         # break the next time project files are regenerated.
-        regenerate_command = ("$cache = Get-Content -Raw -Encoding UTF8 '.claude/ue-project-cache.json' "
-                              '| ConvertFrom-Json; & $cache.ubt_path -projectfiles '
+        regenerate_command = (READ_PROJECT_CACHE_COMMAND +
+                              '& $cache.ubt_path -projectfiles '
                               "('-project=' + $cache.uproject_path) -game" + rocket_arg + ' -progress -VSCode; '
                               'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; ' +
                               setup_command)
@@ -944,9 +972,9 @@ def update_gitignore(project_root: str, generated_names: list[str]) -> None:
 
 
 def generate_project_files(project_root, rocket):
-    cache = read_json(os.path.join(project_root, '.claude', 'ue-project-cache.json'))
+    cache = read_project_file(project_root, PROJECT_CACHE, LEGACY_PROJECT_CACHE)
     if not cache:
-        fail('.claude/ue-project-cache.json not found. Run the setup-project-cache skill first.')
+        fail(PROJECT_CACHE + ' not found. Run the setup-project-cache skill first.')
     cmd = [cache['ubt_path'], '-projectfiles',
            '-project={}'.format(cache['uproject_path']), '-game', '-progress', '-VSCode']
     if rocket:
@@ -1018,24 +1046,28 @@ def existing_workspace_projects(workspace_root: str) -> list[dict]:
 
 
 def ensure_project_cache(project_root: str) -> None:
-    """Create .claude/ue-project-cache.json for a project that has none.
+    """Create the project cache for a project that has none at the new place.
 
     The launch and regenerate tasks read it directly, so a project offered in
-    the picker without one would fail on its first button press.
+    the picker without one would fail on its first button press. A cache still
+    at the legacy place is handed to the unreal-toolbox script too, which moves
+    it; without the launcher it is left where it is, as the tasks read it there.
     """
-    if os.path.isfile(os.path.join(project_root, '.claude', 'ue-project-cache.json')):
+    if os.path.isfile(os.path.join(project_root, PROJECT_CACHE)):
         return
 
+    is_legacy_cache_present = os.path.isfile(os.path.join(project_root, LEGACY_PROJECT_CACHE))
     launcher = os.environ.get(LAUNCHER_VARIABLE)
     if not launcher:
-        print('  WARNING: not started through the launcher, so .claude/ue-project-cache.json was not '
-              'created; run the setup-project-cache skill in {}.'.format(project_root), file=sys.stderr)
+        if not is_legacy_cache_present:
+            print('  WARNING: not started through the launcher, so {} was not created; run the '
+                  'setup-project-cache skill in {}.'.format(PROJECT_CACHE, project_root), file=sys.stderr)
         return
 
     cache_result = subprocess.run([sys.executable, launcher, TOOLBOX_PACK, SETUP_CACHE_SCRIPT, project_root])
     if cache_result.returncode != 0:
-        print('  WARNING: could not create .claude/ue-project-cache.json; run the '
-              'setup-project-cache skill in {}.'.format(project_root), file=sys.stderr)
+        print('  WARNING: could not create {}; run the '
+              'setup-project-cache skill in {}.'.format(PROJECT_CACHE, project_root), file=sys.stderr)
 
 
 def setup_workspace(

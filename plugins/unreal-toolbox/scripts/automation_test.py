@@ -1,7 +1,7 @@
 """
 Generic UE AutomationTest runner.
 
-Reads .claude/ue-project-cache.json from the current working directory (creates
+Reads .agents/unreal-toolbox/ue-project-cache.json from the current working directory (creates
 it automatically via setup_cache.py if missing), then invokes
 UnrealEditor-Cmd.exe (UE5) or UE4Editor-Cmd.exe (UE4) to run AutomationTests.
 

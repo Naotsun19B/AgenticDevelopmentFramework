@@ -47,9 +47,11 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 
 ### 2.1 プロジェクトのキャッシュ
 
-`<プロジェクト>/.claude/ue-project-cache.json`。`.uproject` と UnrealBuildTool の所在、ビルドターゲット、ビルド後フック（`post_build_hooks`）を持つ。無ければ `build.py` と `automation_test.py` が自動で作る。
+`<プロジェクト>/.agents/unreal-toolbox/ue-project-cache.json`。`.uproject` と UnrealBuildTool の所在、ビルドターゲット、ビルド後フック（`post_build_hooks`）を持つ。無ければ `build.py` と `automation_test.py` が自動で作る。
 
-フォルダ名は特定のハーネスに由来するが、このファイルはプロジェクトの側にあり、エディタのタスク、ADE のプラグイン、session-coordination のフックなど、このパックの外からも読まれている。場所を変えるなら読む側すべてと同時に変える必要があるので、いまはこの場所のままにしている。
+このファイルは、エディタのタスク、開発環境（Paseo）のプラグイン、session-coordination のフックなど、このパックの外からも読まれる。以前の版は旧い場所の `.claude/ue-project-cache.json` に置いていたので、読む側はどれも、新しい場所に無ければ旧い場所を読む。
+
+旧い場所のものは `setup_cache.py`（`build.py` と `automation_test.py` も呼ぶ）が新しい場所へ移す。新しい場所にすでにあれば、旧い場所のものを消す。ただし、以前の版の VS Code のタスク（`.vscode/tasks.json`）が旧い場所を名指ししている間は、移さずに写し、旧い場所のものを残す。`/vscode-toolbox:setup-vscode` でタスクを作り直すと、次の移行で旧い場所のものが消える。
 
 ### 2.2 PC 全体で共有する設定
 
@@ -61,7 +63,7 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 
 ### 2.3 ビルドの状態（ほかのツールが読む契約）
 
-`build.py` は、プロジェクトの `Saved/UnrealToolbox/` に固定名のファイルを書く。パスが変わらないので、読む側は実行時にパスを組み立てなくてよい。エディタの拡張や ADE のプラグインがこれを読んで進み具合を表示するので、名前と意味を変えるときは読む側も合わせる。
+`build.py` は、プロジェクトの `Saved/UnrealToolbox/` に固定名のファイルを書く。パスが変わらないので、読む側は実行時にパスを組み立てなくてよい。エディタの拡張や 開発環境（Paseo）のプラグインがこれを読んで進み具合を表示するので、名前と意味を変えるときは読む側も合わせる。
 
 | ファイル | 内容 |
 |---|---|

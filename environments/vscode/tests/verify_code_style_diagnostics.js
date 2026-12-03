@@ -53,10 +53,10 @@ check('every read setting is declared', () => {
 });
 
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'code-style-diagnostics-'));
-fs.mkdirSync(path.join(project, '.claude', 'code-style'), { recursive: true });
+fs.mkdirSync(path.join(project, '.agents', 'code-style'), { recursive: true });
 fs.mkdirSync(path.join(project, 'Content'), { recursive: true });
 fs.writeFileSync(
-	path.join(project, '.claude', 'code-style', 'cache-manifest.md'),
+	path.join(project, '.agents', 'code-style', 'cache-manifest.md'),
 	'resolved-profiles:\n  - id: naotsun/common\n  - id: naotsun/verse\n',
 );
 const badFile = path.join(project, 'Content', 'bad.verse');
@@ -75,6 +75,17 @@ function runChecker(filePath, checker) {
 check('the style root is the directory holding the cache', () => {
 	assert.strictEqual(lib.findStyleRoot(badFile), project);
 	assert.strictEqual(lib.findStyleRoot(path.join(os.tmpdir(), 'nowhere', 'a.verse')), undefined);
+});
+
+check('a project whose cache is still in the legacy folder is found too', () => {
+	const legacyProject = fs.mkdtempSync(path.join(os.tmpdir(), 'code-style-diagnostics-legacy-'));
+	fs.mkdirSync(path.join(legacyProject, '.claude', 'code-style'), { recursive: true });
+	fs.writeFileSync(path.join(legacyProject, '.claude', 'code-style', 'cache-manifest.md'), 'resolved-profiles:\n');
+	try {
+		assert.strictEqual(lib.findStyleRoot(path.join(legacyProject, 'Content', 'a.verse')), legacyProject);
+	} finally {
+		fs.rmSync(legacyProject, { recursive: true, force: true });
+	}
 });
 
 check('only configured endings are checked', () => {

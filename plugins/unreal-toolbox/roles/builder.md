@@ -23,7 +23,7 @@ max-turns: 30
   - プラットフォーム → `--platform <名前>`（既定 `Win64`）、UBT への追加引数 → `--ubt-arg=<引数>`（複数回可）
   - **エディタターゲットは `Test` / `Shipping` を持たない。** 「Shipping でビルド」は `--target-type Game --configuration Shipping` と解釈する。
     エディタターゲットのまま渡すと `build.py` が終了コード 2 で拒否する（環境エラーではなく指定ミスとして呼び出し元に報告する）
-- 対象プロジェクト: カレントディレクトリ。`.claude/ue-project-cache.json` が無ければ `build.py` が自動生成する
+- 対象プロジェクト: カレントディレクトリ。`.agents/unreal-toolbox/ue-project-cache.json` が無ければ `build.py` が自動生成する
 - **終了の通知**: 呼び出し元が「終わったら通知して」と頼まれている場合だけ、ビルドに `--notify` を付ける（Paseo が終了を通知する）。
   頼まれていなければ、最初のビルドにも Phase 4 の再ビルドにも付けない。頼まれている場合は Phase 4 の再ビルドにも付ける
   （最初のビルドが失敗したとき、失敗の通知だけが届いて最終的な結果が届かない、ということを避けるため）

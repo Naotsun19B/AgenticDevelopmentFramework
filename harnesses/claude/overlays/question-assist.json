@@ -35,8 +35,8 @@
       "logDir": {
         "type": "string",
         "title": "Q&A log folder",
-        "description": "Folder for the Q&A log, relative to the project root. The VS Code Features panel reads the default folder.",
-        "default": ".claude/question-assist/log"
+        "description": "Folder for the Q&A log, relative to the project root. The Features panels of VS Code and Paseo read the default folder (and the legacy .claude/question-assist/log).",
+        "default": ".agents/question-assist/log"
       },
       "autoClose": {
         "type": "string",

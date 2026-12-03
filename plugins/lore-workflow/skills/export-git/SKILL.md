@@ -18,7 +18,7 @@ Lore 側は**読むだけ**（作業コピーを sync したり書き換えた�
 | `--squash-auto` | 連続する `[Automatic Backup]` を 1 コミットにまとめる |
 | `--lfs` | `*.uasset` / `*.umap` を Git LFS で保存する（新規の書き出し時のみ。Git LFS と `git lfs install` が必要） |
 | `--exclude PATTERN` | 追加で除外する（`name` / `**/name` / `**/*.ext`。複数可） |
-| `--no-default-excludes` | 既定の除外（`.claude` `.codex` `.ai-work` `.mcp.json` `AGENTS.md` `CLAUDE.md` `__pycache__` `*.pyc` `node_modules` `.git`）を外す |
+| `--no-default-excludes` | 既定の除外（`.agents` `.claude` `.codex` `.ai-work` `.mcp.json` `AGENTS.md` `CLAUDE.md` `__pycache__` `*.pyc` `node_modules` `.git`）を外す |
 | `--limit N` | 今回は N コミットまで（大きいプロジェクトを分けて書き出すとき） |
 
 `--dest` が無ければ、{{adf:ask}} で書き出し先を確認する。推奨はプロジェクトの隣（例: `<Fortnite Projects>/<名前>-git`）。

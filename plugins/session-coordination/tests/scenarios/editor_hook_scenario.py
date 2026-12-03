@@ -73,9 +73,32 @@ project = tempfile.mkdtemp(prefix='uaipproj-')
 bare = tempfile.mkdtemp(prefix='notaproject-')
 uproject = os.path.join(project, 'Demo.uproject').replace('\\', '/')
 open(uproject, 'w').write('{}')
-os.makedirs(os.path.join(project, '.claude'), exist_ok=True)
-with open(os.path.join(project, '.claude', 'ue-project-cache.json'), 'w', encoding='utf-8') as handle:
+os.makedirs(os.path.join(project, '.agents', 'unreal-toolbox'), exist_ok=True)
+with open(os.path.join(project, '.agents', 'unreal-toolbox', 'ue-project-cache.json'), 'w', encoding='utf-8') as handle:
     json.dump({'uproject_path': uproject}, handle)
+
+
+def write_cache(root: str, parts: tuple[str, ...], uproject_path: str) -> None:
+    """Write a project cache below root at the given path parts."""
+    os.makedirs(os.path.join(root, *parts[:-1]), exist_ok=True)
+    with open(os.path.join(root, *parts), 'w', encoding='utf-8') as cache_file:
+        json.dump({'uproject_path': uproject_path}, cache_file)
+
+
+# --- which project cache names the project: the new one first, else the legacy one ---
+import hook_before_editor as editor_hook  # noqa: E402
+
+locations = tempfile.mkdtemp(prefix='cacheplaces-')
+try:
+    check('no cache: no project', editor_hook.uproject_for(locations), None)
+    write_cache(locations, editor_hook.LEGACY_PROJECT_CACHE_PARTS, 'Legacy.uproject')
+    check('only the legacy cache: read', editor_hook.uproject_for(locations), 'Legacy.uproject')
+    write_cache(locations, editor_hook.PROJECT_CACHE_PARTS, 'New.uproject')
+    check('both caches: the new one wins', editor_hook.uproject_for(locations), 'New.uproject')
+    os.remove(os.path.join(locations, *editor_hook.LEGACY_PROJECT_CACHE_PARTS))
+    check('only the new cache: read', editor_hook.uproject_for(locations), 'New.uproject')
+finally:
+    shutil.rmtree(locations, ignore_errors=True)
 
 state = C.coordination_root() / (C.SHARED_KEY_PREFIX + C.repo_key(uproject)[0])
 EXECUTE = 'uaip-server/uaip_execute'

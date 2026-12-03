@@ -913,7 +913,7 @@
         }
         if (!rootData.qa || !rootData.qa.present) {
             wrap.appendChild(el('div', 'notice',
-                'No Q&A records yet. The question-assist mod writes them to .claude/question-assist/log/.'));
+                'No Q&A records yet. The question-assist mod writes them to .agents/question-assist/log/.'));
             return wrap;
         }
 

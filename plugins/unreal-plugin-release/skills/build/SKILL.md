@@ -1,7 +1,7 @@
 ---
 name: build
 description: >
-  プロジェクト設定（.claude/ue-plugin-cache.json）に登録された全エンジンバージョンで
+  プロジェクト設定（.agents/unreal-plugin-release/ue-plugin-cache.json）に登録された全エンジンバージョンで
   RunUAT BuildPlugin を実行し、成功したパッケージの DLL import 表を検査して、各バージョンの成否を報告する。
   ビルドエラーの自動修正は行わない（修正ループが必要な場合は release スキルを使用）。
 ---
@@ -56,7 +56,7 @@ description: >
 ```
 
 エディタを除いてゲーム向けターゲットだけを確かめたいとき（ランタイムのモジュールの include の漏れを、エディタの定義なしで見るなど）は、`--no-host-platform` を足す。
-`.claude/ue-plugin-cache.json` は書き換えず、その回だけ `-NoHostPlatform` で RunUAT を呼ぶ。
+プロジェクト設定（`.agents/unreal-plugin-release/ue-plugin-cache.json`）は書き換えず、その回だけ `-NoHostPlatform` で RunUAT を呼ぶ。
 
 - 出力先は `PrebuiltPlugins/<EngineVersion>-NoHostPlatform/` になり、zip-up が読む `PrebuiltPlugins/<EngineVersion>/`（前回のエディタ込みのパッケージ）は上書きしない
 - import 表の検査は `[OptionalImports] SKIPPED: built without the host platform ... NOT checked` と出して飛ばす。ゲーム向けターゲットはモジュールを静的にリンクし、読める dll が無いため。**報告では「import 検査: エディタ無しのビルドのためスキップ」と書き、「通過」と書かない**
@@ -82,7 +82,7 @@ BuildPlugin が成功すると、`build_plugin.py` は続けて `scripts/check_o
 - 所属を引けない import があれば判定不能（fail-closed）。走査 DLL 数 0 も判定不能
 - 遅延モジュールが無いプラグインでも、常時読み込みのモジュールについての検査は行う（出力に `NOTE no deferred modules` が出る）
 
-設定（`.claude/ue-plugin-cache.json` の `build_options.optional_import_check`。省略時は有効・要求表なし）:
+設定（`.agents/unreal-plugin-release/ue-plugin-cache.json` の `build_options.optional_import_check`。省略時は有効・要求表なし）:
 
 ```json
 "build_options": {
@@ -96,7 +96,7 @@ BuildPlugin が成功すると、`build_plugin.py` は続けて `scripts/check_o
 
 - `requirements` は、遅延モジュールがあるプラグインでだけ必要。プロジェクトルート相対のパスで、JSON（`{"Modules": {"<Module>": {"RequiredPlugins": [...], "DependsOnModules": [...]}}}`）か、1 行 1 エントリの C++ 初期化子テーブル（先頭 3 フィールドがモジュール名・必要プラグイン・依存モジュール）を受け付ける。詳細は `check_optional_imports.py` の docstring
 - `extra_requirements`（省略可）は、`requirements` の表とは別に行を足すファイルの一覧（`--extra-requirements` に渡る）。形式は `requirements` と同じ。表のローダーに読み込ませたくない遅延モジュールの行を、表の外で宣言するために使う。同じモジュールが 2 つのファイルにあるとエラー、ファイルが無い・読めない・行が 0 件なら判定不能
-- **決まった場所の追加 requirements は、指定しなくても読まれる**: `<プロジェクトルート>/Config/UnrealPluginRelease/ExtraImportRequirements.json`。リポジトリに入れる正本で、`.claude/` のキャッシュ（git 管理外）に頼らないので、別の作業ツリーや別の機械でも同じ判定になる。プラグインの外なので BuildPlugin のパッケージには入らない。あれば `Auto-loaded extra requirements: <パス>` と出力され、無ければ何も変わらない。`extra_requirements` で同じファイルを明示しても二重読みにはならない（実パスで除く）。形式は `extra_requirements` と同じ
+- **決まった場所の追加 requirements は、指定しなくても読まれる**: `<プロジェクトルート>/Config/UnrealPluginRelease/ExtraImportRequirements.json`。リポジトリに入れる正本で、`.agents/unreal-plugin-release/` のキャッシュ（git 管理外）に頼らないので、別の作業ツリーや別の機械でも同じ判定になる。プラグインの外なので BuildPlugin のパッケージには入らない。あれば `Auto-loaded extra requirements: <パス>` と出力され、無ければ何も変わらない。`extra_requirements` で同じファイルを明示しても二重読みにはならない（実パスで除く）。形式は `extra_requirements` と同じ
 - `enabled: false` にすると検査をスキップする。その場合も `[OptionalImports] SKIPPED ... NOT checked` と出力されるので、**報告では「検査済み」と書かず「import 検査: 無効化によりスキップ」と明記する**
 
 `build_plugin.py` の終了コード:
@@ -120,7 +120,7 @@ BuildPlugin が成功すると、`build_plugin.py` は続けて `scripts/check_o
 # 決まった場所の追加 requirements は --project-root から自動で読まれる
 ```
 
-`--requirements` を省くと、作業ディレクトリの `.claude/ue-plugin-cache.json` の `build_options.optional_import_check.requirements` が使われ、`Requirements (from ...)` の行に出る（ビルドが渡す表と同じ）。プロジェクトルートから実行すれば指定は要らない。
+`--requirements` を省くと、作業ディレクトリの `.agents/unreal-plugin-release/ue-plugin-cache.json`（無ければ旧い場所の `.claude/ue-plugin-cache.json`）の `build_options.optional_import_check.requirements` が使われ、`Requirements (from ...)` の行に出る（ビルドが渡す表と同じ）。プロジェクトルートから実行すれば指定は要らない。
 
 ### 3. 結果報告
 

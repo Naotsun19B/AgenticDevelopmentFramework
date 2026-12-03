@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Render the resolved profile canon into a project's code-style cache.
 
-Writes <project>/.claude/code-style/rules/*.generated.md and
-<project>/.claude/code-style/cache-manifest.md. Rendering is deterministic, so
+Writes <project>/.agents/code-style/rules/*.generated.md and
+<project>/.agents/code-style/cache-manifest.md. Rendering is deterministic, so
 re-running with an unchanged canon produces no diff at all.
 
-The rule files stay out of .claude/rules/ on purpose. A harness that loads that
-directory by itself would load them on every read of a matching file, including
-for agents that never write code. Writers read them instead, guided by the same
-`paths` frontmatter.
+The rule files stay out of any folder a harness loads rules from by itself on
+purpose. Such a harness would load them on every read of a matching file,
+including for agents that never write code. Writers read them instead, guided
+by the same `paths` frontmatter.
+
+The cache used to live in the legacy <project>/.claude/code-style/. A render
+moves the hand-written overrides found there to the new folder and removes the
+generated files it recorded there, so that folder empties itself.
 
 Usage:
     python render_cache.py --project-root <dir> [--profiles-root <dir>] \
@@ -22,6 +26,7 @@ import datetime
 import json
 import os
 import sys
+from typing import Final
 
 from resolve_profiles import (
     OVERRIDES_LAYER,
@@ -37,7 +42,8 @@ from resolve_profiles import (
     use_utf8_output,
 )
 
-CACHE_SUBDIRECTORY = os.path.join(".claude", "code-style")
+# This pack's folder in a project: its own folder below the folder agents of every harness share.
+CACHE_SUBDIRECTORY: Final = os.path.join(".agents", "code-style")
 RULES_SUBDIRECTORY = os.path.join(CACHE_SUBDIRECTORY, "rules")
 
 # Where earlier versions wrote the rule files; recorded outputs here are migrated away.
@@ -45,6 +51,27 @@ LEGACY_RULES_SUBDIRECTORY = os.path.join(".claude", "rules", "code-style")
 
 MANIFEST_RELATIVE_PATH = os.path.join(CACHE_SUBDIRECTORY, "cache-manifest.md")
 OVERRIDES_SUBDIRECTORY = os.path.join(CACHE_SUBDIRECTORY, "overrides")
+
+# Where the whole cache lived before it moved to CACHE_SUBDIRECTORY (legacy). Its manifest is read
+# for the outputs it recorded, its overrides are moved, and the rest is removed.
+LEGACY_CACHE_SUBDIRECTORY: Final = os.path.join(".claude", "code-style")
+
+# The manifest in the legacy cache folder.
+LEGACY_MANIFEST_RELATIVE_PATH: Final = os.path.join(LEGACY_CACHE_SUBDIRECTORY, "cache-manifest.md")
+
+# The hand-written overrides in the legacy cache folder.
+LEGACY_OVERRIDES_SUBDIRECTORY: Final = os.path.join(LEGACY_CACHE_SUBDIRECTORY, "overrides")
+
+# The generated rule files in the legacy cache folder.
+LEGACY_CACHE_RULES_SUBDIRECTORY: Final = os.path.join(LEGACY_CACHE_SUBDIRECTORY, "rules")
+
+# Folders a render removes once they are empty, innermost first. The harness's own folder above
+# them belongs to the harness and is never removed.
+LEGACY_EMPTY_DIRECTORIES: Final = (
+    LEGACY_OVERRIDES_SUBDIRECTORY,
+    LEGACY_CACHE_RULES_SUBDIRECTORY,
+    LEGACY_CACHE_SUBDIRECTORY,
+)
 
 CACHE_FORMAT_VERSION = 1
 GENERATED_SUFFIX = ".generated.md"
@@ -131,22 +158,71 @@ def render_profile_rule(entry, profile, later_entries):
     return "\n\n".join(sections).rstrip("\n") + "\n"
 
 
+def list_files(directory: str) -> list[str]:
+    """Return the names of the regular files in a directory, or none when it does not exist."""
+    if not os.path.isdir(directory):
+        return []
+
+    return sorted(name for name in os.listdir(directory) if os.path.isfile(os.path.join(directory, name)))
+
+
+def plan_override_moves(project_root: str) -> tuple[list[dict[str, str]], list[str]]:
+    """Plan moving the overrides left in the legacy folder to the new one.
+
+    Returns the moves (project-relative "from" and "to") and a warning for each
+    legacy file that stays because the new folder already holds one of its name.
+    The new file wins; the legacy one is left for the person to compare.
+    """
+    moves: list[dict[str, str]] = []
+    warnings: list[str] = []
+    new_names = set(list_files(os.path.join(project_root, OVERRIDES_SUBDIRECTORY)))
+    for file_name in list_files(os.path.join(project_root, LEGACY_OVERRIDES_SUBDIRECTORY)):
+        legacy_path = to_posix(os.path.join(LEGACY_OVERRIDES_SUBDIRECTORY, file_name))
+        new_path = to_posix(os.path.join(OVERRIDES_SUBDIRECTORY, file_name))
+        if file_name in new_names:
+            warnings.append(
+                "{0}: not moved, because {1} exists; the latter is used. Compare them and delete one.".format(
+                    legacy_path,
+                    new_path,
+                )
+            )
+            continue
+
+        moves.append({"from": legacy_path, "to": new_path})
+
+    return moves, warnings
+
+
+def override_sources(project_root: str) -> dict[str, str]:
+    """Map each override file name to the file read for it.
+
+    A file still in the legacy folder is read as if it had been moved already,
+    so a preview and the render after the move agree; one of the same name in
+    the new folder wins.
+    """
+    sources: dict[str, str] = {}
+    for subdirectory in (LEGACY_OVERRIDES_SUBDIRECTORY, OVERRIDES_SUBDIRECTORY):
+        directory = os.path.join(project_root, subdirectory)
+        for file_name in list_files(directory):
+            sources[file_name] = os.path.join(directory, file_name)
+
+    return sources
+
+
 def collect_overrides(project_root):
     """Read the project's override markdown files in stable filename order."""
-    overrides_directory = os.path.join(project_root, OVERRIDES_SUBDIRECTORY)
-    if not os.path.isdir(overrides_directory):
+    sources = override_sources(project_root)
+    if not sources:
         return [], []
 
     warnings = []
     overrides = []
 
-    for file_name in sorted(os.listdir(overrides_directory)):
+    for file_name in sorted(sources):
         if not file_name.lower().endswith(".md"):
             continue
 
-        path = os.path.join(overrides_directory, file_name)
-        if not os.path.isfile(path):
-            continue
+        path = sources[file_name]
 
         text = read_text(path)
         try:
@@ -262,8 +338,8 @@ def render_manifest(selected, entries, outputs, generated_at):
     lines.append("このファイルは`/code-style:init`によって生成される。")
     lines.append("Profileの選択変更または正本更新後は`/code-style:init`を再実行すること。")
     lines.append("")
-    lines.append("生成されたルールは`.claude/code-style/rules/`にあり、直接編集しない。")
-    lines.append("プロジェクト固有の規則は`.claude/code-style/overrides/*.md`へ置く。")
+    lines.append("生成されたルールは`{0}/`にあり、直接編集しない。".format(to_posix(RULES_SUBDIRECTORY)))
+    lines.append("プロジェクト固有の規則は`{0}/*.md`へ置く。".format(to_posix(OVERRIDES_SUBDIRECTORY)))
     lines.append("")
 
     return "\n".join(lines)
@@ -275,9 +351,8 @@ def strip_generated_at(text):
     return "\n".join(kept)
 
 
-def read_previous_manifest(project_root):
-    """Load the outputs recorded by the previous run, if any."""
-    manifest_path = os.path.join(project_root, MANIFEST_RELATIVE_PATH)
+def read_manifest_outputs(manifest_path: str) -> tuple[str | None, dict[str, str]]:
+    """Return a manifest's text and the outputs it records, or (None, {}) when it does not exist."""
     if not os.path.isfile(manifest_path):
         return None, {}
 
@@ -287,12 +362,30 @@ def read_previous_manifest(project_root):
     except ProfileError:
         return text, {}
 
-    recorded = {}
+    recorded: dict[str, str] = {}
     for output in (data or {}).get("outputs", []) or []:
         if isinstance(output, dict) and output.get("path"):
             recorded[to_posix(str(output["path"]))] = str(output.get("sha256", ""))
 
     return text, recorded
+
+
+def read_previous_manifest(project_root: str) -> tuple[str | None, dict[str, str], bool]:
+    """Load the outputs recorded by the previous run, if any.
+
+    The outputs of both the cache folder's manifest and the one an earlier
+    version left in the legacy folder count, so the generated files left there
+    are removed. Returns the manifest text (the cache folder's, else the legacy
+    one), the recorded outputs, and whether the text came from the cache folder:
+    only then can the manifest stay as it is.
+    """
+    current_text, current_outputs = read_manifest_outputs(os.path.join(project_root, MANIFEST_RELATIVE_PATH))
+    legacy_text, legacy_outputs = read_manifest_outputs(os.path.join(project_root, LEGACY_MANIFEST_RELATIVE_PATH))
+    recorded = {**legacy_outputs, **current_outputs}
+    if current_text is not None:
+        return current_text, recorded, True
+
+    return legacy_text, recorded, False
 
 
 def detect_hand_edits(project_root, recorded_outputs, planned_paths):
@@ -336,6 +429,25 @@ def write_file(project_root, relative_path, content):
         handle.write(normalize_newlines(content))
 
 
+def move_file(project_root: str, source_relative_path: str, destination_relative_path: str) -> None:
+    """Move one file within the project, creating the destination folder. An existing destination is kept."""
+    source_path = os.path.join(project_root, source_relative_path.replace("/", os.sep))
+    destination_path = os.path.join(project_root, destination_relative_path.replace("/", os.sep))
+    os.makedirs(os.path.dirname(destination_path), exist_ok=True)
+    if os.path.exists(destination_path):
+        return
+
+    os.rename(source_path, destination_path)
+
+
+def remove_empty_legacy_directories(project_root: str) -> None:
+    """Remove the legacy cache folders that the render left empty; a folder with anything in it stays."""
+    for relative_directory in LEGACY_EMPTY_DIRECTORIES:
+        directory = os.path.join(project_root, relative_directory)
+        if os.path.isdir(directory) and not os.listdir(directory):
+            os.rmdir(directory)
+
+
 def build_plan(project_root, profiles_root, selected_ids, generated_at):
     """Resolve, render and diff everything without touching the filesystem."""
     catalog, discovery_errors, discovery_warnings = discover_catalog(profiles_root)
@@ -352,6 +464,7 @@ def build_plan(project_root, profiles_root, selected_ids, generated_at):
             "resolution": resolution,
             "files": [],
             "stale": [],
+            "moved": [],
             "hand_edited": [],
         }
 
@@ -371,6 +484,9 @@ def build_plan(project_root, profiles_root, selected_ids, generated_at):
             }
         )
 
+    override_moves, move_warnings = plan_override_moves(project_root)
+    warnings.extend(move_warnings)
+
     overrides, override_warnings = collect_overrides(project_root)
     warnings.extend(override_warnings)
 
@@ -386,7 +502,7 @@ def build_plan(project_root, profiles_root, selected_ids, generated_at):
             }
         )
 
-    previous_manifest_text, recorded_outputs = read_previous_manifest(project_root)
+    previous_manifest_text, recorded_outputs, is_previous_manifest_current = read_previous_manifest(project_root)
     planned_paths = set(item["relative_path"] for item in rendered)
 
     manifest_relative_path = to_posix(MANIFEST_RELATIVE_PATH)
@@ -400,7 +516,7 @@ def build_plan(project_root, profiles_root, selected_ids, generated_at):
     # The manifest is the only file carrying a timestamp. Keep the existing one
     # byte for byte when nothing else changed, so re-running produces no diff.
     manifest_action = "create"
-    if previous_manifest_text is not None:
+    if previous_manifest_text is not None and is_previous_manifest_current:
         if strip_generated_at(previous_manifest_text) == strip_generated_at(manifest_content):
             manifest_action = "unchanged"
             manifest_content = normalize_newlines(previous_manifest_text)
@@ -430,21 +546,24 @@ def build_plan(project_root, profiles_root, selected_ids, generated_at):
     )
 
     # Only files this pack previously wrote are candidates for removal. Other
-    # rules under .claude/rules/ are never touched. Both locations count, so a
-    # project re-rendered after the move loses the copies it would otherwise keep
-    # auto-loading.
+    # rules in the legacy rules folder of the harness are never touched. Every
+    # earlier location counts, so a project re-rendered after a move loses the
+    # copies it would otherwise keep (and that a harness might keep auto-loading).
+    rule_folders = (RULES_SUBDIRECTORY, LEGACY_CACHE_RULES_SUBDIRECTORY, LEGACY_RULES_SUBDIRECTORY)
     stale = []
     for relative_path in sorted(recorded_outputs):
         if relative_path in planned_paths:
             continue
 
-        if not relative_path.startswith(
-            (to_posix(RULES_SUBDIRECTORY) + "/", to_posix(LEGACY_RULES_SUBDIRECTORY) + "/")
-        ):
+        if not relative_path.startswith(tuple(to_posix(folder) + "/" for folder in rule_folders)):
             continue
 
         if os.path.isfile(os.path.join(project_root, relative_path.replace("/", os.sep))):
             stale.append(relative_path)
+
+    # The legacy manifest goes once the new one is written; its outputs were read above.
+    if os.path.isfile(os.path.join(project_root, LEGACY_MANIFEST_RELATIVE_PATH)):
+        stale.append(to_posix(LEGACY_MANIFEST_RELATIVE_PATH))
 
     hand_edited = detect_hand_edits(project_root, recorded_outputs, planned_paths)
 
@@ -455,6 +574,7 @@ def build_plan(project_root, profiles_root, selected_ids, generated_at):
         "resolution": resolution,
         "files": files,
         "stale": stale,
+        "moved": override_moves,
         "hand_edited": hand_edited,
     }
 
@@ -492,6 +612,7 @@ def summarize(plan, applied):
             for item in plan["files"]
         ],
         "stale": plan["stale"],
+        "moved": plan["moved"],
         "hand_edited": plan["hand_edited"],
         "errors": plan["errors"],
         "warnings": plan["warnings"],
@@ -524,6 +645,12 @@ def print_human_report(payload, checked_only):
         print("Stale generated files:")
         for path in payload["stale"]:
             print("  [{0:<9}] {1}".format("remove", path))
+
+    if payload["moved"]:
+        print("")
+        print("Overrides moved from the legacy folder:")
+        for move in payload["moved"]:
+            print("  [{0:<9}] {1} -> {2}".format("move", move["from"], move["to"]))
 
     if payload["hand_edited"]:
         print("")
@@ -597,6 +724,7 @@ def main(argv):
             "default_paths": [],
             "files": [],
             "stale": [],
+            "moved": [],
             "hand_edited": [],
             "errors": [str(error)],
             "warnings": [],
@@ -637,6 +765,11 @@ def main(argv):
 
     for relative_path in plan["stale"]:
         os.remove(os.path.join(project_root, relative_path.replace("/", os.sep)))
+
+    for move in plan["moved"]:
+        move_file(project_root, move["from"], move["to"])
+
+    remove_empty_legacy_directories(project_root)
 
     payload = summarize(plan, applied=True)
     if arguments.json:

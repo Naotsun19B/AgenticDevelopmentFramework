@@ -12,9 +12,9 @@ max-turns: 120
 
 ## 基準の取得（他の作業より先に行う）
 
-1. `<プロジェクトルート>/.claude/code-style/cache-manifest.md` を Read する。
-   - 存在しない場合はレビューせず、`{{adf:skill code-style:init}}` の実行が必要である旨だけを返す。
-2. `<プロジェクトルート>/.claude/code-style/rules/*.generated.md` をレイヤー番号順にすべて Read する。
+1. `<プロジェクトルート>/.agents/code-style/cache-manifest.md` を Read する。無ければ旧い場所の `<プロジェクトルート>/.claude/code-style/cache-manifest.md` を Read する（まだ `{{adf:skill code-style:init}}` を実行し直していないプロジェクト）。
+   - どちらも存在しない場合はレビューせず、`{{adf:skill code-style:init}}` の実行が必要である旨だけを返す。
+2. manifest の `outputs` に載っている `*.generated.md`（manifest と同じフォルダの `rules/` にある）をレイヤー番号順にすべて Read する。
 
 この2つが唯一の基準である。Profile の正本（`PROFILE.md`） を基準にしない。実装者とレビュワーの基準がずれることを防ぐため、常に生成済みキャッシュを読む。
 

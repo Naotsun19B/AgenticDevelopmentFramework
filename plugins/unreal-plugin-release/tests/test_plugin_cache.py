@@ -162,5 +162,75 @@ class ZipPathTests(unittest.TestCase):
         self.assertTrue(zip_path.endswith("/PackagedPlugins/Foo_5.4/Foo1.0.zip"))
 
 
+class CacheLocationTests(unittest.TestCase):
+    """Where the project settings are read from and written to while they move out of the legacy place."""
+
+    def setUp(self) -> None:
+        """Create an empty project."""
+        # Temporary directory that stands in for a project.
+        self._temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temporary_directory.cleanup)
+
+        # Root of the project.
+        self.project_root = self._temporary_directory.name
+
+        # The settings at the new place and at the legacy place.
+        self.cache_path = os.path.join(self.project_root, plugin_cache.PROJECT_CACHE_FILENAME)
+        self.legacy_cache_path = os.path.join(self.project_root, plugin_cache.LEGACY_PROJECT_CACHE_FILENAME)
+
+    def _write(self, cache_path: str, uplugin_path: str) -> None:
+        """Write settings whose uplugin path tells the copies apart."""
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        with open(cache_path, "w", encoding="utf-8") as cache_file:
+            json.dump({"uplugin_path": uplugin_path}, cache_file)
+
+    def test_only_the_new_settings(self) -> None:
+        """The new file is read and nothing else appears."""
+        self._write(self.cache_path, "New.uplugin")
+        self.assertEqual(plugin_cache.load_cache(self.project_root)["uplugin_path"], "New.uplugin")
+        self.assertFalse(os.path.exists(self.legacy_cache_path))
+
+    def test_only_the_legacy_settings_are_read_then_moved(self) -> None:
+        """A legacy file is what a reader finds, and loading moves it; the harness folder stays."""
+        self._write(self.legacy_cache_path, "Legacy.uplugin")
+        self.assertEqual(
+            os.path.normpath(plugin_cache.find_cache_path(self.project_root)),
+            os.path.normpath(self.legacy_cache_path),
+        )
+
+        self.assertEqual(plugin_cache.load_cache(self.project_root)["uplugin_path"], "Legacy.uplugin")
+        self.assertTrue(os.path.isfile(self.cache_path))
+        self.assertFalse(os.path.exists(self.legacy_cache_path))
+        self.assertTrue(os.path.isdir(os.path.dirname(self.legacy_cache_path)))
+
+    def test_both_settings_the_new_one_wins_and_the_legacy_one_goes(self) -> None:
+        """With both present the new one is read, and the legacy one is removed."""
+        self._write(self.cache_path, "New.uplugin")
+        self._write(self.legacy_cache_path, "Legacy.uplugin")
+        self.assertEqual(
+            os.path.normpath(plugin_cache.find_cache_path(self.project_root)),
+            os.path.normpath(self.cache_path),
+        )
+
+        self.assertEqual(plugin_cache.load_cache(self.project_root)["uplugin_path"], "New.uplugin")
+        self.assertFalse(os.path.exists(self.legacy_cache_path))
+
+    def test_neither_settings(self) -> None:
+        """Without settings nothing loads, and the new path is the one reported."""
+        self.assertIsNone(plugin_cache.load_cache(self.project_root))
+        self.assertEqual(
+            os.path.normpath(plugin_cache.find_cache_path(self.project_root)),
+            os.path.normpath(self.cache_path),
+        )
+
+    def test_saving_writes_only_the_new_place(self) -> None:
+        """A save goes to the new file and clears a legacy one left beside it."""
+        self._write(self.legacy_cache_path, "Legacy.uplugin")
+        plugin_cache.save_cache(self.project_root, {"uplugin_path": "Saved.uplugin"})
+        with open(self.cache_path, encoding="utf-8") as cache_file:
+            self.assertEqual(json.load(cache_file)["uplugin_path"], "Saved.uplugin")
+        self.assertFalse(os.path.exists(self.legacy_cache_path))
+
+
 if __name__ == "__main__":
     unittest.main()

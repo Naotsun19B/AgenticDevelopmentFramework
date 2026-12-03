@@ -25,7 +25,7 @@ reg query "HKLM\\SOFTWARE\\EpicGames\\Unreal Engine\\5.6" /v InstalledDirectory
 
 バージョン選択の優先順:
 1. 依頼文でバージョンが指定されていればそれ
-2. カレントプロジェクトの `.claude/ue-project-cache.json` の `uproject_path` → `.uproject` の `EngineAssociation`
+2. カレントプロジェクトの `.agents/unreal-toolbox/ue-project-cache.json`（無ければ旧い場所の `.claude/ue-project-cache.json`）の `uproject_path` → `.uproject` の `EngineAssociation`
 3. どちらも無ければインストール済みの最新バージョン（使用したバージョンを報告に明記）
 
 以降 `<ENGINE>` = `<InstalledDirectory>/Engine` とする。

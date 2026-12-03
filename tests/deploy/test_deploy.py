@@ -287,6 +287,60 @@ class ValidationTests(unittest.TestCase):
         )
         self.assertEqual(self._script_messages(script_text), [])
 
+    def test_path_into_the_project_harness_folder_is_rejected(self) -> None:
+        """A common source may not name a path into a project's '.claude' folder unless the line marks it legacy."""
+        written_paths = (
+            "Write `.claude/sample/cache.json`.\n",
+            "Write `<project>/.claude/sample/cache.json`.\n",
+            'Run `os.path.join(".claude", "sample")`.\n',
+            "Run `Path('.claude') / 'sample'`.\n",
+        )
+        for written_path in written_paths:
+            with self.subTest(written_path=written_path):
+                messages = self._messages(skill_text=_SKILL_TEXT + written_path)
+                self.assertTrue(any("'.claude' folder" in message for message in messages), messages)
+
+    def test_legacy_or_whole_folder_mention_of_the_project_harness_folder_is_accepted(self) -> None:
+        """A line marked legacy, the folder named on its own and a file beside it pass."""
+        accepted_texts = (
+            "Read the legacy `.claude/sample/cache.json` when the new one is missing.\n",
+            "無ければ旧い場所の `.claude/sample/cache.json` を読む。\n",
+            "Leave `.claude` and `.claude/` out of the export.\n",
+            "See `.claude.json`.\n",
+        )
+        for accepted_text in accepted_texts:
+            with self.subTest(accepted_text=accepted_text):
+                self.assertEqual(self._messages(skill_text=_SKILL_TEXT + accepted_text), [])
+
+    def test_tests_of_a_pack_may_build_the_legacy_layout(self) -> None:
+        """Files under a pack's tests folder are not checked for paths into the project's harness folder."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            _write_repository(root)
+            tests_directory = root / "plugins" / "sample" / "tests"
+            tests_directory.mkdir()
+            (tests_directory / "test_sample.py").write_text('CACHE = ".claude/sample/cache.json"\n', encoding="utf-8")
+            messages = [finding.message for finding in validate_repository(load_repository(root))]
+
+        self.assertEqual(messages, [])
+
+    def test_pack_names_the_harnesses_read_in_the_agents_folder_are_rejected(self) -> None:
+        """A pack may not be named 'skills' or 'plugins', the folders harnesses read under '.agents/'."""
+        for reserved_name in ("skills", "plugins"):
+            with self.subTest(reserved_name=reserved_name), tempfile.TemporaryDirectory() as temporary_directory:
+                root = Path(temporary_directory)
+                _write_repository(root)
+                pack_directory = root / "plugins" / reserved_name
+                pack_directory.mkdir()
+                manifest = {**_MANIFEST, "name": reserved_name, "extensions": {}}
+                (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+                messages = [finding.message for finding in validate_repository(load_repository(root))]
+
+            self.assertEqual(
+                messages,
+                [f"'{reserved_name}' is reserved: harnesses read '.agents/{reserved_name}/' in a project"],
+            )
+
     def test_reference_to_a_missing_role_is_rejected(self) -> None:
         """A role placeholder must point at an existing role."""
         skill_text = _SKILL_TEXT.replace("sample:checker", "sample:absent")

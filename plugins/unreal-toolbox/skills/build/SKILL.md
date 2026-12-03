@@ -148,12 +148,12 @@ until [ -s Saved/UnrealToolbox/last-build.json ] && \
 であり、承認で作業が止まることがある。
 全文のログは `build.py` が自分で `Saved/UnrealToolbox/last-build.log` に書くので、リダイレクトは不要。
 
-`build.py` が `.claude/ue-project-cache.json` を自動で読み込み（存在しなければ `setup_cache.py` で自動生成）、
+`build.py` が `.agents/unreal-toolbox/ue-project-cache.json` を自動で読み込み（存在しなければ `setup_cache.py` で自動生成）、
 Build.bat を PowerShell 経由で呼び出す（スペースを含むパスを正しく処理）。
 
 ### 1.1 ビルド後フック（`post_build_hooks`）
 
-`.claude/ue-project-cache.json` に `post_build_hooks` を書くと、**ビルド成功後**にプロジェクトルートから
+`.agents/unreal-toolbox/ue-project-cache.json` に `post_build_hooks` を書くと、**ビルド成功後**にプロジェクトルートから
 コマンドを実行できる（例: 静的監査スクリプト）。ビルドが失敗した場合、または `build.py` が
 ビルド開始前に中止した場合（エディタ起動中・排他待ちのタイムアウト等）はフックを一切実行しない。
 
@@ -185,7 +185,7 @@ Build.bat を PowerShell 経由で呼び出す（スペースを含むパスを�
 - `timeout_seconds` が正の数でない（`0`・負数・文字列・`true`・`null`）
 - `blocking` が真偽値でない（`"false"` や `0` も不可）
 - エントリがオブジェクトでない
-- `post_build_hooks` 自体がリストでない（オブジェクト・文字列・`null`）、または `.claude/ue-project-cache.json` が JSON として読めない
+- `post_build_hooks` 自体がリストでない（オブジェクト・文字列・`null`）、または `.agents/unreal-toolbox/ue-project-cache.json` が JSON として読めない
 
 例外は、エントリに **`"blocking": false` と真偽値で明記されている場合だけ**で、そのときは警告に留まる
 （ビルドの成否は変えないが、結果には `warning` として必ず残る）。`blocking` を省略した壊れたエントリは失敗になる。
@@ -203,7 +203,7 @@ Build.bat を PowerShell 経由で呼び出す（スペースを含むパスを�
 | `{project_root}` | プロジェクトルート（`/` 区切り） |
 | `{python}` | `build.py` を動かしているインタプリタ自身のパス（`sys.executable`）。PATH 上の `python` に頼らない |
 
-1 つの `.claude/ue-project-cache.json` は複数のエンジンバージョンで使い回される
+1 つの `.agents/unreal-toolbox/ue-project-cache.json` は複数のエンジンバージョンで使い回される
 （例: 5.7 と 5.8 を切り替えるプロジェクト）ため、エンジンパスをフック側に決め打ちさせないための仕組み。
 1 つの要素の中に複数書いてもよく（`--root={project_root}/Plugins`）、置換後の値が再展開されることは無い。
 

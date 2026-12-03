@@ -132,6 +132,11 @@ _PACK_NAME_PATTERN: Final = re.compile(r"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
 # Longest skill, role or pack name.
 _MAXIMUM_NAME_LENGTH: Final = 64
 
+# Names a pack may not take. Packs write their files into a project under ".agents/<pack>/", and
+# harnesses read ".agents/skills/" and ".agents/plugins/" there, so a pack of either name would
+# write into a folder a harness reads.
+_RESERVED_PACK_NAMES: Final = ("skills", "plugins")
+
 # Words that tie a text to one harness. Common packs must not contain them.
 _HARNESS_SPECIFIC_TOKENS: Final = (
     "AskUserQuestion",
@@ -148,6 +153,22 @@ _HARNESS_SPECIFIC_TOKENS: Final = (
 
 # A path inside a user's home directory, on Windows, macOS or Linux.
 _USER_PATH_PATTERN: Final = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]|/Users/[A-Za-z0-9]|/home/[A-Za-z0-9]")
+
+# A path into a project's ".claude" folder, the settings folder of one harness: ".claude/<name>", or
+# ".claude" as the first part of a joined path (`join(".claude", "x")`, `Path(".claude") / "x"`). A
+# pack writes its project files under ".agents/<pack>/" instead. The folder named on its own (in an
+# exclusion list) is not a path into it, and "~/.claude" is one of the harness-specific words above.
+_PROJECT_HARNESS_FOLDER_PATTERN: Final = re.compile(
+    r"(?<!~/)(?<![\w.-])\.claude[/\\][\w.*-]"
+    r"|['\"]\.claude['\"](?:[ \t]*[,/][ \t]*|\)[ \t]*/[ \t]*)['\"]"
+)
+
+# Words that let a line name a path into that folder: the line reads, moves or removes what a pack
+# kept there before its files moved to ".agents/<pack>/". The second is the word Japanese text uses.
+_LEGACY_LOCATION_MARKERS: Final = ("legacy", "旧い")
+
+# Folder of a pack's tests. Tests build the legacy layouts that the migration reads, and are not deployed.
+_PACK_TESTS_DIRECTORY: Final = "tests"
 
 # File types scanned by the boundary check.
 _TEXT_SUFFIXES: Final = (".md", ".json", ".py", ".js", ".ts", ".sh", ".ps1", ".txt", ".toml", ".yaml", ".yml")
@@ -271,6 +292,9 @@ def _validate_manifest(repository: Repository, pack: Pack) -> list[Finding]:
         ".." in manifest_name
     ):
         findings.append(_error(location, "the manifest must declare a valid 'name'"))
+    elif manifest_name in _RESERVED_PACK_NAMES:
+        message = f"'{manifest_name}' is reserved: harnesses read '.agents/{manifest_name}/' in a project"
+        findings.append(_error(location, message))
     elif manifest_name != pack.name:
         message = f"the manifest name '{manifest_name}' must equal the folder name '{pack.name}'"
         findings.append(_error(location, message))
@@ -757,6 +781,19 @@ def _validate_boundary(repository: Repository) -> list[Finding]:
             if _USER_PATH_PATTERN.search(text):
                 findings.append(_error(location, "a path inside a user's home directory in a common source"))
 
+            is_checked_for_harness_folder = (
+                scanned_root not in harness_bound_roots and
+                file_path.relative_to(scanned_root).parts[0] != _PACK_TESTS_DIRECTORY
+            )
+            line_number = (_project_harness_folder_line(text) if is_checked_for_harness_folder else None)
+            if line_number is not None:
+                message = (
+                    f"line {line_number}: a path into a project's '.claude' folder in a common source; a pack "
+                    "keeps its project files under '.agents/<pack>/' (a line that only reads or removes the "
+                    "legacy location says 'legacy' on it)"
+                )
+                findings.append(_error(location, message))
+
     return findings
 
 
@@ -789,3 +826,16 @@ def _validate_script_calls(repository: Repository) -> list[Finding]:
                     findings.append(_error(location, message))
 
     return findings
+
+
+def _project_harness_folder_line(text: str) -> int | None:
+    """Return the first line number that names a path into a project's harness folder without a legacy marker."""
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        if _PROJECT_HARNESS_FOLDER_PATTERN.search(line) is None:
+            continue
+
+        folded_line = line.casefold()
+        if not any(marker in folded_line for marker in _LEGACY_LOCATION_MARKERS):
+            return line_number
+
+    return None

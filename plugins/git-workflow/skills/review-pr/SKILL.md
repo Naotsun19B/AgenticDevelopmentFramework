@@ -121,10 +121,10 @@ code-review パックが導入されていない場合は、同じ観点（バ�
 
 ```bash
 cd "<REPO_PATH>"
-ls .claude/code-style/cache-manifest.md
+ls .agents/code-style/cache-manifest.md .claude/code-style/cache-manifest.md  # the second is the legacy location
 ```
 
-- **存在しない場合はスタイル監査を飛ばす**（`{{adf:skill code-style:init}}` 未実施のプロジェクト）。飛ばしたことを報告に明記する
+- **どちらも存在しない場合はスタイル監査を飛ばす**（`{{adf:skill code-style:init}}` 未実施のプロジェクト）。飛ばしたことを報告に明記する
 - 存在する場合は、まず機械判定を回す（`--diff <base>` で PR が変更した行だけに絞る）:
 
 ```bash

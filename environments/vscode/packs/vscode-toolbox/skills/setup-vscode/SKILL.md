@@ -26,7 +26,7 @@ description: UE プロジェクトの VS Code ワークスペース（tasks / se
 
 - 配下のプロジェクトは git 管理下なら `git ls-files`（無視対象のコピーは拾わない）、git 外なら深さ 6 までの走査で探す
 - 見つけた各プロジェクトにも通常のセットアップを行う（単独で開いても使える）。
-  `.claude/ue-project-cache.json` が無ければ作る
+  `.agents/unreal-toolbox/ue-project-cache.json` が無ければ作る
 - ルートには `.vscode/` の 3 ファイル・`.editorconfig`・`.gitignore` のブロックを書く。
   `settings.json` の `unrealTaskBar.projects` にプロジェクト一覧を書く
 - ルートの各タスクは `cwd` が `${command:unrealTaskBar.projectRoot}` になり、**ステータスバーで選択中のプロジェクト**で動く。
@@ -69,13 +69,15 @@ IntelliSense 構成も併せて更新する場合:
 {{adf:run vscode-toolbox:scripts/setup_vscode.py}} --generate
 ```
 
-前提として `.claude/ue-project-cache.json` が必要。無ければ先に
+前提として `.agents/unreal-toolbox/ue-project-cache.json` が必要。無ければ先に
 `{{adf:skill unreal-toolbox:setup-project-cache}}` を実行する（ワークスペースモードでは各プロジェクトのキャッシュを自動で作る）。
+以前の版が旧い場所の `.claude/ue-project-cache.json` に置いたキャッシュしか無いときは、このスクリプトが `setup_cache.py` を呼んで新しい場所へ移す。
+生成するタスクは新しい場所を読み、無ければ旧い場所を読む。以前の版が生成したタスク（旧い場所だけを読む）も、旧い場所のキャッシュが残っている間は動く。旧い場所のキャッシュは、タスクを作り直すまで消されない。
 ビルドとテストのタスクは unreal-toolbox パックのスクリプトをランチャー経由で呼ぶので、そのパックが導入されていないと、タスクは生成されるが実行時に失敗する。
 
 ### 2. 自動検出される値
 
-- **エンジンバージョン** — `.claude/ue-plugin-cache.json` の `engine_versions`、
+- **エンジンバージョン** — `.agents/unreal-plugin-release/ue-plugin-cache.json`（無ければ旧い場所の `.claude/ue-plugin-cache.json`）の `engine_versions`、
   無ければ `.uproject` の `EngineAssociation`（数値の場合のみ）。
   GUID（ソースビルド）の場合は「エンジン選択」タスクを生成しない。
 - **テストプレフィックス** — `IMPLEMENT_*_AUTOMATION_TEST` / `DEFINE_SPEC` の第2引数から集計する。

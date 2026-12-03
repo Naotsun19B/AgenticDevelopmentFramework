@@ -97,7 +97,7 @@ LFS の検査（`check-lfs.sh`）は、`LFS_MISMATCH`（上の 4）でコミッ�
 |---|---|---|
 | session-coordination | `commit-staged.sh` がコミットに成功したとき、`index` のリースを返す（ランチャー経由で `coord.py release index`）。リースを取るのは session-coordination のフック（`git add` などを検知した時点） | 何もしない。返せなくても終了コードは変わらない |
 | code-review | `review-pr` の内容のレビュー（`review-code`） | 同じ観点（バグ・セキュリティ・性能・設計の整合）で自分でレビューし、その旨を報告に書く |
-| code-style | `review-pr` のスタイルの監査（判定スクリプト `check_style.py` を PR の変更行に、役割 `reviewer` を判読でしか判定できない規則に） | 監査を飛ばし、その旨を報告に書く。プロジェクトに `.claude/code-style/cache-manifest.md` が無いときも同じ |
+| code-style | `review-pr` のスタイルの監査（判定スクリプト `check_style.py` を PR の変更行に、役割 `reviewer` を判読でしか判定できない規則に） | 監査を飛ばし、その旨を報告に書く。プロジェクトに `.agents/code-style/cache-manifest.md`（旧い場所の `.claude/code-style/cache-manifest.md` も）が無いときも同じ |
 | workflow | `triage-issue` の台帳の読み書き（`decisions_registry.py`）。起票の後の `decide` / `discuss-draft` の案内。台帳が無いときの `init` の案内 | 台帳を操作できないと報告して終わる。台帳を直接編集して代用しない |
 
 - 相手のスクリプトは、ランチャーに名前で頼む。ランチャーの所在は、ランチャーが環境変数 `ADF_LAUNCHER` で渡す。ランチャーを通さずに `commit-staged.sh` を起動したときは、リースを返さず、その旨を 1 行出す（リースは期限で切れる）。

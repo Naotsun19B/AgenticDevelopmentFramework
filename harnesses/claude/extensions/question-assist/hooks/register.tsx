@@ -13,7 +13,7 @@
 //   (Haiku when it names none), read again for every call.
 // - Closes the pane a question opened once that question is answered.
 // - Writes each question and its answer as JSON lines to the project's
-//   `.claude/question-assist/log/`, which the VS Code Features panel lists in
+//   `.agents/question-assist/log/`, which the VS Code Features panel lists in
 //   its Q&A tab.
 
 import { atom, read, update } from 'claude-code';
@@ -71,7 +71,7 @@ const FOLLOW_UP_LIMIT = 20;
 const FREEFORM_KEY = '(自由記述)';
 
 /** The Q&A log folder, relative to the project root, when `logDir` is not set. */
-const DEFAULT_LOG_DIR = '.claude/question-assist/log';
+const DEFAULT_LOG_DIR = '.agents/question-assist/log';
 
 /** The plugin's userConfig, defaults filled in. */
 interface AssistConfig {
@@ -286,7 +286,7 @@ async function patchFollowUp($: EngineInterface, id: string, index: number, patc
 
 /**
  * Writes the entry to the session's log file, in the log folder under the
- * project root (`.claude/question-assist/log` unless configured otherwise).
+ * project root (`.agents/question-assist/log` unless configured otherwise).
  * Every project gets one, `.ai-work` or not.
  */
 async function writeLog($: EngineInterface, id: string): Promise<void> {

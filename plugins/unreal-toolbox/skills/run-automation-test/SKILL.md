@@ -65,7 +65,7 @@ description: UEプロジェクトのAutomationTestを実行し、結果を報告
 --test MyProject.Tests.Foo --extra-arg=-my-flag --extra-arg=-Other=1
 ```
 
-`automation_test.py` が `.claude/ue-project-cache.json` を自動で読み込み（なければ `setup_cache.py` で生成）、
+`automation_test.py` が `.agents/unreal-toolbox/ue-project-cache.json` を自動で読み込み（なければ `setup_cache.py` で生成）、
 `UnrealEditor-Cmd.exe`（または `UE4Editor-Cmd.exe`）を直接呼び出す。
 レポートは `<project>/Saved/Automation/Report-<timestamp>/index.json` に出力される。
 

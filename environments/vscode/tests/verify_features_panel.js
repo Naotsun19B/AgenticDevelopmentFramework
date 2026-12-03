@@ -287,8 +287,9 @@ expect('legacy decisions missing', legacy.decisions.present, false);
 fs.rmSync(sandbox, { recursive: true, force: true });
 if (!failures) ok('parser handles current and legacy documents');
 
-// 4b. the question-assist Q&A log: the current folder and the older
-//     .ai-work/QaLog both read, the current copy of a question winning, newest
+// 4b. the question-assist Q&A log: the current folder, the legacy
+//     .claude/question-assist/log and the older .ai-work/QaLog all read, the
+//     current copy of a question winning, newest
 //     first, open lines that outlived their session read as abandoned, paths
 //     made absolute, lines made 0-based
 {
@@ -302,8 +303,10 @@ if (!failures) ok('parser handles current and legacy documents');
     expectQa('missing log', parser.readQaLog(qaRoot), { present: false, records: [], open: 0 });
 
     const legacyDir = path.join(qaRoot, '.ai-work', 'QaLog');
-    const logDir = path.join(qaRoot, '.claude', 'question-assist', 'log');
+    const claudeDir = path.join(qaRoot, '.claude', 'question-assist', 'log');
+    const logDir = path.join(qaRoot, '.agents', 'question-assist', 'log');
     fs.mkdirSync(legacyDir, { recursive: true });
+    fs.mkdirSync(claudeDir, { recursive: true });
     fs.mkdirSync(logDir, { recursive: true });
     const now = Date.parse('2026-10-05T12:00:00Z');
     const line = (id, askedAt, status, extra) => JSON.stringify(Object.assign({
@@ -327,10 +330,14 @@ if (!failures) ok('parser handles current and legacy documents');
         line('waiting', '2026-10-05T11:30:00Z', 'open'),
     ].join('\n'));
     fs.writeFileSync(path.join(logDir, '.gitignore'), '*\n');
+    fs.writeFileSync(path.join(claudeDir, '2026-10-05-cccc.jsonl'), [
+        line('from-claude', '2026-10-05T09:00:00Z', 'answered'),
+        line('waiting', '2026-10-05T11:30:00Z', 'answered'),
+    ].join('\n'));
 
     const qa = parser.readQaLog(qaRoot, now);
-    expectQa('record order', qa.records.map((r) => r.id), ['waiting', 'answered', 'old-open']);
-    expectQa('statuses', qa.records.map((r) => r.status), ['open', 'answered', 'stale']);
+    expectQa('record order', qa.records.map((r) => r.id), ['waiting', 'answered', 'from-claude', 'old-open']);
+    expectQa('statuses', qa.records.map((r) => r.status), ['open', 'answered', 'answered', 'stale']);
     expectQa('open count', qa.open, 1);
     const answered = qa.records[1];
     expectQa('answer by question', answered.questions[0].answer, 'A');

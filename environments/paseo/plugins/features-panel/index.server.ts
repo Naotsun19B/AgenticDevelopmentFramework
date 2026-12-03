@@ -6,7 +6,7 @@ import { aiWorkPresence, documentRead, featuresWatch, qaSearch, qaWatch } from '
 import { readDocument } from './server/document-reader';
 import { watchFeatures, watchQa } from './server/features-watcher';
 import { searchQa } from './server/qa-searcher';
-import { QA_LOG_FOLDER } from './server/snapshot-reader';
+import { QA_LOG_FOLDERS } from './server/snapshot-reader';
 import { registerQuestionBackground } from './server/vendored-modules/question-background/background-service';
 
 /**
@@ -22,7 +22,7 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(qaSearch, searchQa);
   server.handle(aiWorkPresence, ({ directories }) => ({
     withAiWork: directories.filter((directory) => existsSync(join(directory, '.ai-work'))),
-    withQaLog: directories.filter((directory) => existsSync(join(directory, QA_LOG_FOLDER))),
+    withQaLog: directories.filter((directory) => QA_LOG_FOLDERS.some((folder) => existsSync(join(directory, folder)))),
   }));
   registerQuestionBackground(server);
   return () => {};

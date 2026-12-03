@@ -1,7 +1,7 @@
 """
 Run RunUAT BuildPlugin for a single engine version, then check the package's DLL imports.
 
-Reads project cache from .claude/ue-plugin-cache.json and the global engine
+Reads project cache from .agents/unreal-plugin-release/ue-plugin-cache.json and the global engine
 installations cache to locate RunUAT.bat.
 
 After a successful BuildPlugin, check_optional_imports.py runs against the package
@@ -61,7 +61,7 @@ from engine_discovery import get_uat_for_version  # noqa: E402
 from package_helpers import (  # noqa: E402
     get_built_plugin_directory,
 )
-from plugin_cache import inspect_uplugin, load_cache  # noqa: E402
+from plugin_cache import get_cache_path, inspect_uplugin, load_cache  # noqa: E402
 
 
 def is_ue_5_3(engine_version):
@@ -614,7 +614,7 @@ def main():
     cache = load_cache(project_root)
     if cache is None:
         print(
-            f"ERROR: project cache not found at {project_root}/.claude/ue-plugin-cache.json. "
+            f"ERROR: project cache not found at {get_cache_path(project_root)}. "
             f"Run the setup skill of unreal-plugin-release first.",
             file=sys.stderr,
         )

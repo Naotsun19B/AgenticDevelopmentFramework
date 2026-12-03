@@ -166,6 +166,7 @@ OUT="$(bash "$SCRIPTS/init-lore.sh" --commit-lang ja "$REPO")"
 check "created" "$(value loreignore "$OUT")" "created"
 check "default template kept" "$(grep -c '^Intermediate$' "$REPO/.loreignore")" "1"
 check ".claude excluded" "$(grep -c '^\.claude$' "$REPO/.loreignore")" "1"
+check ".agents excluded" "$(grep -c '^\.agents$' "$REPO/.loreignore")" "1"
 check "tracked .claude file reported" "$(value tracked_ignored "$OUT")" ".claude/log/x.jsonl"
 check "language stored" "$(value commit_language "$OUT")" "ja"
 new_repo
@@ -282,8 +283,8 @@ REPOSITORY_CHECKER="$TESTS_DIR/../../code-style/scripts/check_style.py"
 unset ADF_LAUNCHER CODE_STYLE_CHECKER
 OUT="$(printf '%s' "$HOOK_INPUT" | python "$VERSE_HOOK")"
 check "silent without code-style" "$OUT" ""
-mkdir -p "$REPO/.claude/code-style"
-printf 'resolved-profiles:\n  - id: example/common\n  - id: example/verse\n' > "$REPO/.claude/code-style/cache-manifest.md"
+mkdir -p "$REPO/.agents/code-style"
+printf 'resolved-profiles:\n  - id: example/common\n  - id: example/verse\n' > "$REPO/.agents/code-style/cache-manifest.md"
 printf 'bad_class := class():\n    X:int = 1\n' > "$REPO/Content/bad.verse"
 printf 'good := class:\n    X:int = 1\n' > "$REPO/Content/good.verse"
 OUT="$(printf '%s' "$HOOK_INPUT" | python "$VERSE_HOOK")"
@@ -304,9 +305,14 @@ if [ -f "$REPOSITORY_CHECKER" ]; then
   check "silent once fixed" "$OUT" ""
   python "$VERSE_CHECK" "$REPO" >/dev/null
   check "manual run exit code when clean" "$?" "0"
-  printf 'resolved-profiles:\n  - id: example/common\n' > "$REPO/.claude/code-style/cache-manifest.md"
+  printf 'resolved-profiles:\n  - id: example/common\n' > "$REPO/.agents/code-style/cache-manifest.md"
   python "$VERSE_CHECK" "$REPO" >/dev/null 2>&1
   check "a project without a Verse profile is not checked" "$?" "2"
+  rm -r "$REPO/.agents"
+  mkdir -p "$REPO/.claude/code-style"
+  printf 'resolved-profiles:\n  - id: example/common\n  - id: example/verse\n' > "$REPO/.claude/code-style/cache-manifest.md"
+  python "$VERSE_CHECK" "$REPO" >/dev/null 2>&1
+  check "a manifest still in the legacy folder is read" "$?" "0"
   unset CODE_STYLE_CHECKER
 else
   echo "SKIP  the checks that need the code-style pack (not beside this pack)"

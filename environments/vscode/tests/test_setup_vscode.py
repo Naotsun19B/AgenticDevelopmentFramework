@@ -49,6 +49,14 @@ NOTIFY_OPTION: Final = "--notify"
 # Where the scripts lived before the framework's packs, which no task may name any more.
 RETIRED_DIRECTORY: Final = "local-marketplace"
 
+# The unreal-toolbox project cache, at the new place and where earlier versions kept it (legacy).
+PROJECT_CACHE: Final = ".agents/unreal-toolbox/ue-project-cache.json"
+LEGACY_PROJECT_CACHE: Final = ".claude/ue-project-cache.json"
+
+# The unreal-plugin-release project settings, at the new place and where earlier versions kept them (legacy).
+PLUGIN_CACHE: Final = ".agents/unreal-plugin-release/ue-plugin-cache.json"
+LEGACY_PLUGIN_CACHE: Final = ".claude/ue-plugin-cache.json"
+
 
 def _write_project(project_root: Path, engine_association: str) -> None:
     """Create a folder that holds nothing but a project file."""
@@ -140,6 +148,36 @@ class SetupVscodeTests(unittest.TestCase):
         self.assertNotIn("UE: Build Editor (Select Engine)", labels)
         regenerate_command = next(task["command"] for task in tasks_file["tasks"] if task["label"] == REGENERATE_LABEL)
         self.assertNotIn("-rocket", regenerate_command)
+
+    def test_launch_task_reads_the_project_cache_from_the_new_place_first(self) -> None:
+        """The launch task loads the new cache, and the legacy one only when the new one is missing."""
+        project_root = self.sandbox / "Sample"
+        _write_project(project_root, "5.6")
+        tasks_file = self.set_up(project_root)
+        launch_command = next(task["command"] for task in tasks_file["tasks"] if task["label"] == "UE: Launch Editor")
+        new_position = launch_command.index(PROJECT_CACHE)
+        legacy_position = launch_command.index(LEGACY_PROJECT_CACHE)
+        self.assertLess(new_position, legacy_position)
+        self.assertIn("if (-not (Test-Path $cachePath))", launch_command)
+
+    def test_engine_versions_come_from_the_new_plugin_settings_else_the_legacy_ones(self) -> None:
+        """The engine picker lists the new settings' versions; the legacy file counts only while it is alone."""
+        project_root = self.sandbox / "Sample"
+        _write_project(project_root, "{00000000-0000-0000-0000-000000000000}")
+        legacy_settings = project_root / LEGACY_PLUGIN_CACHE
+        legacy_settings.parent.mkdir(parents=True)
+        legacy_settings.write_text(json.dumps({"engine_versions": ["5.4"]}), encoding="utf-8")
+        self.assertEqual(self._engine_options(self.set_up(project_root)), ["5.4"])
+
+        new_settings = project_root / PLUGIN_CACHE
+        new_settings.parent.mkdir(parents=True)
+        new_settings.write_text(json.dumps({"engine_versions": ["5.5"]}), encoding="utf-8")
+        self.assertEqual(self._engine_options(self.set_up(project_root)), ["5.5"])
+
+    def _engine_options(self, tasks_file: dict[str, Any]) -> list[str]:
+        """Return the versions the engine picker offers, or none without a picker."""
+        engine_inputs = [entry for entry in tasks_file.get("inputs", []) if entry.get("id") == "engineVersion"]
+        return (engine_inputs[0].get("options", []) if engine_inputs else [])
 
     def test_folder_above_two_projects(self) -> None:
         """A folder above its projects gets every task, and so does each project below it."""

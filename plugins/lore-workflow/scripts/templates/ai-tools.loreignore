@@ -3,8 +3,10 @@
 
 # AI / developer tooling (Claude Code, Codex, code-style, workflow).
 # Machine-local settings, caches, logs and generated rules; never shared through Lore.
-# The ignore syntax has no negation, so .claude is excluded as a whole
-# (code-style output under .claude/rules/code-style and .claude/code-style included).
+# The ignore syntax has no negation, so .agents and .claude are excluded as a whole
+# (the packs' files under .agents, code-style rules and overrides included, and what
+# earlier versions of the packs kept under .claude).
+.agents
 .claude
 .codex
 .ai-work

@@ -1,9 +1,13 @@
 """
 Project cache helpers for unreal-plugin-release.
 
-Manages .claude/ue-plugin-cache.json under a UE project root, and parses
-.uplugin files to derive platform allow lists used as defaults when running
-the setup skill.
+Manages .agents/unreal-plugin-release/ue-plugin-cache.json under a UE project
+root, and parses .uplugin files to derive platform allow lists used as defaults
+when running the setup skill.
+
+Earlier versions kept the settings at the legacy .claude/ue-plugin-cache.json.
+It is still read when the new file is missing, and loading or saving moves it
+to the new place (see migrate_legacy_cache()).
 
 Usage (standalone):
   python plugin_cache.py find-uplugins [project_root]
@@ -26,10 +30,15 @@ import glob
 import json
 import os
 import sys
+from typing import Final
 
 import engine_discovery
 
-PROJECT_CACHE_FILENAME = ".claude/ue-plugin-cache.json"
+# The project's settings, relative to the project root: this pack's own folder in the folder agents share.
+PROJECT_CACHE_FILENAME: Final = ".agents/unreal-plugin-release/ue-plugin-cache.json"
+
+# Where earlier versions kept the settings (legacy), relative to the project root.
+LEGACY_PROJECT_CACHE_FILENAME: Final = ".claude/ue-plugin-cache.json"
 
 EDITOR_MODULE_TYPES = {
     "Editor",
@@ -97,7 +106,47 @@ def default_project_cache():
 
 
 def get_cache_path(project_root):
+    """Return where the settings are written (and reported as missing)."""
     return os.path.join(project_root, PROJECT_CACHE_FILENAME).replace("\\", "/")
+
+
+def find_cache_path(project_root: str) -> str:
+    """Return the settings file to read: the new one, else the legacy one when only it exists.
+
+    Without either, the new path is returned, so a caller that checks for the
+    file finds none.
+    """
+    cache_path = get_cache_path(project_root)
+    legacy_cache_path = os.path.join(project_root, LEGACY_PROJECT_CACHE_FILENAME).replace("\\", "/")
+    if not os.path.isfile(cache_path) and os.path.isfile(legacy_cache_path):
+        return legacy_cache_path
+    return cache_path
+
+
+def migrate_legacy_cache(project_root: str) -> None:
+    """Move settings left at the legacy place to the new one; the owner's cleanup of that place.
+
+    Only the legacy file exists: it is moved. Both exist: the new one is the one
+    every reader uses, so the legacy one is removed. The harness folder that
+    held it is left alone. A failure leaves the files as they were, and readers
+    still find whichever exists. Notes go to stderr, as stdout carries JSON.
+    """
+    legacy_cache_path = os.path.join(project_root, LEGACY_PROJECT_CACHE_FILENAME)
+    if not os.path.isfile(legacy_cache_path):
+        return
+
+    cache_path = os.path.join(project_root, PROJECT_CACHE_FILENAME)
+    try:
+        if os.path.isfile(cache_path):
+            os.remove(legacy_cache_path)
+            print(f"Removed the legacy {LEGACY_PROJECT_CACHE_FILENAME}; {PROJECT_CACHE_FILENAME} is used",
+                  file=sys.stderr)
+        else:
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            os.replace(legacy_cache_path, cache_path)
+            print(f"Moved {LEGACY_PROJECT_CACHE_FILENAME} to {PROJECT_CACHE_FILENAME}", file=sys.stderr)
+    except OSError as error:
+        print(f"WARNING: could not move the legacy {LEGACY_PROJECT_CACHE_FILENAME}: {error}", file=sys.stderr)
 
 
 def find_uplugins(project_root, max_results=50):
@@ -171,7 +220,8 @@ def normalize_uplugin_path(project_root, uplugin_abs_path):
 
 
 def load_cache(project_root):
-    path = get_cache_path(project_root)
+    migrate_legacy_cache(project_root)
+    path = find_cache_path(project_root)
     if not os.path.exists(path):
         return None
     try:
@@ -197,6 +247,7 @@ def save_cache(project_root, cache):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(cache, f, indent=2, ensure_ascii=False)
+    migrate_legacy_cache(project_root)
 
 
 def parse_numeric_version(version_str):

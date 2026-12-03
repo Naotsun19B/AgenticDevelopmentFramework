@@ -15,7 +15,7 @@ description: 指定範囲のコードを生成済みコードスタイルキャ�
 
 ## 0. 前提の確認（最初に必ず行う）
 
-`<プロジェクトルート>/.claude/code-style/cache-manifest.md` の有無を確認する。存在しない場合は**何も修正せず**、以下だけを返して終了する。
+`<プロジェクトルート>/.agents/code-style/cache-manifest.md` の有無を確認する（無ければ旧い場所の `<プロジェクトルート>/.claude/code-style/cache-manifest.md`）。どちらも存在しない場合は**何も修正せず**、以下だけを返して終了する。
 
 ```
 # Code Style Fix
@@ -137,7 +137,7 @@ git status --short
 # Code Style Fix
 
 ## Scope
-- 基準: .claude/code-style/rules/（<Profile一覧>）
+- 基準: .agents/code-style/rules/（<Profile一覧>）
 - 対象: <パス> / <ファイル数> ファイル
 - 修正対象: Must Fix のみ / Must Fix + Should Fix
 
@@ -173,7 +173,7 @@ Completed / Partially completed / Not fixed
 - 監査を経ずにコードを直すこと（何を直すかは必ず reviewer が決める）。
 - `Contextual Decisions` / `Unrelated Legacy Findings` を自動で直すこと。
 - 対象範囲外のファイルを直すこと。
-- 生成済みルール `.claude/code-style/rules/*.generated.md`、キャッシュ `.claude/code-style/`、Profile の正本（`PROFILE.md`） を変更すること。
+- 生成済みルール `.agents/code-style/rules/*.generated.md`、キャッシュ `.agents/code-style/`（旧い場所の `.claude/code-style/` も同じ）、Profile の正本（`PROFILE.md`） を変更すること。
 - `git commit` / `git checkout` / `git reset` / `git stash` を実行すること（コミットするかはユーザーが決める）。
 - 生成済みルールに無い好みでコードを直すこと。
 - ビルド未実施のまま「完了」と報告すること（コンパイルを伴う言語の場合）。

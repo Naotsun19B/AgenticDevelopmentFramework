@@ -901,13 +901,17 @@ function readFeatures(workspaceRoot) {
 }
 
 // The question-assist mod writes one JSON line per question asked to the user under the
-// project's .claude/question-assist/log/, one file per session and day
+// project's .agents/question-assist/log/, one file per session and day
 // ("2026-10-05-e3cd3871.jsonl"), so a reverse name sort puts the newest days
 // first. A line is written when the question is asked (status "open") and
-// rewritten in place once it is answered. Older mods wrote to .ai-work/QaLog/,
-// which is still read; listed oldest first, so a question in both is taken
-// from the current folder.
-const QA_LOG_DIRS = [path.join('.ai-work', 'QaLog'), path.join('.claude', 'question-assist', 'log')];
+// rewritten in place once it is answered. Older mods wrote to .ai-work/QaLog/
+// and then to the legacy .claude/question-assist/log/, which are still read;
+// listed oldest first, so a question in several is taken from the current folder.
+const QA_LOG_DIRS = [
+    path.join('.ai-work', 'QaLog'),
+    path.join('.claude', 'question-assist', 'log'), // legacy
+    path.join('.agents', 'question-assist', 'log'),
+];
 // The Q&A view lists the whole history, so the caps only guard against a runaway log.
 const QA_LOG_FILES = 1000;
 const QA_LOG_RECORDS = 5000;

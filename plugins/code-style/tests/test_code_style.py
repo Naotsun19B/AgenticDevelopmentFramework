@@ -16,7 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 from unittest import mock
 
 # Directory of the pack's scripts, beside this tests directory.
@@ -186,11 +186,31 @@ class ActiveProfilesTests(unittest.TestCase):
         # Root of the project.
         self._project_root = Path(self._temporary_directory.name)
 
-    def _write_manifest(self, text: str) -> None:
-        """Write the cache manifest of the project."""
-        manifest_path = self._project_root / check_style.MANIFEST_RELATIVE_PATH
+    def _write_manifest(self, text: str, relative_path: Path = check_style.MANIFEST_RELATIVE_PATH) -> None:
+        """Write the cache manifest of the project, at the new place unless told otherwise."""
+        manifest_path = self._project_root / relative_path
         manifest_path.parent.mkdir(parents=True)
         manifest_path.write_text(text, encoding="utf-8")
+
+    def test_legacy_manifest_is_read_when_the_new_one_is_missing(self) -> None:
+        """A project not rendered since the move keeps its selection, and is found as the style root."""
+        self._write_manifest(
+            "---\nselected-profiles:\n  - acme/python\n---\n",
+            check_style.LEGACY_MANIFEST_RELATIVE_PATH,
+        )
+        profile_ids, _listed_profiles, source = check_style.active_profiles(self._project_root)
+        self.assertEqual((profile_ids, source), ({"python": "acme/python"}, "manifest"))
+
+        nested_directory = self._project_root / "Source" / "Module"
+        nested_directory.mkdir(parents=True)
+        self.assertEqual(check_style.find_style_root(nested_directory, self._project_root.parent), self._project_root)
+
+    def test_new_manifest_wins_over_the_legacy_one(self) -> None:
+        """With both manifests present, the one at the new place is read."""
+        self._write_manifest("---\nselected-profiles:\n  - acme/python\n---\n")
+        self._write_manifest("---\nselected-profiles:\n  - zeta/cpp\n---\n", check_style.LEGACY_MANIFEST_RELATIVE_PATH)
+        profile_ids, _listed_profiles, _source = check_style.active_profiles(self._project_root)
+        self.assertEqual(profile_ids, {"python": "acme/python"})
 
     def test_profile_names_switch_checks_on_whoever_owns_them(self) -> None:
         """A check is keyed to the profile name; the owner part of the id is free."""
@@ -204,7 +224,7 @@ class ActiveProfilesTests(unittest.TestCase):
             "  - id: acme/python\n"
             "    version: 1.0.0\n"
             "outputs:\n"
-            "  - path: .claude/code-style/rules/10-acme-common.generated.md\n"
+            "  - path: .agents/code-style/rules/10-acme-common.generated.md\n"
             "---\n"
         )
         profile_ids, listed_profiles, source = check_style.active_profiles(self._project_root)
@@ -253,7 +273,7 @@ class RenderAndCheckTests(unittest.TestCase):
         (self._project_root / "module.py").write_text(_PYTHON_SOURCE, encoding="utf-8")
         _write_profile(self._profiles_root, "common", _COMMON_PROFILE)
 
-    def _render(self, profile_id: str) -> dict[str, object]:
+    def _render(self, profile_id: str) -> dict[str, Any]:
         """Render one selected profile into the project and return the report."""
         completed_process = _run_script(
             "render_cache.py",
@@ -274,7 +294,7 @@ class RenderAndCheckTests(unittest.TestCase):
         """A profile named "python" switches the Python checks on, and findings cite its id."""
         _write_profile(self._profiles_root, "python", _LANGUAGE_PROFILE.format(name="python"))
         report = self._render("example/python")
-        self.assertTrue((self._project_root / ".claude" / "code-style" / "cache-manifest.md").is_file())
+        self.assertTrue((self._project_root / ".agents" / "code-style" / "cache-manifest.md").is_file())
         self.assertEqual([entry["id"] for entry in report["resolved_profiles"]], ["example/common", "example/python"])
 
         completed_process = _run_script("check_style.py", ["--all", "--json", "module.py"], self._project_root)
@@ -306,6 +326,79 @@ class RenderAndCheckTests(unittest.TestCase):
         self.assertEqual(check_report["profileSource"], "manifest-missing")
         self.assertEqual(check_report["reach"]["ruleIds"], [])
         self.assertEqual(check_report["reach"]["skipReasons"], {"no-profile-selected": 1})
+
+    def _write_legacy_cache(self) -> None:
+        """Lay out the cache as earlier versions left it: a manifest, one rule file it records and one override."""
+        legacy_directory = self._project_root / ".claude" / "code-style"
+        (legacy_directory / "rules").mkdir(parents=True)
+        (legacy_directory / "overrides").mkdir()
+        (legacy_directory / "rules" / "10-example-common.generated.md").write_text("old rules\n", encoding="utf-8")
+        (legacy_directory / "overrides" / "naming.md").write_text("- Prefix tools with Tool.\n", encoding="utf-8")
+        (legacy_directory / "cache-manifest.md").write_text(
+            "---\noutputs:\n  - path: .claude/code-style/rules/10-example-common.generated.md\n---\n",
+            encoding="utf-8",
+        )
+        (self._project_root / ".claude" / "settings.json").write_text("{}\n", encoding="utf-8")
+
+    def test_render_moves_a_legacy_cache_to_the_new_folder(self) -> None:
+        """The override moves, the legacy generated files go, and the harness's own folder and files stay."""
+        self._write_legacy_cache()
+        report = self._render("example/common")
+
+        new_directory = self._project_root / ".agents" / "code-style"
+        self.assertEqual(
+            report["moved"],
+            [{"from": ".claude/code-style/overrides/naming.md", "to": ".agents/code-style/overrides/naming.md"}],
+        )
+        self.assertEqual(
+            sorted(report["stale"]),
+            [".claude/code-style/cache-manifest.md", ".claude/code-style/rules/10-example-common.generated.md"],
+        )
+        self.assertTrue((new_directory / "overrides" / "naming.md").is_file())
+        self.assertIn(
+            "Prefix tools with Tool.",
+            (new_directory / "rules" / "90-project-overrides.generated.md").read_text(encoding="utf-8"),
+        )
+        self.assertFalse((self._project_root / ".claude" / "code-style").exists())
+        self.assertTrue((self._project_root / ".claude" / "settings.json").is_file())
+
+    def test_preview_of_a_legacy_cache_moves_nothing(self) -> None:
+        """--check reports the move and the removals but leaves every file where it is."""
+        self._write_legacy_cache()
+        completed_process = _run_script(
+            "render_cache.py",
+            [
+                "--project-root",
+                str(self._project_root),
+                "--profiles-root",
+                str(self._profiles_root),
+                "--json",
+                "--check",
+                "example/common",
+            ],
+            self._project_root,
+        )
+        report = json.loads(completed_process.stdout)
+        self.assertEqual(len(report["moved"]), 1)
+        self.assertTrue((self._project_root / ".claude" / "code-style" / "overrides" / "naming.md").is_file())
+        self.assertFalse((self._project_root / ".agents").exists())
+
+    def test_legacy_override_of_a_name_already_moved_stays_with_a_warning(self) -> None:
+        """An override present in both folders is read from the new one; the legacy copy is kept and reported."""
+        self._write_legacy_cache()
+        new_overrides = self._project_root / ".agents" / "code-style" / "overrides"
+        new_overrides.mkdir(parents=True)
+        (new_overrides / "naming.md").write_text("- Prefix tools with Helper.\n", encoding="utf-8")
+        report = self._render("example/common")
+
+        self.assertEqual(report["moved"], [])
+        self.assertTrue(any("naming.md: not moved" in warning for warning in report["warnings"]))
+        self.assertTrue((self._project_root / ".claude" / "code-style" / "overrides" / "naming.md").is_file())
+        rendered_overrides = (
+            self._project_root / ".agents" / "code-style" / "rules" / "90-project-overrides.generated.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("Helper", rendered_overrides)
+        self.assertNotIn("Prefix tools with Tool.", rendered_overrides)
 
     def test_validation_accepts_the_profile_set(self) -> None:
         """The profile set passes the canon validation."""

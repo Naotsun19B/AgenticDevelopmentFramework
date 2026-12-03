@@ -4,8 +4,11 @@ import { join } from 'node:path';
 import type { FeaturesSnapshot, QaFeatureCount, QaSummary, WorkOrder } from '../shared/feature-model';
 import { AI_WORK_PARSER, type QaLog } from './ai-work-parser';
 
-/** The question-assist Mod's log folder, relative to the workspace directory. */
-export const QA_LOG_FOLDER = join('.claude', 'question-assist', 'log');
+/** The question-assist Mod's log folders, relative to the workspace directory: the current one and the legacy one. */
+export const QA_LOG_FOLDERS = [
+  join('.agents', 'question-assist', 'log'),
+  join('.claude', 'question-assist', 'log'),
+] as const;
 
 /** What a workspace without a WorkOrder.md reports. */
 const MISSING_WORK_ORDER: WorkOrder = { present: false };

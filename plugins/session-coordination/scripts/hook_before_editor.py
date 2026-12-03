@@ -40,6 +40,7 @@ explicitly:
 import json
 import os
 import sys
+from typing import Final
 
 import coord_calls
 from coord_calls import COORD_SCRIPT
@@ -64,6 +65,12 @@ READ_ONLY_TOOLS = (
 # turning every tool call into a claim on the editor.
 UAIP_TOOL_MARKER = 'uaip_'
 
+# The unreal-toolbox pack's project cache, below the project root; it names the project's .uproject.
+PROJECT_CACHE_PARTS: Final = ('.agents', 'unreal-toolbox', 'ue-project-cache.json')
+
+# Where earlier versions of that pack kept the cache (legacy), read when the new one is missing.
+LEGACY_PROJECT_CACHE_PARTS: Final = ('.claude', 'ue-project-cache.json')
+
 # The identity coord.py knows the calling session by. Set once the hook input has been read.
 SESSION_IDENTITY: str | None = None
 
@@ -85,7 +92,10 @@ def deny(reason):
 
 def uproject_for(cwd):
     """The project whose editor this call would drive, or None if not determinable."""
-    cache = os.path.join(cwd or os.getcwd(), '.claude', 'ue-project-cache.json')
+    project_root = cwd or os.getcwd()
+    cache = os.path.join(project_root, *PROJECT_CACHE_PARTS)
+    if not os.path.isfile(cache):
+        cache = os.path.join(project_root, *LEGACY_PROJECT_CACHE_PARTS)
     try:
         with open(cache, encoding='utf-8') as handle:
             path = json.load(handle).get('uproject_path') or ''

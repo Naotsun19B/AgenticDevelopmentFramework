@@ -16,7 +16,7 @@ push は Epic のサーバーへ内容を送る外向きの操作。**毎回、�
 - `=== OUTGOING ===` が `(none)` で、lore が「already pushed」と言う → push するものはない。そう報告して終了
 - 出ていく revision があれば一覧にする
 
-送る前に、出ていく revision に**除外したはずのファイル**（`.claude/` や `.mcp.json` など）が入っていないかを確かめる:
+送る前に、出ていく revision に**除外したはずのファイル**（`.agents/`、`.claude/`、`.mcp.json` など）が入っていないかを確かめる:
 
 ```bash
 {{adf:run lore-workflow:scripts/lore-log.sh}} -n N --files "REPO_PATH"

@@ -46,6 +46,7 @@ _LOGGER: Final = logging.getLogger(__name__)
 # shared through Lore (the same list lore-workflow:init adds to .loreignore).
 DEFAULT_EXCLUDES: Final = (
     ".git",
+    ".agents",
     ".claude",
     ".codex",
     ".ai-work",

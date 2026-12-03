@@ -17,7 +17,7 @@ max-turns: 20
 
 ### Phase 1: パラメータ解決
 
-`.claude/ue-project-cache.json` を Read してプロジェクト名を取得する。
+`.agents/unreal-toolbox/ue-project-cache.json`（無ければ旧い場所の `.claude/ue-project-cache.json`）を Read してプロジェクト名を取得する。
 
 ```json
 // 例

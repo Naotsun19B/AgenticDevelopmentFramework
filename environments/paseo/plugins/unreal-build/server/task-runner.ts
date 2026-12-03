@@ -1,7 +1,7 @@
 // Starts the UE tasks of the header menu in Paseo terminals, with the same
 // commands the generated VS Code tasks run: build.py and automation_test.py
 // of the unreal-toolbox pack, through the launcher, and the editor named by the
-// project's .claude/ue-project-cache.json. The clean runs UnrealBuildTool
+// project's .agents/unreal-toolbox/ue-project-cache.json. The clean runs UnrealBuildTool
 // itself, as build.py has no clean.
 //
 // Each task runs in a PowerShell that stays open afterwards, so its output can
@@ -32,7 +32,10 @@ const TASK_TITLES: Readonly<Record<UnrealTaskAction, string>> = {
 };
 
 /** The project's cache of its .uproject and UnrealBuildTool paths, written by unreal-toolbox. */
-const PROJECT_CACHE = '.claude/ue-project-cache.json';
+const PROJECT_CACHE = '.agents/unreal-toolbox/ue-project-cache.json';
+
+/** Where earlier versions of unreal-toolbox kept that cache (legacy), read when the new one is missing. */
+const LEGACY_PROJECT_CACHE = '.claude/ue-project-cache.json';
 
 /** A string as a single-quoted PowerShell literal. */
 function quoted(text: string): string {
@@ -60,10 +63,12 @@ function step(title: string, command: string): string[] {
 /** Lines that read the project cache into `$cache`, ending the script when it is missing. */
 function projectCacheLines(): string[] {
   return [
-    `if (-not (Test-Path ${quoted(PROJECT_CACHE)})) { Write-Host ${quoted(
+    `$cachePath = ${quoted(PROJECT_CACHE)}`,
+    `if (-not (Test-Path $cachePath)) { $cachePath = ${quoted(LEGACY_PROJECT_CACHE)} }`,
+    `if (-not (Test-Path $cachePath)) { Write-Host ${quoted(
       `${PROJECT_CACHE} is missing. Create it with /unreal-toolbox:setup-project-cache`,
     )} -ForegroundColor Red; return }`,
-    `$cache = Get-Content -Raw -Encoding UTF8 ${quoted(PROJECT_CACHE)} | ConvertFrom-Json`,
+    '$cache = Get-Content -Raw -Encoding UTF8 $cachePath | ConvertFrom-Json',
   ];
 }
 

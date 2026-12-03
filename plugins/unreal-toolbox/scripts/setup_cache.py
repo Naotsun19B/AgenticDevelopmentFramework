@@ -1,18 +1,33 @@
 """
-Create or refresh .claude/ue-project-cache.json for a UE project.
+Create or refresh .agents/unreal-toolbox/ue-project-cache.json for a UE project.
+
+Earlier versions kept the cache at the legacy .claude/ue-project-cache.json. It
+is still read when the new one is missing, and ensure_cache() moves it to the
+new place (see migrate_legacy_cache()).
 
 Usage (standalone): python setup_cache.py [project_root]  (defaults to cwd)
-Importable API   : load_cache(project_root), create_cache(project_root), ensure_cache(project_root)
+Importable API   : load_cache(project_root), create_cache(project_root), ensure_cache(project_root),
+                   cache_path_of(project_root)
 """
 
 import glob
 import json
 import os
+import shutil
 import string
 import sys
 from typing import Final
 
-CACHE_FILENAME = ".claude/ue-project-cache.json"
+# The project cache, relative to the project root: this pack's own folder in the folder agents share.
+CACHE_FILENAME: Final = ".agents/unreal-toolbox/ue-project-cache.json"
+
+# Where earlier versions kept the cache (legacy), relative to the project root.
+LEGACY_CACHE_FILENAME: Final = ".claude/ue-project-cache.json"
+
+# Project files that earlier versions of the VS Code setup wrote with the legacy cache path inside
+# their commands, which read the file directly. While one still names that path, the legacy file is
+# copied rather than moved, so those commands keep working until the setup is run again.
+LEGACY_PATH_READERS: Final = (".vscode/tasks.json",)
 
 
 def find_uproject(project_root):
@@ -139,9 +154,73 @@ def find_ubt(engine_association: str, uproject_path: str | None = None) -> str:
     sys.exit(1)
 
 
+def cache_path_of(project_root: str) -> str:
+    """Return the cache file to read: the new one, else the legacy one when only it exists.
+
+    Without either, the new path is returned, so a caller that checks for the
+    file finds none and a caller that reports the path names the new place.
+    """
+    cache_path = os.path.join(project_root, CACHE_FILENAME)
+    legacy_cache_path = os.path.join(project_root, LEGACY_CACHE_FILENAME)
+    if not os.path.isfile(cache_path) and os.path.isfile(legacy_cache_path):
+        return legacy_cache_path
+    return cache_path
+
+
+def is_legacy_path_still_read(project_root: str) -> bool:
+    """Return whether a project file written by an earlier setup still reads the legacy cache path.
+
+    A file written by an earlier setup names only the legacy path. One written
+    now names the new path first and the legacy one as a fallback, so it does
+    not need the legacy file.
+    """
+    for relative_path in LEGACY_PATH_READERS:
+        try:
+            with open(os.path.join(project_root, relative_path), encoding="utf-8-sig") as reader_file:
+                reader_text = reader_file.read()
+            if (LEGACY_CACHE_FILENAME in reader_text) and (CACHE_FILENAME not in reader_text):
+                return True
+        except (OSError, UnicodeDecodeError):
+            continue
+    return False
+
+
+def migrate_legacy_cache(project_root: str) -> None:
+    """Move a cache left at the legacy place to the new one; the owner's cleanup of that place.
+
+    Only the legacy file exists: it is moved (copied while an earlier setup's
+    files still read it). Both exist: the new one is the one every reader uses,
+    so the legacy one is removed unless something still reads it. The harness
+    folder that held it is left alone. A failure leaves both files as they were,
+    and readers still find whichever exists.
+    """
+    legacy_cache_path = os.path.join(project_root, LEGACY_CACHE_FILENAME)
+    if not os.path.isfile(legacy_cache_path):
+        return
+
+    cache_path = os.path.join(project_root, CACHE_FILENAME)
+    is_still_read = is_legacy_path_still_read(project_root)
+    try:
+        if not os.path.isfile(cache_path):
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            if is_still_read:
+                shutil.copyfile(legacy_cache_path, cache_path)
+                print(f"Copied {LEGACY_CACHE_FILENAME} to {CACHE_FILENAME} (the legacy file stays while "
+                      f"{', '.join(LEGACY_PATH_READERS)} reads it; set the editor up again to move on)",
+                      file=sys.stderr)
+            else:
+                os.replace(legacy_cache_path, cache_path)
+                print(f"Moved {LEGACY_CACHE_FILENAME} to {CACHE_FILENAME}", file=sys.stderr)
+        elif not is_still_read:
+            os.remove(legacy_cache_path)
+            print(f"Removed the legacy {LEGACY_CACHE_FILENAME}; {CACHE_FILENAME} is used", file=sys.stderr)
+    except OSError as error:
+        print(f"WARNING: could not move the legacy {LEGACY_CACHE_FILENAME}: {error}", file=sys.stderr)
+
+
 def load_cache(project_root):
     """Return (ubt_path, uproject_path) if cache is valid, otherwise None."""
-    cache_path = os.path.join(project_root, CACHE_FILENAME)
+    cache_path = cache_path_of(project_root)
     if not os.path.exists(cache_path):
         return None
     try:
@@ -157,19 +236,23 @@ def load_cache(project_root):
 
 
 def save_cache(project_root, ubt_path, uproject_path):
+    # The fields this script does not write (build_target, post_build_hooks, ...) are kept, also
+    # when they are still in the legacy file.
+    existing_path = cache_path_of(project_root)
     cache_path = os.path.join(project_root, CACHE_FILENAME)
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     existing = {}
-    if os.path.exists(cache_path):
+    if os.path.exists(existing_path):
         try:
-            with open(cache_path, "r", encoding="utf-8") as f:
-                existing = json.load(f) or {}
+            with open(existing_path, "r", encoding="utf-8") as existing_file:
+                existing = json.load(existing_file) or {}
         except Exception:
             pass
     existing["ubt_path"] = ubt_path
     existing["uproject_path"] = uproject_path
     with open(cache_path, "w", encoding="utf-8") as f:
         json.dump(existing, f, indent=2)
+    migrate_legacy_cache(project_root)
 
 
 def create_cache(project_root):
@@ -186,6 +269,7 @@ def create_cache(project_root):
 
 def ensure_cache(project_root):
     """Load cache if valid, otherwise discover and create it. Returns (ubt_path, uproject_path)."""
+    migrate_legacy_cache(project_root)
     cached = load_cache(project_root)
     if cached:
         return cached

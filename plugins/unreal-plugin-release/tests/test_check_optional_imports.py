@@ -21,6 +21,7 @@ SCRIPTS = os.path.abspath(os.path.join(HERE, "..", "scripts"))
 sys.path.insert(0, SCRIPTS)
 
 import check_optional_imports as C  # noqa: E402
+import plugin_cache  # noqa: E402
 
 
 def build_pe64(import_names):
@@ -1018,7 +1019,7 @@ class RequirementsFromPluginCacheTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
 
-        # Working directory of the CLI runs, where .claude/ue-plugin-cache.json is looked for.
+        # Working directory of the CLI runs, where the project settings are looked for.
         self.directory = self.temp.name
 
         # Engine root with an empty binaries folder, enough for attribution of the core imports.
@@ -1047,14 +1048,40 @@ class RequirementsFromPluginCacheTests(unittest.TestCase):
                 table_file,
             )
 
-    def write_cache(self, build_options: object) -> str:
-        """Write .claude/ue-plugin-cache.json with the given build_options and return its path."""
-        cache_directory = os.path.join(self.directory, ".claude")
-        os.makedirs(cache_directory, exist_ok=True)
-        cache_path = os.path.join(cache_directory, "ue-plugin-cache.json")
+    def write_cache(self, build_options: object, is_legacy: bool = False) -> str:
+        """Write the project settings with the given build_options and return their path.
+
+        is_legacy writes them where earlier versions kept them instead of the new place.
+        """
+        relative_path = (
+            plugin_cache.LEGACY_PROJECT_CACHE_FILENAME
+            if is_legacy
+            else plugin_cache.PROJECT_CACHE_FILENAME
+        )
+        cache_path = os.path.normpath(os.path.join(self.directory, relative_path))
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
         with open(cache_path, "w", encoding="utf-8") as cache_file:
             json.dump({"build_options": build_options}, cache_file)
         return cache_path
+
+    def resolved_requirements(self) -> tuple[str | None, str | None]:
+        """Resolve the table without --requirements, with both paths normalized for comparison."""
+        table_path, cache_path = C.resolve_requirements_path(None, self.directory)
+        return (
+            (os.path.normpath(table_path) if table_path else None),
+            (os.path.normpath(cache_path) if cache_path else None),
+        )
+
+    def test_legacy_settings_are_read_when_the_new_ones_are_missing(self) -> None:
+        """A project not set up again since the move still gets its table from the legacy file."""
+        cache_path = self.write_cache({"optional_import_check": {"requirements": self.table}}, is_legacy=True)
+        self.assertEqual(self.resolved_requirements(), (os.path.join(self.directory, self.table), cache_path))
+
+    def test_new_settings_win_over_legacy_ones(self) -> None:
+        """With both files present the table comes from the new one."""
+        self.write_cache({"optional_import_check": {"requirements": "Config/Legacy.json"}}, is_legacy=True)
+        cache_path = self.write_cache({"optional_import_check": {"requirements": self.table}})
+        self.assertEqual(self.resolved_requirements(), (os.path.join(self.directory, self.table), cache_path))
 
     def run_cli(self, *extra: str) -> subprocess.CompletedProcess:
         """Run the check from the fixture's working directory."""
@@ -1104,10 +1131,7 @@ class RequirementsFromPluginCacheTests(unittest.TestCase):
         """A relative table path in the cache is taken from the working directory."""
         # Control for the test above: the same cache with the table named.
         cache_path = self.write_cache({"optional_import_check": {"requirements": self.table}})
-        self.assertEqual(
-            C.resolve_requirements_path(None, self.directory),
-            (os.path.join(self.directory, self.table), cache_path),
-        )
+        self.assertEqual(self.resolved_requirements(), (os.path.join(self.directory, self.table), cache_path))
 
     def test_malformed_check_options_are_an_error_not_an_empty_table(self) -> None:
         """A malformed setting fails closed instead of silently reading no table."""

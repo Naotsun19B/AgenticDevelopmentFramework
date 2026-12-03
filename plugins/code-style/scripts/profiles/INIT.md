@@ -35,7 +35,7 @@ code-style の `init` スキルが、Profile の一覧を取ったあとに読�
 
 ## 3. Copyright 表記の決定（`adf/unreal-cpp` を選んだ場合）
 
-`adf/unreal-cpp` §37 と `adf/unreal-build-rules` §2 は、Copyright の有無と文字列をプロジェクトごとに決めるとしている。`.claude/code-style/overrides/copyright.md` が無ければ、次の 3 つから選んでもらう。組織のプロジェクトに個人用の Copyright を入れないための確認なので、リポジトリの既存ファイルから推測して決めない。
+`adf/unreal-cpp` §37 と `adf/unreal-build-rules` §2 は、Copyright の有無と文字列をプロジェクトごとに決めるとしている。`.agents/code-style/overrides/copyright.md`（旧い場所の `.claude/code-style/overrides/copyright.md` を含む）が無ければ、次の 3 つから選んでもらう。組織のプロジェクトに個人用の Copyright を入れないための確認なので、リポジトリの既存ファイルから推測して決めない。
 
 | 選択肢 | 記録する内容 |
 |---|---|
@@ -43,7 +43,7 @@ code-style の `init` スキルが、Profile の一覧を取ったあとに読�
 | 個人用 | `Copyright <年> <著作者名>. All Rights Reserved.`。著作者名と、制作を始めた年を聞いて埋める。開発が翌年以降に及んだら `<開始年>-<現在の年>` にする |
 | 組織用 | 組織の文字列をユーザーに入力してもらい、そのまま使う |
 
-回答を `.claude/code-style/overrides/copyright.md` に命令形式で書く。書いた内容は、生成前のプレビューに含める。ファイルが既にあれば聞かずにそのまま使う。個人用を選んだ場合の例（`<著作者名>` と年は回答で置き換える）:
+回答を `.agents/code-style/overrides/copyright.md` に命令形式で書く。書いた内容は、生成前のプレビューに含める。ファイルが既にあれば聞かずにそのまま使う。個人用を選んだ場合の例（`<著作者名>` と年は回答で置き換える）:
 
 ```markdown
 - `.h`・`.cpp`・`.Build.cs`・`.Target.cs`の1行目は`// Copyright 2026 <著作者名>. All Rights Reserved.`にし、2行目を空行にする。

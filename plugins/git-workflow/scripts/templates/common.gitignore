@@ -6,13 +6,11 @@
 *.user
 
 # Claude Code
-# Track project-shared skills and agents, and the hand-written code-style
-# overrides. All other .claude/ contents (settings, caches, scripts, hooks)
-# are treated as environment-specific and intentionally not tracked.
-#
-# The overrides are the source a project's own style rules are written in,
-# so losing them loses the rules. Everything code-style:init renders from
-# them stays untracked and is regenerated per machine.
+# Track project-shared skills and agents. All other .claude/ contents
+# (settings, caches, scripts, hooks) are treated as environment-specific and
+# intentionally not tracked. The code-style lines keep the overrides that
+# earlier versions of code-style kept here tracked until code-style:init
+# moves them to .agents/code-style/overrides/.
 .claude/*
 !.claude/skills/
 !.claude/agents/
@@ -20,6 +18,19 @@
 .claude/code-style/*
 !.claude/code-style/overrides/
 .mcp.json
+
+# Files the agent packs write into a project, each under .agents/<pack>/
+# Track the hand-written code-style overrides: they are the source a project's
+# own style rules are written in, so losing them loses the rules. The rest (the
+# rules code-style:init renders from them, the UE project cache, the UE plugin
+# release settings, the Q&A log) is environment-specific and not tracked.
+# Other folders under .agents/ (skills, plugins) belong to the harnesses and
+# are left alone.
+.agents/code-style/*
+!.agents/code-style/overrides/
+.agents/unreal-toolbox/
+.agents/unreal-plugin-release/
+.agents/question-assist/
 
 # Visual Studio database file
 *.VC.db

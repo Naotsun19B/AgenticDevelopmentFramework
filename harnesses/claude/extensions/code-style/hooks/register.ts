@@ -26,7 +26,7 @@ import type { EngineInterface, PluginOptions, Register, ToolCallInput, ToolCallR
 import { ancestorDirectories, isCheckable, matchesAnyGlob, relativePath, toForwardSlashes } from './helpers/path-globs';
 import {
   GENERATED_RULE_SUFFIX,
-  MANIFEST_RELATIVE_PATH,
+  MANIFEST_RELATIVE_PATHS,
   parseManifestOutputs,
   parseRuleFile,
   type RuleFile,
@@ -148,6 +148,19 @@ let config: WriteHookConfig = {
   maxFindings: 20,
 };
 
+/** The cache manifest of a directory: the one at the new place, else the legacy one, else undefined. */
+async function manifestPathOf($: EngineInterface, directory: string): Promise<string | undefined> {
+  const directoryPrefix = (directory.endsWith('/') ? directory : `${directory}/`);
+  for (const relativeManifestPath of MANIFEST_RELATIVE_PATHS) {
+    const manifestPath = `${directoryPrefix}${relativeManifestPath}`;
+    if (await $.fs.exists(manifestPath)) {
+      return manifestPath;
+    }
+  }
+
+  return undefined;
+}
+
 /** Finds the nearest directory above the file that holds a cache manifest. */
 async function findProjectRoot($: EngineInterface, filePath: string): Promise<string | undefined> {
   const walked: string[] = [];
@@ -161,9 +174,7 @@ async function findProjectRoot($: EngineInterface, filePath: string): Promise<st
     }
 
     walked.push(directory);
-    const directoryPrefix = (directory.endsWith('/') ? directory : `${directory}/`);
-    const manifestPath = `${directoryPrefix}${MANIFEST_RELATIVE_PATH}`;
-    if (await $.fs.exists(manifestPath)) {
+    if ((await manifestPathOf($, directory)) !== undefined) {
       found = directory;
       break;
     }
@@ -178,7 +189,11 @@ async function findProjectRoot($: EngineInterface, filePath: string): Promise<st
 
 /** Loads a project's rule files, rereading them only when the manifest changed. */
 async function loadRules($: EngineInterface, root: string): Promise<readonly RuleFile[]> {
-  const manifestPath = `${root}/${MANIFEST_RELATIVE_PATH}`;
+  const manifestPath = await manifestPathOf($, root);
+  if (manifestPath === undefined) {
+    return [];
+  }
+
   const manifestStat = await $.fs.stat(manifestPath);
   const cached = rulesByRoot.get(root);
   if (cached !== undefined && cached.manifestModifiedMs === manifestStat.mtimeMs) {

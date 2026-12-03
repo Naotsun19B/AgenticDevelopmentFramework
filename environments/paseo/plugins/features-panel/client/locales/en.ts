@@ -102,7 +102,7 @@ export const EN_MESSAGES = {
     aiExplanation: 'AI explanation',
     followUpQuestion: 'Q. {{question}}',
     answeredBy: 'Answered by {{model}}',
-    noRecords: 'No Q&A records yet. The question-assist Mod writes them to .claude/question-assist/log/.',
+    noRecords: 'No Q&A records yet. The question-assist Mod writes them to .agents/question-assist/log/.',
     searchPlaceholder: 'Filter by words (space-separated words must all match)',
     featureFilter: 'Feature: {{feature}}',
     clearFeatureFilter: '× Clear the feature filter',

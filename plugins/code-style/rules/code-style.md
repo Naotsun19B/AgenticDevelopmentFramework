@@ -1,8 +1,8 @@
 # コードスタイル（code-style）
 
-コードスタイルとコーディング規約は code-style パックが管理する。規約はプロジェクトごとに {{adf:skill code-style:init}} で `.claude/code-style/rules/` へ展開して適用する。
+コードスタイルとコーディング規約は code-style パックが管理する。規約はプロジェクトごとに {{adf:skill code-style:init}} で `.agents/code-style/rules/` へ展開して適用する。
 
-ソースコードを作成・編集する前に、プロジェクトの `.claude/code-style/cache-manifest.md` を確認する。存在しない場合は実装を開始せず、{{adf:skill code-style:init}} の実行をユーザーへ案内する。自分の Profile を持っていない利用者も、パックに同梱の Profile（`adf/*`。C++、Unreal C++、Python、言語に依存しない共通方針）から選べることを添える。
+ソースコードを作成・編集する前に、プロジェクトの `.agents/code-style/cache-manifest.md` を確認する（無ければ旧い場所の `.claude/code-style/cache-manifest.md` を確認し、あればそこの規約を使う）。どちらも存在しない場合は実装を開始せず、{{adf:skill code-style:init}} の実行をユーザーへ案内する。自分の Profile を持っていない利用者も、パックに同梱の Profile（`adf/*`。C++、Unreal C++、Python、言語に依存しない共通方針）から選べることを添える。
 
 ユーザーが「規約なしで進める」と明示した作業は、その作業に限って続けてよい。既存コードのスタイルに合わせて書き、完了報告に、規約を確かめていないことを書く。
 

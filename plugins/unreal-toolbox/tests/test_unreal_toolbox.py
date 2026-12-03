@@ -15,6 +15,7 @@ are skipped.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -66,6 +67,7 @@ sys.path.insert(0, str(_SCRIPTS_DIRECTORY))
 
 import api_since_finder  # noqa: E402
 import pack_calls  # noqa: E402
+import setup_cache  # noqa: E402
 
 
 def _bare_environment() -> dict[str, str]:
@@ -277,6 +279,94 @@ class GlobalCacheTests(_IsolatedTestCase):
         self.assertEqual(showing_process.returncode, 0, showing_process.stderr)
         self.assertIn(repository_directory.as_posix(), showing_process.stdout)
         self.assertIn(str(cache_path), showing_process.stdout)
+
+
+class ProjectCacheLocationTests(unittest.TestCase):
+    """Where a project's cache is read from and written to while it moves out of the legacy place."""
+
+    def setUp(self) -> None:
+        """Create a project with the two files a valid cache points at."""
+        # Temporary directory that stands in for a project.
+        self._temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temporary_directory.cleanup)
+
+        # Root of the project.
+        self.project_root = Path(self._temporary_directory.name)
+
+        # Stand-ins for UnrealBuildTool and the .uproject; a cache is valid only when both exist.
+        self.ubt_path = (self.project_root / "UnrealBuildTool.exe").as_posix()
+        self.uproject_path = (self.project_root / "Game.uproject").as_posix()
+        Path(self.ubt_path).write_text("", encoding="utf-8")
+        Path(self.uproject_path).write_text("{}", encoding="utf-8")
+
+        # The cache at the new place and at the legacy place.
+        self.cache_path = self.project_root / setup_cache.CACHE_FILENAME
+        self.legacy_cache_path = self.project_root / setup_cache.LEGACY_CACHE_FILENAME
+
+    def _write(self, cache_path: Path, build_target: str) -> None:
+        """Write a valid cache whose build target tells the copies apart."""
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_content = {"ubt_path": self.ubt_path, "uproject_path": self.uproject_path, "build_target": build_target}
+        cache_path.write_text(json.dumps(cache_content), encoding="utf-8")
+
+    def _build_target(self) -> str:
+        """Return the build target of the cache a reader would read."""
+        return json.loads(Path(setup_cache.cache_path_of(str(self.project_root))).read_text(encoding="utf-8"))[
+            "build_target"
+        ]
+
+    def test_only_the_new_cache(self) -> None:
+        """The new cache is read and nothing is moved."""
+        self._write(self.cache_path, "New")
+        self.assertEqual(setup_cache.ensure_cache(str(self.project_root)), (self.ubt_path, self.uproject_path))
+        self.assertEqual(self._build_target(), "New")
+        self.assertFalse(self.legacy_cache_path.exists())
+
+    def test_only_the_legacy_cache_is_moved_with_its_fields(self) -> None:
+        """A legacy cache is read until ensure_cache moves it; the harness folder that held it stays."""
+        self._write(self.legacy_cache_path, "Legacy")
+        self.assertEqual(Path(setup_cache.cache_path_of(str(self.project_root))), self.legacy_cache_path)
+
+        self.assertEqual(setup_cache.ensure_cache(str(self.project_root)), (self.ubt_path, self.uproject_path))
+        self.assertFalse(self.legacy_cache_path.exists())
+        self.assertTrue(self.legacy_cache_path.parent.is_dir())
+        self.assertEqual(self._build_target(), "Legacy")
+
+    def test_both_caches_the_new_one_wins_and_the_legacy_one_goes(self) -> None:
+        """With both present the new one is read, and the legacy one is removed."""
+        self._write(self.cache_path, "New")
+        self._write(self.legacy_cache_path, "Legacy")
+        self.assertEqual(self._build_target(), "New")
+
+        setup_cache.ensure_cache(str(self.project_root))
+        self.assertFalse(self.legacy_cache_path.exists())
+        self.assertEqual(self._build_target(), "New")
+
+    def test_neither_cache(self) -> None:
+        """Without a cache the new path is reported and nothing loads."""
+        self.assertEqual(Path(setup_cache.cache_path_of(str(self.project_root))), self.cache_path)
+        self.assertIsNone(setup_cache.load_cache(str(self.project_root)))
+
+    def test_legacy_cache_still_named_by_editor_tasks_is_copied_until_they_change(self) -> None:
+        """Tasks written by an earlier setup read the legacy file directly, so it stays until they stop naming it."""
+        self._write(self.legacy_cache_path, "Legacy")
+        tasks_path = self.project_root / ".vscode" / "tasks.json"
+        tasks_path.parent.mkdir()
+        tasks_path.write_text(f'{{"command": "Get-Content \'{setup_cache.LEGACY_CACHE_FILENAME}\'"}}', encoding="utf-8")
+
+        setup_cache.ensure_cache(str(self.project_root))
+        self.assertTrue(self.legacy_cache_path.is_file())
+        self.assertTrue(self.cache_path.is_file())
+
+        # Tasks written now read the new file and fall back to the legacy one, so they name both.
+        tasks_path.write_text(
+            f'{{"command": "$cachePath = \'{setup_cache.CACHE_FILENAME}\'; '
+            f'if (-not (Test-Path $cachePath)) {{ $cachePath = \'{setup_cache.LEGACY_CACHE_FILENAME}\' }}"}}',
+            encoding="utf-8",
+        )
+        setup_cache.ensure_cache(str(self.project_root))
+        self.assertFalse(self.legacy_cache_path.exists())
+        self.assertEqual(self._build_target(), "Legacy")
 
 
 if __name__ == "__main__":

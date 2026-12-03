@@ -251,7 +251,7 @@ code-style パックが導入されていないと、このコマンドは `no s
 
 ### 規約のキャッシュが無いプロジェクト（implement / quick-fix の着手前）
 
-code-style パックは導入されているのに、プロジェクトに `<プロジェクトルート>/.claude/code-style/cache-manifest.md` が無い場合は、**コードを書く前に 1 回だけ** {{adf:ask}} で確認する。
+code-style パックは導入されているのに、プロジェクトに `<プロジェクトルート>/.agents/code-style/cache-manifest.md` も旧い場所の `<プロジェクトルート>/.claude/code-style/cache-manifest.md` も無い場合は、**コードを書く前に 1 回だけ** {{adf:ask}} で確認する。
 
 | 選択肢 | 進め方 |
 |---|---|

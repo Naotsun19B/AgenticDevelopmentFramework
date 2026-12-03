@@ -56,7 +56,10 @@ LOGGER: Final = logging.getLogger(__name__)
 VERSE_PROFILE_PATTERN: Final = re.compile(r"(?<![\w./-])[\w.-]+/verse(?![\w./-])")
 
 # Where the code-style pack records the profiles a project selected, relative to the project root.
-MANIFEST_RELATIVE_PATH: Final = Path(".claude") / "code-style" / "cache-manifest.md"
+MANIFEST_RELATIVE_PATH: Final = Path(".agents") / "code-style" / "cache-manifest.md"
+
+# Where earlier versions of the code-style pack recorded them (legacy), read when the new one is missing.
+LEGACY_MANIFEST_RELATIVE_PATH: Final = Path(".claude") / "code-style" / "cache-manifest.md"
 
 # Variable that moves the framework's user data area.
 USER_DATA_VARIABLE: Final = "ADF_HOME"
@@ -90,6 +93,7 @@ DEFAULT_HOOK_EVENT_NAME: Final = "SessionStart"
 
 # Directories that hold generated or tool-owned files, never project Verse code.
 EXCLUDED_DIRECTORIES: Final = frozenset({
+    ".agents",
     ".claude",
     ".git",
     ".lore",
@@ -140,6 +144,8 @@ def find_working_copy_root(start: Path) -> Path:
 def require_verse_profile(root: Path) -> None:
     """Refuse to run unless the project's code-style cache includes the Verse profile."""
     manifest = root / MANIFEST_RELATIVE_PATH
+    if not manifest.is_file():
+        manifest = root / LEGACY_MANIFEST_RELATIVE_PATH
     if not manifest.is_file():
         raise CheckUnavailableError("code-style is not initialized here (no cache-manifest.md)")
     text = manifest.read_text(encoding="utf-8", errors="replace")

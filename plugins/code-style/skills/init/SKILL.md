@@ -1,11 +1,11 @@
 ---
 name: init
-description: 現在のプロジェクトで使うコードスタイルプロファイルを選択・展開し、規約のキャッシュをプロジェクトの .claude/code-style/ 以下へ生成・更新する。
+description: 現在のプロジェクトで使うコードスタイルプロファイルを選択・展開し、規約のキャッシュをプロジェクトの .agents/code-style/ 以下へ生成・更新する（旧い場所の .claude/code-style/ にあったものは移す）。
 ---
 
 # Code Style Init
 
-プロジェクトで使用するコードスタイル Profile を選択し、依存 Profile を解決し、規約のキャッシュをプロジェクトの `.claude/code-style/` 以下へ生成する。
+プロジェクトで使用するコードスタイル Profile を選択し、依存 Profile を解決し、規約のキャッシュをプロジェクトの `.agents/code-style/` 以下へ生成する。
 
 生成物は正本へのパス参照ではなく、規則本文を複製した Markdown である。これにより Profile の置き場所に依存せず、どのエージェントも同じファイルを読んで規約を知る。
 
@@ -14,7 +14,8 @@ description: 現在のプロジェクトで使うコードスタイルプロフ�
 ## 0. 前提
 
 - `python` が使用可能であること。
-- 書き込み先はプロジェクトルート配下の `.claude/code-style/rules/` と `.claude/code-style/` のみ。それ以外を変更しない（`.claude/code-style/overrides/` へ書くのは、§3.1 の追加の指示がそう定めた場合だけ）。
+- 書き込み先はプロジェクトルート配下の `.agents/code-style/rules/` と `.agents/code-style/` のみ。それ以外を変更しない（`.agents/code-style/overrides/` へ書くのは、§3.1 の追加の指示がそう定めた場合だけ）。
+- 例外として、旧い場所の `.claude/code-style/` に残っている上書きの移動と、旧い場所の生成物の削除を `render_cache.py` が行う（§5.1）。
 - Profile は 2 か所から選ぶ。利用者が自分の置き場所に持つもの（§3 のコマンドが返す `profiles_root`）と、このパックに同梱の `adf/*`（`bundled_profiles_root`）。同梱の Profile は読み取り専用の参照で、自動では選ばない。
 
 ---
@@ -31,9 +32,9 @@ git rev-parse --show-toplevel 2>/dev/null || pwd
 
 ## 2. 既存キャッシュの確認
 
-`<プロジェクトルート>/.claude/code-style/cache-manifest.md` の有無を確認する。
+`<プロジェクトルート>/.agents/code-style/cache-manifest.md` の有無を確認する。無ければ旧い場所の `<プロジェクトルート>/.claude/code-style/cache-manifest.md` を確認する。
 
-- **存在しない** → §3 のあと「4. 初回実行フロー」へ進む。
+- **どちらも存在しない** → §3 のあと「4. 初回実行フロー」へ進む。
 - **存在する** → Read して `selected-profiles` を読み取り、§3 のあと「9. 再実行フロー」へ進む。
 
 ---
@@ -124,15 +125,17 @@ JSON が返る。`profiles_root` が利用者の置き場所、`bundled_profiles
 **適用path**: **/*.{ts,tsx}
 
 **生成ファイル**:
-  [create] .claude/code-style/rules/10-example-common.generated.md
-  [create] .claude/code-style/rules/20-example-typescript.generated.md
-  [create] .claude/code-style/rules/30-example-web-app.generated.md
-  [create] .claude/code-style/cache-manifest.md
+  [create] .agents/code-style/rules/10-example-common.generated.md
+  [create] .agents/code-style/rules/20-example-typescript.generated.md
+  [create] .agents/code-style/rules/30-example-web-app.generated.md
+  [create] .agents/code-style/cache-manifest.md
 ```
 
 `hand_edited[]` がある場合は、**上書きすると手編集が失われる**ことを明示し、個別に承認を得る。
 
 `stale[]` がある場合は、削除されるファイルを列挙して承認を得る。
+
+`moved[]` がある場合は、旧い場所から新しい場所へ移す上書きを列挙する（§5.1）。`warnings[]` に移さない上書きがあれば、そのまま伝える。
 
 引数で profile-id が渡された場合でも、このプレビューと承認を省略しない。ただし `files[]` の `action` がすべて `unchanged` で `stale[]` も `hand_edited[]` も空の場合に限り、確認を省略して「変更なし」と報告してよい。
 
@@ -154,7 +157,7 @@ JSON が返る。`profiles_root` が利用者の置き場所、`bundled_profiles
 ## 5. 生成物
 
 ```text
-<project>/.claude/
+<project>/.agents/
 └─ code-style/
    ├─ cache-manifest.md
    ├─ overrides/
@@ -166,7 +169,17 @@ JSON が返る。`profiles_root` が利用者の置き場所、`bundled_profiles
       └─ 90-project-overrides.generated.md   （overrides がある場合のみ）
 ```
 
-`.claude/code-style/rules/` 配下の `*.generated.md` は、どのハーネスも自動では読み込まない。規則を自動で読み込む場所（`.claude/rules/` など）の外に置くのは、コードを書かないエージェントにまで規約を読ませないため。コードを書くエージェントは、対象ファイルの種類に当たる生成ファイル（`paths` frontmatter で分かる）を、最初の書き込みの前に読む。書き込みを横取りできるハーネスでは、読んでいない書き込みを 1 度拒否して読ませる拡張がこれを強制する。以前の `.claude/rules/code-style/` にある生成物は、再実行で自動的に削除される。
+`.agents/code-style/rules/` 配下の `*.generated.md` は、どのハーネスも自動では読み込まない。規則を自動で読み込む場所（ハーネスの設定フォルダの `rules/` など）の外に置くのは、コードを書かないエージェントにまで規約を読ませないため。コードを書くエージェントは、対象ファイルの種類に当たる生成ファイル（`paths` frontmatter で分かる）を、最初の書き込みの前に読む。書き込みを横取りできるハーネスでは、読んでいない書き込みを 1 度拒否して読ませる拡張がこれを強制する。
+
+### 5.1 旧い場所からの移行
+
+以前の版は、同じものを旧い場所の `.claude/code-style/` に（さらに前の版は旧い場所の `.claude/rules/code-style/` に）置いていた。`render_cache.py` は生成のたびに次を行う（`--check` では何も変えず、行う予定だけを返す）。
+
+- 旧い場所の `overrides/` にある上書きを `.agents/code-style/overrides/` へ移す（`moved[]`）。同じ名前のファイルが新しい場所にあれば移さず、新しい場所の方を使い、`warnings[]` に残す。どちらを残すかはユーザーが比べて決める
+- 旧い場所の生成物と manifest を消す（`stale[]`）
+- 空になった旧いフォルダを消す（旧い場所の `.claude/` 自体は消さない）
+
+上書きを移すと、git では旧い場所の削除と新しい場所の追加に見える。完了報告で、両方をコミットするよう一言添える。
 
 ---
 
@@ -175,7 +188,7 @@ JSON が返る。`profiles_root` が利用者の置き場所、`bundled_profiles
 プロジェクト固有規則は生成ファイルへ直接書かず、以下へ置く。
 
 ```text
-.claude/code-style/overrides/*.md
+.agents/code-style/overrides/*.md
 ```
 
 各ファイルは Profile 本文と同じ命令形式で書き、任意で `paths` frontmatter を持てる。
@@ -213,7 +226,7 @@ paths:
 【適用path】: **/*.{ts,tsx}
 
 【生成】: N ファイル
-  - .claude/code-style/rules/...
+  - .agents/code-style/rules/...
 【変更なし】: M ファイル
 【削除】: K ファイル
 
@@ -267,7 +280,7 @@ paths:
 - 同梱の Profile を、利用者の置き場所へ複写すること（利用者が明示的に頼んだ場合を除く）。
 - 正本にない規則を生成物へ追加すること。
 - 生成物を手で書くこと（必ず `render_cache.py` を通す）。
-- `.claude/rules/` 配下の code-style 以外のルールを削除・変更すること。
+- ハーネスの設定フォルダ（`.claude/` など）の、旧い場所の code-style の生成物と上書き以外のファイルを削除・変更すること。
 - プロジェクトの指示ファイル（AGENTS.md など）を自動編集すること。
 - リポジトリから推測したスタイルを、確認なしに Profile や overrides へ書くこと（`INIT.md` が overrides へ書くと定めた項目も、必ずユーザーの回答から書く）。
 - 初期化を口実に既存コードを整形すること。

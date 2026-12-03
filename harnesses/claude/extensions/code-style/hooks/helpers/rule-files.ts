@@ -3,7 +3,13 @@
 // and body. Pure functions; the hook module does the reading.
 
 /** Project-relative location of the manifest that marks a code-style project. */
-export const MANIFEST_RELATIVE_PATH = '.claude/code-style/cache-manifest.md';
+export const MANIFEST_RELATIVE_PATH = '.agents/code-style/cache-manifest.md';
+
+/** Where earlier versions of code-style:init wrote the manifest (legacy), read when a project has no new one. */
+export const LEGACY_MANIFEST_RELATIVE_PATH = '.claude/code-style/cache-manifest.md';
+
+/** The places a project's manifest is looked for, the new one first. */
+export const MANIFEST_RELATIVE_PATHS = [MANIFEST_RELATIVE_PATH, LEGACY_MANIFEST_RELATIVE_PATH] as const;
 
 /** The ending of every rule file the plugin generates. */
 export const GENERATED_RULE_SUFFIX = '.generated.md';

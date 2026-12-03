@@ -15,8 +15,8 @@ Profile の最新の正本を基準にしない。実装者が読んでいるも
 
 ## 1. 前提の確認（最初に必ず行う）
 
-1. `<プロジェクトルート>/.claude/code-style/cache-manifest.md` の有無を確認する。
-2. 存在しない場合は**レビューを行わず**、以下だけを返して終了する。
+1. `<プロジェクトルート>/.agents/code-style/cache-manifest.md` の有無を確認する（無ければ旧い場所の `<プロジェクトルート>/.claude/code-style/cache-manifest.md`）。
+2. どちらも存在しない場合は**レビューを行わず**、以下だけを返して終了する。
 
 ```
 # Code Style Review
@@ -29,7 +29,7 @@ Not reviewed — `{{adf:skill code-style:init}}` を実行してから再度レ�
 ```
 
 3. 存在する場合は manifest を Read し、`selected-profiles` と `resolved-profiles` を把握する。
-4. `<プロジェクトルート>/.claude/code-style/rules/` 配下の `*.generated.md` をレイヤー番号順にすべて Read する。これがレビューの唯一の基準となる。
+4. manifest の `outputs` に載っている `*.generated.md`（manifest と同じフォルダの `rules/` にある）をレイヤー番号順にすべて Read する。これがレビューの唯一の基準となる。
 
 ---
 
@@ -141,7 +141,7 @@ git ls-files --others --exclude-standard -- "<dir>"
 # Code Style Review
 
 ## Scope
-- 基準: .claude/code-style/rules/（<Profile一覧>）
+- 基準: .agents/code-style/rules/（<Profile一覧>）
 - 対象: <ファイル数> ファイル / <差分の範囲>
 - 機械判定: check_style.py — error <件数> / warn <件数>（未実行なら理由を書く）
 

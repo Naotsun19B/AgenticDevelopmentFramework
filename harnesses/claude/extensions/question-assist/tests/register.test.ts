@@ -8,7 +8,7 @@ import { describe, expect, mock, test } from 'claude-code/testing';
 const ROOT = 'D:/Projects/Sample';
 const SESSION = { surface: 'terminal' as const, isInteractive: true, cwd: ROOT };
 const SESSION_ID = 'e3cd3871-a3ac-4de3-920f-2a7c9f81fab9';
-const LOG_PATH = `${ROOT}/.claude/question-assist/log/2026-10-05-e3cd3871.jsonl`;
+const LOG_PATH = `${ROOT}/.agents/question-assist/log/2026-10-05-e3cd3871.jsonl`;
 const HOME = 'D:/Profiles/Someone';
 const MODEL_SETTING_PATH = `${HOME}/.adf/config/question-assist.json`;
 
@@ -282,12 +282,12 @@ describe('the pane and the log', () => {
     expect(drawn).toContain('D-140  保存形式の移行方針（P2）');
     expect(drawn).toContain('T-101 の前に D-140 を決める必要があります。');
 
-    const logFiles = [...world.files.keys()].filter((path) => path.startsWith(`${ROOT}/.claude/question-assist/log/`));
+    const logFiles = [...world.files.keys()].filter((path) => path.startsWith(`${ROOT}/.agents/question-assist/log/`));
     expect(logFiles.sort()).toEqual([
-      `${ROOT}/.claude/question-assist/log/.gitignore`,
-      `${ROOT}/.claude/question-assist/log/2026-10-05-e3cd3871.jsonl`,
+      `${ROOT}/.agents/question-assist/log/.gitignore`,
+      `${ROOT}/.agents/question-assist/log/2026-10-05-e3cd3871.jsonl`,
     ]);
-    const logPath = `${ROOT}/.claude/question-assist/log/2026-10-05-e3cd3871.jsonl`;
+    const logPath = `${ROOT}/.agents/question-assist/log/2026-10-05-e3cd3871.jsonl`;
     expect(JSON.parse(world.files.get(logPath) ?? '{}').status).toBe('open');
 
     world.answer?.({ 'T-101 は D-140 を決める前に進めますか？': 'D-140 を先に決める (推奨)' });
@@ -338,7 +338,7 @@ describe('the pane and the log', () => {
 
     // Nothing is written outside the project's log folder.
     expect([...world.files.keys()].sort()).toEqual([
-      `${ROOT}/.claude/question-assist/log/.gitignore`,
+      `${ROOT}/.agents/question-assist/log/.gitignore`,
       LOG_PATH,
     ]);
   });

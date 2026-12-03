@@ -9,7 +9,7 @@ description: >
 ## 概要
 
 ユーザーデータ領域の `config/unreal-toolbox.json` は**全プロジェクト共有**の設定ファイル（パックのディレクトリの外に置き、マシン固有の状態をパックから分離している。ユーザーデータ領域は、環境変数 `ADF_HOME` が指すディレクトリ、既定ではホームディレクトリの `.adf`）。
-プロジェクトキャッシュ（`.claude/ue-project-cache.json`）とは独立しており、
+プロジェクトキャッシュ（`.agents/unreal-toolbox/ue-project-cache.json`）とは独立しており、
 一度設定すればすべてのプロジェクトで参照される。
 
 現在管理するキー:

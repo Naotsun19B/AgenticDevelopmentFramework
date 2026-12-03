@@ -75,8 +75,8 @@ def run_main(
     the build records itself in and the build's stop watcher, and returns the compiler's
     exit code. Without it the compiler succeeds at once.
     """
-    os.makedirs(os.path.join(project_root, '.claude'), exist_ok=True)
     cache_path = os.path.join(project_root, build_script.CACHE_FILENAME)
+    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
     if cache is None:
         if os.path.exists(cache_path):
             os.remove(cache_path)

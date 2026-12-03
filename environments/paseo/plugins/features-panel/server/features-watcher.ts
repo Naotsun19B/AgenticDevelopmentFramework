@@ -2,10 +2,10 @@ import type { PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
 import type { FeaturesSnapshot, QaSummary } from '../shared/feature-model';
 import { watchFolders } from './folder-watcher';
-import { QA_LOG_FOLDER, readQaSummary, readSnapshot } from './snapshot-reader';
+import { QA_LOG_FOLDERS, readQaSummary, readSnapshot } from './snapshot-reader';
 
 /** The folders whose changes the Features panel shows, relative to the workspace directory. */
-const FEATURES_FOLDERS = ['.ai-work', QA_LOG_FOLDER] as const;
+const FEATURES_FOLDERS = ['.ai-work', ...QA_LOG_FOLDERS] as const;
 
 /** The input of either subscription after validation. */
 export interface WorkspaceWatchInput {
@@ -38,7 +38,7 @@ export function watchQa(
 ): void {
   watchFolders({
     directory: input.directory,
-    folders: [QA_LOG_FOLDER],
+    folders: QA_LOG_FOLDERS,
     read: readQaSummary,
     label: 'features.qa-watch',
   }, context);

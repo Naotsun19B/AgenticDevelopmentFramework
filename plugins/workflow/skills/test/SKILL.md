@@ -107,11 +107,11 @@ DEC のステータスは「決定」、終端として扱い人間確認バッ�
 1. **修正前に必ず** `{{adf:skill systematic-debugging}}` のワークフローに従い根本原因を特定する（症状の場所ではなくデータフローを遡る）
 2. 修正方針を **Decisions.md に DEC-NNN で記録してから**修正する（フェーズ: test）。振る舞いが変わるなら「Behavior 更新」欄を、公開 API の意味・設計前提の変更や、人間の意図との一致を確認すべき自律判断なら `- 認識同期: 要` を書く（基準は `{{adf:reference workflow:understanding-sync.md}}`「テストラウンドの追加同期」。**仕様を変えない修正には書かない**）
 3. 修正の実行:
-   - コードを修正する前に `<プロジェクトルート>/.claude/code-style/cache-manifest.md` を確認し、存在すればそのルールに従う
+   - コードを修正する前に `<プロジェクトルート>/.agents/code-style/cache-manifest.md`（無ければ旧い場所の `<プロジェクトルート>/.claude/code-style/cache-manifest.md`）を確認し、存在すればそのルールに従う
    - **範囲が明確で 1〜2 ファイルの小修正** → `{{adf:reference workflow:delegation.md}}` の手順で `fix` 分野を判定する。出力が `external <名前>` なら外部の作業者に委譲する（Step 3 と同じ呼び出し形式で分野を `fix` にし、直すファイルを `--scope` で 1 つずつ渡し、Goal を修正内容に、Constraints を「DEC-NNN の方針どおりの最小修正のみ。挙動変更・リファクタ禁止。コミットしない」に変えて実行する）。同じ文書の「コードを書き換えうる依頼」の 2 行を Constraints に必ず入れる。直したファイルは出力の `--- changes ---` の要約で確かめる。それ以外、または外部の作業者が失敗した場合（`outside scope:` や `HEAD moved:` がある場合を含む）は自分で修正する
    - それ以外 → 自分で修正する（このスキルは lead/worker 分業を持たない）
 4. 修正後、該当項目 + 影響し得る実行済み項目を再実行する
-5. **コードを 1 行でも書き換えたグループの終わりに、スタイルの機械判定を回す**（implement の 5.3 と同じ役割。外部の作業者の修正は書き込み前の規約チェックを経由せず、チェックが無いハーネスや実行形態もあり、テストラウンドの修正も規約キャッシュを読まないまま書かれうる）。`<プロジェクトルート>/.claude/code-style/cache-manifest.md` が無ければ飛ばす:
+5. **コードを 1 行でも書き換えたグループの終わりに、スタイルの機械判定を回す**（implement の 5.3 と同じ役割。外部の作業者の修正は書き込み前の規約チェックを経由せず、チェックが無いハーネスや実行形態もあり、テストラウンドの修正も規約キャッシュを読まないまま書かれうる）。`<プロジェクトルート>/.agents/code-style/cache-manifest.md` も旧い場所の `<プロジェクトルート>/.claude/code-style/cache-manifest.md` も無ければ飛ばす:
 
    ```bash
    {{adf:run code-style:scripts/check_style.py}} --json

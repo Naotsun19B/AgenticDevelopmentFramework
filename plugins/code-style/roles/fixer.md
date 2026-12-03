@@ -14,9 +14,9 @@ max-turns: 150
 
 ## 基準の取得（他の作業より先に行う）
 
-1. `<プロジェクトルート>/.claude/code-style/cache-manifest.md` を Read する。
-   - 存在しない場合は修正せず、`{{adf:skill code-style:init}}` の実行が必要である旨だけを返す。
-2. `<プロジェクトルート>/.claude/code-style/rules/*.generated.md` をレイヤー番号順にすべて Read する。
+1. `<プロジェクトルート>/.agents/code-style/cache-manifest.md` を Read する。無ければ旧い場所の `<プロジェクトルート>/.claude/code-style/cache-manifest.md` を Read する（まだ `{{adf:skill code-style:init}}` を実行し直していないプロジェクト）。
+   - どちらも存在しない場合は修正せず、`{{adf:skill code-style:init}}` の実行が必要である旨だけを返す。
+2. manifest の `outputs` に載っている `*.generated.md`（manifest と同じフォルダの `rules/` にある）をレイヤー番号順にすべて Read する。
 
 この2つが「修正後の正しい形」の唯一の基準である。Profile の正本（`PROFILE.md`） を基準にしない。
 
@@ -99,7 +99,7 @@ Completed / Partially completed（残り: <内容>）
 ## 禁止事項
 
 - 監査そのものを行うこと（何を直すかは呼び出し元が決める）。
-- 生成済みルール `.claude/code-style/rules/*.generated.md`、キャッシュ `.claude/code-style/`、Profile の正本（`PROFILE.md`） を変更すること。
+- 生成済みルール `.agents/code-style/rules/*.generated.md`、キャッシュ `.agents/code-style/`（旧い場所の `.claude/code-style/` も同じ）、Profile の正本（`PROFILE.md`） を変更すること。
 - `git commit` / `git checkout` / `git reset` / `git stash` など、作業ツリーの状態を巻き戻す・確定させる Bash コマンドを実行すること。使ってよい git は読み取り専用の `diff` / `status` / `ls-files` のみ。
 - ファイル全体を書き直すこと（変更は該当箇所へ限定する）。
 - 生成済みルールに無い好みでコードを直すこと。

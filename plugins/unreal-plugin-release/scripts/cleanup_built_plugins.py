@@ -1,7 +1,7 @@
 """
 Delete plugin output folders under the global work directory after a successful upload.
 
-Reads .claude/ue-plugin-cache.json to determine which plugin folder to clean up.
+Reads .agents/unreal-plugin-release/ue-plugin-cache.json to determine which plugin folder to clean up.
 By default, the entire <work_dir>/<plugin_folder>/ directory is removed (which
 holds both PrebuiltPlugins/ and PackagedPlugins/). When --engine-versions is
 supplied, only those per-engine subdirectories are removed, and the parent

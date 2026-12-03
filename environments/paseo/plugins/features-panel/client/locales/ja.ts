@@ -102,7 +102,7 @@ export const JA_MESSAGES = {
     aiExplanation: 'AI の解説',
     followUpQuestion: 'Q. {{question}}',
     answeredBy: '{{model}} による回答',
-    noRecords: 'Q&A の記録はまだありません。question-assist Mod が .claude/question-assist/log/ に記録します。',
+    noRecords: 'Q&A の記録はまだありません。question-assist Mod が .agents/question-assist/log/ に記録します。',
     searchPlaceholder: 'キーワードで絞り込み（スペース区切りですべてに一致）',
     featureFilter: '機能：{{feature}}',
     clearFeatureFilter: '× 機能の絞り込みを解除',

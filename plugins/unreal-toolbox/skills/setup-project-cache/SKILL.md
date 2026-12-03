@@ -1,7 +1,7 @@
 ---
 name: setup-project-cache
 description: >
-  プロジェクト固有のキャッシュ（.claude/ue-project-cache.json）を作成・更新する。
+  プロジェクト固有のキャッシュ（.agents/unreal-toolbox/ue-project-cache.json）を作成・更新する。
   uproject パスと UBT パスを自動検出してキャッシュに保存する。
   プロジェクトルートが変わったとき・初回セットアップ時に実行する。
 ---
@@ -16,12 +16,13 @@ description: >
 {{adf:run unreal-toolbox:scripts/setup_cache.py}}
 ```
 
-スクリプトが `.claude/ue-project-cache.json` を作成し、検出したパスを標準出力に表示する。
+スクリプトが `.agents/unreal-toolbox/ue-project-cache.json` を作成し、検出したパスを標準出力に表示する。
 既存の `ue-project-cache.json` に他のフィールド（`ue_git_repo` 等）があっても上書きせず保持する。
+以前の版が旧い場所の `.claude/ue-project-cache.json` に置いたキャッシュは、このとき新しい場所へ移る（移した・写した・消したことを標準エラーに出す）。
 
 ### 2. 結果確認と報告
 
-成功した場合、生成された `.claude/ue-project-cache.json` を Read して内容を確認し、以下の形式で報告する:
+成功した場合、生成された `.agents/unreal-toolbox/ue-project-cache.json` を Read して内容を確認し、以下の形式で報告する:
 
 ```
 ## プロジェクトキャッシュ作成完了

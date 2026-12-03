@@ -18,8 +18,8 @@ max-turns: 40
 | 正本 | `{{adf:run code-style:scripts/resolve_profiles.py}} list` が返す `profiles_root` の下の `<owner>/<name>/PROFILE.md` と、同梱の Profile（`bundled_profiles_root` の下。`source` が `bundled`）。各 Profile の `source_path` にパスがある |
 | 例示 | 各 Profile のフォルダの `EXAMPLES.md`（ある場合） |
 | スキーマ | 呼び出し元スキル（curate）のフォルダの `profile-schema.md` |
-| プロジェクトの生成済みキャッシュ | `<project>/.claude/code-style/rules/*.generated.md` |
-| プロジェクト固有上書き | `<project>/.claude/code-style/overrides/*.md` |
+| プロジェクトの生成済みキャッシュ | `<project>/.agents/code-style/rules/*.generated.md`（無ければ旧い場所の `<project>/.claude/code-style/rules/`） |
+| プロジェクト固有上書き | `<project>/.agents/code-style/overrides/*.md`（無ければ旧い場所の `<project>/.claude/code-style/overrides/`） |
 
 提案前に、既存規則へ同じ内容がないかを必ず確認する。既にある場合は「新規追加」ではなく「既存規則への違反」として報告する。
 

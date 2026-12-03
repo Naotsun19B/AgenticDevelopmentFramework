@@ -1,6 +1,6 @@
 ---
 name: init
-description: UEFN の Lore 作業コピーを lore-workflow 用に整える。.loreignore に .git と AI ツール類（.claude / code-style の生成物 / .mcp.json など）の除外を追記し、コミットメッセージの言語（英語 / 日本語）を設定する。
+description: UEFN の Lore 作業コピーを lore-workflow 用に整える。.loreignore に .git と AI ツール類（.agents / .claude / code-style の生成物 / .mcp.json など）の除外を追記し、コミットメッセージの言語（英語 / 日本語）を設定する。
 ---
 
 # Lore Init
@@ -36,8 +36,8 @@ Lore の作業コピー（UEFN プロジェクト）を、このパックと AI 
 処理内容:
 - `.loreignore` が無ければ、UEFN 標準のテンプレート + ツール類の除外ブロックで作る
 - あれば、ツール類の除外ブロックのうち**無い行だけ**を末尾に追記する（行単位の重複除去。改行コードは既存ファイルに合わせる）
-  - 追記するもの: `.git` / `.claude` / `.codex` / `.ai-work` / `.mcp.json` / `AGENTS.md` / `CLAUDE.md` / `**/__pycache__` / `**/*.pyc` / `**/node_modules`
-  - Lore の ignore には否定（`!`）が無いので `.claude` は丸ごと除外する。code-style の生成物（`.claude/rules/code-style/` `.claude/code-style/`）も、overrides も含めて Lore には入らない
+  - 追記するもの: `.git` / `.agents` / `.claude` / `.codex` / `.ai-work` / `.mcp.json` / `AGENTS.md` / `CLAUDE.md` / `**/__pycache__` / `**/*.pyc` / `**/node_modules`
+  - Lore の ignore には否定（`!`）が無いので `.agents` と `.claude` は丸ごと除外する。パックがプロジェクトに置くファイル（`.agents/<パック>/`。code-style の生成物と overrides を含む）も、以前の版が旧い場所の `.claude` の下に置いたものも、Lore には入らない
 - 今の revision がすでに追跡している、除外対象のパスを `tracked_ignored:` として列挙する（**除外しても Lore からは消えない**）
 - lore.exe は Fortnite 同梱版を優先して探し、見つけたパスをユーザーデータ領域の `config/lore-workflow/config` に保存する
 

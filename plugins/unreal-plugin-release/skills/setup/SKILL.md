@@ -2,7 +2,7 @@
 name: setup
 description: >
   プロジェクト固有の設定（対応エンジンバージョン、ビルドオプション、zip-up オプション、OneDrive オプション）を
-  .claude/ue-plugin-cache.json に保存する。uplugin に PlatformAllowList があればそれをデフォルト値として
+  .agents/unreal-plugin-release/ue-plugin-cache.json に保存する。uplugin に PlatformAllowList があればそれをデフォルト値として
   ユーザーとの対話で項目を埋める。プロジェクトごとに初回 1 回実行する。
 ---
 
@@ -116,7 +116,7 @@ OneDrive 認証は upload 時にチェックされる。setup ではオプショ
 
 ### 7. キャッシュ書き込み
 
-全回答を統合して `.claude/ue-plugin-cache.json` を Write で出力する。
+全回答を統合して `.agents/unreal-plugin-release/ue-plugin-cache.json` を Write で出力する（フォルダが無ければ作る）。
 構造は以下のとおり（型は厳密に守る）。
 
 ```json
@@ -176,5 +176,6 @@ OneDrive 認証は `onedrive_auth.py status` で確認する。未認証なら `
 
 ## 注意事項
 
-- 既存の `.claude/ue-plugin-cache.json` がある場合は {{adf:ask}} で「上書きする / 既存値をデフォルトとして再入力する / キャンセル」を尋ねる
+- 最初に `{{adf:run unreal-plugin-release:scripts/plugin_cache.py}} load` で既存の設定を確かめる。以前の版が旧い場所の `.claude/ue-plugin-cache.json` に置いた設定は、このとき新しい場所へ移る
+- 既存の設定がある場合は {{adf:ask}} で「上書きする / 既存値をデフォルトとして再入力する / キャンセル」を尋ねる
 - プロジェクト構造を変えた（uplugin パス変更、モジュール追加等）後は再実行する

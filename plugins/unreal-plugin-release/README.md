@@ -31,7 +31,7 @@ Windows と、Epic Games Launcher で導入したエンジンを前提にして�
 
 | ファイル | 内容 |
 |---|---|
-| `<プロジェクト>/.claude/ue-plugin-cache.json` | プロジェクトごとの設定。フォルダ名は特定のハーネスに由来するが、プロジェクトの側にあるファイルなので、いまはこの場所のままにしている |
+| `<プロジェクト>/.agents/unreal-plugin-release/ue-plugin-cache.json` | プロジェクトごとの設定。以前の版は旧い場所の `.claude/ue-plugin-cache.json` に置いていた。読み書きのたびに `plugin_cache.py` が旧い場所のものを新しい場所へ移す（新しい場所にすでにあれば、旧い場所のものを消す） |
 | `<ユーザーデータ領域>/config/unreal-plugin-release.json` | PC 全体の設定。導入済みのエンジン、作業ディレクトリ、追加の探索先、OneDrive の Client ID・表示名・フォルダ |
 | `<ユーザーデータ領域>/secrets/unreal-plugin-release.json` | OneDrive のトークン（アクセストークン、リフレッシュトークン、期限）。平文 |
 

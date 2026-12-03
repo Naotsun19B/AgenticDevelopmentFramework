@@ -25,7 +25,7 @@ description: |
    - **なし** → SemVer 既定運用。その旨を報告に明記する
 3. バージョン源の特定:
    - ポリシーに記載があればそれ（例: 特定の `.uplugin` の `VersionName`）
-   - なければ `.claude/ue-plugin-cache.json` の `uplugin_path` → それも無ければ `Glob("**/*.uplugin")`（複数見つかったらユーザーに選択を確認）
+   - なければ `.agents/unreal-plugin-release/ue-plugin-cache.json`（無ければ旧い場所の `.claude/ue-plugin-cache.json`）の `uplugin_path` → それも無ければ `Glob("**/*.uplugin")`（複数見つかったらユーザーに選択を確認）
 4. 現在のバージョンと直近タグの取得:
 
 ```bash

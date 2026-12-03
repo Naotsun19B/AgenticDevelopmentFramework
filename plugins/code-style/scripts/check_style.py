@@ -91,7 +91,10 @@ _MANIFEST_PROFILE_ID_RE: Final = re.compile(
 )
 
 # Where /code-style:init writes the manifest, relative to the project root.
-MANIFEST_RELATIVE_PATH: Final = Path(".claude") / "code-style" / "cache-manifest.md"
+MANIFEST_RELATIVE_PATH: Final = Path(".agents") / "code-style" / "cache-manifest.md"
+
+# Where earlier versions wrote it (legacy), read when a directory has no manifest at the new place.
+LEGACY_MANIFEST_RELATIVE_PATH: Final = Path(".claude") / "code-style" / "cache-manifest.md"
 
 CPP_SUFFIXES = {".h", ".hh", ".hpp", ".hxx", ".cpp", ".cc", ".cxx", ".inl", ".ixx"}
 CSHARP_BUILD_SUFFIXES = {".cs"}
@@ -3858,11 +3861,19 @@ def find_project_root(start: Path) -> Path:
     return start
 
 
+def manifest_of(directory: Path) -> Path | None:
+    """The cache manifest of a directory: the one at the new place, else the legacy one, else None."""
+    for relative_path in (MANIFEST_RELATIVE_PATH, LEGACY_MANIFEST_RELATIVE_PATH):
+        if (directory / relative_path).is_file():
+            return directory / relative_path
+    return None
+
+
 def find_style_root(start: Path, project_root: Path) -> Path:
     """The nearest directory from `start` up to the git root that holds a cache manifest.
 
     The git root is not always the project: a repository can keep the project
-    one level down (`<repo>/<Project>/.claude/code-style/`). Looking only at the
+    one level down (`<repo>/<Project>/.agents/code-style/`). Looking only at the
     git root then misses the manifest and silently checks every profile. This
     is the same rule the write hook uses to pick the project root, so a run from
     the project directory and a run from the hook read the same manifest.
@@ -3870,7 +3881,7 @@ def find_style_root(start: Path, project_root: Path) -> Path:
     The git root is returned when no directory on the way holds one.
     """
     for directory in (start, *start.parents):
-        if (directory / MANIFEST_RELATIVE_PATH).is_file():
+        if manifest_of(directory) is not None:
             return directory
         if directory == project_root:
             break
@@ -3887,8 +3898,8 @@ def active_profiles(style_root: Path) -> tuple[dict[str, str], list[str], str]:
     against every style these checks know would apply rules nobody selected.
     Every file is then reported as unmeasured, not as clean.
     """
-    manifest = style_root / MANIFEST_RELATIVE_PATH
-    if not manifest.is_file():
+    manifest = manifest_of(style_root)
+    if manifest is None:
         return ({}, [], "manifest-missing")
 
     text = manifest.read_text(encoding="utf-8", errors="replace")

@@ -10,9 +10,9 @@ const ROOT = 'F:/Projects/Game';
 const MANIFEST = [
   '---',
   'outputs:',
-  '  - path: .claude/code-style/rules/20-example-cpp.generated.md',
+  '  - path: .agents/code-style/rules/20-example-cpp.generated.md',
   '    sha256: abc',
-  '  - path: .claude/code-style/rules/21-example-python.generated.md',
+  '  - path: .agents/code-style/rules/21-example-python.generated.md',
   '    sha256: def',
   '---',
 ].join('\n');
@@ -63,9 +63,9 @@ const errorAt = (line: number, ruleId: string, excerpt: string): Record<string, 
 function installWorld(on: On, runs: CannedRun[], shouldDenyWrites = false): World {
   const world: World = {
     files: new Map([
-      [`${ROOT}/.claude/code-style/cache-manifest.md`, MANIFEST],
-      [`${ROOT}/.claude/code-style/rules/20-example-cpp.generated.md`, CPP_RULES],
-      [`${ROOT}/.claude/code-style/rules/21-example-python.generated.md`, PYTHON_RULES],
+      [`${ROOT}/.agents/code-style/cache-manifest.md`, MANIFEST],
+      [`${ROOT}/.agents/code-style/rules/20-example-cpp.generated.md`, CPP_RULES],
+      [`${ROOT}/.agents/code-style/rules/21-example-python.generated.md`, PYTHON_RULES],
     ]),
     runs,
     started: [],
@@ -141,7 +141,7 @@ describe('rule requests', () => {
     await $.session.start(SESSION);
 
     const first = await $.tool.call({ tool: 'Write', file_path: `${ROOT}/Source/A.cpp`, content: 'int A;\n' });
-    expect(first.deny).toContain(`- ${ROOT}/.claude/code-style/rules/20-example-cpp.generated.md`);
+    expect(first.deny).toContain(`- ${ROOT}/.agents/code-style/rules/20-example-cpp.generated.md`);
     expect(first.deny).not.toContain('21-example-python');
     expect(world.files.has(`${ROOT}/Source/A.cpp`)).toBe(false);
     expect(world.started).toEqual([]);
@@ -169,7 +169,7 @@ describe('rule requests', () => {
     installWorld(on, [{ exitCode: 0, findings: [] }]);
     await $.session.start(SESSION);
 
-    await $.tool.call({ tool: 'Read', file_path: `${ROOT}/.claude/code-style/rules/20-example-cpp.generated.md` } as never);
+    await $.tool.call({ tool: 'Read', file_path: `${ROOT}/.agents/code-style/rules/20-example-cpp.generated.md` } as never);
     const write = await $.tool.call({ tool: 'Write', file_path: `${ROOT}/Source/A.cpp`, content: 'int A;\n' });
     expect(write.deny).toBe(undefined);
   });
@@ -190,6 +190,32 @@ describe('rule requests', () => {
     await $.tool.call({ tool: 'Write', file_path: `${ROOT}/Source/A.cpp`, content: 'int A;\n' });
     const python = await $.tool.call({ tool: 'Write', file_path: `${ROOT}/tools/run.py`, content: 'x = 1\n' });
     expect(python.deny).toContain('21-example-python.generated.md');
+  });
+
+  test('a project still on the legacy cache folder is covered by the rules recorded there', async ($, on) => {
+    const world = installWorld(on, [{ exitCode: 0, findings: [] }]);
+    for (const [path, text] of [...world.files]) {
+      world.files.delete(path);
+      world.files.set(path.replace('/.agents/', '/.claude/'), text.replace(/\.agents\//g, '.claude/'));
+    }
+    await $.session.start(SESSION);
+
+    const first = await $.tool.call({ tool: 'Write', file_path: `${ROOT}/Source/A.cpp`, content: 'int A;\n' });
+    expect(first.deny).toContain(`- ${ROOT}/.claude/code-style/rules/20-example-cpp.generated.md`);
+  });
+
+  test('the new cache folder wins over a legacy one left beside it', async ($, on) => {
+    const world = installWorld(on, [{ exitCode: 0, findings: [] }]);
+    world.files.set(
+      `${ROOT}/.claude/code-style/cache-manifest.md`,
+      ['---', 'outputs:', '  - path: .claude/code-style/rules/20-example-cpp.generated.md', '---'].join('\n'),
+    );
+    world.files.set(`${ROOT}/.claude/code-style/rules/20-example-cpp.generated.md`, CPP_RULES);
+    await $.session.start(SESSION);
+
+    const first = await $.tool.call({ tool: 'Write', file_path: `${ROOT}/Source/A.cpp`, content: 'int A;\n' });
+    expect(first.deny).toContain(`- ${ROOT}/.agents/code-style/rules/20-example-cpp.generated.md`);
+    expect(first.deny).not.toContain('/.claude/');
   });
 
   // Starting over after a compaction is not covered here: the test harness has
@@ -221,10 +247,10 @@ describe('rule requests', () => {
   test('Python files are neither refused nor checked without the Python profile', async ($, on) => {
     const world = installWorld(on, [{ exitCode: 1, findings: [errorAt(1, 'PY-ONE-LETTER-NAME', 'x = 1')] }]);
     world.files.set(
-      `${ROOT}/.claude/code-style/cache-manifest.md`,
-      ['---', 'outputs:', '  - path: .claude/code-style/rules/20-example-cpp.generated.md', '    sha256: abc', '---'].join('\n'),
+      `${ROOT}/.agents/code-style/cache-manifest.md`,
+      ['---', 'outputs:', '  - path: .agents/code-style/rules/20-example-cpp.generated.md', '    sha256: abc', '---'].join('\n'),
     );
-    world.files.delete(`${ROOT}/.claude/code-style/rules/21-example-python.generated.md`);
+    world.files.delete(`${ROOT}/.agents/code-style/rules/21-example-python.generated.md`);
     await $.session.start(SESSION);
 
     const result = await $.tool.call({ tool: 'Write', file_path: `${ROOT}/tools/run.py`, content: 'x = 1\n' });
@@ -339,7 +365,7 @@ describe('the write itself', () => {
       args: '',
       origin: { kind: 'composer' as const },
     } as never);
-    expect(text).toContain('Rules in main: .claude/code-style/rules/20-example-cpp.generated.md');
+    expect(text).toContain('Rules in main: .agents/code-style/rules/20-example-cpp.generated.md');
     expect(text).toContain('Source/A.cpp: 0 error(s)');
   });
 });

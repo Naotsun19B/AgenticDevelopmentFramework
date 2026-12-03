@@ -36,7 +36,7 @@ description: ユーザーの明示的な修正指示を分析し、コードス�
    {{adf:run code-style:scripts/resolve_profiles.py}} list
    ```
 
-2. 対象プロジェクトの生成済みキャッシュ — `.claude/code-style/rules/*.generated.md` と `.claude/code-style/overrides/*.md`
+2. 対象プロジェクトの生成済みキャッシュ — `.agents/code-style/rules/*.generated.md` と `.agents/code-style/overrides/*.md`（`init` を実行し直していないプロジェクトでは、旧い場所の `.claude/code-style/` の同じファイル）
 
 確認すること:
 
@@ -56,7 +56,7 @@ description: ユーザーの明示的な修正指示を分析し、コードス�
 | 2. Repeated current pattern | 複数箇所で一貫しているが、明示確認はされていない | 確認待ち。**確認なしに正本へ入れない** |
 | 3. Contextual exception | その文脈でだけ正しい判断 | 正本へ入れない。理由を記録する |
 | 4. Legacy pattern | 古いコードに残っているだけの書き方 | 正本へ入れない |
-| 5. Project-specific override | そのプロジェクト固有の事情 | `.claude/code-style/overrides/` へ置く候補 |
+| 5. Project-specific override | そのプロジェクト固有の事情 | `.agents/code-style/overrides/` へ置く候補 |
 | 6. Unresolved | 判断材料が足りない | 何が分かれば決まるかを書く |
 
 `Repeated current pattern` を `Explicitly confirmed rule` へ格上げしない。これが最も起きやすい誤りである。
