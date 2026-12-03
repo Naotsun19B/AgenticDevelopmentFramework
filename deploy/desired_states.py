@@ -23,7 +23,14 @@ from pathlib import Path
 from typing import Any, Final
 
 from environments import PaseoPlugin, content_identity, paseo_plugin_files
-from generators import HOOK_EVENTS, MARKETPLACE_NAME, build_artifacts, build_runtime_artifacts, hook_group_of
+from generators import (
+    HOOK_EVENTS,
+    MARKETPLACE_NAME,
+    build_artifacts,
+    build_runtime_artifacts,
+    hook_group_of,
+    hooks_of,
+)
 from imports import PluginImport, missing_local_imports
 from locations import (
     ASSETS_DIRECTORY,
@@ -409,7 +416,9 @@ def _harness_state(
                 manifest_path = f"{_MARKETPLACE_PREFIX}plugins/{pack.name}/.codex-plugin/plugin.json"
                 version = json.loads(generation_result.artifacts[manifest_path])["version"]
                 registrations.append(Registration(REGISTRATION_CODEX_PLUGIN, plugin_selector(pack.name), version))
-                json_list_items.extend(_codex_hook_item(pack, hook, locations) for hook in pack.hooks)
+                json_list_items.extend(
+                    _codex_hook_item(pack, hook, locations) for hook in hooks_of(harness, pack)
+                )
 
     return DesiredState(
         files=files,

@@ -95,10 +95,10 @@ ROLE_MODEL_TIERS: Final = ("high", "standard", "fast")
 HOOK_TOOL_EVENTS: Final = ("before-tool", "after-tool")
 
 # Neutral hook events the tool can generate for.
-HOOK_EVENTS: Final = (*HOOK_TOOL_EVENTS, "session-start", "prompt-submit")
+HOOK_EVENTS: Final = (*HOOK_TOOL_EVENTS, "session-start", "prompt-submit", "stop")
 
 # Neutral kinds of tool a hook can be limited to. The empty string means every tool.
-HOOK_TOOLS: Final = ("", "shell", "edit", HOOK_TOOL_MCP)
+HOOK_TOOLS: Final = ("", "shell", "edit", "question", HOOK_TOOL_MCP)
 
 # What the start of an MCP server name in a hook may consist of.
 _MCP_SERVER_PATTERN: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")

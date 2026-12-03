@@ -22,7 +22,7 @@ REPOSITORY_ROOT: Final = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 
 from frontmatters import FrontmatterError, parse_document, render_document  # noqa: E402
-from generators import build_artifacts, compare_with_directory, hook_matcher, write_artifacts  # noqa: E402
+from generators import build_artifacts, compare_with_directory, hook_matcher, hooks_of, write_artifacts  # noqa: E402
 from packs import RepositoryError, load_repository  # noqa: E402
 from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, expand_document, expand_placeholders  # noqa: E402
 from validators import has_errors, validate_repository  # noqa: E402
@@ -406,6 +406,32 @@ class GenerationTests(unittest.TestCase):
         self.assertNotIn("matcher", hook_groups["PreToolUse"][1])
         self.assertEqual(hook_matcher("codex", repository.packs[0].hooks[0]), "apply_patch")
         self.assertEqual(hook_matcher("codex", repository.packs[0].hooks[1]), "mcp__editor.*")
+
+    def test_hook_on_a_kind_of_tool_a_harness_lacks_is_left_out_for_it(self) -> None:
+        """A hook before a question runs where the harness has such a tool; the stop hook runs everywhere."""
+        pack_directory = self._root / "plugins" / "sample"
+        (pack_directory / "scripts").mkdir()
+        (pack_directory / "scripts" / "guard.py").write_text("print('guard')\n", encoding="utf-8")
+        (pack_directory / "hooks").mkdir()
+        question_hook = {**_hook_entry("scripts/guard.py"), "name": "questions", "tool": "question"}
+        stop_hook = {"name": "ending", "event": "stop", "runtime": "python", "script": "scripts/guard.py"}
+        hooks_file_text = json.dumps({"hooks": [question_hook, stop_hook]})
+        (pack_directory / "hooks" / "hooks.json").write_text(hooks_file_text, encoding="utf-8")
+        manifest = json.loads(json.dumps(_MANIFEST))
+        manifest["extensions"]["local.adf"]["hooks"] = "hooks/hooks.json"
+        (pack_directory / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        repository = load_repository(self._root)
+        self.assertEqual(validate_repository(repository), [])
+        claude_artifacts = build_artifacts(repository, "claude").artifacts
+        hook_groups = json.loads(claude_artifacts["marketplace/plugins/sample/hooks/hooks.json"])["hooks"]
+        self.assertEqual(hook_groups["PreToolUse"][0]["matcher"], "AskUserQuestion")
+        self.assertNotIn("matcher", hook_groups["Stop"][0])
+
+        self.assertEqual([hook.name for hook in hooks_of("codex", repository.packs[0])], ["ending"])
+        codex_notes = build_artifacts(repository, "codex").notes
+        self.assertTrue(any("hooks ['ending'] are registered at user level" in note for note in codex_notes))
+        self.assertTrue(any("hooks ['questions'] are left out" in note for note in codex_notes))
 
     def test_reference_documents_are_generated_for_each_harness(self) -> None:
         """A shared document is written into every plugin in that harness's notation, and texts name its path."""

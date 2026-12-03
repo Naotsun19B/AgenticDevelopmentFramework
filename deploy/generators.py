@@ -69,11 +69,14 @@ HOOK_EVENTS: Final = {
     "after-tool": "PostToolUse",
     "session-start": "SessionStart",
     "prompt-submit": "UserPromptSubmit",
+    "stop": "Stop",
 }
 
-# Tool matcher of each harness for each neutral kind of tool that names fixed tools.
+# Tool matcher of each harness for each neutral kind of tool that names fixed tools. A harness that
+# lacks a kind runs no hook before or after such a tool, so a hook limited to that kind is left out
+# for it. Codex has a question tool only in its planning mode, and no hook was seen to run for it.
 HOOK_TOOL_MATCHERS: Final = {
-    CLAUDE_DIALECT.harness: {"shell": "Bash", "edit": "Edit|Write|NotebookEdit"},
+    CLAUDE_DIALECT.harness: {"shell": "Bash", "edit": "Edit|Write|NotebookEdit", "question": "AskUserQuestion"},
     CODEX_DIALECT.harness: {"shell": "Bash", "edit": "apply_patch"},
 }
 
@@ -322,6 +325,28 @@ def _rule_files(pack: Pack, dialect: Dialect) -> dict[str, bytes]:
     }
 
 
+def hooks_of(harness: str, pack: Pack) -> tuple[HookDefinition, ...]:
+    """Return the hooks of a pack that a harness can run, in file order.
+
+    A hook limited to a kind of tool the harness has no matcher for is left out.
+    """
+    return tuple(hook for hook in pack.hooks if _has_matcher(harness, hook))
+
+
+def _has_matcher(harness: str, hook: HookDefinition) -> bool:
+    """Return whether a harness can limit a hook to the kind of tool the hook names."""
+    return (not hook.tool) or hook.tool == HOOK_TOOL_MCP or hook.tool in HOOK_TOOL_MATCHERS[harness]
+
+
+def _left_out_hooks_note(harness: str, pack: Pack) -> str | None:
+    """Return the note about the hooks of a pack that a harness cannot run, or None when it runs them all."""
+    left_out_names = [hook.name for hook in pack.hooks if not _has_matcher(harness, hook)]
+    if not left_out_names:
+        return None
+
+    return f"{harness}: pack {pack.name}: hooks {left_out_names} are left out; the harness has no such kind of tool"
+
+
 def hook_matcher(harness: str, hook: HookDefinition) -> str:
     """Return the tool matcher of a harness for a neutral hook, or an empty string for every tool."""
     if hook.tool == HOOK_TOOL_MCP:
@@ -358,7 +383,7 @@ def _support_files(pack: Pack, bundled_hooks_dialect: Dialect | None) -> dict[st
         return support_files
 
     hook_groups: dict[str, list[dict[str, Any]]] = {}
-    for hook in pack.hooks:
+    for hook in hooks_of(bundled_hooks_dialect.harness, pack):
         handler = {
             "type": "command",
             "command": f"{bundled_hooks_dialect.launcher_command} {pack.name} {hook.script}",
@@ -513,12 +538,17 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
         if pack.skills:
             manifest["skills"] = "./skills/"
 
-        if pack.hooks:
-            hook_names = [hook.name for hook in pack.hooks]
+        registered_hooks = hooks_of(dialect.harness, pack)
+        if registered_hooks:
+            hook_names = [hook.name for hook in registered_hooks]
             notes.append(
                 f"codex: pack {pack.name}: hooks {hook_names} are registered at user level, not bundled; "
                 "Codex asks to trust each of them once"
             )
+
+        left_out_note = _left_out_hooks_note(dialect.harness, pack)
+        if left_out_note is not None:
+            notes.append(left_out_note)
 
         pack_artifacts[".codex-plugin/plugin.json"] = _encode_json(manifest)
         for relative_path, content in pack_artifacts.items():
