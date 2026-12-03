@@ -52,7 +52,7 @@ ADF が持つ機能を、置き場所の層ごとに並べ、どのハーネス�
 | `peer` | 別のエージェント（または任意の CLI）を別プロセスで起動し、第二意見（読み取り専用）や作業（プロジェクトの中への書き込み）を頼む。相手と用途ごとの既定は利用者の設定で決め、依頼元のハーネスごとに相手と同じハーネスの許可を上書きできる。`code-review` の第二意見と `workflow` の移譲もこれを使う | スキル 3、スクリプト | ○ | ○ | ○ `peer-settings`（振り分けの設定のタブ。正本は利用者の設定） | － |
 | `peer-message-view` | セッション間メッセージの送信の行を、宛先・本文・配達の結果として描き直す | `core/`（要約）、拡張モジュール、Paseo プラグイン | ○ | － プラグインにならない | ○ `peer-message-view`（Claude のエージェントだけ） | － |
 | `question-assist` | エージェントの質問を検査し、質問の背景を示すペインを出し、質問と回答を記録する | `core/`（検査、参照の抽出、解説のプロンプト、Q&A ログ、回答の読み取り）、拡張モジュール、Paseo プラグイン | ○ | － プラグインにならない | ○ `question-assist`（解説のモデルの設定のタブを含む）、`features-panel` の Q&A | ○ `ai-work-features-panel` が Q&A ログを読む |
-| `service-status` | モデル提供元の障害状況（公式のステータスページと、手元で観測した過負荷）を監視する。確認先と、どの部分が関係するかは提供元ごとの定義（`core/providers/`。いまは Claude と Codex）に書く | `core/` だけ | － プラグインにならない（過負荷の検出は、表示側が Claude Code の設定へフックを登録して受け取る。§4.4） | － | ○ `provider-status` | ○ `claude-status-monitor`（Claude の定義だけを使う） |
+| `service-status` | モデル提供元の障害状況（公式のステータスページと、手元で観測した過負荷）を監視する。確認先と、どの部分が関係するかは提供元ごとの定義（`core/providers/`。いまは Claude と Codex）に書く | `core/` だけ | － プラグインにならない（過負荷の検出は、VS Code 拡張が Claude Code の設定へフックを登録し、表示側が受け取る。Paseo は登録を読むだけ。§4.4） | － | ○ `provider-status` | ○ `claude-status-monitor`（Claude の定義だけを使う） |
 | `session-coordination` | 同じリポジトリを複数のセッションが触るときの協調（ビルド・git index・エディタのリース、エンジン窓） | スキル 3、フック 5、スクリプト、拡張モジュール（エンジン窓の通知への応答） | ○ | △ スキルとフック。エンジン窓の通知への応答と、保持者の宛先名の表示は無い | ○ `session-leases`（リースの一覧と、人による解放） | － |
 | `unreal-plugin-release` | UE プラグインの複数エンジン版でのビルド、zip 化、アップロード、版の更新 | スキル 8、スクリプト | ○ | ○ | － | － |
 | `unreal-toolbox` | UE の開発支援（ビルド、AutomationTest、エンジンソースの調査、API の履歴、Clang 向けの検査、プロジェクトファイルの再生成） | スキル 8、役割 4、ルール 3、スクリプト、`core/`（ビルドの状態の読み取り） | ○ | ○ | ○ `unreal-build` | ○ `unreal-build-progress`、`unreal-task-bar` |
@@ -146,7 +146,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 
 | モジュール | 何をするか | 使う側 |
 |---|---|---|
-| `claude/core/service-status/local/hookInstaller.js` | 過負荷の応答を手元で検出するためのフックを、Claude Code の利用者の設定へ足し引きする。自分が足した項目だけを触る | Paseo の `provider-status`、VS Code の `claude-status-monitor` |
+| `claude/core/service-status/local/hookInstaller.js` | 過負荷の応答を手元で検出するためのフックを、Claude Code の利用者の設定へ足し引きする。自分が足した項目だけを触る | VS Code の `claude-status-monitor`（足し引き）、Paseo の `provider-status`（登録があるかを読むだけ） |
 | `claude/core/mcp-status/claude-servers.ts` | Claude Code の設定（利用者・プロジェクト・プラグインの MCP の定義と、承認・拒否）から、確認する MCP サーバーの一覧を作る | Paseo の `mcp-status` |
 | `codex/core/mcp-status/codex-servers.ts`、`codex-toml.ts` | Codex の `config.toml` から MCP サーバーの一覧を作る（TOML の部分パーサーを含む） | Paseo の `mcp-status` |
 | `<harness>/core/auto-resume/provider-profile.ts` | 提供者ごとの再開の判断の材料 | Paseo の `auto-resume-status` |
@@ -247,7 +247,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 | シェルから呼んだスクリプトのセッションの識別（`session-coordination`、`unreal-toolbox` など） | フックは、入力にあるセッションの識別子を使う。シェルから呼んだスクリプトは、識別を受け取れなければ時刻から作った値を使うので、フックが取った git index のリースを、コミットのスクリプトが返せず、期限まで残ることがある | Codex が、シェルツールから起動したプロセスへ識別子を環境変数で渡すかを確かめていない。そのため `harness.json` に書いていない | 確かめて、変数の名前を `harness.json` に書くこと |
 | セッションの題名と、worker の文脈の見張り（`workflow`） | 題名は、Paseo の上なら `work-item-title` がエージェントの名前に付ける。単体の CLI では無い。見張りは無い | 題名を決める判定はパックのスクリプトにあり、付ける側はハーネスの出力（Claude Code の `sessionTitle`）か、開発環境の側（Paseo のエージェントの名前の変更）。見張りは、Claude Code のセッションの記録の形を読む | 単体の CLI での題名は、Codex がセッションの題名を変える拡張点を持つこと。見張りは、そのハーネスで worker の文脈の大きさを知る方法を確かめること |
 | overlay の frontmatter（使えるツールの限定、明示の起動だけに限る指定など） | 効かない。Codex 向けのスキルは、標準の frontmatter だけを持つ | Codex は、これらの属性を読まない | Codex に当たる属性ができたら、Codex 向けの overlay を足す |
-| 過負荷の検出（`service-status`） | 無い。公式のステータスページの監視は、ハーネスに依らず働く | 表示側が、Claude Code の設定へフックを登録して受け取る。Codex には、失敗時のフックが無い | Codex が失敗時のフックを持つこと |
+| 過負荷の検出（`service-status`） | 無い。公式のステータスページの監視は、ハーネスに依らず働く | VS Code 拡張が Claude Code の設定へフックを登録し、表示側が受け取る。Codex には、失敗時のフックが無い | Codex が失敗時のフックを持つこと |
 
 ### 6.3 役割の属性
 
@@ -292,7 +292,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 | `code-style` | 実際のプロジェクト数件での機械判定と、規約のキャッシュの再生成（差分なし）。Claude Code の新しいセッションで、最初の書き込みの拒否 → 規約の読み込み → 書き込みのあとの指摘、`review` → 役割 `reviewer` → ランチャー経由の判定 → 規定の形式の報告 | 書き込み時の強制の拡張モジュール。パックのテスト | `init`・`fix`・`curate` の対話。Codex での動作 |
 | `command-buttons` | Claude Code での拡張モジュールの読み込みと検証まで | 書式とコマンドの行の読み取り、書式の崩れの判定、拡張モジュール（帯の保持と消去を含む） | Claude Code の画面でのボタンの表示と実行。Paseo のピルと小窓の表示、Paseo での勧めの保持と消去 |
 | `dotdir-autosync` | Claude Code の新しいセッションのターンの終了で、コミット、push、ログの行、git index のリースの取得 | 実際の Git を一時フォルダで動かすテスト（設定、2 つのガード、手順、ログ、読めないファイル） | Codex のフック。Git のプロセスが動いているかの問い合わせの、実際の動作 |
-| `git-workflow` | 導入したランチャーから、初期化とコミット言語のスクリプトが動くこと。Claude Code の新しいセッションで、`commit` → 役割 `committer` → コミットの作成（一時リポジトリ） | シェルスクリプトのテスト | `issue-reply`・`review-pr`・`triage-issue`（GitHub への投稿を伴う）。`init` の対話。Codex での動作。Windows 以外（生成物に実行ビットが付かないので、シェルスクリプトが別のスクリプトを直接実行する箇所は、POSIX では動かない見込み） |
+| `git-workflow` | 導入したランチャーから、初期化とコミット言語のスクリプトが動くこと。Claude Code の新しいセッションで、`commit` → 役割 `committer` → コミットの作成（一時リポジトリ） | シェルスクリプトのテスト | `issue-reply`・`review-pr`・`triage-issue`（GitHub への投稿を伴う）。`init` の対話。Codex での動作。Windows 以外での動作（スクリプトどうしの呼び出しはインタープリタを明示しているので、実行ビットには依らない） |
 | `lightweight-router` | Claude Code の新しいセッションで、ターンの終了がローカルの判定係へ問い合わされ、記録と状態ファイルが書かれること、ガードの集計のコマンドの応答。応答の言語のガードと同じ停止を差し戻したとき、両方の理由が 1 回の差し戻しで届くこと | `core/`（判定、判定係との契約、ローカルの判定係、調整できる値、状態ファイル）、拡張モジュール（停止から記録までを通す結合テストを含む）、状態ファイルの片付け | `guardOptions` を実際の設定ファイルに書いたときの動作。判定係を `haiku` にした経路の、実際のセッションでの動作。ローカルの判定係の確率の下限（既定 0.8）が適切かどうか。ルーティング判定の精度。Paseo の `lr-status` のピルの表示。次の手の書式の差し戻しの、実際のセッションでの動作 |
 | `lore-workflow` | 実際の Lore の作業コピーで、コミット言語の読み取り、状態の表示（読み取りだけ）、Verse の検査（ランチャー → `code-style`）。Claude Code の新しいセッションで、スキル 6 の読み込みと、セッション開始のフックが検査の結果を文脈に足すこと | パックのテスト | `commit`・`sync`・`push`・`export-git` を実際の Lore で通すこと。`init` の対話。Codex での動作 |
 | `mcp-status` | 記録なし | 接続の確認（stdio、HTTP、SSE を偽のサーバーで）、Claude Code と Codex の設定からの一覧（TOML の部分パーサーを含む） | 実際の MCP サーバーでの確認。Paseo の画面での一覧と、再読み込みのボタン |

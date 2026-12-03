@@ -194,7 +194,7 @@ B-### の本文:
 1. 新規起票（D → B の順。B の着手条件が、いま起票した D-### を参照できるようにするため）:
 
 ```bash
-python "$WORKFLOW_ROOT/scripts/decisions_registry.py" add --kind decision --title "<題>" --priority P1 --body-file - <<'EOF'
+{{adf:run workflow:scripts/decisions_registry.py}} add --kind decision --title "<題>" --priority P1 --body-file - <<'EOF'
 <承認された本文>
 EOF
 ```
