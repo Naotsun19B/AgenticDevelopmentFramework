@@ -31,6 +31,7 @@ import {
   SHARED_CONFIG_FILE,
 } from '../lib/config'
 import type {
+  ClosingClassifier,
   ClosingOutcome,
   DecisionProvider,
   ProviderUsage,
@@ -90,16 +91,16 @@ import {
 } from '../lib/routing-policy'
 import { primaryFallback } from '../lib/schema'
 import { cacheKey, goalExcerpt, pushRecentAction, resultExcerpt, type RoutingInput } from '../lib/snapshot'
+import { blockMessage } from '../lib/block-messages';
+import { classifyClosing as askClassifier } from '../lib/vendored-modules/lightweight-router/closing-classifier';
 import {
-  blockMessage,
   type ClosingInput,
   closingInput,
   decideTurnEnding,
   type GuardVerdict,
   hasWakeSource,
   regexBlock,
-  validateClosing,
-} from '../lib/turn-ending'
+} from '../lib/vendored-modules/lightweight-router/turn-ending';
 import {
   SESSION_STATUS_DIRECTORY,
   type SessionStatus,
@@ -118,7 +119,6 @@ const LAUNCHER = 'bin/adf_launch.py';
 const PRUNE_SCRIPT: readonly string[] = ['lightweight-router', 'scripts/prune_sessions.py'];
 
 const TOOL_RESULT_CALLS_PER_TURN = 3
-const CLOSING_TIMEOUT_MS = 4000
 
 const COMMANDS = [
   { name: 'lr-status', description: 'Lightweight Router: show mode, provider and the last recommendation' },
@@ -644,27 +644,32 @@ const appendGuardRecord = ($: EngineInterface, row: GuardRecord): Promise<void> 
     await $.store.set(GUARD_KEY, withGuardRecord(parseGuardRecords(await $.store.get(GUARD_KEY)), row))
   })
 
-const classifyClosing = async ($: EngineInterface, input: ClosingInput): Promise<ClosingOutcome> => {
-  const classifier = resolveClosing(state.config.provider) ?? resolveClosing(DEFAULT_PROVIDER_ID)
-  if (classifier === undefined) {
-    return { ok: false, failure: 'unavailable' }
-  }
-  try {
-    const request = classifier.request(input, { credential: await readCredential($, classifier) })
-    const reply = await runTransport($, request, CLOSING_TIMEOUT_MS)
-    if (reply.kind === 'failed') {
-      return { ok: false, failure: reply.failure, usage: reply.usage }
-    }
-    const outcome = classifier.interpret(reply)
-    if (!outcome.ok) {
-      return outcome
-    }
-    // A classifier's own parse is not trusted: the schema is the gate.
-    const checked = validateClosing(outcome.decision)
+/** The turn-ending classifier the settings select, set up with the guard's tunable values. */
+function selectedClassifier(): ClosingClassifier | undefined {
+  const guardOptions = state.config.guardOptions;
 
-    return checked.ok ? { ...outcome, decision: checked.decision } : { ok: false, failure: checked.error, usage: outcome.usage }
+  return resolveClosing(state.config.provider, guardOptions) ?? resolveClosing(DEFAULT_PROVIDER_ID, guardOptions);
+}
+
+/** Asks the selected classifier about a closing sentence, on this engine's transports. Never throws. */
+async function classifyClosing(
+  $: EngineInterface,
+  classifier: ClosingClassifier | undefined,
+  input: ClosingInput,
+): Promise<ClosingOutcome> {
+  if (classifier === undefined) {
+    return { ok: false, failure: 'unavailable' };
+  }
+
+  try {
+    return await askClassifier(
+      classifier,
+      input,
+      (request, timeoutMs) => runTransport($, request, timeoutMs),
+      { credential: await readCredential($, classifier), timeoutMs: state.config.guardOptions.timeoutMs },
+    );
   } catch {
-    return { ok: false, failure: 'exception' }
+    return { ok: false, failure: 'exception' };
   }
 }
 
@@ -672,14 +677,14 @@ const classifyClosing = async ($: EngineInterface, input: ClosingInput): Promise
 // original script, and never throws.
 const judgeClosing = async ($: EngineInterface, input: ClosingInput, wake: boolean): Promise<GuardVerdict> => {
   const startedAt = await $.clock.now()
-  const outcome = await classifyClosing($, input)
+  const classifier = selectedClassifier();
+  const outcome = await classifyClosing($, classifier, input)
   const latency_ms = Math.max(0, (await $.clock.now()) - startedAt)
-  const classifier = resolveClosing(state.config.provider) ?? resolveClosing(DEFAULT_PROVIDER_ID)
   const verdict = decideTurnEnding(
     input.closing_sentence,
     outcome.ok ? outcome.decision : null,
     wake,
-    classifier?.confidenceMin,
+    classifier?.confidenceMin ?? state.config.guardOptions.confidenceMin,
   )
   const regex_block = regexBlock(verdict.regex, wake)
 

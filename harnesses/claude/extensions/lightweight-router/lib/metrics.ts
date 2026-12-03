@@ -7,7 +7,7 @@ import type { ProviderFailure } from './decision-provider'
 import { matchesRoute } from './routing-policy'
 import { confidenceBand, type ReasonCode, type Route, ROUTES } from './schema'
 import type { RoutingEvent } from './snapshot'
-import type { ClosingKind, GuardBlock, RegexVerdict } from './turn-ending'
+import type { ClosingKind, GuardBlock, RegexVerdict } from './vendored-modules/lightweight-router/turn-ending'
 
 export type DecisionOutcome = 'decided' | 'fallback' | 'forced' | 'cached'
 

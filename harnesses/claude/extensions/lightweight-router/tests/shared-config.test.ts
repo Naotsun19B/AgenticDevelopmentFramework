@@ -119,3 +119,28 @@ test('a broken file falls back to the defaults without being overwritten', async
   expect(await command($, 'lr-mode')).toContain('Mode: shadow');
   expect(disk.files.get(CONFIG_PATH)).toBe('{ not json');
 });
+
+test('a command keeps the guard values a person tuned in the file', async ($, on) => {
+  const disk = installWorld(on);
+  await start($);
+
+  const guardOptions = { timeoutMs: 2500, local: { model: 'another-model' } };
+  disk.put(CONFIG_PATH, JSON.stringify({ mode: 'shadow', provider: 'local', guard: true, guardOptions }));
+  await command($, 'lr-guard', 'off');
+  expect(JSON.parse(disk.files.get(CONFIG_PATH) ?? '{}')).toEqual({
+    mode: 'shadow',
+    provider: 'local',
+    guard: false,
+    guardOptions,
+  });
+});
+
+test('guard values equal to the defaults, or invalid, are not written back', async ($, on) => {
+  const disk = installWorld(on);
+  await start($);
+
+  const guardOptions = { timeoutMs: 4000, confidenceMin: 9, local: { url: 'nowhere' } };
+  disk.put(CONFIG_PATH, JSON.stringify({ mode: 'shadow', provider: 'haiku', guard: true, guardOptions }));
+  await command($, 'lr-mode', 'off');
+  expect(JSON.parse(disk.files.get(CONFIG_PATH) ?? '{}')).toEqual({ mode: 'off', provider: 'haiku', guard: true });
+});

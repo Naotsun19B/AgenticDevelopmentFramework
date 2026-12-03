@@ -310,3 +310,28 @@ test('a block from the settings hooks beneath is kept as it is', async ($, on) =
 
   expect((await stop($, QUESTION_REPLY)).block).toBe('blocked beneath');
 });
+
+test('the values tuned in the shared settings reach the classifier and the gate', async ($, on) => {
+  const guardOptions = {
+    timeoutMs: 1000,
+    local: { url: 'http://127.0.0.1:9000/api/chat', model: 'another-model', labelProbabilityMin: 0.5 },
+  };
+  const world = installWorld(on, { mode: 'off', provider: 'local', guard: true, guardOptions });
+  await start($, world);
+
+  // 0.6 is below the default gate of 0.8, and above the tuned one.
+  world.answer = { kind: 'label', label: 'report_or_other', probability: 0.6 };
+  expect((await stop($, QUESTION_REPLY)).block).toBeUndefined();
+  expect(lastRecord(world).source).toBe('model');
+  expect(world.requests[0]?.url).toBe('http://127.0.0.1:9000/api/chat');
+  expect(world.requests[0]?.body.model).toBe('another-model');
+
+  // The wait runs out at the tuned time limit, well before the default one.
+  world.answer = { kind: 'silent' };
+  const stopping = stop($, DECLARATION_REPLY);
+  await world.advance(1000);
+  const result = await stopping;
+  world.release();
+  expect(result.block).toContain('続けてビルドを実行します');
+  expect(lastRecord(world).failure).toBe('timeout');
+});

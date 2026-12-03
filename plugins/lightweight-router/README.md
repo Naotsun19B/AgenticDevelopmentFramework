@@ -5,19 +5,28 @@
 1. **ターン終了ガード**: 応答の最終文が質問・宣言で終わっていて、そのままではセッションが止まってしまう場合に、停止をブロックする
 2. **ルーティング判定**: 次の一手の候補と、ツール結果の分類。既定は shadow（判定して記録・表示するだけで、モデルが見るものを変えない）
 
-パックの共通部分が持つのは、判定の状況を表示側へ伝える**状態ファイル**の形だけ。
-判定そのもの（イベントの配線、判定係への問い合わせ、記録、コマンド）は、今は Claude Code の拡張がすべて持つ。
+パックの共通部分（`core/`）が持つのは、**ターン終了ガードの判定**（最終文の切り出し、正規表現による判定、判定係の答えの検証、最終的な判定）、
+**判定係への問い合わせ方**（要求と応答の形、ローカルの判定係、プロンプト）、**調整できる値**、判定の状況を表示側へ伝える**状態ファイル**の形。
+どれもハーネスに触れない関数で、ハーネスも判定係のサーバーも無しでテストできる。
+
+ハーネスの拡張が持つのは、イベントの配線、実際の送信（モデルの呼び出し、HTTP、タイマー）、停止の差し戻しとその文面、記録、コマンド。
+ルーティング判定は、今は Claude Code の拡張がすべて持つ。
 
 ## 構成
 
 | ファイル | 役割 |
 |---|---|
+| `core/turn-ending.ts` | ターン終了の判定。最終文の切り出し、正規表現、判定係の答えの検証、差し戻すかどうか |
+| `core/closing-classifier.ts` | 判定係との契約（要求・応答・失敗の形）と、問い合わせの手順（`classifyClosing`）。送信はホストが渡す関数で行う |
+| `core/closing-prompt.ts` | 一般のモデルに最終文の種類を尋ねるプロンプト |
+| `core/local-classifier.ts` | PC 上の小型モデルの判定係。自己申告の確信度ではなく、ラベルの先頭トークンの確率を使う |
+| `core/guard-settings.ts` | 調整できる値の読み取りと、設定ファイルへの書き戻し |
 | `core/session-status.ts` | 状態ファイルの置き場所・形・読み書き |
 | `scripts/prune_sessions.py` | 長く書かれていないセッションの状態ファイルを消す |
 | `harnesses/claude/extensions/lightweight-router/hooks/register.ts` | Claude Code の拡張モジュール。エンジンに触れる唯一のファイル（イベントの配線、判定係への送信、記録の読み書き、コマンド） |
-| `harnesses/claude/extensions/lightweight-router/lib/` | 判定の入力の組み立て、判定係ごとの変換、結果の検証、ターン終了の判定、集計。副作用のない関数だけ |
+| `harnesses/claude/extensions/lightweight-router/lib/` | ルーティングの入力の組み立て・判定係ごとの変換・結果の検証・集計と、差し戻しの文面。副作用のない関数だけ |
 
-判定係は差し替えられる（`lib/providers.ts`）。`haiku`（既定）、`local`（PC 上の小型モデル。Ollama の localhost へ送り、ターン終了ガードだけを判定する）、`jev`（差し込み口のみ）。
+判定係は差し替えられる（`lib/providers.ts`）。`haiku`（既定）、`local`（PC 上の小型モデル。既定では localhost の Ollama へ送り、ターン終了ガードだけを判定する）、`jev`（差し込み口のみ）。
 
 ## 守っていること
 
@@ -53,11 +62,43 @@
 
 | 置き場所 | 中身 | 書く側 |
 |---|---|---|
-| `config/lightweight-router.json` | `{ mode, provider, guard }`。起動元（ターミナル、デスクトップ、エディタ）が違っても同じ値になるよう、1 つのファイルで共有する | コマンド |
+| `config/lightweight-router.json` | `{ mode, provider, guard }` と、任意の `guardOptions`。起動元（ターミナル、デスクトップ、エディタ）が違っても同じ値になるよう、1 つのファイルで共有する | コマンド（`guardOptions` は人が編集する） |
 | `state/lightweight-router/sessions/<セッション ID>.json` | そのセッションの直近の状態（待機中の行、ルーティングの判定、ターン終了の判定） | 拡張モジュール |
 
 状態ファイルは、エージェントの画面の外にある表示（例: Paseo のピル）が読む。表示側は読むだけで、書き換えも削除もしない。
 14 日書かれていないファイルは `scripts/prune_sessions.py` が消す。拡張モジュールが、セッションごとに 1 回、古いファイルがあるときだけランチャー経由で実行する。
+
+### ターン終了ガードの調整（`guardOptions`）
+
+設定ファイルに `guardOptions` を書くと、次の値を変えられる。書かなかった値は既定のまま。範囲外や型の違う値は、その値だけ既定に戻る。
+コマンドがファイルを書き直しても、既定と違う値は残る。変更は、次のプロンプトから反映される。
+
+```json
+{
+  "mode": "shadow",
+  "provider": "local",
+  "guard": true,
+  "guardOptions": {
+    "timeoutMs": 4000,
+    "confidenceMin": 0.6,
+    "local": {
+      "url": "http://127.0.0.1:11434/api/chat",
+      "model": "qwen3.5:2b",
+      "keepAlive": "30m",
+      "labelProbabilityMin": 0.8
+    }
+  }
+}
+```
+
+| キー | 既定 | 意味 |
+|---|---|---|
+| `timeoutMs` | `4000` | 判定係を待つ上限（500〜30000）。超えたら正規表現で判定する |
+| `confidenceMin` | `0.6` | 自分の下限を持たない判定係（`haiku`）のラベルを採用する、確信度の下限 |
+| `local.url` | localhost の Ollama | ローカルの判定係の送信先。**最終文と、その前の 1 文がここへ送られる。** 別のホストを指すと、その文が PC の外へ出る |
+| `local.model` | `qwen3.5:2b` | 尋ねるモデル |
+| `local.keepAlive` | `30m` | サーバーがモデルを読み込んだままにする時間 |
+| `local.labelProbabilityMin` | `0.8` | ローカルの判定係のラベルを採用する、確率の下限。下回ると正規表現で判定する |
 
 判定の記録（集計の元）は、ハーネスがプラグインごとに持つ保存領域に置く。ラベル・数値・短いアクション名だけを残し、プロンプトや出力の本文は残さない
 （ターン終了ガードで判定係と正規表現が食い違った行だけ、見直しのために最終文を残す）。
@@ -65,7 +106,11 @@
 ## テスト
 
 ```bash
-# 状態ファイルの形（リポジトリのルートで）
+# ターン終了の判定、判定係、調整できる値、状態ファイルの形（リポジトリのルートで）
+node --import ./tests/support/resolve-ts.mjs --test plugins/lightweight-router/tests/turn-ending.test.ts
+node --import ./tests/support/resolve-ts.mjs --test plugins/lightweight-router/tests/closing-classifier.test.ts
+node --import ./tests/support/resolve-ts.mjs --test plugins/lightweight-router/tests/local-classifier.test.ts
+node --import ./tests/support/resolve-ts.mjs --test plugins/lightweight-router/tests/guard-settings.test.ts
 node --import ./tests/support/resolve-ts.mjs --test plugins/lightweight-router/tests/session-status.test.ts
 
 # 状態ファイルの片付け

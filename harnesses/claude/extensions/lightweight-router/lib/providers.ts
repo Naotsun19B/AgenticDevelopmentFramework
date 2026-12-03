@@ -6,7 +6,9 @@
 import type { ClosingClassifier, DecisionProvider } from './decision-provider'
 import { haikuClosing, haikuProvider } from './haiku-provider'
 import { jevClosing, jevProvider } from './jev-provider'
-import { localClosing, localProvider } from './local-provider'
+import { localProvider } from './local-provider'
+import { DEFAULT_GUARD_SETTINGS, type GuardSettings } from './vendored-modules/lightweight-router/guard-settings';
+import { createLocalClassifier, LOCAL_CLASSIFIER_ID } from './vendored-modules/lightweight-router/local-classifier';
 
 export const PROVIDERS: Readonly<Record<string, DecisionProvider>> = {
   [haikuProvider.id]: haikuProvider,
@@ -14,11 +16,15 @@ export const PROVIDERS: Readonly<Record<string, DecisionProvider>> = {
   [localProvider.id]: localProvider,
 }
 
-export const CLOSING_CLASSIFIERS: Readonly<Record<string, ClosingClassifier>> = {
-  [haikuClosing.id]: haikuClosing,
-  [jevClosing.id]: jevClosing,
-  [localClosing.id]: localClosing,
-}
+/**
+ * The turn-ending classifiers by id. Each is made from the guard's settings,
+ * because a classifier may take its address, model or floor from them.
+ */
+export const CLOSING_CLASSIFIERS: Readonly<Record<string, (settings: Readonly<GuardSettings>) => ClosingClassifier>> = {
+  [haikuClosing.id]: () => haikuClosing,
+  [jevClosing.id]: () => jevClosing,
+  [LOCAL_CLASSIFIER_ID]: (settings) => createLocalClassifier(settings.local),
+};
 
 export const DEFAULT_PROVIDER_ID = haikuProvider.id
 
@@ -26,4 +32,10 @@ export const providerIds = (): string[] => Object.keys(PROVIDERS)
 
 export const resolveProvider = (id: string): DecisionProvider | undefined => PROVIDERS[id]
 
-export const resolveClosing = (id: string): ClosingClassifier | undefined => CLOSING_CLASSIFIERS[id]
+/** The turn-ending classifier selected by an id, set up with the guard's settings; undefined for an unknown id. */
+export function resolveClosing(
+  id: string,
+  settings: Readonly<GuardSettings> = DEFAULT_GUARD_SETTINGS,
+): ClosingClassifier | undefined {
+  return CLOSING_CLASSIFIERS[id]?.(settings);
+}

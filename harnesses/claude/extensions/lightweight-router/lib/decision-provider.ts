@@ -17,81 +17,35 @@
 // Every failure must come back as { ok: false }; the router turns it into
 // PRIMARY.
 
+import type {
+  AnsweredReply,
+  ClassifierFailure,
+  ProviderContext,
+  ProviderUsage,
+  TransportRequest,
+} from './vendored-modules/lightweight-router/closing-classifier';
 import type { ParseError, RouteDecision } from './schema'
 import type { RoutingInput } from './snapshot'
-import type { ClosingDecision, ClosingInput } from './turn-ending'
 
-export type ProviderUsage = {
-  input_tokens: number
-  output_tokens: number
-}
+// The transports, their replies and the turn-ending classifier's contract are
+// the pack's (core/closing-classifier.ts); the routing question uses the same
+// transports, so they are passed on from here under the names this folder uses.
+export type {
+  ClosingClassifier,
+  ClosingOutcome,
+  ModelEffortLevel,
+  ProviderContext,
+  ProviderUsage,
+  TransportReply,
+  TransportRequest,
+} from './vendored-modules/lightweight-router/closing-classifier';
 
-export type ProviderFailure =
-  | ParseError
-  | 'timeout'
-  | 'unavailable'
-  | 'api-error'
-  | 'http-error'
-  | 'empty-reply'
-  | 'not-configured'
-  | 'not-implemented'
-  | 'exception'
+/** Why a provider gave no decision. The routing schema's parse errors are the classifier's. */
+export type ProviderFailure = ClassifierFailure | ParseError;
 
 export type ProviderOutcome =
   | { ok: true; decision: RouteDecision; usage?: ProviderUsage }
   | { ok: false; failure: ProviderFailure; usage?: ProviderUsage }
-
-export type ModelEffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-
-// What the hooks module runs on a provider's behalf.
-export type TransportRequest =
-  | {
-      kind: 'model'
-      model: string
-      system: string
-      prompt: string
-      maxTokens: number
-      effort?: ModelEffortLevel
-    }
-  | {
-      kind: 'http'
-      url: string
-      method: 'POST' | 'GET'
-      headers: Record<string, string>
-      body?: string
-    }
-  // The provider cannot run now (not implemented, no credential, ...).
-  | { kind: 'none'; failure: ProviderFailure }
-
-// What the transport came back with. A transport that failed before any
-// reply (timeout, refused request) is reported as 'failed'.
-export type TransportReply =
-  | { kind: 'model'; text: string; usage: ProviderUsage }
-  | { kind: 'http'; status: number; ok: boolean; text: string }
-  | { kind: 'failed'; failure: ProviderFailure; usage?: ProviderUsage }
-
-export type ProviderContext = {
-  // The value of the provider's credentialEnv variable, when it declares one.
-  credential?: string
-}
-
-// The turn-ending guard's question (turn-ending.ts): what kind of sentence
-// closes the turn. Same transports, same failure rules; a failure makes the
-// guard fall back to the original regexes.
-export type ClosingOutcome =
-  | { ok: true; decision: ClosingDecision; usage?: ProviderUsage }
-  | { ok: false; failure: ProviderFailure; usage?: ProviderUsage }
-
-export interface ClosingClassifier {
-  readonly id: string
-  readonly credentialEnv?: string
-  // The confidence below which the guard ignores this classifier's label and
-  // the regexes decide; CLOSING_CONFIDENCE_MIN when absent. A classifier whose
-  // confidence is a calibrated probability can ask for a different floor.
-  readonly confidenceMin?: number
-  request(input: ClosingInput, context: ProviderContext): TransportRequest
-  interpret(reply: Exclude<TransportReply, { kind: 'failed' }>): ClosingOutcome
-}
 
 export interface DecisionProvider {
   // Stable id used in settings, metrics and the status line.
@@ -106,5 +60,5 @@ export interface DecisionProvider {
   // The environment variable holding this provider's key, if any.
   readonly credentialEnv?: string
   request(input: RoutingInput, context: ProviderContext): TransportRequest
-  interpret(reply: Exclude<TransportReply, { kind: 'failed' }>): ProviderOutcome
+  interpret(reply: AnsweredReply): ProviderOutcome
 }
