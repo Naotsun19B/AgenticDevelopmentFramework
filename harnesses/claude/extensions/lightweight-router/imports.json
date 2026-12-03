@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "lib/vendored-modules/lightweight-router",
+      "from": "pack:lightweight-router/core"
+    }
+  ]
+}

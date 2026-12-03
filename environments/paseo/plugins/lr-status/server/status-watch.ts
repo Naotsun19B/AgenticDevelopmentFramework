@@ -1,43 +1,39 @@
-// Reads the lightweight-router Mod's per-session status files and streams, for
+// Reads the lightweight-router pack's per-session status files and streams, for
 // each Claude agent the daemon knows, its session's latest status. Paseo keeps a
 // Claude agent's Claude Code session ID as its persistence session ID, which is
 // the file's name. The files are polled: the Mod rewrites a file a few times per
 // turn, and a short poll is simpler and sturdier than a watcher on Windows.
+//
+// The files belong to the Mod that judges the turns: this plugin only reads
+// them, and the pack removes the ones of sessions long gone.
 
-import { readdir, readFile, stat, unlink } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
 import { type LrAgentStatus, type LrStatusEvent, lrStatusWatch } from '../shared/contracts';
+import {
+  parseSessionStatus,
+  SESSION_STATUS_DIRECTORY,
+  type SessionStatus,
+} from './vendored-modules/lightweight-router/session-status';
 
-/** Where the Mod publishes one `<session id>.json` per session. */
-const STATUS_DIRECTORY = path.join(homedir(), '.claude', 'lightweight-router', 'sessions');
+/** The framework's user data area. */
+const USER_DATA_DIRECTORY = process.env.ADF_HOME || path.join(homedir(), '.adf');
+
+/** Where one `<session id>.json` is published per session. */
+const STATUS_DIRECTORY = path.join(USER_DATA_DIRECTORY, ...SESSION_STATUS_DIRECTORY.split('/'));
 
 /** How often the agents and their files are read while a client is subscribed. */
 const POLL_INTERVAL_MS = 3000;
 
-/** How old a session's file may grow before it is deleted. */
-const STALE_FILE_AGE_MS = 14 * 24 * 60 * 60 * 1000;
-
 /** The Paseo client handed to subscription handlers. */
 type PaseoClient = PluginSubscriptionContext['paseo'];
 
-/** What the Mod writes; only the fields the pill shows are read. */
-interface PublishedStatus {
-  // When the Mod last wrote the file.
-  updated_at?: string;
-
-  // The idle line.
-  idle?: LrAgentStatus['idle'];
-
-  // The latest routing verdict.
-  route?: LrAgentStatus['route'];
-
-  // The latest turn-ending verdict.
-  guard?: LrAgentStatus['guard'];
-}
+/** What a status file holds; a file an older writer left may lack any field. */
+type PublishedStatus = Partial<SessionStatus>;
 
 /** A session's published status, or undefined when it has none or it cannot be read. */
 async function readPublished(sessionId: string): Promise<PublishedStatus | undefined> {
@@ -46,32 +42,9 @@ async function readPublished(sessionId: string): Promise<PublishedStatus | undef
   }
 
   try {
-    return JSON.parse(await readFile(path.join(STATUS_DIRECTORY, `${sessionId}.json`), 'utf8')) as PublishedStatus;
+    return parseSessionStatus(await readFile(path.join(STATUS_DIRECTORY, `${sessionId}.json`), 'utf8'));
   } catch {
     return undefined;
-  }
-}
-
-/** Deletes the files of sessions not heard from in two weeks. */
-async function pruneStaleFiles(): Promise<void> {
-  let names: string[];
-  try {
-    names = await readdir(STATUS_DIRECTORY);
-  } catch {
-    return;
-  }
-
-  const now = Date.now();
-  for (const name of names) {
-    if (!name.endsWith('.json')) {
-      continue;
-    }
-
-    const file = path.join(STATUS_DIRECTORY, name);
-    const modified = await stat(file).then((info) => info.mtimeMs, () => now);
-    if (now - modified > STALE_FILE_AGE_MS) {
-      await unlink(file).catch(() => undefined);
-    }
   }
 }
 
@@ -162,7 +135,6 @@ export function registerStatusWatch(server: PluginServerContext): void {
     void push(lastEvent);
     if (pollTimer === undefined) {
       pollTimer = setInterval(() => void poll(), POLL_INTERVAL_MS);
-      void pruneStaleFiles();
     }
 
     void poll();
