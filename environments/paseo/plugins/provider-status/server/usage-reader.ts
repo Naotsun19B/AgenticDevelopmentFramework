@@ -73,6 +73,9 @@ function problemTextOf(outcome: UsageReportOutcome): string | null {
   switch (outcome.status) {
     case 'available':
       return null;
+    case 'not_fetched':
+      // The source has not been asked yet, so there is no problem to name.
+      return null;
     case 'error':
       return outcome.error;
     case 'unavailable': {

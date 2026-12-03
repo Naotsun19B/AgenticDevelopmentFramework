@@ -90,8 +90,8 @@ export interface UsageReportView {
   /** Whether the report shows until the user turns it off; a source may start a report hidden. */
   isDefaultEnabled: boolean;
 
-  /** How the latest attempt went. */
-  status: 'available' | 'unavailable' | 'error';
+  /** How the latest attempt went; `not_fetched` while the daemon has not asked the source yet. */
+  status: 'available' | 'unavailable' | 'error' | 'not_fetched';
 
   /** Why the latest attempt gave no readings, in words; null when it gave some. */
   problem: string | null;
