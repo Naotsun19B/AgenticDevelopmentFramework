@@ -16,6 +16,12 @@ from frontmatters import Document, FrontmatterError, parse_document
 # Directory of feature packs, relative to the repository root.
 PACKS_DIRECTORY: Final = "plugins"
 
+# Directory of the development-environment sources, relative to the repository root.
+ENVIRONMENTS_DIRECTORY: Final = "environments"
+
+# Directory of the packs that only make sense with one environment, relative to that environment's directory.
+ENVIRONMENT_PACKS_DIRECTORY: Final = "packs"
+
 # Directory of standalone skills, relative to the repository root.
 STANDALONE_SKILLS_DIRECTORY: Final = "skills"
 
@@ -187,11 +193,19 @@ class Repository:
 
 def load_repository(root: Path) -> Repository:
     """Load packs, standalone skills and harness overlays from a repository root."""
-    packs_root = root / PACKS_DIRECTORY
+    pack_directories = _sorted_directories(root / PACKS_DIRECTORY)
+    for environment_directory in _sorted_directories(root / ENVIRONMENTS_DIRECTORY):
+        pack_directories.extend(_sorted_directories(environment_directory / ENVIRONMENT_PACKS_DIRECTORY))
+
     packs = tuple(
         _load_pack(pack_directory)
-        for pack_directory in _sorted_directories(packs_root)
+        for pack_directory in sorted(pack_directories, key=lambda pack_directory: pack_directory.name)
     )
+    pack_names = [pack.name for pack in packs]
+    repeated_names = sorted({pack_name for pack_name in pack_names if pack_names.count(pack_name) > 1})
+    if repeated_names:
+        raise RepositoryError(f"more than one pack is named {', '.join(repeated_names)}")
+
     standalone_skills = _load_skills(root / STANDALONE_SKILLS_DIRECTORY)
     overlays = _load_overlays(root / HARNESSES_DIRECTORY)
     harness_facts = _load_harness_facts(root / HARNESSES_DIRECTORY)

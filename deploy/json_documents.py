@@ -5,6 +5,9 @@ the tool never rewrites them as a whole from its own idea of their content. It
 loads the file, changes one key or one list item, and writes it back with the
 indentation it found. A file that is not valid JSON is never written: guessing
 at a broken settings file would only hide the breakage.
+
+The top level of a file is an object or, for a file that is one list of
+entries, a list. Such a list is addressed with an empty key path.
 """
 
 from __future__ import annotations
@@ -18,6 +21,9 @@ from typing import Any, Final
 # Indentation used for a file the tool creates.
 _DEFAULT_INDENT: Final = 2
 
+# Indentation of a file that is indented with tabs.
+_TAB_INDENT: Final = "\t"
+
 # Suffix of the temporary file a document is written to before it replaces the original.
 _TEMPORARY_SUFFIX: Final = ".adf-tmp"
 
@@ -28,16 +34,16 @@ class JsonDocumentError(Exception):
 
 @dataclass
 class JsonDocument:
-    """A JSON object file held in memory together with how it was formatted."""
+    """A JSON file held in memory together with how it was formatted."""
 
     # Path of the file.
     path: Path
 
     # Parsed content. Changes are made in place and written by save().
-    content: dict[str, Any]
+    content: dict[str, Any] | list[Any]
 
-    # Indentation of the file as it was read.
-    indent: int
+    # Indentation of the file as it was read: a number of spaces, or the tab character.
+    indent: int | str
 
     # Whether the content differs from what is on disk.
     is_changed: bool = False
@@ -56,6 +62,9 @@ class JsonDocument:
     def set_value(self, key_path: tuple[str, ...], value: Any) -> None:
         """Set one key, creating the objects on the way to it."""
         container = self.content
+        if not isinstance(container, dict) or not key_path:
+            raise JsonDocumentError(f"{self.path}: the top level is not an object, so no key can be set in it")
+
         for key in key_path[:-1]:
             child = container.get(key)
             if not isinstance(child, dict):
@@ -88,7 +97,14 @@ class JsonDocument:
         identified by their position, and must keep it.
         """
         is_found, items = self.value_at(list_path)
-        if not is_found or not isinstance(items, list):
+        if not list_path and not isinstance(items, list):
+            if items:
+                raise JsonDocumentError(f"{self.path}: the top level is not a list, so nothing can be appended")
+
+            # A missing file is read as an empty object. It becomes the list it is meant to be.
+            items = []
+            self.content = items
+        elif not is_found or not isinstance(items, list):
             items = []
             self.set_value(list_path, items)
 
@@ -135,7 +151,7 @@ class JsonDocument:
 
 
 def load_json_document(path: Path) -> JsonDocument:
-    """Load a JSON object file. A missing file is an empty document."""
+    """Load a JSON file whose top level is an object or a list. A missing file is an empty document."""
     if not path.is_file():
         return JsonDocument(path=path, content={}, indent=_DEFAULT_INDENT)
 
@@ -145,15 +161,18 @@ def load_json_document(path: Path) -> JsonDocument:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise JsonDocumentError(f"{path}: cannot be read as JSON, so it is left untouched: {error}") from error
 
-    if not isinstance(content, dict):
-        raise JsonDocumentError(f"{path}: the top level is not an object, so it is left untouched")
+    if not isinstance(content, (dict, list)):
+        raise JsonDocumentError(f"{path}: the top level is neither an object nor a list, so it is left untouched")
 
     return JsonDocument(path=path, content=content, indent=_detect_indent(text))
 
 
-def _detect_indent(text: str) -> int:
-    """Return the indentation width of a JSON text, from its first indented line."""
+def _detect_indent(text: str) -> int | str:
+    """Return the indentation of a JSON text, from its first indented line."""
     for line in text.splitlines():
+        if line.startswith(_TAB_INDENT) and line.strip():
+            return _TAB_INDENT
+
         stripped_line = line.lstrip(" ")
         if stripped_line and len(stripped_line) < len(line):
             return len(line) - len(stripped_line)

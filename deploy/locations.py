@@ -6,12 +6,14 @@ same code can target a real home or a throw-away one in a test.
 
 Each root can be redirected with the environment variable the owning product
 itself honours, which keeps the tool and the product looking at the same place.
-Paseo is the exception: it takes its home as a command-line option, so the tool
-hands a redirected Paseo root to every Paseo command it runs.
+Paseo and VS Code are the exceptions: they take their directory as a
+command-line option, so the tool hands a redirected root to every command of
+theirs it runs. The variable that redirects the VS Code root is the tool's own.
 """
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,8 +31,11 @@ ROOT_CODEX: Final = "codex"
 # Root key of the Paseo home directory.
 ROOT_PASEO: Final = "paseo"
 
+# Root key of the directory in which VS Code keeps the settings of its user and of its profiles.
+ROOT_VSCODE: Final = "vscode"
+
 # Every root key, in the order they are reported.
-ROOT_KEYS: Final = (ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX, ROOT_PASEO)
+ROOT_KEYS: Final = (ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX, ROOT_PASEO, ROOT_VSCODE)
 
 # Environment variable that redirects each root, and the directory under the user home it defaults to.
 _ROOT_SOURCES: Final = {
@@ -39,6 +44,12 @@ _ROOT_SOURCES: Final = {
     ROOT_CODEX: ("CODEX_HOME", ".codex"),
     ROOT_PASEO: ("PASEO_HOME", ".paseo"),
 }
+
+# Environment variable that redirects the VS Code root. Its default depends on the platform.
+_VSCODE_VARIABLE: Final = "ADF_VSCODE_USER_DIRECTORY"
+
+# The VS Code user directory, relative to the place a platform keeps application settings in.
+_VSCODE_USER_DIRECTORY: Final = "Code/User"
 
 # Generated artifacts, relative to the framework root.
 DIST_DIRECTORY: Final = "dist"
@@ -70,6 +81,18 @@ PASEO_LOADED_PATH: Final = "state/deploy/paseo-plugins.json"
 # Folders in which Paseo plugins are checked before they are written, relative to the framework root.
 PASEO_CHECK_DIRECTORY: Final = "state/deploy/check/paseo"
 
+# Generated VS Code extensions, one folder each, relative to the framework root. They are packaged from here.
+VSCODE_EXTENSIONS_DIRECTORY: Final = "dist/vscode/extensions"
+
+# Which content of each VS Code extension was last installed, relative to the framework root.
+VSCODE_INSTALLED_PATH: Final = "state/deploy/vscode-extensions.json"
+
+# Folders in which VS Code extensions are packaged before they are written, relative to the framework root.
+VSCODE_CHECK_DIRECTORY: Final = "state/deploy/check/vscode"
+
+# Files the user keeps on this machine for the things that are built here, relative to the framework root.
+ASSETS_DIRECTORY: Final = "assets"
+
 # What the last deploy replaced, kept for one rollback, relative to the framework root.
 PREVIOUS_DIRECTORY: Final = "state/deploy/previous"
 
@@ -84,6 +107,9 @@ class Locations:
     # Home directory of the user, used to write portable paths into hook commands.
     user_home: Path
 
+    # Where each root is when nothing redirects it, keyed by root key.
+    default_roots: dict[str, Path]
+
     def path_of(self, root_key: str, relative_path: str) -> Path:
         """Return the absolute path of a managed path."""
         return self.roots[root_key] / relative_path
@@ -94,14 +120,34 @@ class Locations:
 
     def is_default_root(self, root_key: str) -> bool:
         """Return whether a root is where its product looks without being told."""
-        return self.roots[root_key] == self.user_home / _ROOT_SOURCES[root_key][1]
+        return self.roots[root_key] == self.default_roots[root_key]
 
 
 def resolve_locations(environment: Mapping[str, str], user_home: Path) -> Locations:
     """Resolve every root from the environment, falling back to the user home."""
+    default_roots = {
+        root_key: user_home / default_directory
+        for root_key, (_variable_name, default_directory) in _ROOT_SOURCES.items()
+    }
+    default_roots[ROOT_VSCODE] = _settings_directory(environment, user_home) / _VSCODE_USER_DIRECTORY
+    variable_names = {root_key: variable_name for root_key, (variable_name, _directory) in _ROOT_SOURCES.items()}
+    variable_names[ROOT_VSCODE] = _VSCODE_VARIABLE
     roots: dict[str, Path] = {}
-    for root_key, (variable_name, default_directory) in _ROOT_SOURCES.items():
-        configured_directory = environment.get(variable_name, "")
-        roots[root_key] = (Path(configured_directory) if configured_directory else user_home / default_directory)
+    for root_key in ROOT_KEYS:
+        configured_directory = environment.get(variable_names[root_key], "")
+        roots[root_key] = (Path(configured_directory) if configured_directory else default_roots[root_key])
 
-    return Locations(roots=roots, user_home=user_home)
+    return Locations(roots=roots, user_home=user_home, default_roots=default_roots)
+
+
+def _settings_directory(environment: Mapping[str, str], user_home: Path) -> Path:
+    """Return the directory in which this platform keeps the settings of applications."""
+    if sys.platform == "win32":
+        roaming_directory = environment.get("APPDATA", "")
+        return (Path(roaming_directory) if roaming_directory else user_home / "AppData" / "Roaming")
+
+    if sys.platform == "darwin":
+        return user_home / "Library" / "Application Support"
+
+    config_directory = environment.get("XDG_CONFIG_HOME", "")
+    return (Path(config_directory) if config_directory else user_home / ".config")

@@ -25,11 +25,19 @@ import argparse
 import dataclasses
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from appliers import ApplyError, apply_plan, previous_state
-from desired_states import EMPTY_STATE, REGISTRATION_PASEO_PLUGIN, DesiredState, build_desired_state
+from desired_states import (
+    EMPTY_STATE,
+    REGISTRATION_PASEO_PLUGIN,
+    REGISTRATION_VSCODE_EXTENSION,
+    REGISTRATION_VSCODE_MARKETPLACE_EXTENSION,
+    DesiredState,
+    build_desired_state,
+)
 from duplicates import find_duplicates
 from environments import PaseoPlugin, load_paseo_plugins, validate_paseo_plugins
 from generators import SUPPORTED_HARNESSES, build_artifacts, compare_with_directory, write_artifacts
@@ -49,9 +57,12 @@ from selections import (
     render_selection,
     selected_paseo_plugins,
     selected_repository,
+    selected_vscode_target,
 )
 from text_blocks import TextDocumentError
 from validators import Finding, has_errors, validate_repository
+from vscode_registrars import VscodeRegistrar
+from vscode_sources import VscodeSources, load_vscode_sources, validate_vscode_sources
 
 # Exit code when everything succeeded.
 EXIT_SUCCESS: Final = 0
@@ -84,40 +95,69 @@ _BLOCK_LABELS: Final = {ACTION_ADD: "insert", ACTION_UPDATE: "rewrite", ACTION_R
 _REGISTRATION_LABELS: Final = {ACTION_ADD: "register", ACTION_REMOVE: "unregister"}
 
 
+@dataclass(frozen=True)
+class _Sources:
+    """Everything the repository holds that can be deployed."""
+
+    # The packs, the standalone skills and the facts about the harnesses.
+    repository: Repository
+
+    # The Paseo plugins.
+    paseo_plugins: tuple[PaseoPlugin, ...]
+
+    # The VS Code extensions and profile layers.
+    vscode_sources: VscodeSources
+
+
+@dataclass(frozen=True)
+class _Registrars:
+    """The registrars of one run."""
+
+    # Hands each registration to the registrar of its kind.
+    routed_registrar: RoutedRegistrar
+
+    # Registrar of the Paseo plugins, which checks them before anything is written.
+    paseo_registrar: PaseoRegistrar
+
+    # Registrar of the VS Code extensions, which packages them before anything is written.
+    vscode_registrar: VscodeRegistrar
+
+
 def main(arguments: list[str] | None = None) -> int:
     """Run the command line and return the process exit code."""
     parsed_arguments = _build_parser().parse_args(arguments)
     repository_root = Path(parsed_arguments.repository).resolve()
     locations = resolve_locations(os.environ, Path.home())
     try:
-        repository = load_repository(repository_root)
-        paseo_plugins = load_paseo_plugins(repository_root)
-        findings = validate_repository(repository) + validate_paseo_plugins(repository_root, paseo_plugins)
+        sources = _Sources(
+            repository=load_repository(repository_root),
+            paseo_plugins=load_paseo_plugins(repository_root),
+            vscode_sources=load_vscode_sources(repository_root),
+        )
+        findings = [
+            *validate_repository(sources.repository),
+            *validate_paseo_plugins(repository_root, sources.paseo_plugins),
+            *validate_vscode_sources(repository_root, sources.vscode_sources),
+        ]
         _print_findings(findings)
         if has_errors(findings):
             print("Validation failed. Nothing was written.")
             return EXIT_INVALID
 
         if parsed_arguments.command == "validate":
-            print(_summary(repository, paseo_plugins))
+            print(_summary(sources))
             return EXIT_SUCCESS
 
         if parsed_arguments.command == "generate":
-            return _run_generate(repository, parsed_arguments)
+            return _run_generate(sources.repository, parsed_arguments)
 
         if parsed_arguments.command == "init":
-            return _run_init(repository, paseo_plugins, locations)
+            return _run_init(sources, locations)
 
         if parsed_arguments.command == "status":
-            return _run_status(repository, paseo_plugins, locations)
+            return _run_status(sources, locations)
 
-        return _run_planned_command(
-            repository,
-            paseo_plugins,
-            locations,
-            parsed_arguments.command,
-            parsed_arguments.dry_run,
-        )
+        return _run_planned_command(sources, locations, parsed_arguments.command, parsed_arguments.dry_run)
     except (
         RepositoryError,
         SelectionError,
@@ -181,14 +221,14 @@ def _run_generate(repository: Repository, parsed_arguments: argparse.Namespace) 
     return EXIT_SUCCESS
 
 
-def _run_init(repository: Repository, paseo_plugins: tuple[PaseoPlugin, ...], locations: Locations) -> int:
+def _run_init(sources: _Sources, locations: Locations) -> int:
     """Write the install selection for this machine, unless one exists."""
     selection_path = locations.adf_path(SELECTION_PATH)
     if selection_path.exists():
         print(f"The selection already exists and was left as it is: {selection_path}")
         return EXIT_SUCCESS
 
-    selection_text = render_selection(default_selection(repository, locations, paseo_plugins))
+    selection_text = render_selection(default_selection(sources.repository, locations, sources.paseo_plugins))
     selection_path.parent.mkdir(parents=True, exist_ok=True)
     selection_path.write_text(selection_text, encoding="utf-8", newline="\n")
     print(f"Wrote {selection_path}:")
@@ -197,7 +237,7 @@ def _run_init(repository: Repository, paseo_plugins: tuple[PaseoPlugin, ...], lo
     return EXIT_SUCCESS
 
 
-def _run_status(repository: Repository, paseo_plugins: tuple[PaseoPlugin, ...], locations: Locations) -> int:
+def _run_status(sources: _Sources, locations: Locations) -> int:
     """Show the locations, what is installed and whether the selection is fully applied."""
     for root_key in ROOT_KEYS:
         print(f"{root_key:<8}{locations.roots[root_key]}")
@@ -217,17 +257,13 @@ def _run_status(repository: Repository, paseo_plugins: tuple[PaseoPlugin, ...], 
         return EXIT_SUCCESS
 
     selection = load_selection(selection_path)
-    selection_problems = problems_of(selection, repository, paseo_plugins)
+    selection_problems = _problems_of(selection, sources)
     if selection_problems:
         _print_lines("error", selection_problems)
         return EXIT_INVALID
 
-    desired_state = _desired_state_of(repository, paseo_plugins, selection, locations)
-    registrar = RoutedRegistrar(
-        Registrar(locations, selection.commands),
-        {REGISTRATION_PASEO_PLUGIN: PaseoRegistrar(locations, selection.commands)},
-    )
-    plan = _plan(desired_state, locations, registrar)
+    desired_state = _desired_state_of(sources, selection, locations)
+    plan = _plan(desired_state, locations, _registrars_of(selection, locations).routed_registrar)
     if plan.change_count == 0 and not plan.conflicts:
         print("up to date")
     else:
@@ -236,13 +272,7 @@ def _run_status(repository: Repository, paseo_plugins: tuple[PaseoPlugin, ...], 
     return EXIT_SUCCESS
 
 
-def _run_planned_command(
-    repository: Repository,
-    paseo_plugins: tuple[PaseoPlugin, ...],
-    locations: Locations,
-    command: str,
-    is_dry_run: bool,
-) -> int:
+def _run_planned_command(sources: _Sources, locations: Locations, command: str, is_dry_run: bool) -> int:
     """Plan one of the commands that change the machine and, unless it is a dry run, apply the plan."""
     selection_path = locations.adf_path(SELECTION_PATH)
     if command == "apply" and not selection_path.is_file():
@@ -252,16 +282,16 @@ def _run_planned_command(
     selection = (
         load_selection(selection_path)
         if selection_path.is_file()
-        else default_selection(repository, locations, paseo_plugins)
+        else default_selection(sources.repository, locations, sources.paseo_plugins)
     )
     desired_state: DesiredState | None = EMPTY_STATE
     if command == "apply":
-        selection_problems = problems_of(selection, repository, paseo_plugins)
+        selection_problems = _problems_of(selection, sources)
         if selection_problems:
             _print_lines("error", selection_problems)
             return EXIT_INVALID
 
-        desired_state = _desired_state_of(repository, paseo_plugins, selection, locations)
+        desired_state = _desired_state_of(sources, selection, locations)
     elif command == "rollback":
         desired_state = previous_state(locations)
 
@@ -269,11 +299,8 @@ def _run_planned_command(
         print("Nothing was kept to roll back to.")
         return EXIT_SUCCESS
 
-    paseo_registrar = PaseoRegistrar(locations, selection.commands)
-    registrar = RoutedRegistrar(
-        Registrar(locations, selection.commands),
-        {REGISTRATION_PASEO_PLUGIN: paseo_registrar},
-    )
+    registrars = _registrars_of(selection, locations)
+    registrar = registrars.routed_registrar
     plan = _plan(desired_state, locations, registrar)
     _print_plan(plan, desired_state, locations)
     if plan.conflicts:
@@ -285,8 +312,12 @@ def _run_planned_command(
         return EXIT_SUCCESS
 
     # The Paseo daemon runs a plugin from the folder the files are written to, so a plugin
-    # that does not pass its checks must be found before the first file is written.
-    check_failures = paseo_registrar.check(plan, desired_state)
+    # that does not pass its checks must be found before the first file is written. A VS Code
+    # extension that cannot be packaged is found at the same point.
+    check_failures = [
+        *registrars.paseo_registrar.check(plan, desired_state),
+        *registrars.vscode_registrar.check(plan, desired_state),
+    ]
     if check_failures:
         _print_lines("error", check_failures)
         print(f"{len(check_failures)} check(s) failed. Nothing was written.")
@@ -301,20 +332,39 @@ def _run_planned_command(
     return EXIT_SUCCESS
 
 
-def _desired_state_of(
-    repository: Repository,
-    paseo_plugins: tuple[PaseoPlugin, ...],
-    selection: Selection,
-    locations: Locations,
-) -> DesiredState:
+def _problems_of(selection: Selection, sources: _Sources) -> list[str]:
+    """Return what a selection names that the sources do not hold, one sentence each."""
+    return problems_of(selection, sources.repository, sources.paseo_plugins, sources.vscode_sources)
+
+
+def _registrars_of(selection: Selection, locations: Locations) -> _Registrars:
+    """Return the registrars that run the commands the selection configures."""
+    paseo_registrar = PaseoRegistrar(locations, selection.commands)
+    vscode_registrar = VscodeRegistrar(locations, selection.commands)
+    return _Registrars(
+        routed_registrar=RoutedRegistrar(
+            Registrar(locations, selection.commands),
+            {
+                REGISTRATION_PASEO_PLUGIN: paseo_registrar,
+                REGISTRATION_VSCODE_EXTENSION: vscode_registrar,
+                REGISTRATION_VSCODE_MARKETPLACE_EXTENSION: vscode_registrar,
+            },
+        ),
+        paseo_registrar=paseo_registrar,
+        vscode_registrar=vscode_registrar,
+    )
+
+
+def _desired_state_of(sources: _Sources, selection: Selection, locations: Locations) -> DesiredState:
     """Build the desired state for a selection."""
     launcher_source = (Path(__file__).resolve().parent / _LAUNCHER_SOURCE).read_bytes().replace(b"\r\n", b"\n")
     return build_desired_state(
-        selected_repository(repository, selection),
+        selected_repository(sources.repository, selection),
         selection.harnesses,
         locations,
         launcher_source,
-        selected_paseo_plugins(paseo_plugins, selection),
+        selected_paseo_plugins(sources.paseo_plugins, selection),
+        selected_vscode_target(sources.vscode_sources, selection, locations),
     )
 
 
@@ -371,13 +421,15 @@ def _is_inside(path: Path, parent: Path) -> bool:
     return path == parent or parent in path.parents
 
 
-def _summary(repository: Repository, paseo_plugins: tuple[PaseoPlugin, ...]) -> str:
+def _summary(sources: _Sources) -> str:
     """Describe what was loaded, in one line."""
+    repository = sources.repository
     skill_count = sum(len(pack.skills) for pack in repository.packs) + len(repository.standalone_skills)
     role_count = sum(len(pack.roles) for pack in repository.packs)
     return (
         f"Valid: {len(repository.packs)} pack(s), {skill_count} skill(s), {role_count} role(s), "
-        f"{len(paseo_plugins)} Paseo plugin(s)."
+        f"{len(sources.paseo_plugins)} Paseo plugin(s), "
+        f"{len(sources.vscode_sources.extensions)} VS Code extension(s)."
     )
 
 

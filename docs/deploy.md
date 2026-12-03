@@ -26,22 +26,26 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 | Claude Code の設定ディレクトリ | `~/.claude` | `CLAUDE_CONFIG_DIR` |
 | Codex のホーム | `~/.codex` | `CODEX_HOME` |
 | Paseo のホーム | `~/.paseo` | `PASEO_HOME` |
+| VS Code のユーザーディレクトリ | Windows は `%APPDATA%\Code\User`、macOS は `~/Library/Application Support/Code/User`、ほかは `~/.config/Code/User` | `ADF_VSCODE_USER_DIRECTORY` |
 
-上の 3 つの環境変数は各製品が自分で解釈するものと同じなので、ツールと製品が同じ場所を見る。Paseo はホームをコマンドのオプション（`--home`）で受け取るので、`PASEO_HOME` を設定したときは、ツールが Paseo のコマンドを呼ぶたびにその場所を渡す。すべて一時フォルダへ向ければ、実環境に触れずに試せる。
+上の 3 つの環境変数は各製品が自分で解釈するものと同じなので、ツールと製品が同じ場所を見る。Paseo はホームをコマンドのオプション（`--home`）で受け取るので、`PASEO_HOME` を設定したときは、ツールが Paseo のコマンドを呼ぶたびにその場所を渡す。VS Code も同じで、`ADF_VSCODE_USER_DIRECTORY`（このツール独自の変数）を設定したときは、その 1 つ上のフォルダを `--user-data-dir` で渡す。すべて一時フォルダへ向ければ、実環境に触れずに試せる。
 
 ```text
 ~/.adf/
 ├── config/deploy.json                 # 導入対象の選択
 ├── bin/adf_launch.py                  # ランチャー（固定の場所）
+├── assets/                            # リポジトリに入れられない資産を、利用者が置く場所（`local:` の取り込み元）
 ├── dist/
 │   ├── claude/marketplace/            # Claude Code 向けのマーケットプレイス
 │   ├── codex/marketplace/             # Codex 向けのマーケットプレイス
 │   ├── packs/<pack>/scripts/          # ランチャーが実行するスクリプト
 │   ├── paseo/plugins/<id>/            # Paseo プラグイン（Paseo はこのフォルダをその場で実行する）
+│   ├── vscode/extensions/<name>/      # VS Code 拡張（ここからパッケージして導入する）
 │   └── harnesses.json                 # 導入したハーネスの事実（ランチャーが読む）
 └── state/deploy/
     ├── install-record.json            # インストール記録
     ├── paseo-plugins.json             # Paseo に最後に読み込ませた内容（プラグインごとのハッシュ）
+    ├── vscode-extensions.json         # VS Code に最後に導入した内容（拡張ごとのハッシュと版）
     ├── check/                         # 書き込む前の検査に使う作業フォルダ（検査が済めば消える）
     └── previous/                      # 直前の変更で置き換えたもの（1 世代）
 ```
@@ -59,14 +63,17 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
     "codex": ["node", "<codex の実体へのパス>"]
   },
   "environments": {
-    "paseo": { "plugins": ["features-panel", "unreal-build"] }
+    "paseo": { "plugins": ["features-panel", "unreal-build"] },
+    "vscode": { "layer": "ue", "profile": "UE Agent" }
   }
 }
 ```
 
 - `packs` と `skills` から外したものは、次の `apply` で生成物と登録が消える。
-- `commands` は、ツールが呼ぶコマンド（ハーネスの `claude` / `codex`、Paseo の `paseo`、パッケージ管理の `npm`）の起動方法。書かなければ `PATH` から探す。`PATH` 上のコマンドがラッパーで、プラグイン操作のたびに余計な処理が走る場合は、ここに実体を書く。`paseo` は、`PATH` に無ければデスクトップアプリに同梱のものを使う。
+- `commands` は、ツールが呼ぶコマンド（ハーネスの `claude` / `codex`、Paseo の `paseo`、パッケージ管理の `npm`、VS Code の `code`、拡張をパッケージする `vsce`）の起動方法。書かなければ `PATH` から探す。`PATH` 上のコマンドがラッパーで、プラグイン操作のたびに余計な処理が走る場合は、ここに実体を書く。`paseo` は、`PATH` に無ければデスクトップアプリに同梱のものを使う。
 - `environments.paseo.plugins` は、導入する Paseo プラグインの ID。`init` は、Paseo のホームがある PC でだけ全プラグインを初期値にする。
+- `environments.vscode.layer` は、VS Code へ配備するプロファイルのレイヤー（`environments/vscode/profiles/` のフォルダ名）。空なら VS Code には何もしない。`profile` は、配備先の VS Code のプロファイルの表示名で、空なら既定のプロファイル。`init` は VS Code を初期値に含めない（どのプロファイルへ何を入れるかは利用者が決める）。
+- `vsce` を書かなければ、`npx --yes @vscode/vsce` で起動する。
 
 ## 4. 適用で起きること
 
@@ -82,6 +89,7 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 | Codex | `dist/codex/marketplace/`、`~/.codex/agents/<pack>-<role>.toml` | マーケットプレイスの登録とプラグインのインストール（Codex のコマンド。Codex は自分のキャッシュへ複製するので、版が変わるたびに入れ直す）。フックは `~/.codex/hooks.json` の末尾へ 1 件ずつ足す |
 | 単体スキル | 各ハーネスの `skills/<skill>/` | なし |
 | Paseo | `dist/paseo/plugins/<id>/`（プラグインの正本に、`imports.json` で宣言した取り込みを複製したもの） | `paseo plugin install` / `reload`（§4.5） |
+| VS Code | `dist/vscode/extensions/<name>/`（拡張の正本に取り込みを複製したもの）、プロファイルの `settings.json` のキーと `keybindings.json` の規則 | 拡張のパッケージと `code --install-extension`（§4.6） |
 
 各ハーネス向けのプラグインは、正本（スキル、役割、スクリプト、フック）から生成したものに、そのハーネスの層にある拡張（`harnesses/<harness>/extensions/<pack>/` のファイルと、overlay の `manifest` のキー）を足して作る。拡張があるパックは、そのハーネスでだけ追加の機能を持つ（`conventions.md` §3.3）。
 
@@ -93,7 +101,7 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 
 - 書き込み先に、このツールが書いたのではない、内容の違うファイルがある。
 - 設定するキーに、利用者が別の値を入れている。
-- 設定ファイルが JSON として読めない。
+- 設定ファイルが JSON として読めない（コメント付きの VS Code の設定を含む）。
 - 同じ名前のプラグインが、別のマーケットプレイスから有効になっている。
 - 同じ名前のスキルが、ハーネスの探す場所に 2 つできる。
 
@@ -104,6 +112,8 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 ### 4.2 設定ファイルの扱い
 
 ハーネスの設定ファイルは、利用者や他のツールと共有している。ファイル全体を書き直すことはせず、キー 1 つ・リストの項目 1 つの単位で足し引きし、元のインデントを保つ。書いたあとに JSON として読めることを確かめる。
+
+VS Code の設定ファイルも同じ扱いにする。インデントがタブならタブのまま保ち、最上位がリストのファイル（`keybindings.json`）は、リストの項目の単位で足し引きする。
 
 ### 4.3 指示ファイルの管理ブロック
 
@@ -151,6 +161,28 @@ Paseo は、プラグインをインストール元のフォルダからその�
 - `pluginsEnabled` は、信頼したコードをデーモンで動かすという利用者の判断なので、ツールは書き換えない。
 - プラグインを選択から外すと、`paseo plugin remove` で登録を消し、フォルダを依存ごと削除する。
 - 依存の導入では `package-lock.json` を作らない（生成物に無いファイルを、ツールが所有するフォルダへ残さないため）。
+
+### 4.6 VS Code のプロファイル
+
+選択したレイヤー（`common` の上へ重ねたもの）を、選択した VS Code のプロファイルへ配備する。プロファイルは作らない。無ければ、VS Code で作ってからやり直すよう伝えて終わる。
+
+| 配備するもの | 単位 | 所有 |
+|---|---|---|
+| 設定（`settings.json`） | 最上位のキー 1 つ（値の全体） | §4.1 のキーと同じ。利用者が別の値を入れているキーは衝突になり、上書きしない |
+| キーバインド（`keybindings.json`） | 規則 1 つ（値の全体が一致するもの） | 末尾へ足す。レイヤーから消した規則だけを外す |
+| このリポジトリの拡張 | 拡張 1 つ | 内容のハッシュで判定する。レイヤーから外すと `code --uninstall-extension` で外す |
+| マーケットプレイスの拡張 | 拡張 1 つ | 無ければ入れる。**外すことはしない**（ほかの用途で使われているかを、ツールは知りえない） |
+
+拡張は、次の手順で入れる。
+
+1. **書き込む前のパッケージ**: 入れ直す拡張ごとに、生成物を作業フォルダ（`state/deploy/check/vscode/<name>/`）へ並べ、`vsce package` でパッケージする。失敗が 1 つでもあれば、何も書かずに終了コード 1 で終わる。
+2. **版**: VS Code は、導入済みと同じ版の拡張を入れ直しても古い方を使い続ける。そこで、パッケージの版を「ソースの版」と「導入済みの版・前回入れた版の 1 つ先」の大きい方にする。ソースの `package.json` は書き換えない。
+3. **導入と確認**: `code --install-extension <パッケージ> --force` で入れ、`code --list-extensions --show-versions` にその版が出ることを確かめ、内容のハッシュと版を `state/deploy/vscode-extensions.json` に残す。
+
+- `settings.json` と `keybindings.json` がコメント付き（JSONC）のときは、JSON として読めないので衝突になる。コメントを消すか、そのプロファイルを対象から外す。
+- 同じ ID の拡張を、このツール以外の方法で入れてあった場合は、それより 1 つ先の版で入れ直す（中身が同じかどうかは VS Code から読めない）。
+- 拡張が `local:` で取り込む資産（`~/.adf/assets/` に利用者が置くもの）が無いときは、それ抜きでパッケージし、計画に note を出す。
+- 開いている VS Code のウィンドウは、再読み込みするまで前の拡張で動く。
 
 ## 5. ランチャー
 

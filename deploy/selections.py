@@ -13,10 +13,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from environments import PASEO_ENVIRONMENT, PaseoPlugin
+from desired_states import VscodeTarget
+from environments import PASEO_ENVIRONMENT, VSCODE_ENVIRONMENT, PaseoPlugin
 from generators import SUPPORTED_HARNESSES
-from locations import ROOT_PASEO, Locations
+from locations import ROOT_PASEO, ROOT_VSCODE, Locations
 from packs import Repository
+from registrars import read_json_object
+from vscode_sources import EMPTY_SOURCES, VscodeSources, resolve_vscode_profile
 
 # Key of the selection file that lists the harnesses to deploy to.
 _KEY_HARNESSES: Final = "harnesses"
@@ -36,6 +39,21 @@ _KEY_ENVIRONMENTS: Final = "environments"
 
 # Key of an environment of the selection file that lists the plugins to deploy.
 _KEY_PLUGINS: Final = "plugins"
+
+# Key of the VS Code part of the selection file that names the profile layer to deploy.
+_KEY_LAYER: Final = "layer"
+
+# Key of the VS Code part of the selection file that names the VS Code profile to deploy into.
+_KEY_PROFILE: Final = "profile"
+
+# File in which VS Code keeps the list of its profiles, relative to its user directory.
+_VSCODE_STORAGE_FILE: Final = "globalStorage/storage.json"
+
+# Key of that file that holds the list of profiles.
+_VSCODE_PROFILES_KEY: Final = "userDataProfiles"
+
+# Folder of the VS Code user directory that holds one folder per profile.
+_VSCODE_PROFILES_DIRECTORY: Final = "profiles"
 
 
 class SelectionError(Exception):
@@ -62,6 +80,12 @@ class Selection:
     # IDs of the Paseo plugins to deploy.
     paseo_plugin_names: tuple[str, ...] = ()
 
+    # Profile layer to deploy to VS Code. Empty when nothing is deployed to VS Code.
+    vscode_layer: str = ""
+
+    # Name of the VS Code profile that gets the layer. Empty for the default profile.
+    vscode_profile: str = ""
+
 
 # Selection that deploys nothing. Applying it removes everything the tool installed.
 EMPTY_SELECTION: Final = Selection(harnesses=(), pack_names=(), skill_names=(), commands={})
@@ -72,7 +96,10 @@ def default_selection(
     locations: Locations,
     paseo_plugins: tuple[PaseoPlugin, ...] = (),
 ) -> Selection:
-    """Propose a selection: everything, for each harness and environment whose directory exists."""
+    """Propose a selection: everything, for each harness and environment whose directory exists.
+
+    Nothing is proposed for VS Code: which profile gets which layer is the user's to say.
+    """
     has_paseo = locations.roots[ROOT_PASEO].is_dir()
     return Selection(
         paseo_plugin_names=tuple(plugin.plugin_id for plugin in paseo_plugins if has_paseo),
@@ -98,8 +125,11 @@ def load_selection(path: Path) -> Selection:
         raise SelectionError(f"{path}: '{_KEY_COMMANDS}' must be an object")
 
     paseo_selection = _environment(path, content, PASEO_ENVIRONMENT)
+    vscode_selection = _environment(path, content, VSCODE_ENVIRONMENT)
     return Selection(
         paseo_plugin_names=_names(path, paseo_selection, _KEY_PLUGINS),
+        vscode_layer=_text(path, vscode_selection, _KEY_LAYER),
+        vscode_profile=_text(path, vscode_selection, _KEY_PROFILE),
         harnesses=_names(path, content, _KEY_HARNESSES),
         pack_names=_names(path, content, _KEY_PACKS),
         skill_names=_names(path, content, _KEY_SKILLS),
@@ -114,7 +144,10 @@ def render_selection(selection: Selection) -> str:
         _KEY_PACKS: list(selection.pack_names),
         _KEY_SKILLS: list(selection.skill_names),
         _KEY_COMMANDS: {program: list(command) for program, command in selection.commands.items()},
-        _KEY_ENVIRONMENTS: {PASEO_ENVIRONMENT: {_KEY_PLUGINS: list(selection.paseo_plugin_names)}},
+        _KEY_ENVIRONMENTS: {
+            PASEO_ENVIRONMENT: {_KEY_PLUGINS: list(selection.paseo_plugin_names)},
+            VSCODE_ENVIRONMENT: {_KEY_LAYER: selection.vscode_layer, _KEY_PROFILE: selection.vscode_profile},
+        },
     }
     return json.dumps(content, ensure_ascii=False, indent=2) + "\n"
 
@@ -123,8 +156,10 @@ def problems_of(
     selection: Selection,
     repository: Repository,
     paseo_plugins: tuple[PaseoPlugin, ...] = (),
+    vscode_sources: VscodeSources = EMPTY_SOURCES,
 ) -> list[str]:
     """Return what the selection names that does not exist, one sentence each."""
+    selected_layers = ((selection.vscode_layer,) if selection.vscode_layer else ())
     known_packs = {pack.name for pack in repository.packs}
     known_skills = {skill.name for skill in repository.standalone_skills}
     checked_names = (
@@ -132,6 +167,7 @@ def problems_of(
         ("pack", selection.pack_names, known_packs),
         ("standalone skill", selection.skill_names, known_skills),
         ("Paseo plugin", selection.paseo_plugin_names, {plugin.plugin_id for plugin in paseo_plugins}),
+        ("VS Code profile layer", selected_layers, {layer.name for layer in vscode_sources.layers}),
     )
     return [
         f"the selection names an unknown {label}: {name}"
@@ -160,6 +196,53 @@ def selected_paseo_plugins(
     return tuple(plugin for plugin in paseo_plugins if plugin.plugin_id in selection.paseo_plugin_names)
 
 
+def selected_vscode_target(
+    vscode_sources: VscodeSources,
+    selection: Selection,
+    locations: Locations,
+) -> VscodeTarget | None:
+    """Return what the selection puts into which VS Code profile, or None when it names no layer."""
+    if not selection.vscode_layer:
+        return None
+
+    return VscodeTarget(
+        profile_name=selection.vscode_profile,
+        profile_directory=_vscode_profile_directory(selection.vscode_profile, locations),
+        profile=resolve_vscode_profile(vscode_sources, selection.vscode_layer),
+    )
+
+
+def _vscode_profile_directory(profile_name: str, locations: Locations) -> str:
+    """Return the directory of a VS Code profile relative to the VS Code user directory.
+
+    The default profile is the user directory itself. Every other profile
+    has a folder whose name VS Code chose, so it is looked up in the list
+    VS Code keeps. A profile is never created here: VS Code does that.
+    """
+    if not profile_name:
+        return ""
+
+    storage_path = locations.path_of(ROOT_VSCODE, _VSCODE_STORAGE_FILE)
+    listed_profiles = read_json_object(storage_path).get(_VSCODE_PROFILES_KEY, [])
+    for listed_profile in (listed_profiles if isinstance(listed_profiles, list) else []):
+        if not isinstance(listed_profile, dict) or listed_profile.get("name") != profile_name:
+            continue
+
+        folder_name = listed_profile.get("location")
+        is_plain_folder_name = (
+            isinstance(folder_name, str) and
+            folder_name not in ("", ".", "..") and
+            "/" not in folder_name and
+            "\\" not in folder_name
+        )
+        if is_plain_folder_name:
+            return f"{_VSCODE_PROFILES_DIRECTORY}/{folder_name}"
+
+    raise SelectionError(
+        f"VS Code has no profile named '{profile_name}' ({storage_path}); create it in VS Code, then run again"
+    )
+
+
 def _environment(path: Path, content: dict[str, Any], environment: str) -> dict[str, Any]:
     """Return what the selection file says about one environment, or an empty object."""
     environments = content.get(_KEY_ENVIRONMENTS, {})
@@ -171,6 +254,15 @@ def _environment(path: Path, content: dict[str, Any], environment: str) -> dict[
         raise SelectionError(f"{path}: '{_KEY_ENVIRONMENTS}.{environment}' must be an object")
 
     return environment_selection
+
+
+def _text(path: Path, container: dict[str, Any], key: str) -> str:
+    """Return a text from the selection file, or an empty one when the key is absent."""
+    value = container.get(key, "")
+    if not isinstance(value, str):
+        raise SelectionError(f"{path}: '{key}' must be a text")
+
+    return value
 
 
 def _names(path: Path, container: dict[str, Any], key: str) -> tuple[str, ...]:

@@ -34,7 +34,7 @@ from locations import (
     Locations,
 )
 from planners import ACTION_ADD, Plan
-from registrars import CommandRunner, RegistrationError, is_same_path, run_command
+from registrars import CommandRunner, RegistrationError, is_same_path, read_json_object, run_command
 
 # Name under which the selection file gives the command line of the Paseo CLI.
 PASEO_COMMAND: Final = "paseo"
@@ -225,7 +225,7 @@ class PaseoRegistrar:
             raise RegistrationError("the Paseo daemon is not running; start Paseo, then run 'apply' again")
 
         config_path = self._locations.path_of(ROOT_PASEO, _PASEO_CONFIG_FILE)
-        if _read_json_object(config_path).get("pluginsEnabled") is not True:
+        if read_json_object(config_path).get("pluginsEnabled") is not True:
             raise RegistrationError(
                 f"plugins are turned off on the Paseo daemon ({config_path}: 'pluginsEnabled' is not true); "
                 "turn them on in Paseo, then run 'apply' again"
@@ -301,7 +301,7 @@ class PaseoRegistrar:
 
     def _configured_plugins(self) -> dict[str, Any]:
         """Return the plugins the daemon has configured, keyed by ID."""
-        configured_plugins = _read_json_object(self._locations.path_of(ROOT_PASEO, _PASEO_CONFIG_FILE)).get("plugins")
+        configured_plugins = read_json_object(self._locations.path_of(ROOT_PASEO, _PASEO_CONFIG_FILE)).get("plugins")
         if not isinstance(configured_plugins, dict):
             return {}
 
@@ -313,7 +313,7 @@ class PaseoRegistrar:
 
     def _loaded_plugins(self) -> dict[str, Any]:
         """Return what the tool last made the daemon load, keyed by plugin ID."""
-        loaded_plugins = _read_json_object(self._locations.adf_path(PASEO_LOADED_PATH)).get("plugins")
+        loaded_plugins = read_json_object(self._locations.adf_path(PASEO_LOADED_PATH)).get("plugins")
         if not isinstance(loaded_plugins, dict):
             return {}
 
@@ -360,16 +360,6 @@ def _file_hash(file_path: Path) -> str | None:
         return hashlib.sha256(file_path.read_bytes()).hexdigest()
     except OSError:
         return None
-
-
-def _read_json_object(file_path: Path) -> dict[str, Any]:
-    """Return the object a JSON file holds, or an empty one when it is missing or unreadable."""
-    try:
-        parsed_content = json.loads(file_path.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return {}
-
-    return (parsed_content if isinstance(parsed_content, dict) else {})
 
 
 def _parsed_json(output: str) -> Any:

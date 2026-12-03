@@ -29,7 +29,6 @@ from packs import (
     MANIFEST_FILE_NAME,
     OPTIONAL_PACKS_KEY,
     OVERLAY_MANIFEST_KEY,
-    PACKS_DIRECTORY,
     REFERENCES_DIRECTORY,
     RULES_DIRECTORY,
     SCRIPTS_DIRECTORY,
@@ -645,8 +644,9 @@ def _validate_overlay_section(
 def _validate_boundary(repository: Repository) -> list[Finding]:
     """Scan the common sources for harness-specific words and machine-specific paths."""
     findings: list[Finding] = []
-    for directory_name in (PACKS_DIRECTORY, STANDALONE_SKILLS_DIRECTORY):
-        scanned_root = repository.root / directory_name
+    scanned_roots = [pack.directory for pack in repository.packs]
+    scanned_roots.append(repository.root / STANDALONE_SKILLS_DIRECTORY)
+    for scanned_root in scanned_roots:
         if not scanned_root.is_dir():
             continue
 

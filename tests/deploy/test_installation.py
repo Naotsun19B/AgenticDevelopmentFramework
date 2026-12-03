@@ -669,12 +669,52 @@ class JsonDocumentTests(unittest.TestCase):
         saved_content = json.loads(document_path.read_text(encoding="utf-8"))
         self.assertEqual(saved_content, {"hooks": {"Stop": ["first", "second"], "Start": ["only"]}})
 
-    def test_non_object_document_is_refused(self) -> None:
-        """A JSON file whose top level is not an object is not a settings file."""
+    def test_document_that_is_neither_object_nor_list_is_refused(self) -> None:
+        """A JSON file whose top level is a single value is not a settings file."""
+        document_path = self.directory / "value.json"
+        document_path.write_text("3", encoding="utf-8")
+        with self.assertRaises(JsonDocumentError):
+            load_json_document(document_path)
+
+    def test_key_is_not_set_in_a_list_document(self) -> None:
+        """A file whose top level is a list takes items, not keys."""
         document_path = self.directory / "list.json"
         document_path.write_text("[]", encoding="utf-8")
         with self.assertRaises(JsonDocumentError):
-            load_json_document(document_path)
+            load_json_document(document_path).set_value(("key",), True)
+
+    def test_items_of_a_list_document_are_addressed_with_an_empty_path(self) -> None:
+        """A file that is one list keeps its other items when one is appended and removed."""
+        document_path = self.directory / "keybindings.json"
+        document_path.write_text(json.dumps([{"key": "f1"}]), encoding="utf-8")
+        document = load_json_document(document_path)
+        document.append_item((), {"key": "f2"})
+        document.save()
+        self.assertEqual(json.loads(document_path.read_text(encoding="utf-8")), [{"key": "f1"}, {"key": "f2"}])
+
+        document = load_json_document(document_path)
+        self.assertTrue(document.has_item((), {"key": "f2"}))
+        document.remove_item((), {"key": "f2"})
+        document.remove_item((), {"key": "f1"})
+        document.save()
+        self.assertEqual(json.loads(document_path.read_text(encoding="utf-8")), [])
+
+    def test_missing_list_document_is_created_as_a_list(self) -> None:
+        """Appending with an empty path to a file that does not exist writes a list."""
+        document_path = self.directory / "missing" / "keybindings.json"
+        document = load_json_document(document_path)
+        document.append_item((), {"key": "f1"})
+        document.save()
+        self.assertEqual(json.loads(document_path.read_text(encoding="utf-8")), [{"key": "f1"}])
+
+    def test_tab_indentation_is_kept(self) -> None:
+        """A file indented with tabs is written back with tabs."""
+        document_path = self.directory / "settings.json"
+        document_path.write_bytes(b'{\n\t"first": 1\n}\n')
+        document = load_json_document(document_path)
+        document.set_value(("second",), 2)
+        document.save()
+        self.assertEqual(document_path.read_bytes(), b'{\n\t"first": 1,\n\t"second": 2\n}\n')
 
 
 class RegistrarTests(InstallationTestCase):

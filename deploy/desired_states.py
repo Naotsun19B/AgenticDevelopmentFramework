@@ -22,9 +22,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from environments import PaseoPlugin, content_identity, paseo_plugin_files
+from environments import (
+    PaseoPlugin,
+    PluginImport,
+    content_identity,
+    missing_local_imports,
+    paseo_plugin_files,
+)
 from generators import HOOK_EVENTS, MARKETPLACE_NAME, build_artifacts, build_runtime_artifacts, hook_group_of
 from locations import (
+    ASSETS_DIRECTORY,
     DIST_DIRECTORY,
     HARNESS_FACTS_PATH,
     LAUNCHER_PATH,
@@ -32,11 +39,14 @@ from locations import (
     ROOT_ADF,
     ROOT_CLAUDE,
     ROOT_CODEX,
+    ROOT_VSCODE,
     RUNTIME_PACKS_DIRECTORY,
+    VSCODE_EXTENSIONS_DIRECTORY,
     Locations,
 )
 from packs import FACTS_RECORDS_DIRECTORY, FACTS_SESSION, RULES_DIRECTORY, HookDefinition, Pack, Repository
 from placeholders import CLAUDE_DIALECT, CODEX_DIALECT
+from vscode_sources import VscodeProfile, vscode_extension_files
 
 # Registration of the generated marketplace with Claude Code.
 REGISTRATION_CLAUDE_MARKETPLACE: Final = "claude-marketplace"
@@ -49,6 +59,23 @@ REGISTRATION_CODEX_PLUGIN: Final = "codex-plugin"
 
 # A generated Paseo plugin that the Paseo daemon runs. The detail is the hash of its content.
 REGISTRATION_PASEO_PLUGIN: Final = "paseo-plugin"
+
+# A generated VS Code extension that is installed into a profile. The name is the extension ID and the
+# profile, the detail is the hash of the extension's content.
+REGISTRATION_VSCODE_EXTENSION: Final = "vscode-extension"
+
+# An extension from the VS Code marketplace that a profile needs. It is installed when it is missing
+# and never removed, because the tool cannot know who else wants it.
+REGISTRATION_VSCODE_MARKETPLACE_EXTENSION: Final = "vscode-marketplace-extension"
+
+# Character between the extension ID and the profile in the name of a VS Code registration.
+_PROFILE_SEPARATOR: Final = "@"
+
+# VS Code settings file of a profile, relative to the profile's directory.
+_VSCODE_SETTINGS_FILE: Final = "settings.json"
+
+# VS Code keybindings file of a profile, relative to the profile's directory. Its top level is the list of rules.
+_VSCODE_KEYBINDINGS_FILE: Final = "keybindings.json"
 
 # Directory of the generated artifacts that form a marketplace.
 _MARKETPLACE_DIRECTORY: Final = "marketplace"
@@ -156,12 +183,27 @@ class Registration:
     # Kind of registration, one of the REGISTRATION_ constants.
     kind: str
 
-    # Marketplace name, "<plugin>@<marketplace>" for a harness plugin, or the ID of a Paseo plugin.
+    # Marketplace name, "<plugin>@<marketplace>" for a harness plugin, the ID of a Paseo plugin,
+    # or "<extension>@<profile>" for a VS Code extension.
     name: str
 
     # What must match for the registration to be current: the marketplace
-    # directory, the plugin version, or the content hash of a Paseo plugin.
+    # directory, the plugin version, or the content hash of a Paseo plugin or a VS Code extension.
     detail: str
+
+
+@dataclass(frozen=True)
+class VscodeTarget:
+    """What is put into which VS Code profile."""
+
+    # Name VS Code shows for the profile. Empty for the default profile.
+    profile_name: str
+
+    # Directory of the profile relative to the VS Code user directory. Empty for the default profile.
+    profile_directory: str
+
+    # The settings, keybinding rules and extensions the profile gets.
+    profile: VscodeProfile
 
 
 @dataclass(frozen=True)
@@ -197,15 +239,17 @@ def build_desired_state(
     locations: Locations,
     launcher_source: bytes,
     paseo_plugins: tuple[PaseoPlugin, ...] = (),
+    vscode_target: VscodeTarget | None = None,
 ) -> DesiredState:
     """Build the desired state for the given packs and skills on the given harnesses.
 
-    The Paseo plugins are deployed whether or not a harness is selected: they
-    carry copies of what they take from the packs and reach the pack scripts
-    through the launcher, which is only there when a harness is selected.
+    The Paseo plugins and what VS Code gets are deployed whether or not a
+    harness is selected: they carry copies of what they take from the packs
+    and reach the pack scripts through the launcher, which is only there
+    when a harness is selected.
     """
     has_harness_content = bool(harnesses) and bool(repository.packs or repository.standalone_skills)
-    if not has_harness_content and not paseo_plugins:
+    if not has_harness_content and not paseo_plugins and vscode_target is None:
         return EMPTY_STATE
 
     harness_state = (
@@ -213,10 +257,13 @@ def build_desired_state(
         if has_harness_content
         else EMPTY_STATE
     )
+    assets_directory = locations.adf_path(ASSETS_DIRECTORY)
     files = dict(harness_state.files)
     registrations = list(harness_state.registrations)
+    notes = list(harness_state.notes)
     for paseo_plugin in paseo_plugins:
-        plugin_files = paseo_plugin_files(repository.root, paseo_plugin)
+        notes.extend(_missing_asset_notes(f"Paseo plugin '{paseo_plugin.plugin_id}'", paseo_plugin.imports, locations))
+        plugin_files = paseo_plugin_files(repository.root, paseo_plugin, assets_directory)
         for relative_path, content in plugin_files.items():
             files[(ROOT_ADF, f"{PASEO_PLUGINS_DIRECTORY}/{paseo_plugin.plugin_id}/{relative_path}")] = content
 
@@ -224,7 +271,79 @@ def build_desired_state(
             Registration(REGISTRATION_PASEO_PLUGIN, paseo_plugin.plugin_id, content_identity(plugin_files))
         )
 
-    return dataclasses.replace(harness_state, files=files, registrations=tuple(registrations))
+    if vscode_target is None:
+        return dataclasses.replace(
+            harness_state,
+            files=files,
+            registrations=tuple(registrations),
+            notes=tuple(notes),
+        )
+
+    profile = vscode_target.profile
+    registrations.extend(
+        Registration(
+            REGISTRATION_VSCODE_MARKETPLACE_EXTENSION,
+            vscode_registration_name(marketplace_id, vscode_target.profile_name),
+            "",
+        )
+        for marketplace_id in profile.marketplace_ids
+    )
+    for extension in profile.extensions:
+        notes.extend(_missing_asset_notes(f"VS Code extension '{extension.name}'", extension.imports, locations))
+        extension_files = vscode_extension_files(repository.root, extension, assets_directory)
+        for relative_path, content in extension_files.items():
+            files[(ROOT_ADF, f"{VSCODE_EXTENSIONS_DIRECTORY}/{extension.name}/{relative_path}")] = content
+
+        registrations.append(
+            Registration(
+                REGISTRATION_VSCODE_EXTENSION,
+                vscode_registration_name(extension.extension_id, vscode_target.profile_name),
+                content_identity(extension_files),
+            )
+        )
+
+    settings_file = _profile_file(vscode_target, _VSCODE_SETTINGS_FILE)
+    keybindings_file = _profile_file(vscode_target, _VSCODE_KEYBINDINGS_FILE)
+    return dataclasses.replace(
+        harness_state,
+        files=files,
+        registrations=tuple(registrations),
+        notes=tuple(notes),
+        json_keys=harness_state.json_keys + tuple(
+            JsonKey(ROOT_VSCODE, settings_file, (setting_name,), value)
+            for setting_name, value in profile.settings.items()
+        ),
+        json_list_items=harness_state.json_list_items + tuple(
+            JsonListItem(ROOT_VSCODE, keybindings_file, (), keybinding) for keybinding in profile.keybindings
+        ),
+    )
+
+
+def vscode_registration_name(extension_id: str, profile_name: str) -> str:
+    """Return the name under which an extension of a VS Code profile is registered."""
+    return f"{extension_id}{_PROFILE_SEPARATOR}{profile_name}"
+
+
+def split_vscode_registration_name(registration_name: str) -> tuple[str, str]:
+    """Return the extension ID and the profile a VS Code registration names."""
+    extension_id, _separator, profile_name = registration_name.partition(_PROFILE_SEPARATOR)
+    return (extension_id, profile_name)
+
+
+def _profile_file(vscode_target: VscodeTarget, file_name: str) -> str:
+    """Return the path of a file of the targeted profile, relative to the VS Code user directory."""
+    if not vscode_target.profile_directory:
+        return file_name
+
+    return f"{vscode_target.profile_directory}/{file_name}"
+
+
+def _missing_asset_notes(label: str, plugin_imports: tuple[PluginImport, ...], locations: Locations) -> list[str]:
+    """Return a note for every local asset something asks for that is not on this machine."""
+    return [
+        f"{label}: the local asset {asset_path} is not there, so it is built without it"
+        for asset_path in missing_local_imports(plugin_imports, locations.adf_path(ASSETS_DIRECTORY))
+    ]
 
 
 def _harness_state(

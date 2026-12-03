@@ -45,19 +45,21 @@ _HARNESS_OF_KIND: Final = {
     REGISTRATION_CODEX_PLUGIN: CODEX_DIALECT.harness,
 }
 
-# Runs a command line and returns its exit code and combined output.
-CommandRunner = Callable[[list[str]], tuple[int, str]]
+# Runs a command line, in a folder when one is given as ``working_directory``, and returns its exit code
+# and combined output.
+CommandRunner = Callable[..., tuple[int, str]]
 
 
 class RegistrationError(Exception):
     """Raised when a harness refuses a registration or cannot be reached."""
 
 
-def run_command(command_line: list[str]) -> tuple[int, str]:
-    """Run a command line and return its exit code and combined output."""
+def run_command(command_line: list[str], working_directory: Path | None = None) -> tuple[int, str]:
+    """Run a command line, in a folder when one is given, and return its exit code and combined output."""
     try:
         completed_process = subprocess.run(
             command_line,
+            cwd=working_directory,
             check=False,
             capture_output=True,
             text=True,
@@ -217,6 +219,16 @@ def codex_enabled_plugins(locations: Locations) -> list[str]:
         return []
 
     return [selector for selector, plugin in plugins.items() if isinstance(plugin, dict) and plugin.get("enabled")]
+
+
+def read_json_object(file_path: Path) -> dict[str, Any]:
+    """Return the object a JSON file holds, or an empty one when it is missing or unreadable."""
+    try:
+        parsed_content = json.loads(file_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+
+    return (parsed_content if isinstance(parsed_content, dict) else {})
 
 
 def is_same_path(first_path: str, second_path: str) -> bool:
