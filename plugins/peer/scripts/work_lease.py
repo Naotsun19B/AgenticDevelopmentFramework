@@ -12,8 +12,10 @@ it is not what makes a request safe.
 
 The lease is held under an identity of this process, not of the asking session,
 so that it never re-enters a lease the session holds for something else. The
-lease is tied to this process's id as well, so it ends soon after a process
-that was killed without releasing it.
+lease is tied to this process's id as well, but the coordinator cannot always
+tell a dead process from a live one (on Windows it never can), so what ends the
+lease of a request that was killed without releasing it is its short life: it
+is renewed often while the peer runs, and lapses minutes after the renewals stop.
 """
 
 from __future__ import annotations
@@ -36,11 +38,12 @@ _COORDINATOR_SCRIPT: Final = "scripts/coord.py"
 # Name of the lease on a repository for a work request.
 WORK_RESOURCE: Final = "peer-work"
 
-# Seconds the lease lasts when nobody renews or releases it.
-LEASE_SECONDS: Final = 900
+# Seconds the lease lasts when nobody renews or releases it. Short, because it is
+# all that frees the repository after a request that was killed.
+LEASE_SECONDS: Final = 180
 
 # Seconds between two renewals while a peer runs. Well below the life of the lease.
-RENEW_INTERVAL_SECONDS: Final = 300
+RENEW_INTERVAL_SECONDS: Final = 60
 
 # Exit code with which the coordinator says that another live session holds the lease.
 _HELD_BY_ANOTHER_EXIT_CODE: Final = 3

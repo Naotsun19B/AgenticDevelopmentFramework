@@ -85,7 +85,7 @@ from peer_settings import (
     use_settings,
     write_settings,
 )
-from work_lease import LEASE_BUSY, WorkLease
+from work_lease import LEASE_BUSY, LEASE_SECONDS, WorkLease
 from work_snapshot import (
     ChangeSummary,
     GitError,
@@ -201,7 +201,10 @@ def _run(parsed_arguments: argparse.Namespace) -> int:
 
     work_lease = (WorkLease(project_root) if parsed_arguments.mode == MODE_WRITE else None)
     if work_lease is not None and work_lease.acquire() == LEASE_BUSY:
-        _print_error("another work request is running in this repository")
+        _print_error(
+            "another work request is running in this repository "
+            f"(the lease of one that was interrupted lapses within {format_seconds(LEASE_SECONDS)} s)"
+        )
         return EXIT_BUSY
 
     try:

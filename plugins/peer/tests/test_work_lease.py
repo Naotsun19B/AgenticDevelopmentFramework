@@ -51,7 +51,7 @@ class WorkLeaseTests(IsolatedTestCase):
         self.assertEqual(acquire_call[acquire_call.index("--session-id") + 1], f"peer-{os.getpid()}")
         self.assertEqual(acquire_call[acquire_call.index("--repo") + 1], str(self.temporary_root))
         self.assertEqual(acquire_call[acquire_call.index("acquire") + 1], "peer-work")
-        self.assertEqual(acquire_call[acquire_call.index("--ttl") + 1], "900")
+        self.assertEqual(acquire_call[acquire_call.index("--ttl") + 1], str(work_lease.LEASE_SECONDS))
         self.assertEqual(acquire_call[acquire_call.index("--pid") + 1], str(os.getpid()))
         self.assertEqual(release_call[release_call.index("release") + 1], "peer-work")
 
@@ -75,14 +75,10 @@ class WorkLeaseTests(IsolatedTestCase):
         fake_clock = _FakeClock()
         lease = work_lease.WorkLease(self.temporary_root, clock=fake_clock)
         lease.acquire()
-        fake_clock.current_time = 299.0
-        lease.renew_when_due()
-        fake_clock.current_time = 300.0
-        lease.renew_when_due()
-        fake_clock.current_time = 450.0
-        lease.renew_when_due()
-        fake_clock.current_time = 600.0
-        lease.renew_when_due()
+        renew_interval = float(work_lease.RENEW_INTERVAL_SECONDS)
+        for elapsed_time in (renew_interval - 1, renew_interval, renew_interval * 1.5, renew_interval * 2):
+            fake_clock.current_time = elapsed_time
+            lease.renew_when_due()
         commands = [
             next(word for word in call if word in ("acquire", "renew"))
             for call in read_launcher_calls(log_path)
