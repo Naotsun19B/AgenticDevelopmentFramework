@@ -48,12 +48,17 @@ const CLAUDE_CREDENTIALS = path.join(os.homedir(), '.claude', '.credentials.json
 const CODEX_CREDENTIALS = path.join(os.homedir(), '.codex', 'auth.json');
 const CODEX_SESSIONS = path.join(os.homedir(), '.codex', 'sessions');
 
-// Shared by every window so the request rate does not scale with window count.
-// Both live under ~/.claude rather than beside their own tool: ~/.codex is a git
-// working tree, and dropping an untracked file into it would show up in the
-// user's `git status` forever.
-const CLAUDE_REMOTE = path.join(os.homedir(), '.claude', 'ai-usage-remote.json');
-const CODEX_REMOTE = path.join(os.homedir(), '.claude', 'ai-usage-remote-codex.json');
+// The framework's user data area.
+const USER_DATA_DIRECTORY = process.env.ADF_HOME || path.join(os.homedir(), '.adf');
+
+// Shared by every window so the request rate does not scale with window count,
+// and with the status band of a terminal session, which reads both and refreshes
+// the Claude one by the same claim protocol. Both live in the user data area
+// rather than beside their own tool: a tool's own folder may be a git working
+// tree, and an untracked file in it would show up in `git status` forever.
+const USAGE_CACHE_DIRECTORY = path.join(USER_DATA_DIRECTORY, 'state', 'usage');
+const CLAUDE_REMOTE = path.join(USAGE_CACHE_DIRECTORY, 'claude.json');
+const CODEX_REMOTE = path.join(USAGE_CACHE_DIRECTORY, 'codex.json');
 
 const FETCH_TIMEOUT_MS = 15000;
 // A window that claimed the fetch but died mid-flight must not block the others.
@@ -256,6 +261,7 @@ function remoteState(name) {
 
 function writeRemoteState(name, state) {
     try {
+        fs.mkdirSync(path.dirname(PROVIDERS[name].cache), { recursive: true });
         fs.writeFileSync(PROVIDERS[name].cache, JSON.stringify(state), 'utf8');
     } catch (error) {
         // A read-only home or a racing window is not worth surfacing; the next

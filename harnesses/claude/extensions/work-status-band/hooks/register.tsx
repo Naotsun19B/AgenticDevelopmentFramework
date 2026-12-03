@@ -37,6 +37,7 @@ import {
   readingOf,
   shouldFetch,
   STATUSLINE_CACHE_FILE,
+  USAGE_CACHE_DIRECTORY,
   USAGE_ENDPOINT,
   type UsageCache,
   type UsageReading,
@@ -115,6 +116,9 @@ let config: BandConfig = {
 
 // The user's `.claude` directory, forward slashes, once known.
 let claudeDirectory: string | undefined;
+
+// The folder of the shared usage caches, forward slashes, once known.
+let usageDirectory: string | undefined;
 
 // The project root the build files were last looked for under.
 let projectRoot: string | undefined;
@@ -291,12 +295,12 @@ async function fetchClaudeUsage($: EngineInterface, cachePath: string): Promise<
 
 /** Reads the usage caches, refreshing the Claude one when it is this session's turn. */
 async function pollUsage($: EngineInterface): Promise<void> {
-  if (claudeDirectory === undefined) {
+  if (usageDirectory === undefined) {
     return;
   }
 
   const nowMs = await $.clock.now();
-  const claudeCachePath = `${claudeDirectory}/${CLAUDE_CACHE_FILE}`;
+  const claudeCachePath = `${usageDirectory}/${CLAUDE_CACHE_FILE}`;
   let claudeCache: UsageCache = parseUsageCache(await readOptional($, claudeCachePath));
 
   if (config.shouldFetchUsage && shouldFetch(claudeCache, nowMs, FETCH_INTERVAL_MS)) {
@@ -304,8 +308,13 @@ async function pollUsage($: EngineInterface): Promise<void> {
     claudeCache = parseUsageCache(await readOptional($, claudeCachePath));
   }
 
-  const statusline = parseStatuslineCache(await readOptional($, `${claudeDirectory}/${STATUSLINE_CACHE_FILE}`));
-  const codexCache = parseUsageCache(await readOptional($, `${claudeDirectory}/${CODEX_CACHE_FILE}`));
+  const statuslineText = (
+    claudeDirectory === undefined ?
+    undefined :
+    await readOptional($, `${claudeDirectory}/${STATUSLINE_CACHE_FILE}`)
+  );
+  const statusline = parseStatuslineCache(statuslineText);
+  const codexCache = parseUsageCache(await readOptional($, `${usageDirectory}/${CODEX_CACHE_FILE}`));
   claudeReading = readingOf('', claudeCache, statusline, nowMs);
   codexReading = readingOf('cx', codexCache, [], nowMs);
   lastReadAtMs.usage = nowMs;
@@ -321,6 +330,18 @@ async function findClaudeDirectory($: EngineInterface): Promise<string | undefin
   return (home === undefined ? undefined : `${home.replace(/\\/g, '/')}/.claude`);
 }
 
+/** Finds the folder of the shared usage caches, in the framework's user data area. */
+async function findUsageDirectory($: EngineInterface): Promise<string | undefined> {
+  const configured = await $.env.get('ADF_HOME');
+  if (configured !== undefined && configured !== '') {
+    return `${configured.replace(/\\/g, '/')}/${USAGE_CACHE_DIRECTORY}`;
+  }
+
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'));
+
+  return (home === undefined ? undefined : `${home.replace(/\\/g, '/')}/.adf/${USAGE_CACHE_DIRECTORY}`);
+}
+
 /** Starts this session's polling; a reload of the module starts it again. */
 async function startPolling($: EngineInterface): Promise<void> {
   for (const timer of timers) {
@@ -329,6 +350,7 @@ async function startPolling($: EngineInterface): Promise<void> {
 
   timers = [];
   claudeDirectory = await findClaudeDirectory($);
+  usageDirectory = await findUsageDirectory($);
 
   if (config.shouldShowBuild) {
     timers.push($.clock.every(BUILD_POLL_MS, () => {
@@ -398,7 +420,7 @@ function statusText(nowMs: number): string {
     `Surfaces: ${surfaces}; polling ${pollingState}`,
     `Band: ${band}`,
     `Build files under: ${projectRoot ?? '-'}/Saved/UnrealToolbox`,
-    `Usage caches under: ${claudeDirectory ?? '-'}`,
+    `Usage caches under: ${usageDirectory ?? '-'}`,
     `Build: read ${age(lastReadAtMs.build)}${errorNote(errors.build)}`,
     `Usage: read ${age(lastReadAtMs.usage)}${errorNote(errors.usage)}`,
     `Usage fetch: ${fetchState}${errorNote(errors.fetch)}`,

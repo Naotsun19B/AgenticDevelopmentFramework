@@ -7,7 +7,7 @@ import { describe, expect, mock, test } from 'claude-code/testing';
 
 const ROOT = 'D:/Projects/Sample';
 const HOME = 'D:/Profiles/Someone';
-const CLAUDE_CACHE = `${HOME}/.claude/ai-usage-remote.json`;
+const CLAUDE_CACHE = `${HOME}/.adf/state/usage/claude.json`;
 const RESULT = `${ROOT}/Saved/UnrealToolbox/last-build.json`;
 const PROGRESS = `${ROOT}/Saved/UnrealToolbox/build-progress.json`;
 

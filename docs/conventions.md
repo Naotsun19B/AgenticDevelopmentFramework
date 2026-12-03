@@ -422,7 +422,15 @@ environments/vscode/
 | 持ち主が書く記録へ、表示側の結果を足す（例: Q&A ログの行へ解説を足す） | 持ち主のパックの `core/` にある書き込み手順を取り込んで呼ぶ（例: `question-assist` の `core/qa-log.ts` の `annotateRecord`）。表示側は、ファイルの読み書きだけを受け持つ |
 | 古くなった記録を片付ける | しない。片付けは持ち主が行う |
 
+- パックが持つ状態は、ユーザーデータ領域の `state/<pack>/` に、設定は `config/<pack>.json` に置く
+  （例: `~/.adf/state/auto-resume/sessions/<セッション ID>.json`、`~/.adf/config/lightweight-router.json`）。
+  置き場所と形は、パックの `core/` に定義し、書く側も読む側もそれを取り込んで使う。
+- 片付けは、持ち主のパックのスクリプトに置く（例: `auto-resume` の `scripts/prune_sessions.py`）。
+  書く側がファイルを消せない場合（ハーネスの拡張モジュールにファイルを消す手段が無いなど）は、書く側がそのスクリプトをランチャー経由で実行する。
 - 表示側が自分のためだけに持つ状態（最後に使った入力、見たことのある項目の一覧など）は、ユーザーデータ領域の
   `state/<environment>/<拡張の id>/` に置く（例: `~/.adf/state/paseo/unreal-build/test-patterns.json`）。
   ハーネスや開発環境の設定フォルダ、プロジェクトの中には置かない。
+- 複数の表示が共有するキャッシュ（例: 利用量の取得結果。VS Code の拡張と、ターミナルの帯が共有する）は、
+  ユーザーデータ領域の `state/<名前>/` に置く（例: `~/.adf/state/usage/claude.json`）。
+  どの表示も、取得の前に申告を書いてから取得する取り決めを守り、同じ取得を重ねない。
 - ユーザーデータ領域は、環境変数 `ADF_HOME`、無ければホームディレクトリの `.adf`。

@@ -3,13 +3,16 @@
 // Claude cache when nothing else does. Pure functions; the hook module does
 // the reading, writing and fetching.
 
-/** The shared Claude cache, relative to the user's `.claude` directory. */
-export const CLAUDE_CACHE_FILE = 'ai-usage-remote.json';
+/** The folder of the shared caches, relative to the framework's user data area. */
+export const USAGE_CACHE_DIRECTORY = 'state/usage';
 
-/** The shared Codex cache, relative to the user's `.claude` directory. */
-export const CODEX_CACHE_FILE = 'ai-usage-remote-codex.json';
+/** The shared Claude cache, in that folder. */
+export const CLAUDE_CACHE_FILE = 'claude.json';
 
-/** The statusLine command's cache, used when the shared Claude cache is empty. */
+/** The shared Codex cache, in that folder. */
+export const CODEX_CACHE_FILE = 'codex.json';
+
+/** The statusLine command's cache in the user's `.claude` directory, used when the shared Claude cache is empty. */
 export const STATUSLINE_CACHE_FILE = 'statusline_cache.json';
 
 /** The endpoint `/usage` reads. */
