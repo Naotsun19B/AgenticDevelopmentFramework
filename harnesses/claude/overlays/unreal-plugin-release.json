@@ -1,0 +1,48 @@
+{
+  "skills": {
+    "auth-onedrive": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, AskUserQuestion"
+      }
+    },
+    "build": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read"
+      }
+    },
+    "bump-version": {
+      "frontmatter": {
+        "allowed-tools": "Read, Grep, Glob, Bash, Edit, AskUserQuestion",
+        "argument-hint": "[プロジェクトルートの絶対パス（省略時はカレント）]"
+      }
+    },
+    "init": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, AskUserQuestion"
+      }
+    },
+    "release": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, Edit, Write, Grep, Glob"
+      }
+    },
+    "setup": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read, AskUserQuestion, Write"
+      }
+    },
+    "upload": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read"
+      }
+    },
+    "zip-up": {
+      "frontmatter": {
+        "allowed-tools": "Bash, Read"
+      }
+    }
+  },
+  "manifest": {
+    "displayName": "ue-plugin-release"
+  }
+}

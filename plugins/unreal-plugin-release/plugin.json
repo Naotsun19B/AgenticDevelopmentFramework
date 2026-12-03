@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "unreal-plugin-release",
+  "version": "2.0.0",
+  "description": "UE プラグインのマルチバージョンビルド・zip 化・OneDrive アップロード・共有リンク取得を行うリリースワークフロー",
+  "license": "MIT",
+  "keywords": [
+    "unreal-engine",
+    "plugin",
+    "release"
+  ],
+  "extensions": {
+    "local.adf": {
+      "optionalPacks": [
+        "git-workflow",
+        "session-coordination",
+        "unreal-toolbox"
+      ]
+    }
+  }
+}

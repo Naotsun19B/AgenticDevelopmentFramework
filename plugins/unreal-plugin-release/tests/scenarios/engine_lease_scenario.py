@@ -1,0 +1,121 @@
+"""
+The engine build lease in build_plugin.py. Run through tests/test_release_coordination.py.
+
+This script used to take no lease at all, which is how a build.py build ended up
+stalled for 53 minutes behind a plugin build - RunUAT holds UnrealBuildTool's
+mutex whether or not anybody is coordinating. The lease is keyed on the engine
+root because that is what the mutex is keyed on.
+
+The real build is never run here: what is being checked is that the lease is
+taken, renewed, released on every exit path, and keyed so that two projects on
+one engine collide while two engines do not.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+# The state directory is the caller's to choose. Without one this would play its
+# sessions against the real coordination state of the machine.
+if not (os.environ.get('ADF_SESSION_COORDINATION_STATE') and os.environ.get('ADF_LAUNCHER')
+        and os.environ.get('UNREAL_PLUGIN_RELEASE_TEST_COORD_SCRIPTS')):
+    sys.exit('run this through tests/test_release_coordination.py, which sets up the coordinator')
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.path.join(HERE, '..', '..', 'scripts')
+COORD_DIR = os.environ['UNREAL_PLUGIN_RELEASE_TEST_COORD_SCRIPTS']
+sys.path.insert(0, SCRIPTS)
+sys.path.insert(0, COORD_DIR)
+import build_plugin as B  # noqa: E402
+import coord as C  # noqa: E402
+
+failures = []
+
+
+def check(label, actual, expected):
+    ok = actual == expected
+    print(f'{"PASS" if ok else "FAIL"}  {label}: {actual!r}'
+          + ('' if ok else f' (expected {expected!r})'))
+    if not ok:
+        failures.append(label)
+
+
+def state_dir(engine):
+    return C.coordination_root() / (C.SHARED_KEY_PREFIX + C.repo_key(engine)[0])
+
+
+def holder_of(engine):
+    path = state_dir(engine) / 'leases' / 'build.json'
+    try:
+        return json.loads(path.read_text(encoding='utf-8')).get('holder')
+    except Exception:
+        return None
+
+
+def acquire_elsewhere(engine, session):
+    """Take the same lease from a separate process, as another session would."""
+    env = dict(os.environ)
+    env['TEST_SESSION_ID'] = session
+    return subprocess.run(
+        [sys.executable, os.path.join(COORD_DIR, 'coord.py'),
+         '--session-id', session, 'acquire', 'build', '--ttl', '300', '--shared', engine],
+        capture_output=True, text=True, env=env).returncode
+
+
+engine_a = tempfile.mkdtemp(prefix='engine-a-')
+engine_b = tempfile.mkdtemp(prefix='engine-b-')
+try:
+    check('the script can reach the coordinator', B.coordination_available(), True)
+    check('its identity is the one the session environment names', B.SESSION_IDENTITY, 'release-session')
+
+    # --- the happy path: taken while building, gone afterwards ------------
+    with B.engine_build_lease(engine_a) as held:
+        check('the lease is taken', held, True)
+        check('and this process is the holder', holder_of(engine_a), B.SESSION_IDENTITY)
+        check('another session on the same engine is refused',
+              acquire_elsewhere(engine_a, 'other-session'), 3)
+        check('another session on a different engine is not',
+              acquire_elsewhere(engine_b, 'other-session'), 0)
+    check('the lease is released when the build ends', holder_of(engine_a), None)
+
+    # --- a failed build must not keep the engine ---------------------------
+    try:
+        with B.engine_build_lease(engine_a):
+            raise RuntimeError('the build blew up')
+    except RuntimeError:
+        pass
+    check('a build that raises still releases', holder_of(engine_a), None)
+
+    # --- the pid recorded has to be this process, not coord.py's -----------
+    with B.engine_build_lease(engine_a):
+        lease = json.loads((state_dir(engine_a) / 'leases' / 'build.json')
+                           .read_text(encoding='utf-8'))
+        # coord.py exits in milliseconds; recording its pid would mark the lease
+        # dead immediately on any platform where liveness can be established.
+        check('the lease names this process', lease.get('pid'), os.getpid())
+        check('and carries a purpose naming the engine',
+              os.path.basename(engine_a) in (lease.get('purpose') or ''), True)
+
+    # --- no coordinator: build anyway, do not refuse -----------------------
+    # A build that was not started through the launcher has no way to the coordinator.
+    real_launcher = os.environ.pop(B.pack_calls.LAUNCHER_VARIABLE)
+    try:
+        with B.engine_build_lease(engine_a) as held:
+            check('a missing coordinator does not stop the build', held, False)
+    finally:
+        os.environ[B.pack_calls.LAUNCHER_VARIABLE] = real_launcher
+
+    # --- no engine root resolved: same rule, build rather than refuse ------
+    with B.engine_build_lease('') as held:
+        check('an unresolved engine root does not stop the build', held, False)
+finally:
+    shutil.rmtree(engine_a, ignore_errors=True)
+    shutil.rmtree(engine_b, ignore_errors=True)
+    for engine in (engine_a, engine_b):
+        shutil.rmtree(state_dir(engine), ignore_errors=True)
+
+print()
+print('FAILURES:', failures if failures else 'none')
+sys.exit(1 if failures else 0)
