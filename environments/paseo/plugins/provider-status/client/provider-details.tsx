@@ -266,18 +266,20 @@ function cardStatusesOf(
 }
 
 /**
- * Makes the details popover, reading the latest view through `useView` and
+ * Makes the details popover of one provider's row, showing the reports of the
+ * usage source `sourceId`, reading the latest view through `useView` and
  * refreshing through `refresh`, which resolves to whether the refresh succeeded.
  */
 export function providerDetailsOf(
   useView: () => ProviderStatusSnapshot,
   refresh: () => Promise<boolean>,
+  sourceId: string,
 ): (props: PluginPopoverProps) => ReactElement {
   return function ProviderDetails({ theme, layout }: PluginPopoverProps): ReactElement {
     const view = useView();
     const [refreshState, setRefreshState] = useState<RefreshState>('idle');
     const nowMs = Date.now();
-    const reports = arrangeReports(view.reports);
+    const reports = arrangeReports(view.reports.filter((report) => report.sourceId === sourceId));
     const cardStatuses = cardStatusesOf(reports, view.statuses);
 
     const onRefresh = (): void => {
@@ -301,7 +303,7 @@ export function providerDetailsOf(
         <ScrollView contentContainerStyle={{ padding: (layout.compact ? 16 : 12), gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Text style={{ color: theme.colors.foreground, fontSize: BASE_FONT_SIZE, fontWeight: '600' }}>
-              Providers
+              {(reports.length > 0 ? reports[0].sourceLabel : 'Provider')}
             </Text>
             <Pressable
               accessibilityRole='button'

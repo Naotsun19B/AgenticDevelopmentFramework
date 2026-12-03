@@ -1,8 +1,9 @@
+import type { PluginCleanup } from '@getpaseo/plugin';
 import type { PluginClientContext, PluginSidebarItemProps } from '@getpaseo/plugin/client';
 import { SidebarRow } from '@getpaseo/plugin/client/ui';
 import { type ReactElement, useMemo, useSyncExternalStore } from 'react';
 
-import { resolvePinnedUsage } from './client/pinned';
+import { arrangeReports, resolvePinnedUsage } from './client/pinned';
 import { providerDetailsOf } from './client/provider-details';
 import { type SaveOutcome, settingsScreenOf } from './client/settings-screen';
 import { UsageLine, UsageLineContext } from './client/usage-line';
@@ -15,8 +16,8 @@ import {
   providerStatusWatch,
 } from './shared/contracts';
 
-/** The row's registered title, shown in Settings > Sidebar. */
-const ITEM_TITLE = 'Provider status';
+/** The start of each provider row's ID; the usage source's ID follows. */
+const ITEM_ID_PREFIX = 'provider-status-';
 
 /** The settings tab's title and icon under Settings > Plugins. */
 const SETTINGS_TITLE = 'Provider status';
@@ -50,10 +51,21 @@ function useSnapshot(store: SnapshotStore): ProviderStatusSnapshot {
   );
 }
 
-/** The sidebar footer row and the details it opens. */
+/** A provider row's ID: the usage source's ID in the characters an item ID may hold. */
+function itemIdOf(sourceId: string): string {
+  return `${ITEM_ID_PREFIX}${sourceId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
+}
+
+/** A provider row's title in Settings > Sidebar, where the user shows or hides it. */
+function itemTitleOf(sourceLabel: string): string {
+  return `${sourceLabel} status`;
+}
+
+/** One provider's sidebar footer row and the details it opens. */
 function providerItem(
   store: SnapshotStore,
   client: PluginClientContext,
+  sourceId: string,
 ): (props: PluginSidebarItemProps) => ReactElement | null {
   const refresh = async (): Promise<boolean> => {
     try {
@@ -63,18 +75,23 @@ function providerItem(
       return false;
     }
   };
-  const ProviderDetails = providerDetailsOf(() => useSnapshot(store), refresh);
+  const ProviderDetails = providerDetailsOf(() => useSnapshot(store), refresh, sourceId);
 
   return function ProviderStatusRow({ openPopover, theme }: PluginSidebarItemProps): ReactElement | null {
     const snapshot = useSnapshot(store);
     const sources = useMemo(
-      () => resolvePinnedUsage(snapshot.reports, snapshot.statuses, snapshot.settings),
+      () => resolvePinnedUsage(
+        snapshot.reports.filter((report) => report.sourceId === sourceId),
+        snapshot.statuses,
+        snapshot.settings,
+      ),
       [snapshot.reports, snapshot.statuses, snapshot.settings],
     );
     const lineInput = useMemo(() => ({ theme, sources }), [theme, sources]);
 
-    // Nothing while no provider has a window or a status to show, as the app's
-    // own Usage row; the footer's Usage icon still opens the app's Usage modal.
+    // Nothing while the provider has neither a window nor a status to show, as
+    // the app's own Usage row; a provider no longer connected keeps its row
+    // registered but draws nothing.
     if (sources.length === 0) {
       return null;
     }
@@ -89,11 +106,14 @@ function providerItem(
 }
 
 /**
- * Adds a sidebar footer row with each connected provider's usage and service
- * status on one line, and a settings tab for the windows the row shows. The
- * daemon side reads the usage reports and the status pages, so the client only
- * draws what it streams. It replaces the app's own Usage row, which is turned
- * off in Settings > Sidebar on each device; a plugin cannot change that setting.
+ * Adds a sidebar footer row per connected provider with its usage and service
+ * status on one line, and a settings tab for the windows the rows show. A row
+ * is registered when its provider first appears in the usage reports, so each
+ * one is listed under its own title in Settings > Sidebar, where the user shows
+ * or hides it on each device. The daemon side reads the usage reports and the
+ * status pages, so the client only draws what it streams. The rows replace the
+ * app's own Usage row, which is turned off in Settings > Sidebar as well; a
+ * plugin cannot change those settings.
  */
 export default function contribute(client: PluginClientContext): () => void {
   const store: SnapshotStore = {
@@ -101,7 +121,28 @@ export default function contribute(client: PluginClientContext): () => void {
     listeners: new Set(),
   };
 
-  const subscription = client.subscribe(providerStatusWatch, {}, (snapshot) => publish(store, snapshot));
+  // The remover of each registered provider row, keyed by its usage source's ID.
+  const removeItems = new Map<string, PluginCleanup>();
+
+  // Registers a row for each provider the reports name that has none yet, in card order.
+  const registerNewProviders = (snapshot: ProviderStatusSnapshot): void => {
+    for (const report of arrangeReports(snapshot.reports)) {
+      if (removeItems.has(report.sourceId)) {
+        continue;
+      }
+
+      removeItems.set(report.sourceId, client.addSidebarFooterItem({
+        id: itemIdOf(report.sourceId),
+        title: itemTitleOf(report.sourceLabel),
+        Component: providerItem(store, client, report.sourceId),
+      }));
+    }
+  };
+
+  const subscription = client.subscribe(providerStatusWatch, {}, (snapshot) => {
+    publish(store, snapshot);
+    registerNewProviders(snapshot);
+  });
 
   const save = async (settings: ProviderStatusSettings): Promise<SaveOutcome> => {
     try {
@@ -113,12 +154,6 @@ export default function contribute(client: PluginClientContext): () => void {
     }
   };
 
-  const removeItem = client.addSidebarFooterItem({
-    id: 'provider-status',
-    title: ITEM_TITLE,
-    Component: providerItem(store, client),
-  });
-
   const removeSettings = client.addSettingsScreen({
     id: 'provider-status',
     title: SETTINGS_TITLE,
@@ -128,7 +163,11 @@ export default function contribute(client: PluginClientContext): () => void {
 
   return () => {
     subscription();
-    void removeItem();
+    for (const removeItem of removeItems.values()) {
+      void removeItem();
+    }
+
+    removeItems.clear();
     void removeSettings();
   };
 }
