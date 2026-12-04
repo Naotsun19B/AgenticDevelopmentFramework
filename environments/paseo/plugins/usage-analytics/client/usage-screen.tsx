@@ -1,15 +1,34 @@
-import { type PluginScreenProps, useRpc, useTranslation } from '@getpaseo/plugin/client';
+import { type PluginScreenProps, useRpc, useSettings, useTranslation } from '@getpaseo/plugin/client';
+import { Icon, Modal } from '@getpaseo/plugin/client/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactElement } from 'react';
-import { Pressable, ScrollView, Share, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 
 import {
-  CURRENCIES, GROUPS, PERIODS, savedReports, setProjectSharing, usageExport, usageImport, usageProjects, usageSummary,
-  usageWrapped, wrappedExport,
+  CURRENCIES, GROUPS, PERIODS, deleteSavedReport, displayPreferences, savedReports, setProjectSharing, usageExport,
+  usageFilterOptions, usageImport, usageProjects, usageSummary, usageWrapped, wrappedExport,
   type ReportQuery, type UsageQuery,
 } from '../shared/contracts';
+import { DateField, Dropdown, shiftDate } from './pickers';
 import { messages, type Translate } from './translations';
 import { downloadText } from './web';
+
+type Currency = (typeof CURRENCIES)[number];
+
+/** A saved report as listed by the host. */
+interface SavedReport {
+  // Content digest that identifies the report on the host.
+  id: string;
+
+  // First local date the report covers.
+  start: string;
+
+  // Exclusive local end date of the report.
+  end: string;
+
+  // Whether the report was generated for publication.
+  visibility: 'public' | 'private';
+}
 
 type Theme = PluginScreenProps['theme'];
 type Metric = 'total' | 'without_cache_read';
@@ -20,6 +39,11 @@ const PREVIOUS_PERIOD: Partial<Record<UsageQuery['period'], UsageQuery['period']
 };
 function formatNumber(value: number | undefined | null, formatter: Intl.NumberFormat): string {
   return (value == null ? '—' : formatter.format(value));
+}
+
+/** Keep a value chosen elsewhere, such as from a chart row, among a dropdown's options. */
+function withCurrent(values: readonly string[], current: string): string[] {
+  return (current && !values.includes(current) ? [current, ...values] : [...values]);
 }
 
 function errorText(error: unknown, t: Translate): string {
@@ -57,31 +81,6 @@ function Action({
     >
       <Text style={{ fontWeight: isSelected ? '700' : '500', color: theme.colors.foreground }}>{label}</Text>
     </Pressable>
-  );
-}
-
-function Field({
-  theme, label, value, onChange,
-}: {
-  theme: Theme;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}): ReactElement {
-  return (
-    <View style={{ gap: 4, minWidth: 130, flexGrow: 1 }}>
-      <Text style={{ color: theme.colors.foregroundMuted }}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={onChange}
-        autoCapitalize="none"
-        style={{
-          padding: 10, minHeight: 40, color: theme.colors.foreground, backgroundColor: theme.colors.surface1,
-          borderColor: theme.colors.border, borderWidth: 1, borderRadius: 8,
-        }}
-      />
-    </View>
   );
 }
 
@@ -195,7 +194,11 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
   );
   const [mode, setMode] = useState<'analytics' | 'wrapped'>('analytics');
   const [query, setQuery] = useState<UsageQuery>({ period: 'this-month', group: 'day' });
-  const currency = query.currency ?? 'USD';
+  const preferences = useSettings(displayPreferences);
+  // A choice made in this visit wins; otherwise use the currency this device last chose.
+  const currency: Currency = query.currency ?? (preferences.status === 'ready' ? preferences.values.currency : 'USD');
+  const activeQuery: UsageQuery = { ...query, currency };
+  const isPreferenceLoaded = preferences.status !== 'loading';
   const [model, setModel] = useState('');
   const [project, setProject] = useState('');
   const [start, setStart] = useState('');
@@ -212,6 +215,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
   const [showsProjects, setShowsProjects] = useState(false);
   const [hoveredProject, setHoveredProject] = useState<string | undefined>(undefined);
   const [error, setError] = useState<'hostError' | 'shareError' | undefined>(undefined);
+  const [pendingDeletion, setPendingDeletion] = useState<SavedReport | undefined>(undefined);
   const summaryRpc = useRpc(usageSummary);
   const importRpc = useRpc(usageImport);
   const wrappedRpc = useRpc(usageWrapped);
@@ -220,10 +224,28 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
   const exportWrappedRpc = useRpc(wrappedExport);
   const projectsRpc = useRpc(usageProjects);
   const sharingRpc = useRpc(setProjectSharing);
+  const filterOptionsRpc = useRpc(usageFilterOptions);
+  const deleteReportRpc = useRpc(deleteSavedReport);
   const queryClient = useQueryClient();
   const hostKey = host?.id;
   const projectKey = ['adf-usage-projects', hostKey] as const;
   const catalog = useQuery({ queryKey: projectKey, queryFn: () => projectsRpc({}) });
+  const filterOptions = useQuery({
+    queryKey: ['adf-usage-filter-options', hostKey],
+    queryFn: () => filterOptionsRpc({}),
+  });
+  const savedKey = ['adf-wrapped-saved', hostKey] as const;
+  const deletion = useMutation({
+    mutationFn: deleteReportRpc,
+    onSuccess: (result, { id }) => {
+      queryClient.setQueryData(savedKey, result);
+      if ((report.data?.id ?? reportQuery?.id) === id) {
+        setReportQuery(undefined);
+        setExported('');
+      }
+      setPendingDeletion(undefined);
+    },
+  });
   const sharing = useMutation({
     mutationFn: sharingRpc,
     onSuccess: (result) => queryClient.setQueryData(projectKey, result),
@@ -238,16 +260,17 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
     return names.get(identifier) ??
       (/^[a-f0-9]{64}$/.test(identifier) ? t('unknownProject', { id: identifier.slice(0, 12) }) : identifier);
   }
+  // Wait for the stored currency so that the first summary is not fetched in the wrong currency.
   const summary = useQuery({
-    queryKey: ['adf-usage', hostKey, query],
-    queryFn: () => summaryRpc(query),
-    enabled: mode === 'analytics',
+    queryKey: ['adf-usage', hostKey, activeQuery],
+    queryFn: () => summaryRpc(activeQuery),
+    enabled: mode === 'analytics' && isPreferenceLoaded,
   });
   const previousPeriod = !query.start && !query.end ? PREVIOUS_PERIOD[query.period] : undefined;
   const previous = useQuery({
-    queryKey: ['adf-usage', hostKey, query, 'previous'],
-    queryFn: () => summaryRpc({ ...query, period: previousPeriod ?? 'all', group: 'month' }),
-    enabled: mode === 'analytics' && isComparing && previousPeriod !== undefined,
+    queryKey: ['adf-usage', hostKey, activeQuery, 'previous'],
+    queryFn: () => summaryRpc({ ...activeQuery, period: previousPeriod ?? 'all', group: 'month' }),
+    enabled: mode === 'analytics' && isPreferenceLoaded && isComparing && previousPeriod !== undefined,
   });
   const importStatus = useQuery({
     queryKey: ['adf-usage-import', hostKey],
@@ -271,7 +294,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
     error: wrappedStatus.error,
   };
   const pastReports = useQuery({
-    queryKey: ['adf-wrapped-saved', hostKey],
+    queryKey: savedKey,
     queryFn: () => savedReportsRpc({}),
     enabled: mode === 'wrapped',
   });
@@ -285,8 +308,42 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
     if (importStatus.data?.state === 'complete') {
       void queryClient.invalidateQueries({ queryKey: ['adf-usage', hostKey] });
       void queryClient.invalidateQueries({ queryKey: ['adf-usage-projects', hostKey] });
+      void queryClient.invalidateQueries({ queryKey: ['adf-usage-filter-options', hostKey] });
     }
   }, [hostKey, importStatus.data?.state, queryClient]);
+
+  const modelOptions = [
+    { value: '', label: t('allModels') },
+    ...withCurrent(filterOptions.data?.models ?? [], model).map((name) => ({ value: name, label: name })),
+  ];
+  const projectIds = (catalog.data?.projects ?? []).flatMap(({ id }) => (id === null ? [] : [id]));
+  const projectOptions = [
+    { value: '', label: t('allProjects') },
+    ...withCurrent(projectIds, project).map((identifier) => ({ value: identifier, label: projectLabel(identifier) })),
+  ];
+  const yearOptions = withCurrent(
+    (filterOptions.data?.years ?? [new Date().getFullYear()]).map(String),
+    year,
+  ).map((value) => ({ value, label: value }));
+
+  function savedReportLabel(saved: SavedReport): string {
+    return t('savedReportLabel', {
+      start: saved.start, end: saved.end,
+      visibility: t(saved.visibility === 'public' ? 'publicReport' : 'privateReport'),
+    });
+  }
+
+  function chooseCurrency(next: Currency): void {
+    setQuery((current) => ({ ...current, currency: next }));
+    // Saving never throws; if it fails, the choice still applies until the screen closes.
+    if (preferences.status === 'ready' || preferences.status === 'invalid') {
+      void preferences.save({ currency: next }, preferences.revision);
+    }
+    const savedId = report.data?.id ?? reportQuery?.id;
+    if (savedId && reportQuery) {
+      setReportQuery({ id: savedId, isPublic: reportQuery.isPublic, currency: next });
+    }
+  }
 
   const hasDateRange = !!start.trim() || !!end.trim();
   const isDateRangeValid = !hasDateRange ||
@@ -301,6 +358,15 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
     || (importStatus.data?.state === 'error' ? t('importError') : '');
   const dateRange = { start: start || undefined, end: end || undefined };
   const progress = /^(claude-code|codex): file ([\d,]+) of ([\d,]+)$/.exec(importStatus.data?.progress ?? '');
+  // The end date is exclusive, so each calendar keeps at least one day between the two dates.
+  const dateFields = (
+    <>
+      <DateField theme={theme} label={t('startDate')} value={start} onChange={setStart}
+        maximum={(end ? shiftDate(end, -1) : undefined)} />
+      <DateField theme={theme} label={t('endDate')} value={end} onChange={setEnd}
+        minimum={(start ? shiftDate(start, 1) : undefined)} />
+    </>
+  );
 
   function showAnalytics(): void {
     setMode('analytics');
@@ -349,15 +415,9 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
         <Text style={{ color: theme.colors.foregroundMuted }}>{t('costCurrency')}</Text>
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
           {CURRENCIES.map((next) => (
-            <Action key={next} theme={theme} label={next} isSelected={currency === next}
+            <Action key={next} theme={theme} label={t(`currency.${next}`)} isSelected={currency === next}
               isDisabled={mode === 'wrapped' && report.isFetching}
-              onPress={() => {
-                setQuery((current) => ({ ...current, currency: next }));
-                const savedId = report.data?.id ?? reportQuery?.id;
-                if (savedId && reportQuery) {
-                  setReportQuery({ id: savedId, isPublic: reportQuery.isPublic, currency: next });
-                }
-              }} />
+              onPress={() => chooseCurrency(next)} />
           ))}
         </View>
       </View> : null}
@@ -432,12 +492,14 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
             ))}
           </View>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <Field theme={theme} label={t('group.model')} value={model} onChange={setModel} />
-            <Field theme={theme} label={t('projectId')} value={project} onChange={setProject} />
-            <Field theme={theme} label={t('startDate')} value={start} onChange={setStart} />
-            <Field theme={theme} label={t('endDate')} value={end} onChange={setEnd} />
-            <Action theme={theme} label={t('applyFilters')} isDisabled={!isDateRangeValid}
-              onPress={() => setQuery({ ...query, ...dateRange, model: model || undefined, project: project || undefined })} />
+            <Dropdown theme={theme} label={t('group.model')} value={model} options={modelOptions} onChange={setModel} />
+            <Dropdown theme={theme} label={t('group.project')} value={project} options={projectOptions}
+              onChange={setProject} />
+            {dateFields}
+            <View style={{ justifyContent: 'flex-end' }}>
+              <Action theme={theme} label={t('applyFilters')} isDisabled={!isDateRangeValid}
+                onPress={() => setQuery({ ...query, ...dateRange, model: model || undefined, project: project || undefined })} />
+            </View>
           </View>
           {summary.isPending ? <Text style={{ color: theme.colors.foregroundMuted }}>{t('loadingAnalytics')}</Text> : null}
           {usage ? <>
@@ -505,7 +567,9 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
               {(['json', 'markdown', 'csv'] as const).map((format) => (
                 <Action key={format} theme={theme} label={t('exportFormat', { format: format.toUpperCase() })}
-                  onPress={() => { void save(exportRpc({ ...query, format }), `usage.${format === 'markdown' ? 'md' : format}`); }} />
+                  onPress={() => {
+                    void save(exportRpc({ ...activeQuery, format }), `usage.${format === 'markdown' ? 'md' : format}`);
+                  }} />
               ))}
             </View>
           </> : null}
@@ -513,40 +577,112 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
       ) : (
         <>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <Field theme={theme} label={t('year')} value={year} onChange={setYear} />
-            <Field theme={theme} label={t('startDate')} value={start} onChange={setStart} />
-            <Field theme={theme} label={t('endDate')} value={end} onChange={setEnd} />
-            <Action theme={theme} label={t('publicReport')} isSelected={isPublic} onPress={() => {
-              setIsPublic(!isPublic);
-              setReportQuery(undefined);
-              setExported('');
-            }} />
-            <Action theme={theme} label={t('generate')}
-              isDisabled={!isDateRangeValid || (!hasDateRange && !/^\d{4}$/.test(year)) || report.isFetching}
-              onPress={() => {
-                setStory('Overview');
+            <Dropdown theme={theme} label={t('year')} value={year} options={yearOptions} onChange={setYear} />
+            {dateFields}
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+              <Action theme={theme} label={t('publicReport')} isSelected={isPublic} onPress={() => {
+                setIsPublic(!isPublic);
+                setReportQuery(undefined);
                 setExported('');
-                const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-                const selection = (hasDateRange ? dateRange : { year: Number(year) });
-                setReportQuery({ ...selection, isPublic, requestId, currency });
               }} />
+              <Action theme={theme} label={t('generate')}
+                isDisabled={!isDateRangeValid || (!hasDateRange && !/^\d{4}$/.test(year)) || report.isFetching}
+                onPress={() => {
+                  setStory('Overview');
+                  setExported('');
+                  const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                  const selection = (hasDateRange ? dateRange : { year: Number(year) });
+                  setReportQuery({ ...selection, isPublic, requestId, currency });
+                }} />
+            </View>
           </View>
           {report.isFetching ? <Text style={{ color: theme.colors.foregroundMuted }}>{t('generating')}</Text> : null}
-          {pastReports.data?.reports.length ? <View style={{ gap: 6 }}>
-            <Text style={{ color: theme.colors.foregroundMuted }}>{t('saved')}</Text>
-            <ScrollView horizontal contentContainerStyle={{ gap: 6 }}>
-              {pastReports.data.reports.map((saved) => (
-                <Action key={saved.id} theme={theme}
-                  label={`${saved.start}–${saved.end} · ${t(saved.visibility === 'public' ? 'publicReport' : 'privateReport')}`}
-                  isSelected={(report.data?.id ?? reportQuery?.id) === saved.id}
+          {(pastReports.data?.reports.length ? (
+            <View style={{ gap: 6 }}>
+              <Text style={{ color: theme.colors.foregroundMuted }}>{t('saved')}</Text>
+              <View style={{
+                maxWidth: 720, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 8, overflow: 'hidden',
+              }}>
+                {pastReports.data.reports.map((saved, index) => {
+                  const isSelected = (report.data?.id ?? reportQuery?.id) === saved.id;
+                  return (
+                    <View key={saved.id} style={{
+                      flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 6,
+                      borderTopWidth: (index === 0 ? 0 : 1), borderColor: theme.colors.border,
+                      backgroundColor: (isSelected ? theme.colors.surface2 : theme.colors.surface1),
+                    }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
+                        onPress={() => {
+                          setStory('Overview');
+                          setExported('');
+                          setReportQuery({ id: saved.id, isPublic: saved.visibility === 'public', currency });
+                        }}
+                        style={{ flex: 1, minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}
+                      >
+                        <Text style={{ color: theme.colors.foreground, fontWeight: (isSelected ? '700' : '400') }}>
+                          {savedReportLabel(saved)}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t('deleteReport', { report: savedReportLabel(saved) })}
+                        disabled={deletion.isPending}
+                        onPress={() => {
+                          deletion.reset();
+                          setPendingDeletion(saved);
+                        }}
+                        style={{
+                          width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 8,
+                          opacity: (deletion.isPending ? 0.55 : 1),
+                        }}
+                      >
+                        <Icon name="Trash2" size={16} color={theme.colors.foregroundMuted} />
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null)}
+          <Modal title={t('deleteTitle')} open={pendingDeletion !== undefined}
+            onOpenChange={(isOpening) => {
+              if (!isOpening && !deletion.isPending) {
+                setPendingDeletion(undefined);
+              }
+            }}>
+            <Modal.Content contentContainerStyle={{ padding: 16, gap: 12 }}>
+              <Text style={{ color: theme.colors.foreground }}>
+                {(pendingDeletion ? t('deleteMessage', { report: savedReportLabel(pendingDeletion) }) : '')}
+              </Text>
+              {(deletion.error ? (
+                <Text accessibilityRole="alert" style={{ color: theme.colors.statusDanger }}>{t('deleteError')}</Text>
+              ) : null)}
+              <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
+                <Action theme={theme} label={t('cancel')} isDisabled={deletion.isPending}
+                  onPress={() => setPendingDeletion(undefined)} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: deletion.isPending }}
+                  disabled={deletion.isPending}
                   onPress={() => {
-                    setStory('Overview');
-                    setExported('');
-                    setReportQuery({ id: saved.id, isPublic: saved.visibility === 'public', currency });
-                  }} />
-              ))}
-            </ScrollView>
-          </View> : null}
+                    if (pendingDeletion) {
+                      deletion.mutate({ id: pendingDeletion.id });
+                    }
+                  }}
+                  style={{
+                    paddingHorizontal: 12, minHeight: 40, justifyContent: 'center', borderRadius: 8,
+                    backgroundColor: theme.colors.statusDanger, opacity: (deletion.isPending ? 0.55 : 1),
+                  }}
+                >
+                  <Text style={{ color: theme.colors.surface0, fontWeight: '700' }}>
+                    {t(deletion.isPending ? 'deleting' : 'confirmDelete')}
+                  </Text>
+                </Pressable>
+              </View>
+            </Modal.Content>
+          </Modal>
           {report.data && reportQuery ? <>
             <Text style={{ color: theme.colors.foregroundMuted }}>
               {t(report.data.visibility === 'public' ? 'publicReport' : 'privateReport')}

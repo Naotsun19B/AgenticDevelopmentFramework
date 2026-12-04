@@ -288,6 +288,45 @@ class UsageCliTests(unittest.TestCase):
         public = json.loads(_cli(self._root, "wrapped", "--year", "2026", "--public", "--currency", "JPY").stdout)
         self.assertNotIn("pricing", public)
 
+    def test_filter_options_list_visible_models_and_local_years(self) -> None:
+        """Offer only models outside excluded projects and every local year between the first and last use."""
+        config = {"projects": {"/secret": "private-project"}, "exclude_projects": ["private-project"]}
+        (self._root / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        visible = _response("visible", 5)
+        hidden = _response("hidden", 5, "/secret")
+        hidden["message"]["model"] = "hidden-model"
+        # 2023-12-31T15:30Z is already 2024 in the default Asia/Tokyo timezone.
+        earlier = _response("earlier", 5)
+        earlier["timestamp"] = "2023-12-31T15:30:00Z"
+        earlier["message"]["model"] = "earlier-model"
+        transcript = self._root / "transcript.jsonl"
+        _write(transcript, visible, hidden, earlier)
+        _cli(self._root, "import", "--source", f"claude-code={transcript}")
+
+        options = json.loads(_cli(self._root, "filter-options").stdout)
+        self.assertEqual(options, {"models": ["earlier-model", "synthetic-model"], "years": [2026, 2025, 2024]})
+        utc = json.loads(_cli(self._root, "filter-options", "--timezone", "UTC").stdout)
+        self.assertEqual(utc["years"], [2026, 2025, 2024, 2023])
+
+    def test_delete_report_removes_only_the_selected_saved_report(self) -> None:
+        """Delete one saved report, keep the others, and accept a repeated deletion."""
+        transcript = self._root / "transcript.jsonl"
+        _write(transcript, _response("saved", 5))
+        _cli(self._root, "import", "--source", f"claude-code={transcript}")
+        with mock.patch.dict(os.environ, {"ADF_HOME": str(self._root)}):
+            private = json.loads(_cli(self._root, "wrapped", "--year", "2026", "--save").stdout)
+            public = json.loads(_cli(self._root, "wrapped", "--year", "2026", "--public", "--save").stdout)
+            saved = json.loads(_cli(self._root, "reports").stdout)["reports"]
+            self.assertEqual({report["id"] for report in saved}, {private["id"], public["id"]})
+
+            remaining = json.loads(_cli(self._root, "delete-report", "--id", private["id"]).stdout)["reports"]
+            self.assertEqual([report["id"] for report in remaining], [public["id"]])
+            repeated = json.loads(_cli(self._root, "delete-report", "--id", private["id"]).stdout)["reports"]
+            self.assertEqual(repeated, remaining)
+            with self.assertRaises(subprocess.CalledProcessError):
+                _cli(self._root, "delete-report", "--id", "../outside")
+        self.assertFalse((self._root / "state" / "usage-analytics" / "reports" / f"{private['id']}.json").exists())
+
     def test_import_reports_completed_files_at_two_second_intervals(self) -> None:
         """Use elapsed time for intermediate counts and always report the completed total."""
         script_directory = str(_SCRIPT.parent)

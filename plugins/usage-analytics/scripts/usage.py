@@ -10,7 +10,7 @@ import os
 import sqlite3
 import sys
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, tzinfo
 from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -79,7 +79,11 @@ def _arguments() -> argparse.Namespace:
     wrapped_command.add_argument("--format", choices=("json", "html", "png"), default="json")
     wrapped_command.add_argument("--output", type=Path)
 
+    options_command = commands.add_parser("filter-options", help="List the models and years that have usage")
+    options_command.add_argument("--timezone", default="Asia/Tokyo")
     commands.add_parser("reports")
+    delete_report = commands.add_parser("delete-report")
+    delete_report.add_argument("--id", required=True)
     saved_report = commands.add_parser("report")
     saved_report.add_argument("--id", required=True)
     _currency_argument(saved_report)
@@ -273,14 +277,67 @@ def _save_report(root: Path, report: dict[str, Any]) -> str:
     return report_id
 
 
-def _read_report(root: Path, report_id: str) -> dict[str, Any]:
-    """Open a report with a verified content ID instead of resolving an arbitrary user path."""
+def _report_path(root: Path, report_id: str) -> Path:
+    """Resolve a saved report by its content ID instead of accepting an arbitrary user path."""
     if len(report_id) != 64 or any(character not in "0123456789abcdef" for character in report_id):
         raise ValueError("Invalid saved report ID")
-    content = (root / f"{report_id}.json").read_text(encoding="utf-8")
+
+    return root / f"{report_id}.json"
+
+
+def _read_report(root: Path, report_id: str) -> dict[str, Any]:
+    """Open a report and verify that its contents still match its ID."""
+    content = _report_path(root, report_id).read_text(encoding="utf-8")
     if digest(content) != report_id:
         raise ValueError("Saved report contents do not match its ID")
     return object_value(json.loads(content))
+
+
+def _saved_reports(root: Path) -> list[dict[str, Any]]:
+    """List saved reports from newest to oldest with the fields needed to choose one."""
+    reports = []
+    for path in sorted(root.glob("*.json"), key=lambda item: (item.stat().st_mtime_ns, item.name), reverse=True):
+        saved = _read_report(root, path.stem)
+        reports.append({
+            "id": path.stem, "start": saved["overview"]["start"], "end": saved["overview"]["end"],
+            "visibility": saved["visibility"],
+        })
+    return reports
+
+
+def _delete_report(root: Path, report_id: str) -> list[dict[str, Any]]:
+    """Remove one saved report and return the reports that remain.
+
+    A report that is already gone counts as deleted, so two clients that delete the same
+    report do not see an error for the second request.
+    """
+    _report_path(root, report_id).unlink(missing_ok=True)
+    return _saved_reports(root)
+
+
+def _filter_options(database: sqlite3.Connection, config: dict[str, Any], zone: tzinfo) -> dict[str, Any]:
+    """List the models and local calendar years that analytics filters can choose from."""
+    exclusions = _string_array(config, "exclude_projects")
+    slots = ", ".join("?" for _ in exclusions)
+    # The model index answers DISTINCT cheaply; the per-model EXISTS then stops at the first
+    # event outside the excluded projects instead of scanning every event.
+    visibility = (f"AND (events.project IS NULL OR events.project NOT IN ({slots}))" if exclusions else "")
+    models = [
+        row["model"]
+        for row in database.execute(f"""
+            SELECT known.model FROM (SELECT DISTINCT model FROM events WHERE model IS NOT NULL) AS known
+            WHERE EXISTS (SELECT 1 FROM events WHERE events.model = known.model {visibility})
+            ORDER BY known.model
+        """, exclusions)
+    ]
+    first, last = database.execute("SELECT MIN(timestamp), MAX(timestamp) FROM events").fetchone()
+    years: list[int] = []
+    if first is not None and last is not None:
+        first_year, last_year = (
+            datetime.fromisoformat(timestamp).astimezone(zone).year for timestamp in (first, last)
+        )
+        years = list(range(last_year, first_year - 1, -1))
+    return {"models": models, "years": years}
 
 
 def _render_png(report: dict[str, Any], output: Path) -> None:
@@ -381,14 +438,9 @@ def _run(options: argparse.Namespace, data_root: Path) -> str:
 
     report_root = data_root / "state" / "usage-analytics" / "reports"
     if options.command == "reports":
-        reports = []
-        for path in sorted(report_root.glob("*.json"), key=lambda item: (item.stat().st_mtime_ns, item.name), reverse=True):
-            saved = _read_report(report_root, path.stem)
-            reports.append({
-                "id": path.stem, "start": saved["overview"]["start"], "end": saved["overview"]["end"],
-                "visibility": saved["visibility"],
-            })
-        return _json({"reports": reports})
+        return _json({"reports": _saved_reports(report_root)})
+    if options.command == "delete-report":
+        return _json({"reports": _delete_report(report_root, options.id)})
     if options.command == "report":
         saved = _read_report(report_root, options.id)
         _convert_currency(saved, options.currency)
@@ -403,6 +455,8 @@ def _run(options: argparse.Namespace, data_root: Path) -> str:
                                                           options.enabled == "yes")})
         if options.command == "identify-projects":
             return _json(_identify_projects(database, config))
+        if options.command == "filter-options":
+            return _json(_filter_options(database, config, report_zone(options.timezone)))
 
         if options.command == "backup":
             backup_store(database, options.output)

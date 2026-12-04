@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import {
-  savedReports, setProjectSharing, usageExport, usageImport, usageProjects, usageSummary, usageWrapped,
-  wrappedExport, type ReportQuery, type UsageQuery,
+  deleteSavedReport, savedReports, setProjectSharing, usageExport, usageFilterOptions, usageImport,
+  usageProjects, usageSummary, usageWrapped, wrappedExport, type ReportQuery, type UsageQuery,
 } from './shared/contracts';
 
 function launcher(): string {
@@ -60,6 +60,7 @@ export default function contribute(server: PluginServerContext): () => void {
   let importer: ChildProcess | undefined;
   let progress: string | undefined;
   let reportState: ({ key: string } & RpcOutput<typeof usageWrapped>) | undefined;
+  server.handle(usageFilterOptions, async () => JSON.parse(await run(['filter-options'])));
   server.handle(usageSummary, async (input) => JSON.parse(await run(['summary', ...summaryArguments(input), '--pricing'])));
   server.handle(usageProjects, async () => JSON.parse(await run(['projects'])));
   server.handle(setProjectSharing, async ({ id, isShared }) => JSON.parse(await run([
@@ -88,6 +89,7 @@ export default function contribute(server: PluginServerContext): () => void {
     return { state: reportState.state, report: reportState.report };
   });
   server.handle(savedReports, async () => JSON.parse(await run(['reports'])));
+  server.handle(deleteSavedReport, async ({ id }) => JSON.parse(await run(['delete-report', '--id', id])));
   server.handle(wrappedExport, (input) => run([...reportArguments(input), '--format', input.format]));
   server.handle(usageImport, async ({ start }) => {
     if (start && importState !== 'running') {

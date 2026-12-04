@@ -1,4 +1,4 @@
-import { defineRpc, type RpcInput } from '@getpaseo/plugin';
+import { defineRpc, defineSettings, type RpcInput } from '@getpaseo/plugin';
 import { z } from 'zod';
 
 /** Supported calendar shortcuts. */
@@ -11,6 +11,17 @@ export const PERIODS = [
 export const GROUPS = ['day', 'week', 'month', 'model', 'project', 'provider', 'heatmap'] as const;
 /** Display currencies supported by the local reference-rate table. */
 export const CURRENCIES = ['USD', 'JPY', 'EUR', 'GBP'] as const;
+
+/**
+ * Display choices that this device keeps between visits to the dashboard.
+ * Device settings belong to the client, so the server must not register this definition.
+ */
+export const displayPreferences = defineSettings({
+  id: 'display',
+  scope: 'device',
+  version: 1,
+  schema: z.object({ currency: z.enum(CURRENCIES).default('USD') }),
+});
 
 const query = z.object({
   period: z.enum(PERIODS),
@@ -146,15 +157,27 @@ export const usageWrapped = defineRpc({
   }),
 });
 
-/** List the reports already saved on the selected host. */
-export const savedReports = defineRpc({
-  name: 'usage.saved-reports',
+/** List the models and local calendar years that the dashboard filters can choose from. */
+export const usageFilterOptions = defineRpc({
+  name: 'usage.filter-options',
   input: z.object({}),
-  output: z.object({
-    reports: z.array(z.object({
-      id: z.string(), start: z.string(), end: z.string(), visibility: z.enum(['public', 'private']),
-    })),
-  }),
+  output: z.object({ models: z.array(z.string()), years: z.array(z.number().int()) }),
+});
+
+const savedReportList = z.object({
+  reports: z.array(z.object({
+    id: z.string(), start: z.string(), end: z.string(), visibility: z.enum(['public', 'private']),
+  })),
+});
+
+/** List the reports already saved on the selected host. */
+export const savedReports = defineRpc({ name: 'usage.saved-reports', input: z.object({}), output: savedReportList });
+
+/** Delete one saved report and return the reports that remain. */
+export const deleteSavedReport = defineRpc({
+  name: 'usage.delete-saved-report',
+  input: z.object({ id: z.string().regex(/^[0-9a-f]{64}$/) }),
+  output: savedReportList,
 });
 
 /** Serialize a Wrapped report to a standalone document. */

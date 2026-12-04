@@ -6,7 +6,7 @@ Claude Code と Codex のローカル履歴から、利用量と活動を集計�
 
 ADF の導入設定の `packs` に `usage-analytics` を追加します。Paseo で使う場合は `environments.paseo.plugins` にも `usage-analytics` を追加します。Paseo の対応バージョンは 0.19.0 以降です。導入設定と適用方法は [デプロイ手順](../../docs/deploy.md) を参照してください。
 
-Paseo の表示言語に合わせて画面を日本語または英語で表示します。料金の表示通貨は画面で個別に選択できます。
+Paseo の表示言語に合わせて画面を日本語または英語で表示します。料金の表示通貨は画面で個別に選択でき、選んだ通貨は端末ごとに次回も保持します。モデルとプロジェクトの絞り込み、Wrapped の年は取り込み済みのデータから一覧で選び、日付はカレンダーから選びます。
 
 PowerShell からは次のように実行できます。`ADF_HOME` を変更している場合は、その領域にあるランチャーを使ってください。
 
@@ -17,6 +17,7 @@ python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py summary -
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py export --period this-year --group-by month --format csv
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py wrapped --year 2026 --save --format html --output wrapped-2026.html
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py reports
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py filter-options
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py compare --years 2025,2026
 ```
 
@@ -25,7 +26,8 @@ python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py compare -
 - Paseo の取り込み画面と CLI の `--progress` は、ソースごとの確認済みファイル数を処理が進む間は約2秒おきに更新します。
 - 出力先を指定するコマンドは、新規ファイルを作成します。PNG には `--format png --output ファイル名.png` と、サイズ指定付きの既定フォントを使える Pillow が必要です。
 - `backup --output ファイル名.sqlite3` は、SQLite の整合したスナップショットを作成します。確認・復元時は CLI 共通オプションの `--database` で複製したバックアップを指定できます。
-- `wrapped --save` の保存済みレポートは `reports` で一覧にし、`report --id` で再表示・再出力できます。
+- `wrapped --save` の保存済みレポートは `reports` で一覧にし、`report --id` で再表示・再出力できます。`delete-report --id` で削除できます（取り消せません）。Paseo の **Saved reports** の各行のごみ箱ボタンからも、確認のうえで削除できます。
+- `filter-options` は、絞り込みで選べるモデルと、利用のあった年（`--timezone` の暦で数えます）を返します。`exclude_projects` のプロジェクトだけで使ったモデルは含めません。
 
 ## ローカル設定
 
