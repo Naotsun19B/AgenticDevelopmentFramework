@@ -7,6 +7,10 @@
     {
       "to": "server/vendored-modules/service-status/local/hookInstaller.js",
       "from": "harness:claude/core/service-status/local/hookInstaller.js"
+    },
+    {
+      "to": "server/vendored-modules/replaced-usage-sources/replaced-sources.ts",
+      "from": "shared:replaced-usage-sources/replaced-sources.ts"
     }
   ]
 }

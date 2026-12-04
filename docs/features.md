@@ -171,7 +171,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 
 | プラグイン | 何をするか | 取り込むもの | 対象 |
 |---|---|---|---|
-| `auto-resume-status` | 失敗したターンを待ってから再開する実行役（利用上限は、デーモンから読んだそのエージェントの使用量のリセットまで待つ）。予約投稿（入力欄の時計のボタン、`/schedule`、予約のピル）。予約中と中止の状態を入力欄の上のピルに出し、通知を送る。待機中の再開と予約投稿は、デーモンの再起動のあとに戻す | `auto-resume` の `core/`、各ハーネスの `core/auto-resume/provider-profile.ts` | 一時的なエラーの再開: ハーネスが失敗を報告するエージェント（いまは Claude Code だけ）。利用上限の再開: Paseo が使用量を知っている提供者。予約投稿: すべてのエージェント |
+| `auto-resume-status` | 失敗したターンを待ってから再開する実行役（利用上限は、デーモンから読んだそのエージェントの使用量のリセットまで待つ）。予約投稿（入力欄の時計のボタン、`/schedule`、予約のピル）。予約中と中止の状態を入力欄の上のピルに出し、通知を送る。待機中の再開と予約投稿は、デーモンの再起動のあとに戻す。使用量は、`copilot-quotas` が報告している間、Paseo 標準の Copilot の情報源を除いて読む | `auto-resume` の `core/`、各ハーネスの `core/auto-resume/provider-profile.ts`、共有コード `replaced-usage-sources` | 一時的なエラーの再開: ハーネスが失敗を報告するエージェント（いまは Claude Code だけ）。利用上限の再開: Paseo が使用量を知っている提供者。予約投稿: すべてのエージェント |
 | `command-buttons` | 書式どおりに勧めた直近の返答のコマンドを、入力欄の上のピルに出す。押すと順に送る。候補が 2 つ以上なら、ピルが小窓を開く | `command-buttons` の `core/` | Claude のエージェント |
 | `copilot-quotas` | GitHub Copilot の利用枠を、使用量の情報源（`copilot-quotas`）として Paseo に足す。プランが上限を設けている枠（含まれるクレジット、インライン補完、premium request）だけを出し、プランが与えていない枠と無制限の枠は出さない。Paseo 標準の Copilot の情報源は premium request の枠だけを読むので、その枠を持たない Free のプランを使い切りと表示する。標準の情報源は止められないため、別の ID で足し、`provider-status` が標準の方の代わりに表示する。トークンは、Copilot CLI と同じ順の環境変数（`COPILOT_GITHUB_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN`）、無ければ `gh auth token` から、読むたびに取る | なし | Copilot の利用枠 |
 | `features-panel` | ワークスペースの `.ai-work` の文書（機能、人の対応を待つ項目、作業順）を表示する。Q&A ログを検索するパネルも持つ。`workspace-bootstrap` が作ったワークスペースでは、Q&A のパネルを Explorer に自動で開く | `workflow` の `ai_work_parser.js`、`question-assist` の `core/`、共有コード `question-background`・`open-on-create` | `.ai-work` の表示はハーネスに依らない。Q&A は `question-assist` のログがあるとき |
@@ -181,7 +181,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 | `new-chat-defaults` | 新しいチャットの既定のモードと思考の強さを設定する | なし | Claude の新しいチャット |
 | `peer-message-view` | メッセージ送信のツール呼び出しの行を、宛先・本文・配達の結果として描き直す | `peer-message-view` の `core/summary.ts` | Claude のエージェント |
 | `peer-settings` | Settings > Plugins のタブで、`peer` の振り分け（用途ごとの既定の相手、依頼元のハーネスごとの上書き、同じハーネスの許可、用途のオン・オフ）を編集する。相手の定義は表示だけ。読み書きは `peer.py routing` / `set-routing` を通し、ファイルを直接書かない | なし。スクリプトはランチャー経由で呼ぶ | ハーネスに依らない |
-| `provider-status` | 連携している提供元ごとに、サイドバーの下へ 1 行ずつ、利用枠のゲージと障害状況を出す。行は提供元が利用量の報告に現れたときに登録され、Settings > Sidebar で提供元ごとに表示を切り替えられる（`<提供元> status`）。障害状況は状態の丸で示し、正常でないときだけ状態名と経過時間を添える。押すと、その提供元の利用枠と公式の障害情報を開く。Claude の Fable の週枠を行に足すかを、Settings > Plugins で選べる（`~/.adf/config/provider-status.json` に保存）。`copilot-quotas` が報告している間は、Paseo 標準の Copilot の情報源を出さない | `service-status` の `core/`、§4.4 のモジュール | 開発環境の全体。障害状況は、`service-status` に定義のある提供元（Claude、Codex、GitHub Copilot）だけ |
+| `provider-status` | 連携している提供元ごとに、サイドバーの下へ 1 行ずつ、利用枠のゲージと障害状況を出す。行は提供元が利用量の報告に現れたときに登録され、Settings > Sidebar で提供元ごとに表示を切り替えられる（`<提供元> status`）。障害状況は状態の丸で示し、正常でないときだけ状態名と経過時間を添える。押すと、その提供元の利用枠と公式の障害情報を開く。Claude の Fable の週枠を行に足すかを、Settings > Plugins で選べる（`~/.adf/config/provider-status.json` に保存）。`copilot-quotas` が報告している間は、Paseo 標準の Copilot の情報源を出さない | `service-status` の `core/`、§4.4 のモジュール、共有コード `replaced-usage-sources` | 開発環境の全体。障害状況は、`service-status` に定義のある提供元（Claude、Codex、GitHub Copilot）だけ |
 | `question-assist` | エージェントが質問で待っている間、質問の背景（直前の説明、参照先の `.ai-work` の項目、求めたときだけ作る解説、追加の質問）を出す。答え終わった質問の行を、問ごとの見出し・質問・選んだ答えとその説明・メモとして描き直す（ほかの選択肢は畳む）。解説と追加の質問に使うモデルを、Settings > Plugins のタブで選べる（`~/.adf/config/question-assist.json` に保存。Claude Code の拡張モジュールも同じファイルを読む） | `question-assist` の `core/`、`workflow` の `ai_work_parser.js`、共有コード `question-background` | Claude のエージェント |
 | `session-leases` | サイドバーの行から開く画面に、全リポジトリと共有資源のリース（状態、保持者、目的、残り時間）と稼働中のセッションを出し、数秒ごとに読み直す。人が 1 つのリースを解放できる。確認の段で、保持者が生きていればビルドやコミットが衝突しうると警告する。`coord.py overview` / `evict` を呼ぶ | なし。スクリプトはランチャー経由で呼ぶ | ハーネスに依らない |
 | `unreal-build` | UE ビルドの進み具合をワークスペースの行のバッジに出し、通知を求めたビルド（メニューや VS Code のタスクから始めたビルドと、`build.py --notify` で始めたビルド）の終了を通知する。エージェントのビルドは、頼まれて `--notify` を付けたときだけ通知する。ビルド・エディタの起動・テストの実行・停止のメニューを持つ | `unreal-toolbox` の `core/build-status.js`。スクリプトはランチャー経由で呼ぶ | ハーネスに依らない |
@@ -189,6 +189,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 | `workspace-bootstrap` | 新しく足したプロジェクトに、そのフォルダのワークスペースを作る。作ったワークスペースのメタデータに、Folders と Q&A のパネルを開く印を付ける | 共有コード `open-on-create` の `marks.ts` | ハーネスに依らない |
 
 `environments/paseo/shared/question-background/` は、`features-panel` と `question-assist` が使う共有コード。
+`environments/paseo/shared/replaced-usage-sources/` は、ADF が自前の情報源で置き換える使用量の情報源の対応表（いまは Paseo 標準の `copilot` を `copilot-quotas` で置き換える）。デーモンの使用量の報告を読むプラグイン（`provider-status`、`auto-resume-status`）は、どれもこれを取り込み、置き換え先が報告している間は置き換え元の報告を除く。
 `environments/paseo/shared/open-on-create/` は、`workspace-bootstrap` が付ける印のキーと、`multi-root` と `features-panel` が印を見て自分のパネルを開く処理。印はパネルごとに別のキー（`adf.open-on-create.<パネル>`）で、受け取った側が印を消してから開く。Q&A を先に、Folders を後に開くので、Folders が前に出る。作ってから 10 分を過ぎた印は、開かずに消す。
 
 ### 5.2 VS Code 拡張（`environments/vscode/extensions/`）

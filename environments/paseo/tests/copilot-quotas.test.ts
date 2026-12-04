@@ -5,11 +5,20 @@
 //   node --import ./tests/support/resolve-ts.mjs --test environments/paseo/tests/copilot-quotas.test.ts
 
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { type CopilotAccountAnswer, reportOf } from '../plugins/copilot-quotas/server/quota-report';
-import { withoutReplacedSources } from '../plugins/provider-status/server/replaced-sources';
 import type { UsageReportView } from '../plugins/provider-status/shared/contracts';
+import { withoutReplacedSources } from '../shared/replaced-usage-sources/replaced-sources';
+
+/** The folder of the Paseo plugins, beside this file's folder. */
+const PLUGINS_DIRECTORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'plugins');
+
+/** The shared code every reader of the usage reports takes in, as an import names it. */
+const SHARED_IMPORT = 'shared:replaced-usage-sources/replaced-sources.ts';
 
 /** The answer for a Free plan, shaped as GitHub sends it: no premium requests are granted. */
 const FREE_PLAN_ANSWER: CopilotAccountAnswer = {
@@ -105,7 +114,35 @@ describe('copilot-quotas report', () => {
   });
 });
 
-describe('provider-status replaced sources', () => {
+describe('replaced usage sources', () => {
+  test('every plugin that reads the usage reports takes in the shared table and uses it', () => {
+    const readerNames: string[] = [];
+    for (const pluginName of readdirSync(PLUGINS_DIRECTORY)) {
+      const serverDirectory = path.join(PLUGINS_DIRECTORY, pluginName, 'server');
+      if (!existsSync(serverDirectory)) {
+        continue;
+      }
+
+      const serverFiles = readdirSync(serverDirectory, { withFileTypes: true, recursive: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith('.ts') && !entry.parentPath.includes('node_modules'))
+        .map((entry) => readFileSync(path.join(entry.parentPath, entry.name), 'utf8'));
+      if (!serverFiles.some((text) => text.includes('listUsageReports('))) {
+        continue;
+      }
+
+      readerNames.push(pluginName);
+      const imports = readFileSync(path.join(PLUGINS_DIRECTORY, pluginName, 'imports.json'), 'utf8');
+      assert.ok(imports.includes(SHARED_IMPORT), `${pluginName} does not take in ${SHARED_IMPORT}`);
+      assert.ok(
+        serverFiles.some((text) => text.includes('withoutReplacedSources(')),
+        `${pluginName} reads the usage reports without leaving out the replaced sources`,
+      );
+    }
+
+    // The scan must find the readers it is about; an empty list would pass without checking anything.
+    assert.deepEqual(readerNames.sort(), ['auto-resume-status', 'provider-status']);
+  });
+
   test('the built-in Copilot source is left out while copilot-quotas reports', () => {
     const reports = [reportFrom('claude'), reportFrom('copilot'), reportFrom('copilot-quotas')];
     assert.deepEqual(withoutReplacedSources(reports).map((report) => report.sourceId), ['claude', 'copilot-quotas']);

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { createHostClient } from '@getpaseo/client/node';
 
 import type { UsageWindowReading } from './vendored-modules/auto-resume/usage-limit';
+import { withoutReplacedSources } from './vendored-modules/replaced-usage-sources/replaced-sources';
 
 /** A client of the daemon, as the SDK's node entry makes it. */
 export type DaemonClient = ReturnType<typeof createHostClient>;
@@ -193,7 +194,8 @@ function windowsOfReport(entry: UsageReportEntry): UsageWindowReading[] | undefi
 
 /**
  * Reads the quota windows that apply to an agent, asking each usage source past
- * the daemon's cache.
+ * the daemon's cache. A source the framework replaces is left out while its
+ * replacement reports, so a wrong reading of it does not hold the agent back.
  *
  * @returns The windows, or undefined when no report for the agent has any reading.
  */
@@ -202,7 +204,7 @@ export async function readAgentUsageWindows(
   agentId: string,
 ): Promise<UsageWindowReading[] | undefined> {
   const payload = await link.use((client) => client.listUsageReports({ agentId, forceRefresh: true }));
-  const readings = payload.reports
+  const readings = withoutReplacedSources(payload.reports)
     .map(windowsOfReport)
     .filter((windows): windows is UsageWindowReading[] => windows !== undefined);
 

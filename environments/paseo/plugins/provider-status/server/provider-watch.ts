@@ -12,10 +12,10 @@ import {
   providerStatusSaveSettings,
   providerStatusWatch,
 } from '../shared/contracts';
-import { withoutReplacedSources } from './replaced-sources';
 import { readSettings, writeSettings } from './settings-store';
 import { createStatusMonitors } from './status-monitors';
 import { createUsageReader } from './usage-reader';
+import { withoutReplacedSources } from './vendored-modules/replaced-usage-sources/replaced-sources';
 
 /**
  * How often the usage reports are read while a client is subscribed. The daemon
