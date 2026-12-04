@@ -395,6 +395,44 @@ class UsageCliTests(unittest.TestCase):
         self.assertNotIn("Shared label", withdrawn)
         self.assertEqual(withdrawn.count("Private project"), 2)
 
+    def test_unclassified_usage_follows_the_top_ten_projects_without_a_place(self) -> None:
+        """Keep unclassified usage out of the ten places even when it is the largest total."""
+        directories = {f"/project-{index:02}": f"project-{index:02}" for index in range(11)}
+        config = {"projects": directories, "share_projects": list(directories.values())}
+        (self._root / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        transcript = self._root / "transcript.jsonl"
+        _write(
+            transcript,
+            *(_response(name, 10 + index, directory) for index, (directory, name) in enumerate(directories.items())),
+            _response("unclassified", 1_000, "/unknown"),
+        )
+        _cli(self._root, "import", "--source", f"claude-code={transcript}")
+
+        report = json.loads(_cli(self._root, "wrapped", "--year", "2026").stdout)
+        keys = [row["key"] for row in report["projects"]]
+        self.assertEqual(keys, [f"project-{index:02}" for index in range(10, 0, -1)] + [None])
+
+        document = _cli(self._root, "wrapped", "--year", "2026", "--format", "html").stdout
+        chapter = document[document.index('id="projects"'):]
+        chapter = chapter[:chapter.index("</section>")]
+        places = re.findall(r'<span class="rank-no">(\d+)</span>', chapter)
+        self.assertEqual(places, [f"{place:02}" for place in range(1, 11)])
+        self.assertLess(chapter.index("project-01"), chapter.index('<ul class="ranking unranked">'))
+        unranked_row = '<span class="rank-no">—</span><div class="rank-main"><div class="rank-label"><strong>Unclassified'
+        self.assertIn(unranked_row, chapter)
+
+        # A report saved before the change ranks unclassified usage among the projects.
+        script_directory = str(_SCRIPT.parent)
+        sys.path.insert(0, script_directory)
+        self.addCleanup(sys.path.remove, script_directory)
+        renderer = importlib.import_module("usage_wrapped_html")
+        report["projects"].insert(0, report["projects"].pop())
+        older = renderer.wrapped_html(report, project_names={"project-10": "project-10"})
+        older_chapter = older[older.index('id="projects"'):]
+        older_chapter = older_chapter[:older_chapter.index("</section>")]
+        self.assertLess(older_chapter.index("project-10"), older_chapter.index("Unclassified"))
+        self.assertEqual(len(re.findall(r'<span class="rank-no">\d+</span>', older_chapter)), 10)
+
     def test_import_reports_completed_files_at_two_second_intervals(self) -> None:
         """Use elapsed time for intermediate counts and always report the completed total."""
         script_directory = str(_SCRIPT.parent)

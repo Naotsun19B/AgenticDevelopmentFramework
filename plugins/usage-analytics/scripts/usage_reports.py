@@ -323,6 +323,30 @@ def markdown(summary: dict[str, Any]) -> str:
     return "\n".join(output) + "\n"
 
 
+def _project_ranking(database: sqlite3.Connection, condition: str, parameters: list[str]) -> list[dict[str, Any]]:
+    """Rank the ten largest classified projects, then append unclassified usage as its own row.
+
+    Unclassified usage is not a project, so it never takes one of the ten places; it follows
+    them with a null key when there is any.
+    """
+    joiner = ("AND" if condition else "WHERE")
+    ranked = [
+        dict(row)
+        for row in database.execute(f"""
+            SELECT project AS key, SUM(total) AS total, COUNT(*) AS records
+            FROM events{condition} {joiner} project IS NOT NULL
+            GROUP BY key ORDER BY total DESC, records DESC, key LIMIT 10
+        """, parameters)
+    ]
+    unclassified = dict(database.execute(f"""
+        SELECT NULL AS key, SUM(total) AS total, COUNT(*) AS records
+        FROM events{condition} {joiner} project IS NULL
+    """, parameters).fetchone())
+    if unclassified["records"]:
+        ranked.append(unclassified)
+    return ranked
+
+
 def wrapped(
     database: sqlite3.Connection,
     date_bounds: tuple[date | None, date | None],
@@ -387,7 +411,7 @@ def wrapped(
         report[f"peak_{axis}"] = max(candidates, key=lambda row: row["total"], default=None)
 
     if not public:
-        report["projects"] = series("project")
+        report["projects"] = _project_ranking(database, condition, parameters)
         longest = database.execute(f"""
             SELECT MIN(timestamp) AS first, MAX(timestamp) AS last,
                   (julianday(MAX(timestamp)) - julianday(MIN(timestamp))) * 86400.0 AS seconds

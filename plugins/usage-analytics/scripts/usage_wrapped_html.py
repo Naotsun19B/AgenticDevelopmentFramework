@@ -122,29 +122,38 @@ class _Renderer:
         total: Any,
         label: str,
         name_for: Callable[[Any], str] | None = None,
+        unranked_rows: tuple[dict[str, Any], ...] = (),
     ) -> str:
         """Render ranked rows with bars relative to the largest row and shares of the total.
 
         ``name_for`` turns a row key into its display name; by default the key itself is shown.
+        ``unranked_rows`` follow the ranking in a separate list without place numbers, for totals
+        such as unclassified usage that are not candidates for a place.
         """
-        if not rows:
+        if not rows and not unranked_rows:
             return self.empty("No observed records for this breakdown.", "この内訳の記録はありません。")
 
         display_name = name_for or self.name
-        maximum = max((row.get("total") or 0 for row in rows), default=0)
-        rendered = []
-        for index, row in enumerate(rows):
+        maximum = max((row.get("total") or 0 for row in (*rows, *unranked_rows)), default=0)
+
+        def row_html(place: str, row: dict[str, Any]) -> str:
             value = row.get("total")
             width = (100 * value / maximum if maximum and value is not None else 0)
-            rendered.append(
-                f'<li class="rank-row"><span class="rank-no">{index + 1:02}</span><div class="rank-main">'
+            return (
+                f'<li class="rank-row"><span class="rank-no">{place}</span><div class="rank-main">'
                 f'<div class="rank-label"><strong>{_escape(display_name(row.get("key")))}</strong>'
                 f'<span title="{_escape(self.tokens(value))}">{_escape(self.compact(value))}</span></div>'
                 f'<div class="track"><i style="--w:{width:.4f}%"></i></div></div>'
                 f'<span class="rank-share">{_escape(_share(value, total))}</span></li>'
             )
+
+        ranked = "".join(row_html(f"{index + 1:02}", row) for index, row in enumerate(rows))
+        unranked = "".join(row_html("—", row) for row in unranked_rows)
         caption = self.text("Share of observed total", "記録された総量に占める割合")
-        return f'<p class="muted">{_escape(label)} · {caption}</p><ol class="ranking">{"".join(rendered)}</ol>'
+        lists = (f'<ol class="ranking">{ranked}</ol>' if ranked else "")
+        if unranked:
+            lists += f'<ul class="ranking unranked">{unranked}</ul>'
+        return f'<p class="muted">{_escape(label)} · {caption}</p>{lists}'
 
     def months(self, rows: list[dict[str, Any]]) -> str:
         """Render monthly totals as columns, marking the busiest month."""
@@ -368,11 +377,16 @@ def _projects_chapter(
             return text("Unclassified", "未分類")
         return project_names.get(str(key)) or text("Private project", "非公開")
 
+    # Reports saved before unclassified usage was kept apart may rank it among the projects.
+    rows = report.get("projects", [])
+    classified = [row for row in rows if row.get("key") is not None]
+    unclassified = tuple(row for row in rows if row.get("key") is None)
     ranking = renderer.ranking(
-        report.get("projects", []),
+        classified,
         total,
         text("Top reported projects by total tokens", "総トークン数による上位プロジェクト"),
         project_name,
+        unclassified,
     )
     note = text(
         "Only projects allowed in public reports are shown by name; other projects are labeled private.",

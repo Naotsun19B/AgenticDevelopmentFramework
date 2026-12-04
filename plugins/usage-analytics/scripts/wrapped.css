@@ -75,6 +75,8 @@ tbody th{font-weight:500}
 .winner>strong{display:block;font-size:clamp(27px,5vw,55px);line-height:1.1;letter-spacing:-.04em;margin:10px 0;overflow-wrap:anywhere}
 .winner>div{font-size:.9rem;font-weight:650}
 .ranking,.evolution,.events{padding:0;margin:12px 0 0;list-style:none}
+.ranking.unranked{margin-top:22px;border-top:1px dashed var(--local-line)}
+.ranking.unranked .rank-label strong{font-weight:600;color:var(--local-muted)}
 .rank-row{display:grid;grid-template-columns:30px minmax(0,1fr) 65px;gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid var(--local-line)}
 .rank-no,.rank-share{font-size:.76rem;color:var(--local-muted);font-variant-numeric:tabular-nums}
 .rank-share{text-align:right}
