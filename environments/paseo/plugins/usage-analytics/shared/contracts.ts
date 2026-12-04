@@ -23,8 +23,17 @@ export const displayPreferences = defineSettings({
   id: 'display',
   scope: 'device',
   version: 1,
-  schema: z.object({ currency: z.enum(CURRENCIES).default('USD') }),
+  // Fields added later have defaults, so documents saved by earlier versions still parse.
+  schema: z.object({
+    currency: z.enum(CURRENCIES).default('USD'),
+    period: z.enum(PERIODS).default('this-month'),
+    start: z.iso.date().optional(),
+    end: z.iso.date().optional(),
+  }),
 });
+
+/** Display choices that this device remembers. */
+export type DisplayPreferences = z.output<typeof displayPreferences.schema>;
 
 const query = z.object({
   period: z.enum(PERIODS),

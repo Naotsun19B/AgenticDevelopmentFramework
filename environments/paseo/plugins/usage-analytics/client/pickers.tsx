@@ -134,6 +134,40 @@ function IconButton({
   );
 }
 
+/** A labeled on/off choice whose box shows a check mark while it is on. */
+export function Checkbox({
+  theme, label, isChecked, onChange, isDisabled,
+}: {
+  theme: Theme;
+  label: string;
+  isChecked: boolean;
+  onChange: (isChecked: boolean) => void;
+  isDisabled?: boolean;
+}): ReactElement {
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: isChecked, disabled: isDisabled }}
+      disabled={isDisabled}
+      onPress={() => onChange(!isChecked)}
+      style={{
+        flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 4,
+        opacity: (isDisabled ? 0.55 : 1),
+      }}
+    >
+      <View style={{
+        width: 20, height: 20, alignItems: 'center', justifyContent: 'center', borderRadius: 4, borderWidth: 1,
+        borderColor: (isChecked ? theme.colors.accent : theme.colors.border),
+        backgroundColor: (isChecked ? theme.colors.accent : theme.colors.surface1),
+      }}>
+        {(isChecked ? <Icon name="Check" size={14} color={theme.colors.accentForeground} /> : null)}
+      </View>
+      <Text style={{ color: theme.colors.foreground }}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /** Choose one value from a fixed list in a dialog that works on web and native clients. */
 export function Dropdown({
   theme, label, value, options, onChange, isDisabled,
