@@ -11,7 +11,8 @@ The person's language is taken from the most recent message they actually typed
 (see ``conversation_record``). When that is Japanese, every question and every
 option description must contain Japanese. Option labels and headers are not
 checked: a label that is a file name or a header that is one English word is
-legitimately ASCII. When the person wrote English, nothing is checked.
+legitimately ASCII. When the person wrote English, or the record cannot be read
+and the person's language is unknown, nothing is checked.
 
 Contract with the harness: the payload arrives as JSON on standard input with the
 questions at ``tool_input.questions`` (each with ``question`` and ``options``,

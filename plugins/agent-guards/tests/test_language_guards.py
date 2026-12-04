@@ -136,9 +136,25 @@ class ReplyLanguageGuardTests(HookTestCase):
         """Without a record and without a reply in the payload, the stop passes."""
         self.assertIsNone(self.run_with_payload(reply_language_guard, {"transcript_path": "missing.jsonl"}))
 
-    def test_unreadable_record_still_refuses_a_carried_english_reply(self) -> None:
-        """Without a record the person is taken to write Japanese, so an English reply in the payload is refused."""
-        payload = {"transcript_path": "missing.jsonl", "last_assistant_message": ENGLISH_REPLY}
+    def test_unreadable_record_lets_a_carried_english_reply_through(self) -> None:
+        """Without a record the person's language is unknown, so an English reply in the payload ends the turn.
+
+        A run started without session persistence names a record it never writes, and its request is often English.
+        """
+        missing_path = str(self._directory / "never-written.jsonl")
+        for record_path in (missing_path, None):
+            with self.subTest(record_path):
+                payload = {"transcript_path": record_path, "last_assistant_message": ENGLISH_REPLY}
+                self.assertIsNone(self.run_with_payload(reply_language_guard, payload))
+
+        log_text = reply_language_guard.decision_log_path().read_text(encoding="utf-8")
+        decisions = [log_line.split("\t")[1] for log_line in log_text.splitlines()]
+        self.assertEqual(decisions, ["pass-user-language-unknown", "pass-user-language-unknown"])
+
+    def test_session_of_commands_only_still_refuses_an_english_reply(self) -> None:
+        """A record that holds only commands of the person is taken as Japanese, as with command buttons."""
+        record_path = self.write_record([_person_line("<command-name>/workflow:status</command-name>")])
+        payload = {"transcript_path": record_path, "last_assistant_message": ENGLISH_REPLY}
         self.assertEqual(self.run_with_payload(reply_language_guard, payload)["decision"], "block")
 
     def test_payload_that_cannot_be_read_is_let_through(self) -> None:
@@ -217,6 +233,13 @@ class QuestionLanguageGuardTests(HookTestCase):
         payload = self.question_payload(record_path, questions)
         self.assertIsNone(self.run_with_payload(question_language_guard, payload))
 
+    def test_unreadable_record_allows_an_english_question(self) -> None:
+        """Without a record the person's language is unknown, so nothing is checked."""
+        missing_path = str(self._directory / "never-written.jsonl")
+        questions = [{"question": "Proceed with the commit?", "options": []}]
+        payload = self.question_payload(missing_path, questions)
+        self.assertIsNone(self.run_with_payload(question_language_guard, payload))
+
     def test_japanese_sent_as_utf8_is_read_as_japanese(self) -> None:
         """A Japanese question is not mistaken for another script when the console encoding differs."""
         record_path = self.write_record([_person_line("進めてください")])
@@ -263,6 +286,11 @@ class ReplyLanguageReminderTests(HookTestCase):
         """After a compaction, a person who writes English gets no reminder."""
         record_path = self.write_record([_person_line("Please continue from here")])
         payload = {"transcript_path": record_path, "source": "compact"}
+        self.assertIsNone(self.run_with_payload(reply_language_reminder, payload))
+
+    def test_nothing_is_added_when_the_record_cannot_be_read(self) -> None:
+        """After a compaction without a record, the person's language is unknown and no reminder is added."""
+        payload = {"transcript_path": str(self._directory / "never-written.jsonl"), "source": "compact"}
         self.assertIsNone(self.run_with_payload(reply_language_reminder, payload))
 
     def test_payload_that_cannot_be_read_adds_nothing(self) -> None:

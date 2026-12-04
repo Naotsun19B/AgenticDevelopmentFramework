@@ -157,12 +157,21 @@ class PersonLanguageTests(RecordTestCase):
         self.assertEqual(conversation_record.person_language_of(record_path).language, "ja")
         self.assertEqual(conversation_record.final_reply_of(record_path), "The build is fixed now.")
 
-    def test_unreadable_record_defaults_to_japanese(self) -> None:
-        """A missing path, a missing file and a record without the person all give the default language."""
+    def test_unreadable_record_gives_no_language(self) -> None:
+        """A missing path and a file that was never written leave the language unknown, not Japanese."""
         missing_path = str(self._directory / "missing.jsonl")
-        for record_path in (None, "", missing_path, self.write_record([agent_message("Hello there.")])):
+        for record_path in (None, "", missing_path):
             with self.subTest(record_path):
                 person_language = conversation_record.person_language_of(record_path)
+                self.assertIsNone(person_language.language)
+                self.assertIn("unreadable", person_language.excerpt)
+
+    def test_record_without_a_judgeable_message_defaults_to_japanese(self) -> None:
+        """A record that can be read, but holds no prose of the person, gives the default language."""
+        command_only_record = [person_message("<command-name>/clear</command-name>"), agent_message("Cleared.")]
+        for line_documents in ([agent_message("Hello there.")], command_only_record):
+            with self.subTest(line_documents):
+                person_language = conversation_record.person_language_of(self.write_record(line_documents))
                 self.assertEqual(person_language.language, "ja")
                 self.assertIn("defaulting to Japanese", person_language.excerpt)
 

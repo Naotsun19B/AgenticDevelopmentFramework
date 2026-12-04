@@ -8,8 +8,9 @@ judged from the most recent message they actually typed (see
 ``conversation_record``). ``reply_language_guard`` checks the result at the end of
 each turn; this hook only makes the drift less likely to begin.
 
-Nothing is added when the session starts for any other reason, or when the
-person writes English. Any failure lets the session start unchanged.
+Nothing is added when the session starts for any other reason, when the person
+writes English, or when the record cannot be read and the person's language is
+unknown. Any failure lets the session start unchanged.
 
 Contract with the harness: the payload arrives as JSON on standard input with the
 reason the session starts at ``source`` ("compact" right after a compaction) and

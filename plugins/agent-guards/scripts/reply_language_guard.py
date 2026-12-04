@@ -17,7 +17,10 @@ a reply English, is decided in ``response_language``.
 The refusal is made once per stop: when the hook already sent the agent back
 (``stop_hook_active``), the next stop is let through, so a reply that cannot be
 judged correctly never loops. Any failure to read the payload or the record lets
-the stop through as well.
+the stop through as well. A session without a record (Claude Code started with
+``--no-session-persistence`` names a file it never writes) shows nothing of the
+person's language, and its stop is let through even when the payload carries an
+English reply: the request of such a run is often English.
 
 Contract with the harness: the payload arrives as JSON on standard input with
 ``stop_hook_active``, the final text at ``last_assistant_message`` (read from the
@@ -61,6 +64,9 @@ DECISION_ALREADY_SENT_BACK: Final = "pass-already-sent-back"
 # The stop was let through because the person does not write Japanese.
 DECISION_NOT_JAPANESE: Final = "pass-user-not-japanese"
 
+# The stop was let through because the record cannot be read, so the person's language is unknown.
+DECISION_LANGUAGE_UNKNOWN: Final = "pass-user-language-unknown"
+
 # The stop was let through because the reply is fine, or there is none to judge.
 DECISION_PASS: Final = "pass"
 
@@ -89,6 +95,9 @@ def decide(payload: dict[str, Any]) -> tuple[str, str | None]:
 
     record_path = payload.get("transcript_path")
     person_language = person_language_of(record_path)
+    if person_language.language is None:
+        return DECISION_LANGUAGE_UNKNOWN, None
+
     if person_language.language != LANGUAGE_JAPANESE:
         return DECISION_NOT_JAPANESE, None
 

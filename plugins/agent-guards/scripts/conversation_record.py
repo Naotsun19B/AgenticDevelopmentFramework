@@ -16,8 +16,16 @@ read by shape. Two shapes are known, both measured on real records:
   ``payload.type`` "item_completed" and the item says whether it is the person's
   message or the agent's.
 
-A line of neither shape is skipped. A record that cannot be read at all is
-reported as such, and each guard decides what that means for it.
+A line of neither shape is skipped.
+
+A record that cannot be read gives no language at all, and the guards then check
+nothing. A harness may name a record it never writes: Claude Code run with
+``--no-session-persistence`` (how other agents start it for a second opinion)
+passes a path to a file that does not exist. Such a run has no trace of who asked
+or in which language, so assuming Japanese there only sends an English answer to
+an English request back. A record that can be read but holds no message of the
+person that can be judged is different: the person is there, but has typed only
+commands, and the default language is used.
 """
 
 from __future__ import annotations
@@ -35,15 +43,16 @@ AUTHOR_PERSON: Final = "person"
 # The entry holds what the agent wrote.
 AUTHOR_AGENT: Final = "agent"
 
-# Language assumed when no message of the person can be judged: the guards exist for people who
-# write Japanese, and a guard that gave up here would let the drift it is meant to catch pass.
+# Language assumed when the record can be read but no message of the person can be judged, as in a
+# session driven by command buttons: the guards exist for people who write Japanese, and a guard
+# that gave up here would let the drift it is meant to catch pass.
 DEFAULT_LANGUAGE: Final = LANGUAGE_JAPANESE
 
 # Longest excerpt of a message quoted back to the agent.
 EXCERPT_LENGTH: Final = 80
 
-# Excerpt reported when the record cannot be read.
-_UNREADABLE_RECORD_NOTE: Final = "(session record unreadable - defaulting to Japanese)"
+# Excerpt reported when the record cannot be read, and the language is unknown.
+_UNREADABLE_RECORD_NOTE: Final = "(session record unreadable - language unknown)"
 
 # Excerpt reported when the record holds no message of the person that can be judged.
 _NO_MESSAGE_NOTE: Final = "(no judgeable user message - defaulting to Japanese)"
@@ -67,10 +76,12 @@ class RecordEntry:
 class PersonLanguage:
     """The language the person writes in, and what it was judged from."""
 
-    # Language of the most recent message that could be judged, or the default.
-    language: str
+    # Language of the most recent message that could be judged, or the default. None when the record
+    # cannot be read: nothing shows which language the person writes in, and the guards check nothing.
+    language: str | None
 
-    # Start of the message the language was judged from, or a note saying why the default was used.
+    # Start of the message the language was judged from, or a note saying why the default was used or
+    # why the language is unknown.
     excerpt: str
 
 
@@ -105,10 +116,14 @@ def entries_from_the_end(record_path: object) -> Iterator[RecordEntry] | None:
 
 
 def person_language_of(record_path: object) -> PersonLanguage:
-    """Return the language of the most recent message the person typed that can be judged."""
+    """Return the language of the most recent message the person typed that can be judged.
+
+    The language is None when the record cannot be read, and the default when it can be read but
+    holds no message of the person that can be judged.
+    """
     entries = entries_from_the_end(record_path)
     if entries is None:
-        return PersonLanguage(language=DEFAULT_LANGUAGE, excerpt=_UNREADABLE_RECORD_NOTE)
+        return PersonLanguage(language=None, excerpt=_UNREADABLE_RECORD_NOTE)
 
     for entry in entries:
         if entry.author != AUTHOR_PERSON:
