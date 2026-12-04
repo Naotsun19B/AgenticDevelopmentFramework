@@ -1,4 +1,4 @@
-"""Record the state of a work tree before and after a work request, and summarize what the peer changed.
+"""Record the state of a work tree before and after a request, and summarize what the peer changed.
 
 A snapshot is the commit HEAD points at and, for every path git reports as
 changed or untracked, its status and the hash of its content. Comparing two
@@ -7,6 +7,12 @@ is what the peer changed: paths that were already changed before the request
 are reported apart, and so are paths the peer brought back to their committed
 state. When HEAD moved (a peer must not commit, but may), the paths the new
 commits changed are listed as well, since a commit leaves no trace in the status.
+Paths git ignores are never part of a snapshot.
+
+A work request uses the summary to report what the peer changed. A read
+request uses the same summary to notice a work tree that changed although the
+peer was asked only to read; since a read request holds no lease, such a change
+may also come from other work in the same work tree.
 
 Changes outside the scope of a request are reported, never undone: a change
 the peer needed may be one the asking session did not foresee.
@@ -46,6 +52,9 @@ KIND_ALREADY_CHANGED: Final = "~"
 
 # Status git gives an untracked path.
 _STATUS_UNTRACKED: Final = "??"
+
+# What a summary says after a moved HEAD unless its caller words it otherwise.
+_HEAD_MOVED_NOTE: Final = "the peer must not commit"
 
 
 class GitError(Exception):
@@ -139,8 +148,21 @@ class ChangeSummary:
             "headAfter": self.head_after,
         }
 
-    def render(self) -> str:
-        """Return the summary as the lines the asking session reads."""
+    def has_changes(self) -> bool:
+        """Return whether the summary knows of a change: a changed path or a moved HEAD.
+
+        A summary that does not know the changes (it has a note) has none to tell.
+        """
+        if self.note:
+            return False
+
+        return (bool(self.changed) or self.head_before != self.head_after)
+
+    def render(self, head_moved_note: str = _HEAD_MOVED_NOTE) -> str:
+        """Return the summary as the lines the asking session reads.
+
+        The note in parentheses after a moved HEAD is head_moved_note.
+        """
         if self.note:
             return self.note
 
@@ -153,7 +175,7 @@ class ChangeSummary:
         if self.head_before != self.head_after:
             lines.append(
                 f"HEAD moved: {_short_commit(self.head_before)} -> {_short_commit(self.head_after)} "
-                "(the peer must not commit)"
+                f"({head_moved_note})"
             )
 
         return "\n".join(lines)

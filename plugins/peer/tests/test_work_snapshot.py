@@ -154,6 +154,15 @@ class SnapshotTests(IsolatedTestCase):
         self.assertIn("changed: 1 file(s)\n  M tracked.txt (+0/-2)", rendered_summary)
         self.assertEqual(change_summary.to_json()["headBefore"], head_before)
 
+    def test_summary_knows_whether_anything_changed(self) -> None:
+        """A changed path or a moved HEAD is a change; an empty summary and an untracked one are not."""
+        self.assertFalse(self._summary(lambda: None).has_changes())
+        self.assertTrue(self._summary(lambda: self._write("new.txt", "new\n")).has_changes())
+        moved_head = work_snapshot.ChangeSummary(head_before="a" * 40, head_after="b" * 40)
+        self.assertTrue(moved_head.has_changes())
+        self.assertIn("(somebody else's note)", moved_head.render("somebody else's note"))
+        self.assertFalse(work_snapshot.untracked_summary("(why)").has_changes())
+
     def test_committed_addition_and_deletion_are_listed(self) -> None:
         """Files a commit of the peer added or deleted get their marks, like uncommitted ones."""
 

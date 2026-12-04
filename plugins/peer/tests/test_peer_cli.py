@@ -442,7 +442,11 @@ class RunCommandTests(IsolatedTestCase):
             (run_record["use"], run_record["peer"], run_record["mode"], run_record["exitCode"], run_record["stopped"]),
             ("opinion", "fake", "read", 0, False),
         )
-        self.assertIsNone(run_record["changes"])
+        self.assertEqual(
+            run_record["changes"],
+            {"tracked": False, "note": "(not a git work tree: changes were not tracked)"},
+        )
+        self.assertIsNone(run_record["changedDuringRead"])
         self.assertIn(str(run_folder / "last-message.md"), run_record["command"])
         self.assertNotIn("日本語の問い", json.dumps(run_record["command"], ensure_ascii=False))
 
@@ -608,6 +612,58 @@ class RunCommandTests(IsolatedTestCase):
         self.assertIn("error: another work request is running in this repository", error_text)
         self.assertEqual((self.project_root / "code.txt").read_text(encoding="utf-8"), "code\n")
         self.assertEqual(self.run_folders(), [])
+
+    def test_read_request_warns_when_the_work_tree_changes(self) -> None:
+        """A read request whose peer writes a file reports a warning and records it, and keeps the exit code."""
+        initialize_repository(self.project_root, {"code.txt": "code\n"})
+        (self.project_root / "code.txt").write_text("changed by the session before\n", encoding="utf-8")
+        stored_peer = self.fake_peer(
+            "edit",
+            extra_arguments=("--write", "notes.txt=written by the peer|", "--exit-code", "5"),
+        )
+        self.write_settings({"peers": {"fake": stored_peer}, "uses": {"opinion": {"peer": "fake"}}})
+        exit_code, output_text, _error_text = self._run("opinion", "read", "read the code")
+        self.assertEqual(exit_code, 5)
+        self.assertEqual(
+            output_text.splitlines()[0],
+            "peer: fake (read, exit 5; WARNING: the work tree changed, see the warning below)",
+        )
+        self.assertNotIn("--- changes ---", output_text)
+        warning_text = output_text.split("--- warning: the work tree changed during a read-only request ---\n", 1)[1]
+        warning_lines = warning_text.splitlines()
+        self.assertIn("by the peer or by other work in the same work tree", warning_lines[0])
+        self.assertIn("Nothing was undone.", warning_lines[0])
+        self.assertEqual(warning_lines[1:], ["changed: 1 file(s)", "  A notes.txt"])
+        run_record = json.loads((self._run_folder(output_text) / "run.json").read_text(encoding="utf-8"))
+        self.assertTrue(run_record["changedDuringRead"])
+        self.assertEqual([changed["path"] for changed in run_record["changes"]["changed"]], ["notes.txt"])
+        self.assertEqual(run_record["exitCode"], 5)
+
+    def test_read_request_warns_of_a_moved_head(self) -> None:
+        """A commit made during a read request is in the warning, without blaming the peer alone."""
+        initialize_repository(self.project_root, {"code.txt": "code\n"})
+        stored_peer = self.fake_peer("edit", extra_arguments=("--write", "code.txt=new|", "--commit"))
+        self.write_settings({"peers": {"fake": stored_peer}, "uses": {"opinion": {"peer": "fake"}}})
+        _exit_code, output_text, _error_text = self._run("opinion", "read", "read the code")
+        self.assertIn("--- warning: the work tree changed during a read-only request ---", output_text)
+        self.assertIn("  M code.txt (+1/-1)", output_text)
+        self.assertIn("(a commit by the peer, or by other work in the same work tree)", output_text)
+        self.assertNotIn("(the peer must not commit)", output_text)
+
+    def test_read_request_without_changes_has_no_warning(self) -> None:
+        """A read request whose peer writes nothing reports no warning, even with changes made before it."""
+        initialize_repository(self.project_root, {"code.txt": "code\n"})
+        (self.project_root / "code.txt").write_text("changed by the session before\n", encoding="utf-8")
+        (self.project_root / "draft.txt").write_text("untracked before\n", encoding="utf-8")
+        self._use_fake_peer("file", last_message="file")
+        exit_code, output_text, _error_text = self._run("opinion", "read")
+        self.assertEqual(exit_code, 0)
+        output_lines = output_text.splitlines()
+        self.assertEqual(output_lines[0], "peer: fake (read, exit 0)")
+        self.assertEqual(output_lines[2:], ["--- last message ---", "answer from file: 日本語の問い"])
+        run_record = json.loads((self._run_folder(output_text) / "run.json").read_text(encoding="utf-8"))
+        self.assertIs(run_record["changedDuringRead"], False)
+        self.assertEqual(run_record["changes"]["changed"], [])
 
     def test_read_request_takes_no_lease(self) -> None:
         """Only a write request asks for the lease."""

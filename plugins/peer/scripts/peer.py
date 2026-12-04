@@ -16,9 +16,11 @@ Usage:
                 [--project-root <directory>] [--peer <name>] [--scope <path>]...
         Start the peer on the prompt read from standard input, and print its
         last message, the folder of the run's records and, for a write, a
-        summary of what it changed. Exits with the peer's exit code, 124 when
-        the peer was stopped for being silent, 2 when there is no peer or it
-        cannot be started, and 3 when another work request holds the repository.
+        summary of what it changed. For a read, a warning follows instead when
+        the work tree changed while the peer ran. Exits with the peer's exit
+        code (a warning does not change it), 124 when the peer was stopped for
+        being silent, 2 when there is no peer or it cannot be started, and 3
+        when another work request holds the repository.
 
     peer.py status
         Show the settings, whether each peer can be started, each use, and how
@@ -134,8 +136,24 @@ _PERMISSION_ALLOW: Final = "allow"
 # Word of "same-harness" that keeps a use from a peer of the asking harness.
 _PERMISSION_DENY: Final = "deny"
 
-# Summary of a work request in a folder git does not track.
+# Summary of a request in a folder git does not track.
 _NOT_A_WORK_TREE_NOTE: Final = "(not a git work tree: changes were not tracked)"
+
+# Note on the first line of the report of a read request during which the work tree changed.
+_CHANGED_DURING_READ_HEADER_NOTE: Final = "; WARNING: the work tree changed, see the warning below"
+
+# Title of the warning of a read request during which the work tree changed.
+_CHANGED_DURING_READ_TITLE: Final = "--- warning: the work tree changed during a read-only request ---"
+
+# Explanation under the title of that warning. A read request holds no lease, so the change is not blamed on the peer.
+_CHANGED_DURING_READ_EXPLANATION: Final = (
+    "The peer was asked only to read, yet these files changed while it ran. "
+    "They were changed by the peer or by other work in the same work tree "
+    "(the asking session, or another session); this cannot tell which. Nothing was undone."
+)
+
+# Note after a moved HEAD in that warning.
+_HEAD_MOVED_DURING_READ_NOTE: Final = "a commit by the peer, or by other work in the same work tree"
 
 
 def main(arguments: list[str]) -> int:
@@ -300,10 +318,12 @@ def _run_recorded(
         "stopped": False,
         "idleTimeoutSeconds": idle_seconds,
         "changes": None,
+        "changedDuringRead": None,
     }
     heartbeat = RecordHeartbeat(run_folder, record)
     heartbeat.beat()
-    snapshot_before, untracked_note = (_snapshot_before(project_root) if is_write else (None, ""))
+    # A read request is watched as well: its read-only guarantee rests only on the peer's arguments.
+    snapshot_before, untracked_note = _snapshot_before(project_root)
     heartbeat.beat()
     try:
         run_outcome = run_and_wait(
@@ -325,11 +345,13 @@ def _run_recorded(
         raise
 
     last_message = extract_last_message(run_folder, peer.last_message)
-    change_summary = (
-        _summarize(project_root, snapshot_before, untracked_note, parsed_arguments.scope)
-        if is_write
-        else None
+    change_summary = _summarize(
+        project_root,
+        snapshot_before,
+        untracked_note,
+        (parsed_arguments.scope if is_write else None),
     )
+    is_changed_during_read = (not is_write and change_summary.has_changes())
     exit_code = (STOPPED_EXIT_CODE if run_outcome.is_stopped else run_outcome.process_exit_code)
     record.update(
         {
@@ -338,7 +360,8 @@ def _run_recorded(
             "processExitCode": run_outcome.process_exit_code,
             "stopped": run_outcome.is_stopped,
             "lastMessageFound": (last_message is not None),
-            "changes": (change_summary.to_json() if change_summary is not None else None),
+            "changes": change_summary.to_json(),
+            "changedDuringRead": _changed_during_read_record(is_write, change_summary),
         }
     )
     write_record(run_folder, record)
@@ -348,15 +371,33 @@ def _run_recorded(
         if run_outcome.is_stopped
         else ""
     )
-    print(f"peer: {peer.name} ({parsed_arguments.mode}, exit {exit_code}{stopped_note})")
+    changed_note = (_CHANGED_DURING_READ_HEADER_NOTE if is_changed_during_read else "")
+    print(f"peer: {peer.name} ({parsed_arguments.mode}, exit {exit_code}{stopped_note}{changed_note})")
     print(f"log: {run_folder.resolve()}")
     print("--- last message ---")
     print((last_message.rstrip("\n") if last_message is not None else NO_LAST_MESSAGE))
-    if change_summary is not None:
+    if is_write:
         print("--- changes ---")
         print(change_summary.render())
 
+    if is_changed_during_read:
+        print(_CHANGED_DURING_READ_TITLE)
+        print(_CHANGED_DURING_READ_EXPLANATION)
+        print(change_summary.render(_HEAD_MOVED_DURING_READ_NOTE))
+
     return exit_code
+
+
+def _changed_during_read_record(is_write: bool, change_summary: ChangeSummary) -> bool | None:
+    """Return what the record says about a change during a read request.
+
+    None for a write request, and for a read request whose changes are not
+    known (outside git, or git failed); otherwise whether the work tree changed.
+    """
+    if is_write or change_summary.note:
+        return None
+
+    return change_summary.has_changes()
 
 
 def _tick_callback(heartbeat: RecordHeartbeat, work_lease: WorkLease | None) -> TickCallback:
@@ -389,7 +430,7 @@ def _project_root(given_root: str | None) -> Path | None:
 
 
 def _snapshot_before(project_root: Path) -> tuple[WorkSnapshot | None, str]:
-    """Return the state of the work tree before a work request, or the reason its changes cannot be tracked."""
+    """Return the state of the work tree before a request, or the reason its changes cannot be tracked."""
     if not is_git_work_tree(project_root):
         return (None, _NOT_A_WORK_TREE_NOTE)
 
@@ -405,7 +446,7 @@ def _summarize(
     untracked_note: str,
     scopes: list[str] | None,
 ) -> ChangeSummary:
-    """Return what a work request changed, or why that is not known."""
+    """Return what changed in the work tree during a request, or why that is not known."""
     if snapshot_before is None:
         return untracked_summary(untracked_note)
 

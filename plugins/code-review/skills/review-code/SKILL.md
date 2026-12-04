@@ -58,6 +58,8 @@ log: <記録のフォルダ>
 
 終了コードが 0 でない、1 行目に `stopped after` がある、`--- last message ---` の下が `(no last message; see output.log)` のときは、外部のレビュアーの失敗として扱う。
 
+最後の応答のあとに `--- warning: the work tree changed during a read-only request ---` の節があれば、それは指摘ではなく、読み取り専用で頼んだのに依頼の間に作業ツリーが変わったという警告。**どの結果でも利用者へ必ず伝える。** 変わったファイルの一覧と HEAD の行をそのまま写し、記録の場所を添える。外部のレビュアーが変えたとは断定しない（依頼の間のこのセッション自身やほかのセッションの変更も含まれうる）。ファイルを戻さない。
+
 **adversarial-critic** — design-critic と並列に `{{adf:role code-review:adversarial-critic}}` を起動する。
 
 - prompt には「対象ファイルパス（絶対パス）・種別 `コード`・コンテキスト」だけを渡す。**design-critic への依頼内容や観点の割り振りは渡さない**（独立性を保つため）
