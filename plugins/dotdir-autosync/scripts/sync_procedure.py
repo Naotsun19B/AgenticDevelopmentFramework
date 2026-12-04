@@ -4,17 +4,19 @@ The order of the steps is the point:
 
 1. Nothing changed: stop. This is the usual case, and it costs one git command.
 2. Take the lease on the index when sessions are coordinated; stand down when
-   another session holds it.
+   another session holds it, and when the coordinator is installed but cannot
+   be asked.
 3. Stage everything. A file git cannot read (a socket, a file another process
    holds) is left out, and the rest goes on: one such file must not stop every
    sync from then on.
-4. Take credential material out of the index again. When the index cannot be
+4. Take credential material out of the index again, and with it every file over
+   the size limit, whose content is not read. When the index cannot be
    inspected, or something flagged cannot be taken out, commit nothing and
    empty the index, so that a commit made by hand afterwards does not pick up
    what was never inspected: the next sync tries again. A leaked secret cannot
    be taken back.
-5. Take runtime output and oversized files that are new out of the index. When
-   this inspection fails, go on: a stray log can be untracked later.
+5. Take runtime output that is new out of the index. When this inspection
+   fails, go on: a stray log can be untracked later.
 6. Commit what is left, and push it when the repository is set to be pushed.
 7. Give the lease back, on every way out.
 
@@ -49,6 +51,9 @@ OUTCOME_CLEAN: Final = "clean"
 
 # Another session holds the lease on the index.
 OUTCOME_BUSY: Final = "busy"
+
+# The session coordinator is installed and could not be asked for the lease, so nothing was done.
+OUTCOME_LEASE_FAILED: Final = "lease-failed"
 
 # A lock a git process may still hold is on the index.
 OUTCOME_INDEX_LOCKED: Final = "index-locked"
@@ -183,23 +188,30 @@ def _hold_back(repository: GitRepository, target: SyncTarget, is_logged: bool) -
     Raises GitCommandError when the index cannot be cleared of credential material.
     """
     repository_name = target.path.name
-    secret_paths = secret_guard.sensitive_paths(repository)
-    if secret_paths:
-        repository.unstage(secret_paths)
-        if is_logged:
+    secret_findings = secret_guard.secret_findings(repository, target.maximum_file_bytes)
+    secret_paths = secret_findings.sensitive_paths
+    if secret_paths or secret_findings.oversized_paths:
+        repository.unstage(secret_paths + secret_findings.oversized_paths)
+        if is_logged and secret_paths:
             sync_log.append_condition(repository_name, _EVENT_HELD_BACK_SECRETS, sync_log.detail_of_paths(secret_paths))
 
-        # Taking a path out can fail without git saying so in a way worth trusting. Look again.
-        if secret_guard.sensitive_paths(repository):
+        # Taking a path out can fail without git saying so in a way worth trusting. Look again; the
+        # content already found clean is not read a second time.
+        second_findings = secret_guard.secret_findings(
+            repository,
+            target.maximum_file_bytes,
+            secret_findings.clean_blob_ids,
+        )
+        if second_findings.sensitive_paths or second_findings.oversized_paths:
             raise GitCommandError(("restore", "--staged"), None)
 
     runtime_output_paths: list[str] = []
-    oversized_paths: list[str] = []
+    oversized_paths = secret_findings.oversized_paths
     try:
         findings = noise_guard.noise_findings(repository, target.maximum_file_bytes)
         repository.unstage(findings.runtime_output_paths + findings.oversized_paths)
         runtime_output_paths = findings.runtime_output_paths
-        oversized_paths = findings.oversized_paths
+        oversized_paths = sorted(oversized_paths + findings.oversized_paths)
     except GitCommandError as error:
         if is_logged:
             sync_log.append_condition(repository_name, _EVENT_NOISE_GUARD_FAILED, _detail_of_failure(error))
@@ -301,14 +313,21 @@ def sync_repository(target: SyncTarget) -> SyncReport:
         return report
 
     holder = index_lease.lease_holder()
-    lease_state = index_lease.acquire_index(target.path, holder)
-    if lease_state == index_lease.LEASE_BUSY:
+    lease_answer = index_lease.acquire_index(target.path, holder)
+    if lease_answer.state == index_lease.LEASE_BUSY:
         return SyncReport(outcome=OUTCOME_BUSY)
+
+    # The changes stay in the working tree, and the next sync tries again. While the coordinator keeps
+    # failing the same way, the log gets one line a day.
+    if lease_answer.state == index_lease.LEASE_FAILED:
+        report = SyncReport(outcome=OUTCOME_LEASE_FAILED, detail=lease_answer.detail)
+        _log_report(target, report)
+        return report
 
     try:
         report = _stage_commit_push(repository, target)
     finally:
-        if lease_state == index_lease.LEASE_HELD:
+        if lease_answer.state == index_lease.LEASE_HELD:
             index_lease.release_index(target.path, holder)
 
     _log_report(target, report)

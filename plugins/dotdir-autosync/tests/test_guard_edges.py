@@ -60,7 +60,7 @@ class FailedInspectionTests(IsolatedTestCase):
         target = make_target(scratch_repository.work_tree, is_pushed=False)
         inspection_failure = GitCommandError(("diff", "--cached"), 128)
 
-        with mock.patch.object(secret_guard, "sensitive_paths", side_effect=inspection_failure):
+        with mock.patch.object(secret_guard, "secret_findings", side_effect=inspection_failure):
             report = sync_procedure.sync_repository(target)
 
         self.assertEqual(report.outcome, sync_procedure.OUTCOME_GUARD_FAILED)
@@ -76,7 +76,7 @@ class FailedInspectionTests(IsolatedTestCase):
         target = make_target(scratch_repository.work_tree, is_pushed=False)
         inspection_failure = GitCommandError(("diff", "--cached"), 128)
 
-        with mock.patch.object(secret_guard, "sensitive_paths", side_effect=inspection_failure):
+        with mock.patch.object(secret_guard, "secret_findings", side_effect=inspection_failure):
             report = sync_procedure.rehearse_repository(target)
 
         self.assertEqual(report.outcome, sync_procedure.OUTCOME_GUARD_FAILED)

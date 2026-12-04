@@ -32,7 +32,8 @@ USER_DATA_DIRECTORY: Final = ".adf"
 # The settings file, relative to the user data area.
 SETTINGS_FILE: Final = "config/dotdir-autosync.json"
 
-# Largest newly added file the sync commits, in megabytes, when an entry does not say.
+# Largest file the sync commits, in megabytes, when an entry does not say. A larger file is not read
+# for credential material, and is held back whether it is new or already tracked.
 DEFAULT_MAXIMUM_FILE_MEGABYTES: Final = 50
 
 # Bounds of that value. The upper one is below the size at which common code hosts refuse a file.
@@ -59,7 +60,7 @@ class SyncTarget:
     # Start of the commit message. The time of the sync is appended.
     message: str
 
-    # Largest newly added file that is committed, in bytes.
+    # Largest file that is committed, and read for credential material, in bytes.
     maximum_file_bytes: int
 
 

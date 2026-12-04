@@ -12,7 +12,13 @@ from typing import Final
 from unittest import mock
 
 # Puts the pack's scripts on the import path, so it is imported before them.
-from autosync_fixtures import DEFAULT_MAXIMUM_FILE_BYTES, IsolatedTestCase, fake_github_token, make_target
+from autosync_fixtures import (
+    BYTES_PER_MEGABYTE,
+    DEFAULT_MAXIMUM_FILE_BYTES,
+    IsolatedTestCase,
+    fake_github_token,
+    make_target,
+)
 
 import index_lease
 import index_lock
@@ -33,6 +39,15 @@ _STALE_LOCK_AGE_SECONDS: Final = 10 * 60
 _LEASE_GRANTED_EXIT_CODE: Final = 0
 _LEASE_BUSY_EXIT_CODE: Final = 3
 _LEASE_FAILED_EXIT_CODE: Final = 1
+
+# Exit codes the fake launcher gives when asked where the coordinator is: installed, not installed,
+# and an ending the real launcher never gives to that question.
+_COORDINATOR_INSTALLED_EXIT_CODE: Final = 0
+_COORDINATOR_ABSENT_EXIT_CODE: Final = 1
+_LOCATE_BROKEN_EXIT_CODE: Final = 2
+
+# Arguments with which the sync asks the launcher whether the coordinator is installed.
+_LOCATE_ARGUMENTS: Final = ["--locate", "session-coordination", "scripts/coord.py"]
 
 
 class SyncTestCase(IsolatedTestCase):
@@ -134,11 +149,38 @@ class SyncRepositoryTests(SyncTestCase):
         self.assertEqual(sync_report.oversized_paths, ["large.bin"])
         self.assertEqual(self.repository.tracked_names(), ["README.md", "notes.txt"])
 
+    def test_credential_in_a_file_over_one_megabyte_is_held_back(self) -> None:
+        """Content is read to its end at every size up to the limit, not only in small files."""
+        token = fake_github_token().encode("ascii")
+        self.repository.write("history.dat", b"x" * (2 * BYTES_PER_MEGABYTE) + token)
+        self.repository.write("notes.txt", "notes\n")
+
+        sync_report = self.sync()
+
+        self.assertEqual(sync_report.outcome, sync_procedure.OUTCOME_PUSHED)
+        self.assertEqual(sync_report.secret_paths, ["history.dat"])
+        self.assertEqual(self.repository.tracked_names(), ["README.md", "notes.txt"])
+
+    def test_tracked_file_over_the_limit_is_held_back_uninspected(self) -> None:
+        """A change of a tracked file over the limit stays out of the commit and is logged with the oversized."""
+        self.repository.write("data.bin", b"x" * 10)
+        self.repository.commit_all("Track a small file")
+        self.repository.write("data.bin", b"x" * 200)
+        self.repository.write("notes.txt", "notes\n")
+
+        sync_report = self.sync(maximum_file_bytes=100)
+
+        self.assertEqual(sync_report.outcome, sync_procedure.OUTCOME_PUSHED)
+        self.assertEqual(sync_report.committed_paths, ["notes.txt"])
+        self.assertEqual(sync_report.oversized_paths, ["data.bin"])
+        self.assertEqual(self.repository.git("show", "HEAD:data.bin"), "x" * 10)
+        self.assertRegex(self.read_log(), r"\tdotdir\theld-back-oversized\tover \d+ MB, 1: data\.bin\n")
+
     def test_failed_credential_inspection_commits_nothing(self) -> None:
         """When the staged content cannot be inspected nothing is committed."""
         self.repository.write("notes.txt", "notes\n")
 
-        with mock.patch.object(secret_guard, "sensitive_paths", side_effect=GitCommandError(("diff",), 128)):
+        with mock.patch.object(secret_guard, "secret_findings", side_effect=GitCommandError(("diff",), 128)):
             sync_report = self.sync()
 
         self.assertEqual(sync_report.outcome, sync_procedure.OUTCOME_GUARD_FAILED)
@@ -223,37 +265,63 @@ class LeaseTests(SyncTestCase):
         # File the fake coordinator appends each call's arguments to, one call per line.
         self.call_record = self.scratch_directory / "coordinator-calls.jsonl"
 
-    def _install_launcher(self, acquire_exit_code: int) -> None:
-        """Write a fake launcher that records its arguments, and point the sync at it."""
+    def _install_launcher(
+        self,
+        acquire_exit_code: int = _LEASE_GRANTED_EXIT_CODE,
+        locate_exit_code: int = _COORDINATOR_INSTALLED_EXIT_CODE,
+    ) -> None:
+        """Write a fake launcher that records its arguments, and point the sync at it.
+
+        Asked where the coordinator is, it answers with the given locate exit code; the coordinator's
+        "acquire" ends with the given acquire exit code, and every other command with 0.
+        """
         launcher = self.scratch_directory / "fake_launcher.py"
         launcher_lines = (
             "import json",
             "import sys",
             f"with open({json.dumps(str(self.call_record))}, \"a\", encoding=\"utf-8\") as record_stream:",
             "    record_stream.write(json.dumps(sys.argv[1:]) + \"\\n\")",
+            "if sys.argv[1:2] == [\"--locate\"]:",
+            f"    sys.exit({locate_exit_code})",
             f"sys.exit({acquire_exit_code} if \"acquire\" in sys.argv[1:] else 0)",
         )
         launcher.write_text("\n".join(launcher_lines) + "\n", encoding="utf-8")
         os.environ[index_lease.LAUNCHER_VARIABLE] = str(launcher)
 
     def _recorded_calls(self) -> list[list[str]]:
-        """Return the arguments of every call the fake coordinator received, in order."""
+        """Return the arguments of every call the fake launcher received, in order."""
         if not self.call_record.is_file():
             return []
 
         return [json.loads(record_line) for record_line in self.call_record.read_text(encoding="utf-8").splitlines()]
 
     def _commands_of(self, recorded_calls: list[list[str]]) -> list[str]:
-        """Return the coordinator command of each recorded call."""
+        """Return what each recorded call asked for: "locate", or the coordinator's command."""
         commands: list[str] = []
         for call_arguments in recorded_calls:
+            if call_arguments == _LOCATE_ARGUMENTS:
+                commands.append("locate")
+                continue
+
             commands.extend(command for command in ("acquire", "release") if command in call_arguments)
 
         return commands
 
+    def _log_lines_of(self, event: str) -> list[str]:
+        """Return the lines of the log with the given event."""
+        return [log_line for log_line in self.read_log().splitlines() if f"\t{event}\t" in log_line]
+
+    def _assert_stood_down(self, sync_report: sync_procedure.SyncReport) -> None:
+        """Assert that the sync did nothing to the repository: no commit, nothing staged, the change kept."""
+        self.assertEqual(sync_report.outcome, sync_procedure.OUTCOME_LEASE_FAILED)
+        self.assertEqual(self.repository.commit_count(), 1)
+        self.assertEqual(self.repository.remote_head(), self.initial_head)
+        self.assertEqual(self.repository.staged_names(), [])
+        self.assertEqual(self.repository.git("status", "--porcelain"), "?? notes.txt\n")
+
     def test_lease_held_by_another_session_stands_down(self) -> None:
         """When another session holds the index nothing is committed and nothing is released."""
-        self._install_launcher(_LEASE_BUSY_EXIT_CODE)
+        self._install_launcher(acquire_exit_code=_LEASE_BUSY_EXIT_CODE)
         self.repository.write("notes.txt", "notes\n")
 
         sync_report = self.sync()
@@ -261,11 +329,11 @@ class LeaseTests(SyncTestCase):
         self.assertEqual(sync_report.outcome, sync_procedure.OUTCOME_BUSY)
         self.assertEqual(self.repository.commit_count(), 1)
         self.assertEqual(self.repository.staged_names(), [])
-        self.assertEqual(self._commands_of(self._recorded_calls()), ["acquire"])
+        self.assertEqual(self._commands_of(self._recorded_calls()), ["locate", "acquire"])
 
     def test_granted_lease_is_released_under_the_same_identity(self) -> None:
         """A granted lease is given back after the commit, by the identity that took it."""
-        self._install_launcher(_LEASE_GRANTED_EXIT_CODE)
+        self._install_launcher(acquire_exit_code=_LEASE_GRANTED_EXIT_CODE)
         self.repository.write("notes.txt", "notes\n")
 
         sync_report = self.sync()
@@ -273,25 +341,77 @@ class LeaseTests(SyncTestCase):
         self.assertEqual(sync_report.outcome, sync_procedure.OUTCOME_PUSHED)
         self.assertEqual(self.repository.commit_count(), 2)
         recorded_calls = self._recorded_calls()
-        self.assertEqual(self._commands_of(recorded_calls), ["acquire", "release"])
+        self.assertEqual(self._commands_of(recorded_calls), ["locate", "acquire", "release"])
+        coordinator_calls = [
+            call_arguments for call_arguments in recorded_calls if call_arguments != _LOCATE_ARGUMENTS
+        ]
         session_identities = [
-            call_arguments[call_arguments.index("--session-id") + 1] for call_arguments in recorded_calls
+            call_arguments[call_arguments.index("--session-id") + 1] for call_arguments in coordinator_calls
         ]
         self.assertEqual(session_identities[0], session_identities[1])
         self.assertEqual(session_identities[0], f"autosync-{os.getpid()}")
-        for call_arguments in recorded_calls:
+        for call_arguments in coordinator_calls:
             self.assertEqual(Path(call_arguments[call_arguments.index("--repo") + 1]), self.repository.work_tree)
 
-    def test_failed_coordinator_goes_on_without_a_lease(self) -> None:
-        """A coordinator that fails is not waited for: the sync commits and releases nothing."""
-        self._install_launcher(_LEASE_FAILED_EXIT_CODE)
+    def test_failed_coordinator_stands_down_and_logs_once_a_day(self) -> None:
+        """An installed coordinator that fails stops the sync before staging; the same failure is logged once."""
+        self._install_launcher(acquire_exit_code=_LEASE_FAILED_EXIT_CODE)
+        self.repository.write("notes.txt", "notes\n")
+
+        sync_report = self.sync()
+        repeated_report = self.sync()
+
+        self._assert_stood_down(sync_report)
+        self.assertEqual(sync_report.detail, "coordinator acquire exit 1")
+        self.assertEqual(repeated_report.outcome, sync_procedure.OUTCOME_LEASE_FAILED)
+        lease_failure_lines = self._log_lines_of(sync_procedure.OUTCOME_LEASE_FAILED)
+        self.assertEqual(len(lease_failure_lines), 1)
+        self.assertTrue(lease_failure_lines[0].endswith("\tdotdir\tlease-failed\tcoordinator acquire exit 1"))
+        self.assertEqual(self._commands_of(self._recorded_calls()), ["locate", "acquire", "locate", "acquire"])
+
+    def test_coordinator_that_does_not_answer_stands_down(self) -> None:
+        """An installed coordinator that runs out of time is a failure too, and nothing is released."""
+        self._install_launcher()
+        self.repository.write("notes.txt", "notes\n")
+        original_run = index_lease.subprocess.run
+
+        def timing_out_run(command: list[str], **keyword_arguments: object) -> object:
+            """Let every call through except the coordinator's "acquire", which runs out of time."""
+            if "acquire" in command:
+                raise index_lease.subprocess.TimeoutExpired(command, 20)
+
+            return original_run(command, **keyword_arguments)
+
+        with mock.patch.object(index_lease.subprocess, "run", side_effect=timing_out_run):
+            sync_report = self.sync()
+
+        self._assert_stood_down(sync_report)
+        self.assertEqual(sync_report.detail, "coordinator acquire no answer in 20 s")
+        self.assertEqual(len(self._log_lines_of(sync_procedure.OUTCOME_LEASE_FAILED)), 1)
+        self.assertEqual(self._commands_of(self._recorded_calls()), ["locate"])
+
+    def test_launcher_that_cannot_say_where_the_coordinator_is_stands_down(self) -> None:
+        """When the launcher gives neither answer, whether sessions are coordinated is unknown: no sync."""
+        self._install_launcher(locate_exit_code=_LOCATE_BROKEN_EXIT_CODE)
+        self.repository.write("notes.txt", "notes\n")
+
+        sync_report = self.sync()
+
+        self._assert_stood_down(sync_report)
+        self.assertEqual(sync_report.detail, "launcher --locate exit 2")
+        self.assertEqual(self._commands_of(self._recorded_calls()), ["locate"])
+
+    def test_coordinator_that_is_not_installed_goes_on_without_a_lease(self) -> None:
+        """A launcher that says the coordinator is not installed lets the sync commit without asking for a lease."""
+        self._install_launcher(locate_exit_code=_COORDINATOR_ABSENT_EXIT_CODE)
         self.repository.write("notes.txt", "notes\n")
 
         sync_report = self.sync()
 
         self.assertEqual(sync_report.outcome, sync_procedure.OUTCOME_PUSHED)
         self.assertEqual(self.repository.commit_count(), 2)
-        self.assertEqual(self._commands_of(self._recorded_calls()), ["acquire"])
+        self.assertEqual(self._commands_of(self._recorded_calls()), ["locate"])
+        self.assertEqual(self._log_lines_of(sync_procedure.OUTCOME_LEASE_FAILED), [])
 
     def test_missing_launcher_goes_on_without_a_lease(self) -> None:
         """Without a launcher the sync commits without asking anybody."""

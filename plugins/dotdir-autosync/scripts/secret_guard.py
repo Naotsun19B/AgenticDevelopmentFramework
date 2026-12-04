@@ -10,12 +10,15 @@ Only paths are ever returned. A matched value is never echoed, hashed or
 truncated into the result: the result ends up in a log.
 
 A guard that cannot inspect the index raises, and the caller then commits
-nothing: a leaked secret cannot be taken back.
+nothing: a leaked secret cannot be taken back. For the same reason a staged
+file larger than the size limit, whose content the guard does not read, is
+returned to be taken out as well.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Final
 
 from git_repository import GITLINK_MODE, GitRepository
@@ -57,10 +60,20 @@ SENSITIVE_CONTENT_PATTERNS: Final = (
     ),
 )
 
-# Content is read from the staged blob, not from the working tree, because the blob is what would
-# be pushed. Larger blobs are skipped: credentials are small, and reading a large binary at every
-# sync is a cost the sync does not need.
-MAXIMUM_SCANNED_BLOB_BYTES: Final = 1024 * 1024
+
+@dataclass(frozen=True)
+class SecretFindings:
+    """The staged paths the sync must not commit, and what a second look need not read again."""
+
+    # Paths whose name or content marks them as credential material.
+    sensitive_paths: list[str]
+
+    # Paths whose content is larger than the target's size limit. Their content is not read, and what
+    # was not inspected is not committed.
+    oversized_paths: list[str]
+
+    # Blobs whose content was read and holds nothing shaped like a credential.
+    clean_blob_ids: frozenset[str]
 
 
 def is_sensitive_name(path: str) -> bool:
@@ -69,13 +82,27 @@ def is_sensitive_name(path: str) -> bool:
     return any(pattern.match(file_name) for pattern in SENSITIVE_NAME_PATTERNS)
 
 
-def has_sensitive_content(blob_content: bytes) -> bool:
+def has_sensitive_content(blob_content: bytes | memoryview) -> bool:
     """Return whether the content holds something shaped like a credential."""
     return any(pattern.search(blob_content) for pattern in SENSITIVE_CONTENT_PATTERNS)
 
 
-def sensitive_paths(repository: GitRepository) -> list[str]:
-    """Return the staged paths that must not be committed. Raises GitCommandError when the index cannot be read."""
+def secret_findings(
+    repository: GitRepository,
+    maximum_file_bytes: int,
+    clean_blob_ids: frozenset[str] = frozenset(),
+) -> SecretFindings:
+    """Return the staged paths that must not be committed. Raises GitCommandError when the index cannot be read.
+
+    Content is read from the staged blob, not from the working tree, because the blob is what would
+    be pushed. Every blob up to the size limit is read whole. A blob over the limit is not read: it
+    is returned among the oversized paths instead, so that it is held back uninspected rather than
+    committed uninspected. The limit is the target's size limit, set below the size at which common
+    code hosts refuse a file.
+
+    Blobs named in ``clean_blob_ids`` were read by an earlier look at the same index and are not
+    read again.
+    """
     entries = repository.staged_entries(_INSPECTED_CHANGES)
     flagged_paths = [entry.path for entry in entries if is_sensitive_name(entry.path)]
 
@@ -84,12 +111,18 @@ def sensitive_paths(repository: GitRepository) -> list[str]:
         entry for entry in entries if entry.mode != GITLINK_MODE and not is_sensitive_name(entry.path)
     ]
     blob_sizes = repository.blob_sizes(sorted({entry.blob_id for entry in unflagged_entries}))
+    oversized_paths = sorted(
+        entry.path for entry in unflagged_entries if blob_sizes[entry.blob_id] > maximum_file_bytes
+    )
     scanned_sizes = {
-        blob_id: blob_size for blob_id, blob_size in blob_sizes.items() if blob_size <= MAXIMUM_SCANNED_BLOB_BYTES
+        blob_id: blob_size
+        for blob_id, blob_size in blob_sizes.items()
+        if blob_size <= maximum_file_bytes and blob_id not in clean_blob_ids
     }
-    blob_contents = repository.blob_contents(scanned_sizes)
-    sensitive_blob_ids = {
-        blob_id for blob_id, blob_content in blob_contents.items() if has_sensitive_content(blob_content)
-    }
+    sensitive_blob_ids = repository.matching_blob_ids(scanned_sizes, has_sensitive_content)
     flagged_paths.extend(entry.path for entry in unflagged_entries if entry.blob_id in sensitive_blob_ids)
-    return sorted(flagged_paths)
+    return SecretFindings(
+        sensitive_paths=sorted(flagged_paths),
+        oversized_paths=oversized_paths,
+        clean_blob_ids=clean_blob_ids | (scanned_sizes.keys() - sensitive_blob_ids),
+    )

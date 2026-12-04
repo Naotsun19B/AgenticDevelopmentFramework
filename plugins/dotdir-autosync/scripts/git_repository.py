@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -68,6 +69,30 @@ class StagedEntry:
 
     # The path, relative to the top of the repository, with forward slashes.
     path: str
+
+
+def content_batches(sizes: dict[str, int], batch_bytes: int) -> list[list[str]]:
+    """Group blobs, in the order given, so that no group but a one-blob group holds more than the bound.
+
+    A blob larger than the bound is a group of its own: its content is still read, whole, in one
+    call of git, and the memory a batch needs is then that blob's size.
+    """
+    batches: list[list[str]] = []
+    current_batch: list[str] = []
+    current_bytes = 0
+    for blob_id, blob_size in sizes.items():
+        if current_batch and current_bytes + blob_size > batch_bytes:
+            batches.append(current_batch)
+            current_batch = []
+            current_bytes = 0
+
+        current_batch.append(blob_id)
+        current_bytes += blob_size
+
+    if current_batch:
+        batches.append(current_batch)
+
+    return batches
 
 
 @dataclass(frozen=True)
@@ -176,45 +201,49 @@ class GitRepository:
 
         return sizes
 
-    def blob_contents(self, sizes: dict[str, int]) -> dict[str, bytes]:
-        """Return the content of each blob whose size is given, asking git a bounded amount at a time."""
-        contents: dict[str, bytes] = {}
-        batch: list[str] = []
-        batch_bytes = 0
-        for blob_id, blob_size in sizes.items():
-            if batch and batch_bytes + blob_size > _CONTENT_BATCH_BYTES:
-                contents.update(self._blob_batch(batch))
-                batch = []
-                batch_bytes = 0
+    def matching_blob_ids(self, sizes: dict[str, int], is_match: Callable[[memoryview], bool]) -> set[str]:
+        """Return the blobs whose content the test accepts, of those whose size is given.
 
-            batch.append(blob_id)
-            batch_bytes += blob_size
+        Git is asked for a bounded amount of content at a time (see ``content_batches``), and the
+        content of one call is let go before the next call is made: the memory held at once is that
+        of one batch, never that of every blob.
+        """
+        matching_ids: set[str] = set()
+        for batch_ids in content_batches(sizes, _CONTENT_BATCH_BYTES):
+            matching_ids.update(self._matching_in_batch(batch_ids, is_match))
 
-        if batch:
-            contents.update(self._blob_batch(batch))
+        return matching_ids
 
-        return contents
+    def _matching_in_batch(self, blob_ids: list[str], is_match: Callable[[memoryview], bool]) -> set[str]:
+        """Return the given blobs whose content the test accepts, reading them in one call of git.
 
-    def _blob_batch(self, blob_ids: list[str]) -> dict[str, bytes]:
-        """Return the content of the given blobs from one call of git."""
+        Each content is handed to the test as a view of git's answer, not as a copy of it, and the
+        answer is released when this returns.
+        """
         request = "".join(f"{blob_id}\n" for blob_id in blob_ids).encode("ascii")
-        answer = self.output("cat-file", "--batch", input_bytes=request)
-        contents: dict[str, bytes] = {}
+        raw_answer = self.output("cat-file", "--batch", input_bytes=request)
+        answer_view = memoryview(raw_answer)
+        matching_ids: set[str] = set()
         position = 0
 
         # The answer repeats "<id> <type> <size>\n", then that many bytes, then "\n".
         for blob_id in blob_ids:
-            header_end = answer.index(b"\n", position)
-            header_parts = answer[position:header_end].decode("ascii").split()
+            header_end = raw_answer.find(b"\n", position)
+            header_parts = (raw_answer[position:header_end].decode("ascii").split() if header_end >= 0 else [])
             if len(header_parts) != 3:
                 raise GitCommandError(("cat-file", "--batch"), None)
 
             content_start = header_end + 1
             content_end = content_start + int(header_parts[2])
-            contents[blob_id] = answer[content_start:content_end]
+            if content_end > len(raw_answer):
+                raise GitCommandError(("cat-file", "--batch"), None)
+
+            if is_match(answer_view[content_start:content_end]):
+                matching_ids.add(blob_id)
+
             position = content_end + 1
 
-        return contents
+        return matching_ids
 
     def unstage(self, paths: list[str]) -> None:
         """Take the given paths out of the index, leaving the files as they are.

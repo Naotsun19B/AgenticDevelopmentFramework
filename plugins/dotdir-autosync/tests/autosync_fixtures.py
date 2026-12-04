@@ -37,7 +37,7 @@ BRANCH_NAME: Final = "main"
 # Bytes in a megabyte.
 BYTES_PER_MEGABYTE: Final = 1024 * 1024
 
-# Largest newly added file a test target commits, unless a test says otherwise.
+# Largest file a test target commits, unless a test says otherwise.
 DEFAULT_MAXIMUM_FILE_BYTES: Final = 50 * BYTES_PER_MEGABYTE
 
 # Variables that would point git or the scripts at something outside the test, removed from every test.

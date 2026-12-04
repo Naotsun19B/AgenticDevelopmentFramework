@@ -38,6 +38,7 @@ _FAILED_OUTCOMES: Final = frozenset(
     (
         sync_procedure.OUTCOME_NOT_A_REPOSITORY,
         sync_procedure.OUTCOME_STATUS_FAILED,
+        sync_procedure.OUTCOME_LEASE_FAILED,
         sync_procedure.OUTCOME_INDEX_LOCKED,
         sync_procedure.OUTCOME_ADD_FAILED,
         sync_procedure.OUTCOME_GUARD_FAILED,
