@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "authoring",
+  "version": "0.1.0",
+  "description": "著者の主張・熱量・確信度・公開範囲を Author Intent として記録し、それを仕様として記事を構成・執筆・推敲する。原意・語り口・可読性・事実の 4 観点の独立レビューで、AI の処理過程で著者の意思が薄まっていないかを確かめる。外部のレビューは著者が記事ごとに許可したときだけ peer で行う",
+  "license": "MIT",
+  "keywords": [
+    "writing",
+    "article",
+    "review"
+  ],
+  "extensions": {
+    "io.github.naotsun19b.adf": {
+      "roles": [
+        "intent-critic",
+        "voice-critic",
+        "editor",
+        "fact-checker"
+      ],
+      "optionalPacks": [
+        "peer"
+      ]
+    }
+  }
+}

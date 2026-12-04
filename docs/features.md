@@ -30,7 +30,7 @@ ADF が持つ機能を、置き場所の層ごとに並べ、どのハーネス�
 - 「Paseo」「VS Code」の列は、その開発環境に、表示や操作を受け持つプラグイン・拡張があるかを表す。
 - 何がどのハーネス向けに生成されるかは、`python deploy/adf_deploy.py generate --output <フォルダ>` の結果で確かめられる。ハーネスに対応するものが無くて外したフックと、落とした役割の属性は、実行結果に名前が出る。
 
-いまの正本からは、Claude Code 向けに 21 個、Codex 向けに 14 個のプラグインが生成される。
+いまの正本からは、Claude Code 向けに 22 個、Codex 向けに 16 個のプラグインが生成される。
 
 ## 2. 共通パック（`plugins/`）
 
@@ -39,6 +39,7 @@ ADF が持つ機能を、置き場所の層ごとに並べ、どのハーネス�
 | パック | 何をするか | 仕組み | Claude Code | Codex | Paseo | VS Code |
 |---|---|---|---|---|---|---|
 | `agent-guards` | エージェントの既知の失敗をその場で止める（推測したパスへの待機、応答と質問の言語、圧縮の直後の言語の再掲、委譲の報告に引きずられた言語の変化） | フック 4、`core/`（言語の判定）、拡張モジュール（言語ロック） | ○ | △ フック 3。質問の言語のガードと言語ロックは無い | － | － |
+| `authoring` | 著者が伝えたいこと（主張・熱量・確信度・公開範囲）を Author Intent として記録し、それを仕様として記事を構成・執筆・推敲する。4 観点の独立レビューで意図が薄まっていないかを確かめ、外部のレビューは著者が記事ごとに許可したときだけ `peer` の用途 `opinion` で行う | スキル 7、役割 4、スクリプト | ○ | ○ | － | － |
 | `auto-resume` | API の一時的なエラーで止まったターンを少し待ってから、利用上限で止まったターンを上限のリセット後に再開する。チャットの予約投稿 | フック 1（失敗の報告）、`core/`（再開の判断・予約投稿・進行役）、ハーネスの層の提供者プロファイル、Paseo プラグイン（実行役） | △ 失敗の報告を書くだけ。再開は、実行役のある開発環境の上でだけ起きる | － プラグインにならない | ○ `auto-resume-status`（実行役、ピル、通知） | － |
 | `code-review` | 設計書とコードの多観点レビュー。第二意見を、反証役の役割か外部のレビュアー（`peer` の用途 `opinion`）から選ぶ | スキル 3、役割 2、スクリプト | ○ | ○ | － | － |
 | `code-style` | コードスタイルの Profile をプロジェクトへ展開し、実装・監査・修正・更新提案を同じ規約で行う | スキル 4、役割 3、ルール 1、スクリプト（機械判定）、機械判定と対になる Profile 5（読み取り専用の参照）、拡張モジュール（書き込み時の強制） | ○ | △ スキル・役割・ルールだけ。書き込み時の強制は無い | － | ○ `code-style-diagnostics` |
@@ -138,12 +139,12 @@ Claude Code の画面に描くだけのパック。Codex 向けには生成さ�
 
 ### 4.3 overlay（`harnesses/claude/overlays/`）
 
-Claude Code だけが解釈する frontmatter と、マニフェストへ足すキーを持つ。16 個のパックにある。
+Claude Code だけが解釈する frontmatter と、マニフェストへ足すキーを持つ。18 個のパックにある。
 
 | 足すもの | 例 | 持つパック |
 |---|---|---|
-| スキルの frontmatter | 使えるツールの限定、引数のヒント、明示の起動だけに限る指定、別の文脈で役割として実行する指定 | `code-review`、`code-style`、`git-workflow`、`lore-workflow`、`mcp-supervisor`、`session-coordination`、`unreal-plugin-release`、`unreal-toolbox`、`video-edit`、`vscode-toolbox`、`workflow` |
-| 役割の frontmatter | 使えるツールの一覧、権限のモード | `code-style`、`git-workflow`、`lore-workflow`、`unreal-toolbox`、`video-edit`、`workflow` |
+| スキルの frontmatter | 使えるツールの限定、引数のヒント、明示の起動だけに限る指定、別の文脈で役割として実行する指定 | `authoring`、`code-review`、`code-style`、`git-workflow`、`lore-workflow`、`mcp-supervisor`、`peer`、`session-coordination`、`unreal-plugin-release`、`unreal-toolbox`、`video-edit`、`vscode-toolbox`、`workflow` |
+| 役割の frontmatter | 使えるツールの一覧、権限のモード | `authoring`、`code-style`、`git-workflow`、`lore-workflow`、`unreal-toolbox`、`video-edit`、`workflow` |
 | マニフェストの設定項目 | プラグインの設定画面に出る項目 | `agent-guards`、`code-style`、`question-assist`、`work-status-band` |
 | マニフェストの型定義・表示名 | 拡張モジュールの状態の型、短い表示名 | `command-buttons`、`peer-message-view`、`question-assist`、`session-coordination`、`unreal-plugin-release`、`unreal-toolbox` |
 

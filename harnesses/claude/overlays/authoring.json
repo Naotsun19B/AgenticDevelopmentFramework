@@ -1,0 +1,53 @@
+{
+  "skills": {
+    "profile": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Edit, Bash",
+        "argument-hint": "[global | project | show] [過去の原稿のパス...]"
+      }
+    },
+    "interview": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Edit, Bash",
+        "argument-hint": "[work の ID | 記事の題] [素材のパス...]"
+      }
+    },
+    "outline": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Edit, Bash",
+        "argument-hint": "[work の ID]"
+      }
+    },
+    "draft": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Edit, Bash",
+        "argument-hint": "[work の ID]"
+      }
+    },
+    "review": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Edit, Bash, Agent",
+        "argument-hint": "[work の ID | 原稿のパス] [範囲] [--external]"
+      }
+    },
+    "revise": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Edit, Bash, Agent",
+        "argument-hint": "[work の ID | 原稿のパス] [範囲と目的]"
+      }
+    },
+    "write": {
+      "frontmatter": {
+        "allowed-tools": "Read, Write, Edit, Bash, Agent",
+        "argument-hint": "[work の ID | 記事の題] [素材のパス...] [--to <書き出し先>]"
+      }
+    }
+  },
+  "roles": {
+    "fact-checker": {
+      "frontmatter": {
+        "tools": "Read, Grep, Glob, WebSearch, WebFetch"
+      }
+    }
+  }
+}

@@ -96,6 +96,7 @@ python deploy/adf_deploy.py apply            # 導入する
 | パック | 何をするか |
 |---|---|
 | [agent-guards](plugins/agent-guards/README.md) | エージェントの既知の失敗をその場で止める（推測したパスへの待機、応答と質問の言語の崩れ） |
+| [authoring](plugins/authoring/README.md) | 著者が伝えたいこと（主張・熱量・確信度・公開範囲）を仕様として記事を構成・執筆・推敲し、独立レビューで意図が薄まっていないかを確かめる |
 | [auto-resume](plugins/auto-resume/README.md) | API の一時的なエラーや利用上限で止まったターンを再開する。チャットの予約投稿 |
 | [code-review](plugins/code-review/README.md) | 設計書とコードの多観点レビュー。第二意見を反証役の役割か別のエージェントから得る |
 | [code-style](plugins/code-style/README.md) | コードスタイルの Profile をプロジェクトへ展開し、実装・監査・修正で同じ規約を使う |
