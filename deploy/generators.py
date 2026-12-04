@@ -34,6 +34,7 @@ from packs import (
     Role,
     Skill,
     extension_files,
+    extension_rule_paths,
     overlay_manifest,
     has_hook_event,
     packs_of,
@@ -314,17 +315,24 @@ def _reference_files(pack: Pack, dialect: Dialect) -> dict[str, bytes]:
     return reference_files
 
 
-def _rule_files(pack: Pack, dialect: Dialect) -> dict[str, bytes]:
+def _rule_files(repository: Repository, pack: Pack, dialect: Dialect) -> dict[str, bytes]:
     """Generate the rules a pack wants every session to read, written for one harness.
 
     The files are what an instruction file of the harness imports or quotes. Only the
-    Markdown files directly below the rules directory count.
+    Markdown files directly below the rules directory count. The rules the harness's
+    extension adds for the pack are generated beside the pack's own and expanded the
+    same way, so that they name skills as that harness does; the validators keep
+    their names apart from the pack's.
     """
+    rule_paths = [
+        *sorted((pack.directory / RULES_DIRECTORY).glob("*.md")),
+        *extension_rule_paths(repository, dialect.harness, pack.name),
+    ]
     return {
         f"{RULES_DIRECTORY}/{rule_path.name}": _encode_text(
             expand_document(rule_path.read_text(encoding="utf-8"), dialect)
         )
-        for rule_path in sorted((pack.directory / RULES_DIRECTORY).glob("*.md"))
+        for rule_path in rule_paths
     }
 
 
@@ -452,7 +460,7 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
             pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role, dialect)
 
         pack_artifacts.update(_reference_files(pack, dialect))
-        pack_artifacts.update(_rule_files(pack, dialect))
+        pack_artifacts.update(_rule_files(repository, pack, dialect))
         pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=dialect))
         harness_files = _harness_files(repository, harness, pack.name)
         if HOOKS_FILE_PATH in pack_artifacts and HOOKS_FILE_PATH in harness_files:
@@ -540,7 +548,7 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
         # Codex ties the trust of a plugin's hooks to a hash of the whole plugin, so any change to
         # a skill would silently disable them. Hooks therefore have to be registered at user level.
         pack_artifacts.update(_reference_files(pack, dialect))
-        pack_artifacts.update(_rule_files(pack, dialect))
+        pack_artifacts.update(_rule_files(repository, pack, dialect))
         pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=None))
         pack_artifacts.update(_harness_files(repository, dialect.harness, pack.name))
         added_manifest_fields = overlay_manifest(repository, dialect.harness, pack.name)

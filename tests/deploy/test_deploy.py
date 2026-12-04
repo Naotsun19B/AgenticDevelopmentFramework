@@ -1061,5 +1061,116 @@ class HarnessExtensionTests(unittest.TestCase):
         )
 
 
+class HarnessRuleTests(unittest.TestCase):
+    """Rules that a harness extension adds to a pack for that harness alone."""
+
+    def setUp(self) -> None:
+        """Create a sample repository whose pack has a rule of its own and none for a harness yet."""
+        # Temporary directory that holds the sample repository.
+        self._temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temporary_directory.cleanup)
+
+        # Root of the sample repository.
+        self._root = Path(self._temporary_directory.name)
+
+        # Directory of the rules only Codex gets for the sample pack.
+        self._codex_rules_directory = self._root / "harnesses" / "codex" / "extensions" / "sample" / "rules"
+
+        _write_repository(self._root)
+        pack_rules_directory = self._root / "plugins" / "sample" / "rules"
+        pack_rules_directory.mkdir()
+        (pack_rules_directory / "conduct.md").write_text("# Conduct\n\nBe exact.\n", encoding="utf-8")
+        self._codex_rules_directory.mkdir(parents=True)
+
+    def _write_codex_rule(self, file_name: str, text: str) -> None:
+        """Write one rule of the Codex extension of the sample pack."""
+        (self._codex_rules_directory / file_name).write_text(text, encoding="utf-8")
+
+    def _messages(self) -> list[str]:
+        """Validate the sample repository and return the finding messages."""
+        return [finding.message for finding in validate_repository(load_repository(self._root))]
+
+    def test_rule_reaches_only_its_harness_in_that_harness_notation(self) -> None:
+        """A rule of the Codex extension sits beside the pack's rules for Codex, expanded, and Claude Code lacks it."""
+        self._write_codex_rule("sandbox.md", "# Sandbox\n\nRun {{adf:skill sample:inspect}} unsandboxed.\n")
+        self.assertEqual(self._messages(), [])
+
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        codex_artifacts = build_artifacts(load_repository(self._root), "codex").artifacts
+
+        self.assertEqual(
+            codex_artifacts["marketplace/plugins/sample/rules/sandbox.md"],
+            b"# Sandbox\n\nRun $sample:inspect unsandboxed.\n",
+        )
+        self.assertIn("marketplace/plugins/sample/rules/conduct.md", codex_artifacts)
+        self.assertIn("marketplace/plugins/sample/rules/conduct.md", claude_artifacts)
+        self.assertNotIn("marketplace/plugins/sample/rules/sandbox.md", claude_artifacts)
+
+    def test_rule_changes_the_version_of_its_harness_only(self) -> None:
+        """Adding a rule for Codex changes the Codex plugin's version and leaves Claude Code's as it was."""
+        def manifest_version(harness: str, manifest_directory: str) -> str:
+            """Return the version of the sample pack's generated manifest for one harness."""
+            artifacts = build_artifacts(load_repository(self._root), harness).artifacts
+            return json.loads(artifacts[f"marketplace/plugins/sample/{manifest_directory}/plugin.json"])["version"]
+
+        first_claude_version = manifest_version("claude", ".claude-plugin")
+        first_codex_version = manifest_version("codex", ".codex-plugin")
+        self._write_codex_rule("sandbox.md", "# Sandbox\n\nBuild outside the sandbox.\n")
+        self.assertEqual(manifest_version("claude", ".claude-plugin"), first_claude_version)
+        self.assertNotEqual(manifest_version("codex", ".codex-plugin"), first_codex_version)
+
+    def test_rule_may_name_the_harness_but_no_machine_path(self) -> None:
+        """Words of the harness are accepted in its rule; a path inside somebody's home is not."""
+        self._write_codex_rule("sandbox.md", "Never touch `sandbox_workspace_write` in `~/.codex/config.toml`.\n")
+        self.assertEqual(self._messages(), [])
+
+        self._write_codex_rule("sandbox.md", "Read C:\\Users\\someone\\notes.md first.\n")
+        self.assertEqual(self._messages(), ["a path inside a user's home directory in a rule"])
+
+    def test_rule_placeholders_must_refer_to_something(self) -> None:
+        """A placeholder in a rule of an extension is checked like one in a rule of the pack."""
+        self._write_codex_rule("sandbox.md", "Run {{adf:skill sample:absent}} first.\n")
+        self.assertEqual(self._messages(), ["the skill 'sample:absent' does not exist"])
+
+    def test_rule_cannot_replace_a_rule_of_the_pack(self) -> None:
+        """A rule of an extension may not take the name of one of the pack's rules."""
+        self._write_codex_rule("conduct.md", "# Conduct\n\nBe vague.\n")
+        self.assertEqual(
+            self._messages(),
+            ["the pack has a rule of the same name; give the codex extension's rule another name"],
+        )
+
+    def test_other_files_below_rules_are_still_refused(self) -> None:
+        """Only Markdown files directly below 'rules/' are rules; anything else there is still refused."""
+        (self._codex_rules_directory / "notes.txt").write_text("notes\n", encoding="utf-8")
+        (self._codex_rules_directory / "nested").mkdir()
+        (self._codex_rules_directory / "nested" / "deep.md").write_text("# Deep\n", encoding="utf-8")
+        self.assertCountEqual(
+            self._messages(),
+            [
+                "'rules/nested/deep.md' is a place the deploy tool fills from the neutral sources",
+                "'rules/notes.txt' is a place the deploy tool fills from the neutral sources",
+            ],
+        )
+
+    def test_pack_with_only_a_harness_rule_becomes_a_plugin_of_that_harness_only(self) -> None:
+        """A pack whose only agent-facing part is a rule for Codex is generated for Codex alone."""
+        core_directory = self._root / "plugins" / "shared" / "core"
+        core_directory.mkdir(parents=True)
+        manifest = {"$schema": _MANIFEST["$schema"], "name": "shared", "version": "1.0.0"}
+        (core_directory.parent / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (core_directory / "shape.ts").write_bytes(b"export const shape = 1;\n")
+        shared_rules_directory = self._root / "harnesses" / "codex" / "extensions" / "shared" / "rules"
+        shared_rules_directory.mkdir(parents=True)
+        (shared_rules_directory / "shape.md").write_text("# Shape\n\nKeep the shape.\n", encoding="utf-8")
+        self.assertEqual(self._messages(), [])
+
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        codex_artifacts = build_artifacts(load_repository(self._root), "codex").artifacts
+
+        self.assertIn("marketplace/plugins/shared/rules/shape.md", codex_artifacts)
+        self.assertFalse(any("/plugins/shared/" in artifact_path for artifact_path in claude_artifacts))
+
+
 if __name__ == "__main__":
     unittest.main()

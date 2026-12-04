@@ -46,6 +46,7 @@ from packs import (
     Role,
     Skill,
     extension_files,
+    extension_rule_paths,
     optional_packs_of,
     read_json,
 )
@@ -196,6 +197,8 @@ _OVERLAY_KEYS: Final = ("skills", "roles", OVERLAY_MANIFEST_KEY)
 
 # Folders of a generated plugin that are filled from the neutral sources. A harness extension
 # may not put files there, so that a neutral file is never replaced by a harness-specific one.
+# Its own rules (Markdown files directly below "rules/") are generated beside the pack's and
+# are not copied, so they are not counted among its files.
 _GENERATED_FOLDERS: Final = ("skills", "agents", SCRIPTS_DIRECTORY, REFERENCES_DIRECTORY, RULES_DIRECTORY)
 
 
@@ -577,6 +580,30 @@ def _validate_extensions(repository: Repository) -> list[Finding]:
                     findings.append(_error(location, message))
 
             findings.extend(_validate_extension_imports(repository, harness_name, pack_name, location))
+            findings.extend(_validate_extension_rules(repository, harness_name, pack))
+
+    return findings
+
+
+def _validate_extension_rules(repository: Repository, harness_name: str, pack: Pack) -> list[Finding]:
+    """Check the rules a harness extension adds to a pack.
+
+    They are written for one harness, so they may name its tools and settings. They
+    are still generated like the pack's own rules: a placeholder must refer to
+    something that exists, a path inside somebody's home does not belong in them,
+    and a rule of the pack is never replaced by one of the extension.
+    """
+    findings: list[Finding] = []
+    for rule_path in extension_rule_paths(repository, harness_name, pack.name):
+        location = _relative(repository, rule_path)
+        if (pack.directory / RULES_DIRECTORY / rule_path.name).is_file():
+            message = f"the pack has a rule of the same name; give the {harness_name} extension's rule another name"
+            findings.append(_error(location, message))
+
+        rule_text = rule_path.read_text(encoding="utf-8")
+        findings.extend(_validate_placeholders(repository, location, rule_text, optional_packs_of(pack)))
+        if _USER_PATH_PATTERN.search(rule_text):
+            findings.append(_error(location, "a path inside a user's home directory in a rule"))
 
     return findings
 

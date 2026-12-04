@@ -422,7 +422,7 @@ def extension_files(repository: Repository, harness: str, pack_name: str) -> dic
 
     These are copied byte for byte: they are written for that harness, so nothing in them is neutral.
     The declaration of what the extension takes from elsewhere is not one of them; what it names is
-    copied in by the generator.
+    copied in by the generator. Nor are the extension's rules: they are generated like the pack's own.
     """
     extension_directory = repository.extensions.get(harness, {}).get(pack_name)
     if extension_directory is None:
@@ -434,11 +434,37 @@ def extension_files(repository: Repository, harness: str, pack_name: str) -> dic
         if (
             file_path.is_file() and
             relative_path.as_posix() != IMPORTS_FILE and
+            not _is_rule_file(relative_path) and
             not any(part in UNTRACKED_DIRECTORIES for part in relative_path.parts[:-1])
         ):
             files[relative_path.as_posix()] = file_path.read_bytes()
 
     return files
+
+
+def extension_rule_paths(repository: Repository, harness: str, pack_name: str) -> tuple[Path, ...]:
+    """Return the rules one harness adds to a pack, in name order.
+
+    A harness extension may hold rules that only make sense in that harness, such as
+    how to work within its sandbox. They reach the instruction file of that harness
+    beside the pack's own rules, and only when the pack is installed there.
+    """
+    extension_directory = repository.extensions.get(harness, {}).get(pack_name)
+    if extension_directory is None:
+        return ()
+
+    return tuple(
+        sorted(rule_path for rule_path in (extension_directory / RULES_DIRECTORY).glob("*.md") if rule_path.is_file())
+    )
+
+
+def _is_rule_file(relative_path: Path) -> bool:
+    """Return whether a path relative to a pack or an extension root names a rule file."""
+    return (
+        len(relative_path.parts) == 2 and
+        relative_path.parts[0] == RULES_DIRECTORY and
+        relative_path.suffix == ".md"
+    )
 
 
 def overlay_manifest(repository: Repository, harness: str, pack_name: str) -> dict[str, Any]:

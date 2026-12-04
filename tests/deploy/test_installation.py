@@ -1484,5 +1484,84 @@ class LauncherTests(InstallationTestCase):
             self.assertEqual(adf_launch.main(["guard", "scripts/absent.py"]), adf_launch.EXIT_LAUNCH_FAILURE)
 
 
+class HarnessRuleBlockTests(InstallationTestCase):
+    """Rules a harness extension adds to a pack, in the instruction file of that harness."""
+
+    # Rule the review pack has for every harness.
+    _PACK_RULE: Final = "# Conduct\n\nBe exact.\n"
+
+    # Rule only Codex gets with the review pack. It names a skill, which Codex writes in its own notation.
+    _CODEX_RULE: Final = "# Sandbox\n\nRun {{adf:skill review:inspect}} outside the sandbox.\n"
+
+    def setUp(self) -> None:
+        """Give the review pack a rule of its own and a rule of its Codex extension."""
+        super().setUp()
+        pack_rule_path = self.sandbox / "repository/plugins/review/rules/conduct.md"
+        pack_rule_path.parent.mkdir()
+        pack_rule_path.write_text(self._PACK_RULE, encoding="utf-8")
+
+        # The rule of the Codex extension of the review pack.
+        self.codex_rule_path = self.sandbox / "repository/harnesses/codex/extensions/review/rules/sandbox.md"
+
+        self.codex_rule_path.parent.mkdir(parents=True)
+        self.codex_rule_path.write_text(self._CODEX_RULE, encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+
+        # Instruction file of Claude Code below the temporary home.
+        self.claude_file = self.sandbox / "home/.claude/CLAUDE.md"
+
+        # Instruction file of Codex below the temporary home.
+        self.codex_file = self.sandbox / "home/.codex/AGENTS.md"
+
+    def test_rule_reaches_only_the_harness_it_is_written_for(self) -> None:
+        """Codex quotes the rule beside the pack's own; Claude Code imports the pack's rule and nothing else."""
+        self.deploy(self.desired())
+
+        codex_text = self.codex_file.read_text(encoding="utf-8")
+        self.assertIn("# Sandbox\n\nRun $review:inspect outside the sandbox.\n", codex_text)
+        self.assertIn(self._PACK_RULE, codex_text)
+        self.assertEqual(
+            self.claude_file.read_text(encoding="utf-8").splitlines()[0::2],
+            ["<!-- BEGIN ADF RULES -->", "@~/.adf/dist/claude/marketplace/plugins/review/rules/conduct.md"],
+        )
+        self.assertFalse(
+            (self.sandbox / "home/.adf/dist/claude/marketplace/plugins/review/rules/sandbox.md").exists(),
+        )
+
+    def test_rule_goes_with_its_pack(self) -> None:
+        """Dropping the pack takes the harness's rule out of the block, together with the pack's own."""
+        self.codex_file.parent.mkdir(parents=True)
+        self.codex_file.write_bytes(b"# Mine\n")
+        self.deploy(self.desired())
+        self.assertIn("# Sandbox", self.codex_file.read_text(encoding="utf-8"))
+
+        self.deploy(self.desired(pack_names=("guard",)))
+        self.assertEqual(self.codex_file.read_bytes(), b"# Mine\n")
+
+    def test_rule_alone_makes_a_block_for_its_harness_only(self) -> None:
+        """A pack whose only rule is the harness's gets a block in that harness and none in the other."""
+        (self.sandbox / "repository/plugins/review/rules/conduct.md").unlink()
+        self.repository = load_repository(self.sandbox / "repository")
+        self.deploy(self.desired())
+
+        self.assertIn("# Sandbox", self.codex_file.read_text(encoding="utf-8"))
+        self.assertFalse(self.claude_file.exists())
+
+    def test_removed_rule_leaves_the_block(self) -> None:
+        """Deleting the harness's rule rewrites only the Codex block, which keeps the pack's own rule."""
+        self.deploy(self.desired())
+        self.codex_rule_path.unlink()
+        self.repository = load_repository(self.sandbox / "repository")
+        plan = self.deploy(self.desired())
+
+        self.assertEqual(
+            [(operation.action, operation.text_block.root_key) for operation in plan.text_block_operations],
+            [(ACTION_UPDATE, "codex")],
+        )
+        codex_text = self.codex_file.read_text(encoding="utf-8")
+        self.assertIn("# Conduct", codex_text)
+        self.assertNotIn("# Sandbox", codex_text)
+
+
 if __name__ == "__main__":
     unittest.main()

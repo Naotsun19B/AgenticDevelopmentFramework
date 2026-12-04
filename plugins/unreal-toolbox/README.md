@@ -175,6 +175,7 @@ python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/regenerate_project.
 - 役割 `builder` は、ビルド前にエディタが起動しているかを確かめ、UAIP の MCP ツール（`uaip_get_editor_status`、`uaip_execute`）が使えるときだけ、自分のセッションが管理するエディタを安全に止める。そのツールを役割に許可する設定は、ハーネスの層（`harnesses/<harness>/overlays/unreal-toolbox.json`）にある。ツールが使えないハーネスでは、エディタが起動していればビルドを始めずに報告する。
 - 役割 `source-explorer` と `api-history-explorer` は読み取り専用だが、ハーネスによっては強制されない。指示文にも「編集しない」と書いてある。
 - スキル `explore-source` と `trace-api-history` を役割のサブエージェントとして直接起動する設定（Claude Code の `context: fork`）は overlay にある。その設定が無いハーネスでは、本文の指示に従って役割を起動する。
+- Codex の既定のサンドボックス（`workspace-write`）の中では、UnrealBuildTool がワークスペースの外へ書き込めず、ビルドが何も出力せずに失敗する。ビルドと Automation Test のときだけサンドボックスを外して起動する、というルールを、ハーネスの層（`harnesses/codex/extensions/unreal-toolbox/rules/`）が Codex にだけ出す。UAIP の手引きの場所を示すルールも、同じ場所から Codex にだけ出る。
 
 ## 6. テスト
 
