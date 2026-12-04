@@ -46,26 +46,48 @@ export interface CopilotAccountAnswer {
   quota_snapshots?: Record<string, QuotaSnapshot | null | undefined> | null;
 }
 
-/** How a quota is named in the report. */
+/** How a quota is named in the report, counted in messages or, when the plan counts it so, in credits. */
 interface QuotaName {
-  /** The quota's ID in GitHub's answer, also the window's ID. */
+  // The quota's ID in GitHub's answer, also the window's ID.
   id: string;
 
-  /** The window's name. */
+  // The window's name. The sidebar row gives a name the width of `Session` and
+  // cuts a longer one short, so these are no wider than that.
   label: string;
 
-  /** The window's name when the quota is counted in credits, as GitHub's settings page names it. */
+  // The window's name when the quota is counted in credits.
   creditLabel: string;
 
-  /** A few characters naming the window where space is tight. */
-  shortLabel: string;
+  // The quota's full name as GitHub's settings page gives it, for the details.
+  fullName: string;
+
+  // The quota's full name when it is counted in credits.
+  creditFullName: string;
 }
 
 /** The quotas the report shows, in display order. */
 const QUOTA_NAMES: readonly QuotaName[] = [
-  { id: 'chat', label: 'Chat messages', creditLabel: 'Included credits', shortLabel: 'chat' },
-  { id: 'completions', label: 'Inline suggestions', creditLabel: 'Inline suggestions', shortLabel: 'inline' },
-  { id: 'premium_interactions', label: 'Premium requests', creditLabel: 'Premium requests', shortLabel: 'premium' },
+  {
+    id: 'chat',
+    label: 'Chat',
+    creditLabel: 'Credits',
+    fullName: 'Chat messages',
+    creditFullName: 'Included credits',
+  },
+  {
+    id: 'completions',
+    label: 'Inline',
+    creditLabel: 'Inline',
+    fullName: 'Inline suggestions',
+    creditFullName: 'Inline suggestions',
+  },
+  {
+    id: 'premium_interactions',
+    label: 'Prem',
+    creditLabel: 'Prem',
+    fullName: 'Premium requests',
+    creditFullName: 'Premium requests',
+  },
 ];
 
 /** A number kept within 0 to 100. */
@@ -99,11 +121,10 @@ export function reportOf(answer: CopilotAccountAnswer): UsageReport {
 
     // A limited quota always carries its percentage; the fallback only satisfies the type.
     const remainingPercent = clampPercent(snapshot.percent_remaining ?? 0);
-    const label = (snapshot.token_based_billing === true ? quotaName.creditLabel : quotaName.label);
+    const isCredit = (snapshot.token_based_billing === true);
     windows.push({
       id: quotaName.id,
-      label,
-      shortLabel: quotaName.shortLabel,
+      label: (isCredit ? quotaName.creditLabel : quotaName.label),
       summary: true,
       usedPct: 100 - remainingPercent,
       remainingPct: remainingPercent,
@@ -112,7 +133,7 @@ export function reportOf(answer: CopilotAccountAnswer): UsageReport {
     if (typeof snapshot.remaining === 'number') {
       details.push({
         id: `${quotaName.id}_remaining`,
-        label: `${label} remaining`,
+        label: `${(isCredit ? quotaName.creditFullName : quotaName.fullName)} remaining`,
         value: `${Math.max(0, snapshot.remaining)} / ${snapshot.entitlement}`,
       });
     }

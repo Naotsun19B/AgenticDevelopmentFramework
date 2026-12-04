@@ -82,11 +82,18 @@ describe('copilot-quotas report', () => {
     assert.deepEqual(windows.map((usageWindow) => usageWindow.usedPct), [25, 0]);
   });
 
-  test('token-billed chat is named as GitHub names it', () => {
-    assert.equal(windowsOf(FREE_PLAN_ANSWER)[0]?.label, 'Included credits');
+  test('windows have names short enough for the sidebar row, and the details keep the full names', () => {
+    assert.deepEqual(windowsOf(FREE_PLAN_ANSWER).map((usageWindow) => usageWindow.label), ['Credits', 'Inline']);
+    const freeReport = reportOf(FREE_PLAN_ANSWER);
+    assert.deepEqual(
+      (freeReport.status === 'available' ? freeReport.details?.map((detail) => detail.label) : []),
+      ['Included credits remaining', 'Inline suggestions remaining', 'Quota reset'],
+    );
+
     const messageBilled = structuredClone(FREE_PLAN_ANSWER);
     messageBilled.quota_snapshots!.chat!.token_based_billing = false;
-    assert.equal(windowsOf(messageBilled)[0]?.label, 'Chat messages');
+    assert.equal(windowsOf(messageBilled)[0]?.label, 'Chat');
+    assert.equal(windowsOf(PAID_PLAN_ANSWER)[0]?.label, 'Prem');
   });
 
   test('unlimited quotas are left out and a limited premium quota shows', () => {
