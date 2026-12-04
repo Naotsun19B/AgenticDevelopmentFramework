@@ -1,8 +1,11 @@
 """Exercise the same usage CLI entry point used by humans and environment plugins."""
 
+import base64
+import hashlib
 import importlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -326,6 +329,40 @@ class UsageCliTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 _cli(self._root, "delete-report", "--id", "../outside")
         self.assertFalse((self._root / "state" / "usage-analytics" / "reports" / f"{private['id']}.json").exists())
+
+    def test_wrapped_html_is_localized_escaped_and_allows_only_its_own_script(self) -> None:
+        """Render both languages, keep private chapters out of public HTML, and pin the script by hash."""
+        config = {"milestones": [{"date": "2026-01-05", "title": "<b>Launch</b>"}]}
+        (self._root / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        hostile = _response("hostile", 5)
+        hostile["message"]["model"] = "<script>alert(1)</script>"
+        transcript = self._root / "transcript.jsonl"
+        _write(transcript, hostile)
+        _cli(self._root, "import", "--source", f"claude-code={transcript}")
+
+        english = _cli(self._root, "wrapped", "--year", "2026", "--format", "html").stdout
+        japanese = _cli(self._root, "wrapped", "--year", "2026", "--format", "html", "--language", "ja").stdout
+        self.assertIn('<html lang="en">', english)
+        self.assertIn("Your year<br>in <em>AI.</em>", english)
+        self.assertIn('<html lang="ja">', japanese)
+        self.assertIn("あなたと<em>AI</em>の<br>一年間。", japanese)
+        for document in (english, japanese):
+            self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", document)
+            self.assertNotIn("<script>alert", document)
+            self.assertIn("&lt;b&gt;Launch&lt;/b&gt;", document)
+            self.assertNotIn("@@", document)
+            # Exactly one script element, allowed by the hash of its own text.
+            scripts = re.findall(r"<script>(.*?)</script>", document, flags=re.DOTALL)
+            self.assertEqual(len(scripts), 1)
+            digest = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
+            self.assertIn(f"script-src 'sha256-{digest}'", document)
+            self.assertNotIn("\r", document)
+
+        public = _cli(self._root, "wrapped", "--year", "2026", "--public", "--format", "html").stdout
+        self.assertIn("PUBLIC REPORT", public)
+        for private_anchor in ('id="projects"', 'id="cost"', 'id="milestones"', "Launch"):
+            self.assertNotIn(private_anchor, public)
+        self.assertIn('id="milestones"', english)
 
     def test_import_reports_completed_files_at_two_second_intervals(self) -> None:
         """Use elapsed time for intermediate counts and always report the completed total."""

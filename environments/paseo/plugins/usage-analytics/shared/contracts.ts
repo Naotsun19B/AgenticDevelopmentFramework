@@ -12,6 +12,9 @@ export const GROUPS = ['day', 'week', 'month', 'model', 'project', 'provider', '
 /** Display currencies supported by the local reference-rate table. */
 export const CURRENCIES = ['USD', 'JPY', 'EUR', 'GBP'] as const;
 
+/** Languages the exported Wrapped HTML document is written in. */
+export const REPORT_LANGUAGES = ['en', 'ja'] as const;
+
 /**
  * Display choices that this device keeps between visits to the dashboard.
  * Device settings belong to the client, so the server must not register this definition.
@@ -183,7 +186,7 @@ export const deleteSavedReport = defineRpc({
 /** Serialize a Wrapped report to a standalone document. */
 export const wrappedExport = defineRpc({
   name: 'usage.wrapped-export',
-  input: reportQuery.extend({ format: z.enum(['json', 'html']) }),
+  input: reportQuery.extend({ format: z.enum(['json', 'html']), language: z.enum(REPORT_LANGUAGES).optional() }),
   output: z.string(),
 });
 

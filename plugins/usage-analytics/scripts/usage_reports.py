@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import json
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
@@ -402,70 +401,3 @@ def wrapped(
             report["pricing"] = _price_records(database, condition, parameters, rates, pricing_date, None, zone)
 
     return report
-
-
-def wrapped_html(report: dict[str, Any]) -> str:
-    """Produce a standalone, responsive report with native section navigation."""
-    total = report["overview"]["tokens"]["total"]
-    token_label = f"{total:,}" if total is not None else "—"
-    overview = report["overview"]
-    period = html.escape(f"{overview['start']} → {overview['end']} · {overview['timezone']}")
-    pricing = report.get("pricing")
-    cost_summary = ""
-    if report["visibility"] == "private" and pricing and pricing["estimated_cost"] is not None:
-        estimate = Decimal(pricing["estimated_cost"])
-        precision = 0 if pricing["currency"] == "JPY" else 2
-        amount = html.escape(f"{pricing['currency']} {estimate:,.{precision}f}")
-        cost_summary = f"<p>Estimated API cost: {amount}</p>"
-        if pricing.get("exchange_rate_date"):
-            cost_summary += f"<p>Exchange rate date: {html.escape(pricing['exchange_rate_date'])}</p>"
-    months = report["months"]
-    maximum = max((row["total"] or 0 for row in months), default=0)
-    bars = "".join(
-        f"<li><span>{html.escape(row['key'])}</span><meter min='0' max='{maximum or 1}' "
-        f"value='{row['total'] or 0}'></meter><strong>{row['total'] if row['total'] is not None else '—'}</strong></li>"
-        for row in months
-    )
-    models = "".join(
-        f"<li>{html.escape(str(row['key'] or 'Unknown'))} · {row['total'] if row['total'] is not None else '—'}</li>"
-        for row in report["models"]
-    )
-    evolution = "".join(
-        f"<li>{html.escape(row['month'])} · {html.escape(row['model'])}</li>"
-        for row in report.get("leading_models_by_month", [])
-    )
-    milestones = "".join(
-        f"<li><time>{html.escape(row['date'])}</time> · {html.escape(row['title'])}</li>"
-        for row in report.get("milestones", [])
-    )
-    milestone_section = (
-        f"<section id='milestones'><h2>Milestones</h2><ul>{milestones}</ul></section>" if milestones else ""
-    )
-    commits = "".join(
-        f"<li>{html.escape(row['project'])} · {row['commits']} commits</li>"
-        for row in report.get("git_activity", {}).get("projects", [])
-    )
-    git_section = f"<section id='git'><h2>Local Git activity</h2><ul>{commits}</ul></section>" if commits else ""
-    return f"""<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ADF Development Wrapped</title>
-<style>
-body{{margin:0;background:#101a24;color:#e7eef5;font:1rem system-ui,sans-serif}}
-main{{max-width:55rem;margin:auto;padding:clamp(1rem,5vw,4rem)}}
-nav{{display:flex;gap:1.1rem;flex-wrap:wrap}}a{{color:#8de2c4}}
-section{{min-height:60vh;padding:2rem 0;border-bottom:1px solid #43566a}}
-h1{{font-size:clamp(2.5rem,10vw,6rem);line-height:1.02}}h2{{font-size:2rem}}
-.number{{font-size:clamp(2rem,8vw,5rem);color:#8de2c4;overflow-wrap:anywhere}}
-ul{{padding:0;list-style:none}}li{{margin:.65rem 0}}
-.months li{{display:grid;grid-template-columns:auto 1fr auto;gap:.7rem;align-items:center}}
-meter{{width:100%;height:1.4rem}}strong{{font-variant-numeric:tabular-nums}}
-</style>
-<main><nav><a href="#overview">Overview</a><a href="#months">Timeline</a><a href="#models">Models</a></nav>
-<section id="overview"><h1>Development Wrapped</h1><p>{period}</p>
-<strong class="number">{token_label}</strong><p>Observed tokens</p>
-<p>{overview['active_days']} active days · {report['longest_streak_days']} days in the longest streak</p>
-{cost_summary}</section>
-<section id="months"><h2>Month by month</h2><ul class="months">{bars}</ul></section>
-<section id="models"><h2>Models by total tokens</h2><ol>{models}</ol>
-<h3>Leading model by month</h3><ol>{evolution}</ol></section>{milestone_section}{git_section}</main></html>
-"""

@@ -15,7 +15,7 @@ python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py import --
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py status
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py summary --period last-4-weeks --group-by model --pricing
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py export --period this-year --group-by month --format csv
-python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py wrapped --year 2026 --save --format html --output wrapped-2026.html
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py wrapped --year 2026 --save --format html --language ja --output wrapped-2026.html
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py reports
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py filter-options
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py compare --years 2025,2026
@@ -27,6 +27,7 @@ python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py compare -
 - 出力先を指定するコマンドは、新規ファイルを作成します。PNG には `--format png --output ファイル名.png` と、サイズ指定付きの既定フォントを使える Pillow が必要です。
 - `backup --output ファイル名.sqlite3` は、SQLite の整合したスナップショットを作成します。確認・復元時は CLI 共通オプションの `--database` で複製したバックアップを指定できます。
 - `wrapped --save` の保存済みレポートは `reports` で一覧にし、`report --id` で再表示・再出力できます。`delete-report --id` で削除できます（取り消せません）。Paseo の **Saved reports** の各行のごみ箱ボタンからも、確認のうえで削除できます。
+- `--format html` は、ネットワークを使わずに開ける 1 ファイルの HTML を作ります。`--language en|ja`（既定は `en`）で文書の言語を選びます。Paseo の **Export HTML** は画面の表示言語で出力します。章ごとのアニメーションは、OS のアニメーションを減らす設定（`prefers-reduced-motion`）に従い、画面右上のボタンで止められます。スクリプトは Content-Security-Policy のハッシュで許可した 1 本だけを実行します。
 - `filter-options` は、絞り込みで選べるモデルと、利用のあった年（`--timezone` の暦で数えます）を返します。`exclude_projects` のプロジェクトだけで使ったモデルは含めません。
 
 ## ローカル設定

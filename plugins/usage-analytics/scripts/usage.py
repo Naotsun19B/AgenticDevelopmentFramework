@@ -18,8 +18,9 @@ from typing import Any
 
 from usage_events import digest, object_value
 from usage_git import git_activity
-from usage_reports import GROUPS, PERIODS, bounds, markdown, report_zone, summarize, wrapped, wrapped_html
+from usage_reports import GROUPS, PERIODS, bounds, markdown, report_zone, summarize, wrapped
 from usage_store import ProjectResolver, backup_store, import_logs, load_adapters, open_store
+from usage_wrapped_html import LANGUAGES, wrapped_html
 
 
 def _query_arguments(parser: argparse.ArgumentParser) -> None:
@@ -40,6 +41,13 @@ def _query_arguments(parser: argparse.ArgumentParser) -> None:
 def _currency_argument(parser: argparse.ArgumentParser) -> None:
     """Let users choose a display currency independently of language and timezone."""
     parser.add_argument("--currency", choices=("USD", "JPY", "EUR", "GBP"), default="USD")
+
+
+def _report_output_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the output options shared by generated and saved Wrapped reports."""
+    parser.add_argument("--format", choices=("json", "html", "png"), default="json")
+    parser.add_argument("--language", choices=LANGUAGES, default="en", help="Language of the HTML document")
+    parser.add_argument("--output", type=Path)
 
 
 def _arguments() -> argparse.Namespace:
@@ -76,8 +84,7 @@ def _arguments() -> argparse.Namespace:
     wrapped_command.add_argument("--public", action="store_true")
     _currency_argument(wrapped_command)
     wrapped_command.add_argument("--save", action="store_true")
-    wrapped_command.add_argument("--format", choices=("json", "html", "png"), default="json")
-    wrapped_command.add_argument("--output", type=Path)
+    _report_output_arguments(wrapped_command)
 
     options_command = commands.add_parser("filter-options", help="List the models and years that have usage")
     options_command.add_argument("--timezone", default="Asia/Tokyo")
@@ -87,8 +94,7 @@ def _arguments() -> argparse.Namespace:
     saved_report = commands.add_parser("report")
     saved_report.add_argument("--id", required=True)
     _currency_argument(saved_report)
-    saved_report.add_argument("--format", choices=("json", "html", "png"), default="json")
-    saved_report.add_argument("--output", type=Path)
+    _report_output_arguments(saved_report)
 
     compare_command = commands.add_parser("compare")
     compare_command.add_argument("--years", type=lambda value: tuple(map(int, value.split(","))), required=True)
@@ -512,7 +518,7 @@ def _convert_currency(report: dict[str, Any], currency: str) -> None:
 def _format_wrapped(report: dict[str, Any], options: argparse.Namespace) -> str:
     """Render a generated or saved report through a single entry point."""
     if options.format == "html":
-        return wrapped_html(report)
+        return wrapped_html(report, options.language)
     if options.format == "png":
         if options.output is None:
             raise ValueError("PNG export requires --output")

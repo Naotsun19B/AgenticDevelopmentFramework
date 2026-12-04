@@ -1,0 +1,14 @@
+.bar,.hour-bar{transform-origin:bottom center}
+.track i{transform-origin:left center}
+.motion-toggle{flex-shrink:0;background:transparent;border:1px solid #ffffff35;color:#d0cbe4;border-radius:99px;padding:5px 10px;font-size:.7rem;cursor:pointer;white-space:nowrap}
+.motion-toggle[aria-pressed=true]{color:var(--lime);border-color:#d6ff4970}
+.motion-toggle:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+.motion-off{scroll-behavior:auto}
+.nav{flex:1;min-width:0}
+@media(max-width:640px){.motion-toggle{font-size:.63rem;padding:5px 8px}
+.topbar{flex-wrap:wrap;row-gap:8px}
+.nav{order:3;flex-basis:100%}
+html{scroll-padding-top:116px}
+}
+@media print{.motion-toggle{display:none}
+}

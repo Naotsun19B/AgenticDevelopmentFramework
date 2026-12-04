@@ -90,7 +90,9 @@ export default function contribute(server: PluginServerContext): () => void {
   });
   server.handle(savedReports, async () => JSON.parse(await run(['reports'])));
   server.handle(deleteSavedReport, async ({ id }) => JSON.parse(await run(['delete-report', '--id', id])));
-  server.handle(wrappedExport, (input) => run([...reportArguments(input), '--format', input.format]));
+  server.handle(wrappedExport, (input) => run([
+    ...reportArguments(input), '--format', input.format, ...option('--language', input.language),
+  ]));
   server.handle(usageImport, async ({ start }) => {
     if (start && importState !== 'running') {
       importState = 'running';

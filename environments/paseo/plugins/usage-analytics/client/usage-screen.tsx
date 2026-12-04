@@ -192,6 +192,8 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
       style: 'currency', currency, currencyDisplay: 'code',
     }).format(Number(value))
   );
+  // Exported HTML follows the interface language; languages without a document fall back to English.
+  const reportLanguage = (locale.toLowerCase().startsWith('ja') ? 'ja' : 'en');
   const [mode, setMode] = useState<'analytics' | 'wrapped'>('analytics');
   const [query, setQuery] = useState<UsageQuery>({ period: 'this-month', group: 'day' });
   const preferences = useSettings(displayPreferences);
@@ -729,7 +731,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
               {(['html', 'json'] as const).map((format) => (
                 <Action key={format} theme={theme} label={t('exportFormat', { format: format.toUpperCase() })}
                   onPress={() => { void save(exportWrappedRpc({
-                    ...reportQuery, id: reportQuery.id ?? report.data?.id, format,
+                    ...reportQuery, id: reportQuery.id ?? report.data?.id, format, language: reportLanguage,
                   }), `development-wrapped.${format}`); }} />
               ))}
             </View>
