@@ -171,12 +171,8 @@ class Registrar:
 
     def _codex_config(self) -> dict[str, Any]:
         """Return the Codex configuration."""
-        config_path = self._locations.path_of(ROOT_CODEX, _CODEX_CONFIG_FILE)
-        try:
-            return tomllib.loads(config_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-            # Nothing readable means nothing registered; the harness command reports real damage itself.
-            return {}
+        # Nothing readable means nothing registered; the harness command reports real damage itself.
+        return codex_config(self._locations)
 
 
 class RoutedRegistrar:
@@ -210,14 +206,18 @@ class RoutedRegistrar:
         return self._registrars_by_kind.get(registration.kind, self._default_registrar)
 
 
-def codex_enabled_plugins(locations: Locations) -> list[str]:
-    """Return the "<plugin>@<marketplace>" names Codex has enabled."""
+def codex_config(locations: Locations) -> dict[str, Any]:
+    """Return the Codex configuration, or an empty one when it is missing or cannot be read as TOML."""
     config_path = locations.path_of(ROOT_CODEX, _CODEX_CONFIG_FILE)
     try:
-        plugins = tomllib.loads(config_path.read_text(encoding="utf-8")).get("plugins", {})
+        return tomllib.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return []
+        return {}
 
+
+def codex_enabled_plugins(locations: Locations) -> list[str]:
+    """Return the "<plugin>@<marketplace>" names Codex has enabled."""
+    plugins = codex_config(locations).get("plugins", {})
     return [selector for selector, plugin in plugins.items() if isinstance(plugin, dict) and plugin.get("enabled")]
 
 

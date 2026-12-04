@@ -157,11 +157,12 @@ _KNOWLEDGE_BLOCK_NOTICE: Final = (
 # Start of a line with which the Claude Code instruction file imports another file.
 _CLAUDE_IMPORT_PREFIX: Final = "@"
 
-# Bytes of instructions Codex reads by default. The blocks share them with the user's own text.
-_CODEX_INSTRUCTION_BYTES: Final = 32 * 1024
-
-# Size of the blocks of one instruction file from which a deploy points out how much of that room they take.
-_CODEX_BLOCKS_NOTE_BYTES: Final = _CODEX_INSTRUCTION_BYTES // 2
+# What a harness that gets the text of the knowledge gets in place of the index of lessons, the one
+# knowledge file a session reads on demand. It is in Japanese, as the knowledge itself is written.
+_ON_DEMAND_KNOWLEDGE_FORMAT: Final = (
+    "教訓の索引は `{path}` にある。作業を始める前にこの索引を読み、"
+    "これからする作業に当たる行があれば、その行が示す教訓のファイルだけを読む。"
+)
 
 # Number of path parts of a generated rule file: marketplace/plugins/<pack>/rules/<rule>.md.
 _RULE_PATH_PART_COUNT: Final = 5
@@ -440,14 +441,6 @@ def _harness_state(
             if text_block is not None
         ]
         text_blocks.extend(harness_blocks)
-        blocks_size = sum(len(text_block.content.encode("utf-8")) for text_block in harness_blocks)
-        if harness == CODEX_DIALECT.harness and blocks_size > _CODEX_BLOCKS_NOTE_BYTES:
-            notes.append(
-                f"codex: the rules of the packs and the user's knowledge take {blocks_size} bytes of the "
-                f"instruction file, of which Codex reads {_CODEX_INSTRUCTION_BYTES} by default; "
-                "what lies beyond is cut off"
-            )
-
         if not repository.packs:
             continue
 
@@ -514,17 +507,28 @@ def _knowledge_block(
     """Return the block that makes every session of a harness read the knowledge the user keeps.
 
     Claude Code imports the user's files, so what they say can change without
-    another deploy. Codex gets their text, so a change reaches it with the
-    next deploy. Without knowledge there is no block.
+    another deploy. Every other harness gets the text of the files that always
+    apply, so a change reaches it with the next deploy, and only a line that
+    points to a file a session reads on demand. Without knowledge there is no
+    block.
+
+    Codex warns at the start of every session once its instruction file,
+    together with the project's, outgrows project_doc_max_bytes, and the
+    rules of the packs already take much of that room; the index of lessons
+    is the part a session can do without until its work needs it. Claude
+    Code keeps importing every file: the limit is Codex's own, and the
+    size of Claude Code's instructions is bounded differently.
     """
     if not knowledge_files:
         return None
 
     block_lines = [_KNOWLEDGE_BLOCK_NOTICE]
     for knowledge_file in knowledge_files:
+        knowledge_path = _home_relative_path(locations, locations.adf_path(knowledge_file.relative_path))
         if harness == CLAUDE_DIALECT.harness:
-            knowledge_path = locations.adf_path(knowledge_file.relative_path)
-            block_lines.append(_CLAUDE_IMPORT_PREFIX + _home_relative_path(locations, knowledge_path))
+            block_lines.append(_CLAUDE_IMPORT_PREFIX + knowledge_path)
+        elif knowledge_file.can_be_read_on_demand:
+            block_lines.extend(("", _ON_DEMAND_KNOWLEDGE_FORMAT.format(path=knowledge_path)))
         else:
             block_lines.extend(("", knowledge_file.text))
 
@@ -544,7 +548,8 @@ def _knowledge_only_blocks(
     """Return the knowledge block of every selected harness that gets only the user's knowledge.
 
     Such a harness gets the block whether or not packs are selected, since
-    no pack ever reaches it. It gets the text of the files, as Codex does.
+    no pack ever reaches it. It gets what Codex gets: the text of the files
+    that always apply, and a line that points to the index of lessons.
     """
     knowledge_blocks = (
         _knowledge_block(harness, knowledge_files, locations)

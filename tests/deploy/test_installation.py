@@ -40,6 +40,7 @@ from desired_states import (  # noqa: E402
     launcher_command,
 )
 from duplicates import find_duplicates  # noqa: E402
+from instruction_sizes import codex_instruction_notes  # noqa: E402
 from json_documents import JsonDocumentError, load_json_document  # noqa: E402
 from knowledge_files import KnowledgeError, load_knowledge_files  # noqa: E402
 from locations import (  # noqa: E402
@@ -686,13 +687,16 @@ class RuleBlockTests(InstallationTestCase):
         self.assertIn("# Conduct\n\nRun $review:inspect before answering.\n", codex_text)
 
     def test_large_rules_are_pointed_out_for_codex(self) -> None:
-        """Rules that take much of the room Codex has for instructions produce a note, small ones do not."""
-        self.assertFalse(any("bytes of the instruction file" in note for note in self.desired().notes))
-        self.rule_path.write_text("# Conduct\n\n" + "Be brief. " * 2000, encoding="utf-8")
+        """Rules count towards the size of the Codex instruction file; small ones produce no note."""
+        desired_state = self.desired()
+        self.assertEqual(codex_instruction_notes(self.plan(desired_state), desired_state, self.locations), ())
+        self.rule_path.write_text("# Conduct\n\n" + "Be brief. " * 3500, encoding="utf-8")
         self.repository = load_repository(self.sandbox / "repository")
-        size_notes = [note for note in self.desired().notes if "bytes of the instruction file" in note]
+        desired_state = self.desired()
+        size_notes = codex_instruction_notes(self.plan(desired_state), desired_state, self.locations)
         self.assertEqual(len(size_notes), 1)
         self.assertTrue(size_notes[0].startswith("codex: "))
+        self.assertIn("bytes over the 32768 bytes", size_notes[0])
 
     def test_second_deploy_changes_nothing(self) -> None:
         """A block that is already there is left alone, and the record reads back as it was stored."""
@@ -800,6 +804,12 @@ class KnowledgeBlockTests(InstallationTestCase):
     # Index of the lessons the user keeps.
     _INDEX_TEXT: Final = "# Lessons\n\n- When a link fails: lessons/linking.md\n"
 
+    # Line a harness that gets the text of the knowledge gets in place of the index.
+    _INDEX_POINTER: Final = (
+        "教訓の索引は `~/.adf/knowledge/lessons/index.md` にある。作業を始める前にこの索引を読み、"
+        "これからする作業に当たる行があれば、その行が示す教訓のファイルだけを読む。"
+    )
+
     def setUp(self) -> None:
         """Name the knowledge files and the instruction files below the temporary home."""
         super().setUp()
@@ -832,7 +842,7 @@ class KnowledgeBlockTests(InstallationTestCase):
         self.assertEqual(self.desired().text_blocks, ())
 
     def test_knowledge_reaches_both_instruction_files(self) -> None:
-        """Claude Code imports the user's files, and Codex gets their text in the order they are read."""
+        """Claude Code imports both files; Codex gets the text of the rules, then a line that points to the index."""
         self._write_knowledge(self._RULES_TEXT, self._INDEX_TEXT)
         self.deploy(self.desired())
         self.assertEqual(
@@ -843,8 +853,42 @@ class KnowledgeBlockTests(InstallationTestCase):
 
         codex_text = self.codex_file.read_text(encoding="utf-8")
         self.assertTrue(codex_text.startswith("<!-- BEGIN ADF KNOWLEDGE -->\n"))
-        expected_end = "\n\n" + self._RULES_TEXT + "\n" + self._INDEX_TEXT + "<!-- END ADF KNOWLEDGE -->\n"
+        expected_end = "\n\n" + self._RULES_TEXT + "\n" + self._INDEX_POINTER + "\n<!-- END ADF KNOWLEDGE -->\n"
         self.assertTrue(codex_text.endswith(expected_end))
+        self.assertNotIn("lessons/linking.md", codex_text)
+
+    def test_index_of_lessons_is_expanded_for_claude_and_pointed_to_for_the_others(self) -> None:
+        """Only Claude Code carries the index itself; Codex and Copilot get the same line that points to it."""
+        self._write_knowledge(self._RULES_TEXT, self._INDEX_TEXT)
+        selection = Selection(
+            harnesses=("claude", "codex", "copilot"),
+            pack_names=("guard", "review"),
+            skill_names=(),
+            commands={},
+        )
+        desired_state = build_desired_state(
+            selected_repository(self.repository, selection),
+            selection.harnesses,
+            self.locations,
+            _LAUNCHER_SOURCE,
+            knowledge_files=load_knowledge_files(self.locations),
+        )
+        self.deploy(desired_state)
+
+        self.assertIn("@~/.adf/knowledge/lessons/index.md\n", self.claude_file.read_text(encoding="utf-8"))
+        copilot_file = self.sandbox / "home/.copilot/copilot-instructions.md"
+        for instruction_file in (self.codex_file, copilot_file):
+            instruction_text = instruction_file.read_text(encoding="utf-8")
+            self.assertIn("Answer briefly.", instruction_text)
+            self.assertIn(self._INDEX_POINTER + "\n", instruction_text)
+            self.assertNotIn("lessons/linking.md", instruction_text)
+
+    def test_changed_index_of_lessons_leaves_codex_as_it_is(self) -> None:
+        """Codex reads the index from its file, so a new line in it needs no deploy."""
+        self._write_knowledge(self._RULES_TEXT, self._INDEX_TEXT)
+        self.deploy(self.desired())
+        self._write_knowledge(None, self._INDEX_TEXT + "- When a test hangs: lessons/hangs.md\n")
+        self.assertEqual(self.plan(self.desired()).change_count, 0)
 
     def test_only_the_files_that_exist_are_named(self) -> None:
         """An index without rules is imported alone."""
@@ -924,14 +968,103 @@ class KnowledgeBlockTests(InstallationTestCase):
         with self.assertRaises(KnowledgeError):
             self.desired()
 
-    def test_large_knowledge_is_pointed_out_for_codex(self) -> None:
-        """Knowledge counts towards the room Codex has for instructions, together with the rules of the packs."""
-        self._write_knowledge(self._RULES_TEXT, None)
-        self.assertFalse(any("bytes of the instruction file" in note for note in self.desired().notes))
-        self._write_knowledge("# My rules\n\n" + "Be brief. " * 2000, None)
-        size_notes = [note for note in self.desired().notes if "bytes of the instruction file" in note]
-        self.assertEqual(len(size_notes), 1)
-        self.assertTrue(size_notes[0].startswith("codex: "))
+
+class CodexInstructionSizeTests(InstallationTestCase):
+    """The note on how close the whole Codex instruction file comes to the size at which Codex warns."""
+
+    def setUp(self) -> None:
+        """Write the user's rules, so that the deploy writes a block into the Codex instruction file."""
+        super().setUp()
+        rules_file = self.locations.adf_path(KNOWLEDGE_RULES_PATH)
+        rules_file.parent.mkdir(parents=True)
+        rules_file.write_text("# My rules\n\nAnswer briefly.\n", encoding="utf-8", newline="\n")
+
+        # Instruction file of Codex below the temporary home.
+        self.codex_file = self.sandbox / "home/.codex/AGENTS.md"
+
+        # Configuration of Codex below the temporary home.
+        self.config_file = self.sandbox / "home/.codex/config.toml"
+
+        self.codex_file.parent.mkdir(parents=True)
+
+    def _write_own_text(self, byte_count: int) -> None:
+        """Write the user's own text of about the given size into the Codex instruction file, with Japanese in it."""
+        own_line = "自分で書いた決まり。\n"
+        line_count = byte_count // len(own_line.encode("utf-8"))
+        self.codex_file.write_text(own_line * line_count, encoding="utf-8", newline="\n")
+
+    def _notes_and_written_size(self) -> tuple[tuple[str, ...], int]:
+        """Return the notes the plan gives, then the trimmed size of the instruction file the deploy writes."""
+        desired_state = self.desired()
+        plan = self.plan(desired_state)
+        notes = codex_instruction_notes(plan, desired_state, self.locations)
+        committed_record = load_record(self.locations.adf_path(RECORD_PATH))
+        apply_plan(plan, desired_state, committed_record, self.locations, self.registrar)
+        return (notes, len(self.codex_file.read_text(encoding="utf-8").strip().encode("utf-8")))
+
+    def test_small_file_gets_no_note(self) -> None:
+        """A file far below the default size is not pointed out."""
+        notes, _written_size = self._notes_and_written_size()
+        self.assertEqual(notes, ())
+
+    def test_file_over_the_default_size_is_pointed_out_with_the_whole_file_measured(self) -> None:
+        """The user's own text counts, and the note says that Codex warns rather than cuts."""
+        self._write_own_text(40000)
+        notes, written_size = self._notes_and_written_size()
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f"comes to {written_size} bytes, {written_size - 32768} bytes over the 32768 bytes", notes[0])
+        self.assertIn("(Codex's default)", notes[0])
+        self.assertIn("Codex still reads all of it, but warns at the start of every session", notes[0])
+        self.assertTrue(notes[0].startswith("codex: "))
+
+    def test_file_close_to_the_default_size_says_how_much_is_left(self) -> None:
+        """Less than a quarter of the size left is pointed out, with the bytes that remain."""
+        self._write_own_text(27000)
+        notes, written_size = self._notes_and_written_size()
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f"comes to {written_size} bytes, {32768 - written_size} bytes short of the 32768 bytes", notes[0])
+        self.assertIn("a project's AGENTS.md counts towards the same size", notes[0])
+
+    def test_file_with_a_quarter_left_gets_no_note(self) -> None:
+        """At a little more than a quarter left, nothing is pointed out."""
+        self._write_own_text(23000)
+        notes, written_size = self._notes_and_written_size()
+        self.assertGreater(32768 - written_size, 32768 // 4)
+        self.assertEqual(notes, ())
+
+    def test_size_set_in_the_configuration_is_used(self) -> None:
+        """project_doc_max_bytes of config.toml replaces the default in both directions."""
+        self.config_file.write_text("model = \"any\"\nproject_doc_max_bytes = 100\n", encoding="utf-8")
+        notes, written_size = self._notes_and_written_size()
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f"{written_size - 100} bytes over the 100 bytes", notes[0])
+        self.assertIn("(set in config.toml)", notes[0])
+
+        self._write_own_text(40000)
+        self.config_file.write_text("project_doc_max_bytes = 65536\n", encoding="utf-8")
+        self.assertEqual(self._notes_and_written_size()[0], ())
+
+    def test_unusable_configuration_falls_back_to_the_default(self) -> None:
+        """A configuration that is not TOML, or a size that is not a count of bytes, leaves the default."""
+        self._write_own_text(40000)
+        for config_text in ("project_doc_max_bytes = [\n", "project_doc_max_bytes = \"big\"\n"):
+            self.config_file.write_text(config_text, encoding="utf-8")
+            notes, _written_size = self._notes_and_written_size()
+            self.assertEqual(len(notes), 1)
+            self.assertIn("over the 32768 bytes of project_doc_max_bytes (Codex's default)", notes[0])
+
+    def test_nothing_written_to_codex_means_no_note(self) -> None:
+        """A file the deploy leaves alone is not measured, however large it is."""
+        self._write_own_text(40000)
+        selection = Selection(harnesses=("claude",), pack_names=("guard", "review"), skill_names=(), commands={})
+        desired_state = build_desired_state(
+            selected_repository(self.repository, selection),
+            selection.harnesses,
+            self.locations,
+            _LAUNCHER_SOURCE,
+            knowledge_files=load_knowledge_files(self.locations),
+        )
+        self.assertEqual(codex_instruction_notes(self.plan(desired_state), desired_state, self.locations), ())
 
 
 class KnowledgeOnlyHarnessTests(InstallationTestCase):

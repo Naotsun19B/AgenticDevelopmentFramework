@@ -41,6 +41,7 @@ from desired_states import (
 from duplicates import find_duplicates
 from environments import PaseoPlugin, load_paseo_plugins, validate_paseo_plugins
 from generators import SUPPORTED_HARNESSES, build_artifacts, compare_with_directory, write_artifacts
+from instruction_sizes import codex_instruction_notes
 from json_documents import JsonDocumentError
 from knowledge_files import KnowledgeError, load_knowledge_files
 from locations import PENDING_RECORD_PATH, RECORD_PATH, ROOT_KEYS, SELECTION_PATH, Locations, resolve_locations
@@ -411,6 +412,7 @@ def _print_plan(plan: Plan, desired_state: DesiredState, locations: Locations) -
     _print_lines("conflict", plan.conflicts)
     _print_lines("warning", plan.warnings)
     _print_lines("note", desired_state.notes)
+    _print_lines("note", codex_instruction_notes(plan, desired_state, locations))
 
 
 def _print_lines(label: str, lines: tuple[str, ...] | list[str]) -> None:

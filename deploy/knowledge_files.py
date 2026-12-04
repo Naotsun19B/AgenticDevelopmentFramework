@@ -17,6 +17,11 @@ from text_blocks import is_marker_line
 # The knowledge files, in the order a session reads them: what always applies comes first.
 _KNOWLEDGE_PATHS: Final = (KNOWLEDGE_RULES_PATH, KNOWLEDGE_LESSON_INDEX_PATH)
 
+# Knowledge files a session needs only when its work matches one of their lines, so a session can read them
+# itself at the start of the work instead of carrying their text all along. The rules always apply and are
+# not among them.
+_ON_DEMAND_PATHS: Final = frozenset((KNOWLEDGE_LESSON_INDEX_PATH,))
+
 # Line ending the text of a knowledge file is handed on with.
 _LINE_FEED: Final = "\n"
 
@@ -34,6 +39,9 @@ class KnowledgeFile:
 
     # Text of the file with line feeds, without the blank lines around it.
     text: str
+
+    # Whether a session can read the file itself when its work needs it, instead of carrying its text.
+    can_be_read_on_demand: bool = False
 
 
 def load_knowledge_files(locations: Locations) -> tuple[KnowledgeFile, ...]:
@@ -66,6 +74,12 @@ def load_knowledge_files(locations: Locations) -> tuple[KnowledgeFile, ...]:
 
         text = _LINE_FEED.join(text_lines).strip(_LINE_FEED)
         if text.strip():
-            knowledge_files.append(KnowledgeFile(relative_path=relative_path, text=text))
+            knowledge_files.append(
+                KnowledgeFile(
+                    relative_path=relative_path,
+                    text=text,
+                    can_be_read_on_demand=(relative_path in _ON_DEMAND_PATHS),
+                )
+            )
 
     return tuple(knowledge_files)
