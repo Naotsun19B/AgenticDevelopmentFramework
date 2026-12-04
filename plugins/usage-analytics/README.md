@@ -27,7 +27,7 @@ python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py compare -
 - 出力先を指定するコマンドは、新規ファイルを作成します。PNG には `--format png --output ファイル名.png` と、サイズ指定付きの既定フォントを使える Pillow が必要です。
 - `backup --output ファイル名.sqlite3` は、SQLite の整合したスナップショットを作成します。確認・復元時は CLI 共通オプションの `--database` で複製したバックアップを指定できます。
 - `wrapped --save` の保存済みレポートは `reports` で一覧にし、`report --id` で再表示・再出力できます。`delete-report --id` で削除できます（取り消せません）。Paseo の **Saved reports** の各行のごみ箱ボタンからも、確認のうえで削除できます。
-- `--format html` は、ネットワークを使わずに開ける 1 ファイルの HTML を作ります。`--language en|ja`（既定は `en`）で文書の言語を選びます。Paseo の **Export HTML** は画面の表示言語で出力します。章ごとのアニメーションは、OS のアニメーションを減らす設定（`prefers-reduced-motion`）に従い、画面右上のボタンで止められます。スクリプトは Content-Security-Policy のハッシュで許可した 1 本だけを実行します。
+- `--format html` は、ネットワークを使わずに開ける 1 ファイルの HTML を作ります。`--language en|ja`（既定は `en`）で文書の言語を選びます。Paseo の **Export HTML** は画面の表示言語で出力します。章ごとのアニメーションは、OS のアニメーションを減らす設定（`prefers-reduced-motion`）に従い、画面右上のボタンで止められます。スクリプトは Content-Security-Policy のハッシュで許可した 1 本だけを実行します。個人用レポートのプロジェクトの章では、`share_projects` で公開を許可したプロジェクトだけ名前を出し、それ以外は「非公開」と表示します。名前の判定は書き出す時点の設定で行うので、保存済みレポートを書き出し直したときも今の設定が効きます。
 - `filter-options` は、絞り込みで選べるモデルと、利用のあった年（`--timezone` の暦で数えます）を返します。`exclude_projects` のプロジェクトだけで使ったモデルは含めません。
 
 ## ローカル設定

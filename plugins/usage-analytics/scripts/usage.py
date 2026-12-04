@@ -443,6 +443,7 @@ def _run(options: argparse.Namespace, data_root: Path) -> str:
         raise ValueError("rates must contain an array of objects")
 
     report_root = data_root / "state" / "usage-analytics" / "reports"
+    database_path = options.database or data_root / "state" / "usage-analytics" / "usage.sqlite3"
     if options.command == "reports":
         return _json({"reports": _saved_reports(report_root)})
     if options.command == "delete-report":
@@ -450,9 +451,8 @@ def _run(options: argparse.Namespace, data_root: Path) -> str:
     if options.command == "report":
         saved = _read_report(report_root, options.id)
         _convert_currency(saved, options.currency)
-        return _format_wrapped(saved, options)
+        return _format_wrapped(saved, options, database_path, config)
 
-    database_path = options.database or data_root / "state" / "usage-analytics" / "usage.sqlite3"
     with closing(open_store(database_path)) as database:
         if options.command == "projects":
             return _json({"projects": _projects(database, config)})
@@ -489,7 +489,7 @@ def _run(options: argparse.Namespace, data_root: Path) -> str:
         if options.save:
             report["id"] = _save_report(report_root, report)
         _convert_currency(report, options.currency)
-        return _format_wrapped(report, options)
+        return _format_wrapped(report, options, database_path, config)
 
     _convert_currency(report, getattr(options, "currency", "USD"))
     if output_format == "csv":
@@ -515,10 +515,31 @@ def _convert_currency(report: dict[str, Any], currency: str) -> None:
     pricing.update({"currency": currency, "exchange_rate_date": exchange["date"], "exchange_rate_source": exchange["source"]})
 
 
-def _format_wrapped(report: dict[str, Any], options: argparse.Namespace) -> str:
+def _publishable_project_names(database_path: Path, config: dict[str, Any]) -> dict[str, str]:
+    """Map the projects currently allowed in public reports to the names a document may show.
+
+    The current sharing settings apply even to a saved report, so withdrawing a project's
+    permission also hides its name when an older report is exported again.
+    """
+    with closing(open_store(database_path)) as database:
+        projects = _projects(database, config)
+    return {
+        project["id"]: project["name"] or project["id"]
+        for project in projects
+        if project["isShared"] and project["id"] is not None
+    }
+
+
+def _format_wrapped(
+    report: dict[str, Any],
+    options: argparse.Namespace,
+    database_path: Path,
+    config: dict[str, Any],
+) -> str:
     """Render a generated or saved report through a single entry point."""
     if options.format == "html":
-        return wrapped_html(report, options.language)
+        project_names = _publishable_project_names(database_path, config)
+        return wrapped_html(report, options.language, project_names=project_names)
     if options.format == "png":
         if options.output is None:
             raise ValueError("PNG export requires --output")

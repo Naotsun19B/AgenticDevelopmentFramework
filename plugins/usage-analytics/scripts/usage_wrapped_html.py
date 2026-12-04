@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import re
+from collections.abc import Callable, Mapping
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from html import escape
@@ -115,11 +116,21 @@ class _Renderer:
         """Render the note shown in place of a chart without data."""
         return f'<p class="empty">{_escape(self.text(english, japanese))}</p>'
 
-    def ranking(self, rows: list[dict[str, Any]], total: Any, label: str) -> str:
-        """Render ranked rows with bars relative to the largest row and shares of the total."""
+    def ranking(
+        self,
+        rows: list[dict[str, Any]],
+        total: Any,
+        label: str,
+        name_for: Callable[[Any], str] | None = None,
+    ) -> str:
+        """Render ranked rows with bars relative to the largest row and shares of the total.
+
+        ``name_for`` turns a row key into its display name; by default the key itself is shown.
+        """
         if not rows:
             return self.empty("No observed records for this breakdown.", "この内訳の記録はありません。")
 
+        display_name = name_for or self.name
         maximum = max((row.get("total") or 0 for row in rows), default=0)
         rendered = []
         for index, row in enumerate(rows):
@@ -127,7 +138,7 @@ class _Renderer:
             width = (100 * value / maximum if maximum and value is not None else 0)
             rendered.append(
                 f'<li class="rank-row"><span class="rank-no">{index + 1:02}</span><div class="rank-main">'
-                f'<div class="rank-label"><strong>{_escape(self.name(row.get("key")))}</strong>'
+                f'<div class="rank-label"><strong>{_escape(display_name(row.get("key")))}</strong>'
                 f'<span title="{_escape(self.tokens(value))}">{_escape(self.compact(value))}</span></div>'
                 f'<div class="track"><i style="--w:{width:.4f}%"></i></div></div>'
                 f'<span class="rank-share">{_escape(_share(value, total))}</span></li>'
@@ -338,15 +349,34 @@ def _models_chapter(chapters: _Chapters, renderer: _Renderer, report: dict[str, 
     )
 
 
-def _projects_chapter(chapters: _Chapters, renderer: _Renderer, report: dict[str, Any], total: Any) -> None:
-    """Add the private project ranking."""
+def _projects_chapter(
+    chapters: _Chapters,
+    renderer: _Renderer,
+    report: dict[str, Any],
+    total: Any,
+    project_names: Mapping[str, str],
+) -> None:
+    """Add the private project ranking, naming only the projects that may be published.
+
+    A document can leave the machine, so a project outside ``project_names`` is shown with a
+    private label instead of its name or identifier, which may itself be a readable name.
+    """
     text = renderer.text
+
+    def project_name(key: Any) -> str:
+        if key is None:
+            return text("Unclassified", "未分類")
+        return project_names.get(str(key)) or text("Private project", "非公開")
+
     ranking = renderer.ranking(
-        report.get("projects", []), total, text("Top reported projects by total tokens", "総トークン数による上位プロジェクト"),
+        report.get("projects", []),
+        total,
+        text("Top reported projects by total tokens", "総トークン数による上位プロジェクト"),
+        project_name,
     )
     note = text(
-        "Project identifiers are displayed as provided by ADF; they may be opaque IDs.",
-        "ADFが提供するプロジェクト識別子を表示しています。識別子が内部IDの場合もあります。",
+        "Only projects allowed in public reports are shown by name; other projects are labeled private.",
+        "公開用レポートへの掲載が許可されているプロジェクトのみ、名前を表示しています。それ以外は「非公開」と表示しています。",
     )
     chapters.add(
         "projects", text("Projects", "プロジェクト"), text("Where the tokens went.", "どんな開発に<br>力を注いだ？"),
@@ -457,11 +487,19 @@ def _private_story_chapters(chapters: _Chapters, renderer: _Renderer, report: di
         )
 
 
-def wrapped_html(report: dict[str, Any], language: str = "en", *, is_animated: bool = True) -> str:
+def wrapped_html(
+    report: dict[str, Any],
+    language: str = "en",
+    *,
+    is_animated: bool = True,
+    project_names: Mapping[str, str] | None = None,
+) -> str:
     """Render a schema version 1 Wrapped report as one self-contained HTML document.
 
     Private-only chapters (projects, session span, pricing, milestones and Git activity) are
     rendered only for private reports, even if a public report happens to carry those fields.
+    ``project_names`` maps the IDs of projects allowed in public reports to their display names;
+    every other project is labeled private, which is also what happens when it is omitted.
     """
     if language not in LANGUAGES:
         raise ValueError(f"language must be one of {', '.join(LANGUAGES)}")
@@ -488,7 +526,7 @@ def wrapped_html(report: dict[str, Any], language: str = "en", *, is_animated: b
     _timeline_chapter(chapters, renderer, report)
     _models_chapter(chapters, renderer, report, total)
     if is_private and "projects" in report:
-        _projects_chapter(chapters, renderer, report, total)
+        _projects_chapter(chapters, renderer, report, total, project_names or {})
     _rhythm_chapter(chapters, renderer, report, is_private)
     if is_private and report.get("pricing"):
         _cost_chapter(chapters, renderer, report["pricing"])

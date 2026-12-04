@@ -364,6 +364,37 @@ class UsageCliTests(unittest.TestCase):
             self.assertNotIn(private_anchor, public)
         self.assertIn('id="milestones"', english)
 
+    def test_wrapped_html_names_only_projects_allowed_in_public_reports(self) -> None:
+        """Show shared projects by name, label the rest private, and apply current settings to saved reports."""
+        config = {
+            "projects": {"/public": "public-project", "/secret": "private-project"},
+            "project_labels": {"public-project": "Shared label"},
+            "share_projects": ["public-project"],
+        }
+        (self._root / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        transcript = self._root / "transcript.jsonl"
+        _write(
+            transcript,
+            _response("shared", 5),
+            _response("private", 7, "/secret"),
+            _response("unclassified", 9, "/unknown"),
+        )
+        _cli(self._root, "import", "--source", f"claude-code={transcript}")
+
+        with mock.patch.dict(os.environ, {"ADF_HOME": str(self._root)}):
+            saved = json.loads(_cli(self._root, "wrapped", "--year", "2026", "--save").stdout)
+            document = _cli(self._root, "report", "--id", saved["id"], "--format", "html").stdout
+            self.assertIn("Shared label", document)
+            self.assertIn("Private project", document)
+            self.assertIn("Unclassified", document)
+            self.assertNotIn("private-project", document)
+            self.assertNotIn("public-project", document)
+
+            _cli(self._root, "set-project-sharing", "--project", "public-project", "--enabled", "no")
+            withdrawn = _cli(self._root, "report", "--id", saved["id"], "--format", "html").stdout
+        self.assertNotIn("Shared label", withdrawn)
+        self.assertEqual(withdrawn.count("Private project"), 2)
+
     def test_import_reports_completed_files_at_two_second_intervals(self) -> None:
         """Use elapsed time for intermediate counts and always report the completed total."""
         script_directory = str(_SCRIPT.parent)
