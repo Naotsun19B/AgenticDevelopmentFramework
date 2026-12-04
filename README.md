@@ -54,11 +54,16 @@ flowchart LR
 
 | 要るもの | 条件 |
 |---|---|
+| OS | **Windows で確かめた**（PC 1 台）。macOS と Linux は、どの機能も確かめていない |
 | Python | 3.12 以降（標準ライブラリだけで動く） |
 | Git | 必須（Windows では、パックのシェルスクリプトを Git 付属のシェルで実行する） |
 | Node.js | パックの `.js` / `.ts` のスクリプト、Paseo のプラグイン、VS Code の拡張に必要 |
 | ハーネス | Claude Code と Codex CLI のうち、導入するもの |
 | 開発環境（任意） | Paseo、VS Code 1.70 以降 |
+
+- デプロイと、多くの共通パックは、OS に依存しない書き方にしてある（Python の標準ライブラリ、インタープリタを明示したスクリプトの呼び出し）。ただし、Windows 以外では動かしていない。
+- `unreal-toolbox`、`unreal-plugin-release`、`lore-workflow` は、Windows の Unreal Engine（と UEFN）を前提に書いている。
+- 自動テストが通ることと、開発環境の全体が動くことは別。機能ごとに、どこまで確かめたかは [機能対応表 → 確かめた範囲](docs/features.md#7-確かめた範囲) にある。
 
 詳しくは [セットアップ → 前提](docs/setup.md#1-前提) を参照してください。
 

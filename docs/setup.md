@@ -88,6 +88,25 @@ Paseo と VS Code まで選ぶ例:
 - Paseo プラグインと VS Code 拡張は、パックのスクリプトをランチャー経由で呼ぶことがある。ランチャーと、そのスクリプトが入るのは、ハーネスを 1 つ以上選び、該当するパックを `packs` に入れたときだけ。表示側だけを選ぶと、その機能は動かない。
 - 選択ファイルの各キーの細かい決まりは `deploy.md` §3。
 
+#### 構成の例
+
+全部を読まずに始めたいときの出発点。どれも `packs` に足していけるので、小さく始めて、要るものをあとから足す（§3.2）。
+
+| 構成 | 向いている使い方 | `packs` | Paseo のプラグイン（使う場合） |
+|---|---|---|---|
+| 最小 | 1 つのハーネスで、設計からテストまでの作業フローと規約をそろえたい | `workflow`、`code-style`、`git-workflow`、`agent-guards` | `features-panel` |
+| 複数のエージェント | Claude Code と Codex を併用する。同じリポジトリで複数のセッションを並べる。別のエージェントに第二意見や作業を頼む | 最小に加えて `code-review`、`peer`、`session-coordination` | 最小に加えて `session-leases`、`peer-settings` |
+| Paseo | ADF の表示を Paseo で使う | 使うプラグインが取り込むパック（`features.md` §5.1 の「取り込むもの」） | `features-panel`、`question-assist`、`command-buttons`、`lr-status`、`mcp-status`、`provider-status`、`multi-root`、`workspace-bootstrap` から選ぶ |
+| Unreal Engine | UE のプロジェクトやプラグインを開発・配布する | 最小に加えて `unreal-toolbox`、`session-coordination`。配布するなら `unreal-plugin-release` | `unreal-build` |
+
+- パックどうしの関係は、どれも任意（`plugin.json` の `optionalPacks`）。片方だけでも動き、両方あると連携する。たとえば `code-review` は `peer` があると別のエージェントの第二意見を使え、無ければ反証役の役割で済ませる。`workflow` は `code-review`・`code-style`・`git-workflow`・`peer`・`unreal-toolbox` と連携する。
+- Paseo のプラグインの多くは、パックが書くものを表示する。対応するパックを `packs` に入れないと、表示は出ても中身が来ない（上の注意と同じ）。たとえば `command-buttons` は同名のパック（エージェントに勧めの書式を守らせるルール）、`lr-status` は `lightweight-router`（判定の状態を書く）、`unreal-build` は `unreal-toolbox`（ビルドのスクリプト）が要る。`features-panel` の `.ai-work` の表示は、パックが無くても動く。
+- Paseo の多くのプラグインと、Claude Code の画面に描くパックは、Claude のエージェントにしか効かない（`features.md` §5.1 の「対象」）。
+- 次の 2 つは、何をするかを読んでから選ぶ。
+  - `dotdir-autosync`: 設定したフォルダを、ターンの終わりに自動でコミットし、設定すれば push する。push 先が意図したプライベートなリポジトリであることを確かめる。秘密情報の検査は最後の守りで、無視ファイルの代わりにはならない。業務の機密を含みうるもの（メモリ、ログ）を同期するかも考える（パックの `README.md`）。
+  - `peer`: 別のエージェントの CLI を起動し、作業依頼ではプロジェクトの中へ書き込ませる。頼む相手は利用者の設定で決まるので、機密を扱うプロジェクトでは、どの相手へ渡るかを先に確かめる（パックの `README.md`）。
+- 入れたあとは、§2.3 で適用し、§2.4 を行い、§5.1 で確かめる。
+
 ### 2.3 適用する
 
 ```bash
