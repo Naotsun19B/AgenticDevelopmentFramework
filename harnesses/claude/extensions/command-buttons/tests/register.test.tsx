@@ -455,6 +455,46 @@ test('the dismiss button empties the band and runs nothing', async ($, on) => {
   expect(commandRuns).toEqual([]);
 });
 
+test('a press on an alternative keeps the recommended block in the band', async ($, on) => {
+  const commandRuns: unknown[] = [];
+
+  on('command.list', () => ({ value: [...SESSION_COMMANDS] }));
+  on('command.run', (_, event) => {
+    commandRuns.push(event.command);
+
+    return { text: '' };
+  });
+  on('turn.complete', () => ({ text: '' }));
+  on('ui.render', ($, event) => {
+    const { Text } = $.ui.resolve(event);
+
+    return <Text>engine</Text>;
+  });
+
+  await $.turn.complete({
+    ...FINISHED_TURN,
+    answer: '【次の推奨コマンド】\n```\n/clear\n/workflow:status B-1\n```\n【ほかの候補】\n```\n/workflow:test B-1\n```',
+  });
+
+  const band = await $.ui.mount(VSCODE_BAND);
+  await band.press({ key: '▶ /workflow:test B-1' });
+  await band.unmount();
+  expect(commandRuns).toEqual(['workflow:test']);
+
+  // The alternative's own turn ends with no recommendation, which leaves the offer as it was.
+  await $.turn.complete({ ...FINISHED_TURN, answer: 'Committed.' });
+
+  const keptBand = await $.ui.mount(VSCODE_BAND);
+  expect(await keptBand.find({ key: '▶ /workflow:test B-1' })).toBeUndefined();
+  await keptBand.press({ key: CLEAR_BUTTON_KEY });
+  await keptBand.unmount();
+  expect(commandRuns).toEqual(['workflow:test', 'clear', 'workflow:status']);
+
+  const emptiedBand = await $.ui.mount(VSCODE_BAND);
+  expect(await emptiedBand.find({ type: 'Button' })).toBeUndefined();
+  await emptiedBand.unmount();
+});
+
 test('the band empties when the conversation is cleared', async ($, on) => {
   on('command.list', () => ({ value: [...SESSION_COMMANDS] }));
   on('command.run', () => ({ text: '' }));

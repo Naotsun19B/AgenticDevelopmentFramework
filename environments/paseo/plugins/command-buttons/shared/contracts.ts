@@ -53,8 +53,9 @@ export const commandOffersWatch = defineSubscription({
 /**
  * Sends one offer's commands to its agent, each after the turn of the one before
  * has finished. Answers at once; the commands run on in the daemon. Refused when
- * the agent no longer holds the recommendation the offer was read from. A press
- * uses up the agent's whole recommendation, the alternatives included.
+ * the agent no longer holds the recommendation the offer was read from. A press on
+ * the recommended offer uses up the agent's whole recommendation, the alternatives
+ * included; a press on an alternative uses up that alternative alone.
  */
 export const commandOfferRun = defineRpc({
   name: 'command-buttons.run',

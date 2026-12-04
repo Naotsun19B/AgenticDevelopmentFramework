@@ -17,17 +17,27 @@ import type { CommandCandidate } from './vendored-modules/command-buttons/comman
 // The buttons sit under the reply, except in VS Code. Its webview always lays a hook's tree out
 // above the reply's text, so there they sit in the band above the prompt instead. The band holds
 // the latest recommendation written in the agreed form (the pack's rule), and keeps it until the
-// person speaks, presses, dismisses or clears, or a newer recommendation in that form replaces it.
-// A turn with none leaves it in place: such a turn is often a peer's message, a task's notice, or
-// a reply rewritten after a guard sent it back, arriving while the person decides.
+// person speaks, presses the recommended block, dismisses or clears, or a newer recommendation in
+// that form replaces it. A turn with none leaves it in place: such a turn is often a peer's
+// message, a task's notice, or a reply rewritten after a guard sent it back, arriving while the
+// person decides.
+//
+// A press on an alternative takes only that button away. An alternative is often a step to take
+// before the recommended block (a commit before `/clear` and the next skill), so the block has to
+// still be there once the alternative's turn ends.
 
 // Buttons are withheld while a turn runs: a reply still streaming can hold cut-off arguments, and
 // a press then would only queue behind the turn.
 const IS_TURN_RUNNING = atom({ plugin: 'command-buttons', key: 'isTurnRunning' } as const, false);
 
 // The text of the latest reply that recommended in the agreed form, which the band draws from.
-// Empty once the person has spoken, pressed or dismissed it, or cleared the conversation.
+// Empty once the person has spoken, pressed its recommended block or dismissed it, or cleared the
+// conversation.
 const OFFERED_REPLY = atom({ plugin: 'command-buttons', key: 'offeredReply' } as const, '');
+
+// The labels of the offered reply's alternatives a press already ran, which the band leaves out.
+// Emptied whenever the offered reply changes, since the labels belong to that reply.
+const PRESSED_LABELS = atom({ plugin: 'command-buttons', key: 'pressedLabels' } as const, []);
 
 // The band's button that skips the offer. The key keeps it apart from any command's button.
 const DISMISS_BUTTON_KEY = 'dismiss-offer';
@@ -67,6 +77,12 @@ function offeredCandidatesOf(replyText: string): CommandCandidate[] {
   return findRecommendation(replyText)?.candidates ?? [];
 }
 
+/** Makes the band offer a reply's recommendation afresh, or nothing for an empty text. */
+async function offerReply($: EngineInterface, replyText: string): Promise<void> {
+  await update($, OFFERED_REPLY, () => replyText);
+  await update($, PRESSED_LABELS, () => []);
+}
+
 /** Lists the candidates this session can run, as narrowed for it. */
 async function listRunnableCandidates(
   $: EngineInterface,
@@ -90,8 +106,15 @@ async function listRunnableCandidates(
  * failure in, so it is told as a toast.
  */
 async function runCandidate($: EngineInterface, candidate: CommandCandidate): Promise<void> {
-  // The band goes first, so a second press cannot start the same commands again.
-  await update($, OFFERED_REPLY, () => '');
+  // The band changes first, so a second press cannot start the same commands again. An
+  // alternative leaves the rest of the offer, the recommended block above all, in place.
+  if (candidate.kind === 'alternative') {
+    const pressedLabel = formatButtonLabel(candidate);
+
+    await update($, PRESSED_LABELS, (pressedLabels) => [...pressedLabels, pressedLabel]);
+  } else {
+    await offerReply($, '');
+  }
 
   for (const step of candidate.steps) {
     try {
@@ -131,7 +154,7 @@ export const register: Register = (on) => {
   on('prompt.submit', async ($, event, next) => {
     if (PERSON_ORIGINS.includes(event.origin.kind)) {
       // A band that fails to empty must not hold back the person's message.
-      await update($, OFFERED_REPLY, () => '').catch(() => undefined);
+      await offerReply($, '').catch(() => undefined);
     }
 
     return next(event);
@@ -166,7 +189,7 @@ export const register: Register = (on) => {
       if (event.reason === 'answer') {
         const offeredText = (findRecommendation(event.answer) !== null ? event.answer : turnRecommendationText);
         if (offeredText !== '') {
-          await update($, OFFERED_REPLY, () => offeredText);
+          await offerReply($, offeredText);
         }
       }
 
@@ -178,7 +201,7 @@ export const register: Register = (on) => {
 
   // A typed /clear starts no turn, and what the band offers belongs to the conversation it ended.
   on('command.run', { command: CLEAR_COMMAND_NAME }, async ($, event, next) => {
-    await update($, OFFERED_REPLY, () => '');
+    await offerReply($, '');
 
     return next(event);
   });
@@ -225,7 +248,11 @@ export const register: Register = (on) => {
     }
 
     const offeredReply = await read($, OFFERED_REPLY);
-    const runnableCandidates = await listRunnableCandidates($, offeredCandidatesOf(offeredReply));
+    const pressedLabels = await read($, PRESSED_LABELS);
+
+    // Labels are compared after narrowing, the form a press saw and recorded.
+    const runnableCandidates = (await listRunnableCandidates($, offeredCandidatesOf(offeredReply)))
+      .filter((candidate) => !pressedLabels.includes(formatButtonLabel(candidate)));
     if (runnableCandidates.length === 0) {
       return next(event);
     }
@@ -242,7 +269,7 @@ export const register: Register = (on) => {
           label={DISMISS_BUTTON_LABEL}
           role="dismiss"
           onPress={() => {
-            void update($, OFFERED_REPLY, () => '');
+            void offerReply($, '');
           }}
         />
       </Box>

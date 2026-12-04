@@ -6,10 +6,15 @@
 //
 // Only a recommendation written in the agreed form (the command-buttons pack's
 // rule) becomes an offer. It is held until the person sends a message or clears
-// the conversation, a press uses it up, or a newer recommendation in that form
-// replaces it, whichever skill wrote it. A turn without one leaves it in place:
-// another session's message, a task's notice, or a reply rewritten after a guard
-// sent it back must not take the buttons away.
+// the conversation, a press on the recommended block uses it up, or a newer
+// recommendation in that form replaces it, whichever skill wrote it. A turn
+// without one leaves it in place: another session's message, a task's notice, or
+// a reply rewritten after a guard sent it back must not take the buttons away.
+//
+// A press on an alternative uses up only that offer. An alternative is often a
+// step to take before the recommended block (a commit before `/clear` and the
+// next skill), so the block has to still be offered once the alternative's turn
+// ends.
 
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
@@ -62,6 +67,18 @@ interface HeldOffers {
 
   // The offers held, or null when the agent holds no runnable recommendation.
   offers: AgentCommandOffers | null;
+}
+
+/** What a press used up of one reply's recommendation. */
+interface UsedOffers {
+  // The reply whose recommendation the presses were on.
+  messageId: string;
+
+  // True once the recommended block was pressed, which uses up the whole recommendation.
+  isWholeUsed: boolean;
+
+  // The labels of the alternatives pressed, each used up on its own.
+  pressedLabels: ReadonlySet<string>;
 }
 
 /** A session's command names, and when they were asked for. */
@@ -168,8 +185,9 @@ export function registerOfferWatch(server: PluginServerContext): void {
   // is idle again unless the new turns replaced or cleared it.
   const heldOffers = new Map<string, HeldOffers>();
 
-  // The reply whose recommendation a press used up, per agent; read again, it offers nothing.
-  const usedMessageIds = new Map<string, string>();
+  // What presses used up of a reply's recommendation, per agent; read again, the
+  // reply offers only what is left.
+  const usedOffers = new Map<string, UsedOffers>();
 
   // Each agent's session command list.
   const commandLists = new Map<string, CommandList>();
@@ -213,7 +231,13 @@ export function registerOfferWatch(server: PluginServerContext): void {
       return previousOffers;
     }
 
-    if (offerChange.kind === 'clear' || usedMessageIds.get(agentId) === offerChange.messageId) {
+    if (offerChange.kind === 'clear') {
+      return null;
+    }
+
+    const used = usedOffers.get(agentId);
+    const usedOnThisReply = (used?.messageId === offerChange.messageId ? used : undefined);
+    if (usedOnThisReply?.isWholeUsed === true) {
       return null;
     }
 
@@ -225,8 +249,13 @@ export function registerOfferWatch(server: PluginServerContext): void {
     const offers: CommandOffer[] = [];
     for (const candidate of offerChange.recommendation.candidates) {
       const runnable = narrowToRunnableSteps(candidate, names);
-      if (runnable !== null) {
-        offers.push(toCommandOffer(runnable));
+      if (runnable === null) {
+        continue;
+      }
+
+      const offer = toCommandOffer(runnable);
+      if (usedOnThisReply?.pressedLabels.has(offer.label) !== true) {
+        offers.push(offer);
       }
     }
 
@@ -283,7 +312,7 @@ export function registerOfferWatch(server: PluginServerContext): void {
     for (const agentId of heldOffers.keys()) {
       if (!listed.has(agentId)) {
         heldOffers.delete(agentId);
-        usedMessageIds.delete(agentId);
+        usedOffers.delete(agentId);
         commandLists.delete(agentId);
       }
     }
@@ -373,10 +402,24 @@ export function registerOfferWatch(server: PluginServerContext): void {
       return { isStarted: false, reason: 'Commands are already being sent to this agent.' };
     }
 
-    // The press uses up the whole recommendation: its alternatives were choices
-    // instead of this one, and the next reply recommends afresh.
-    usedMessageIds.set(agentId, messageId);
-    heldOffers.delete(agentId);
+    // A press on the recommended block uses up the whole recommendation: the
+    // alternatives were choices instead of it, and the next reply recommends
+    // afresh. A press on an alternative uses up that offer alone, and the rest is
+    // held for the next idle read to start from, read again since the turn the
+    // press starts changes the agent.
+    const previouslyUsed = usedOffers.get(agentId);
+    const earlierLabels = (previouslyUsed?.messageId === messageId ? previouslyUsed.pressedLabels : []);
+    const pressedLabels = new Set<string>(earlierLabels);
+    pressedLabels.add(offer.label);
+    usedOffers.set(agentId, { messageId, isWholeUsed: offer.isRecommended, pressedLabels });
+
+    const remainingOffers = current.offers.filter((candidate) => candidate.label !== offer.label);
+    if (offer.isRecommended || remainingOffers.length === 0) {
+      heldOffers.delete(agentId);
+    } else {
+      heldOffers.set(agentId, { updatedAt: '', offers: { ...current, offers: remainingOffers } });
+    }
+
     pressedAgents.add(agentId);
     void sendLines(paseo, agentId, offer.lines)
       .catch((error: unknown) => console.error('[command-buttons] could not send the commands:', error))

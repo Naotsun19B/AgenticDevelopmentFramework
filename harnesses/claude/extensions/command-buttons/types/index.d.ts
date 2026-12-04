@@ -9,6 +9,11 @@ export type TurnRunning = boolean;
  */
 export type OfferedReply = string;
 
+/**
+ * The labels of the offered reply's alternatives already pressed; empty whenever the offered reply changes.
+ */
+export type PressedLabels = readonly string[];
+
 declare module 'claude-code' {
   interface PluginState {
     'command-buttons': {
@@ -17,6 +22,9 @@ declare module 'claude-code' {
 
       /** What the band above the prompt draws its buttons from, on a surface that shows them there. */
       offeredReply: OfferedReply;
+
+      /** The alternatives the band no longer draws, because a press already ran them. */
+      pressedLabels: PressedLabels;
     };
   }
 }
