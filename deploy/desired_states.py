@@ -28,6 +28,7 @@ from generators import (
     MARKETPLACE_NAME,
     build_artifacts,
     build_runtime_artifacts,
+    USAGE_ANALYTICS_PACK,
     hook_group_of,
     hooks_of,
 )
@@ -288,16 +289,22 @@ def build_desired_state(
     """Build the desired state for the given packs and skills on the given harnesses.
 
     The Paseo plugins and what VS Code gets are deployed whether or not a
-    harness is selected: they carry copies of what they take from the packs
-    and reach the pack scripts through the launcher, which is only there
-    when a harness is selected. The user's knowledge goes to the harnesses
-    that get packs or skills, and to every selected harness that gets only
-    the knowledge.
+    harness is selected. The analytics CLI and its adapters also run
+    independently. The user's knowledge goes to the harnesses that get
+    packs or skills, and to every selected harness that gets only the
+    knowledge.
     """
     pack_harnesses = tuple(harness for harness in harnesses if harness in DIALECTS)
     has_harness_content = bool(pack_harnesses) and bool(repository.packs or repository.standalone_skills)
+    has_usage_runtime = any(pack.name == USAGE_ANALYTICS_PACK for pack in repository.packs)
     knowledge_only_blocks = _knowledge_only_blocks(harnesses, knowledge_files, locations)
-    if not has_harness_content and not knowledge_only_blocks and not paseo_plugins and vscode_target is None:
+    if (
+        not has_harness_content and
+        not knowledge_only_blocks and
+        not has_usage_runtime and
+        not paseo_plugins and
+        vscode_target is None
+    ):
         return EMPTY_STATE
 
     pack_harness_state = (
@@ -311,6 +318,11 @@ def build_desired_state(
     )
     assets_directory = locations.adf_path(ASSETS_DIRECTORY)
     files = dict(harness_state.files)
+    if has_usage_runtime and not has_harness_content:
+        files[(ROOT_ADF, LAUNCHER_PATH)] = launcher_source
+        for relative_path, content in build_runtime_artifacts(repository, USAGE_ANALYTICS_PACK).items():
+            files[(ROOT_ADF, f"{RUNTIME_PACKS_DIRECTORY}/{relative_path}")] = content
+
     registrations = list(harness_state.registrations)
     notes = list(harness_state.notes)
     for paseo_plugin in paseo_plugins:

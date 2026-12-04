@@ -1,0 +1,292 @@
+"""Exercise the same usage CLI entry point used by humans and environment plugins."""
+
+import importlib
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Final
+
+import pytest
+
+_SCRIPT: Final = Path(__file__).resolve().parents[1] / "scripts" / "usage.py"
+
+
+def _cli(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Keep all test writes and configuration within a temporary directory."""
+    return subprocess.run(
+        [sys.executable, str(_SCRIPT), "--database", str(root / "usage.sqlite"),
+         "--config", str(root / "config.json"), *arguments],
+        capture_output=True, encoding="utf-8", check=True,
+    )
+
+
+def _write(path: Path, *rows: dict[str, Any]) -> None:
+    """Append synthetic JSONL input."""
+    with path.open("a", encoding="utf-8", newline="\n") as stream:
+        for row in rows:
+            stream.write(json.dumps(row) + "\n")
+
+
+def _response(identity: str, output: int, directory: str = "/public") -> dict[str, Any]:
+    """Return one usage-bearing assistant record."""
+    return {
+        "type": "assistant", "timestamp": "2026-01-04T16:03:00Z", "sessionId": "synthetic-session",
+        "cwd": directory,
+        "message": {
+            "id": identity, "model": "synthetic-model", "content": "secret-content",
+            "usage": {
+                "input_tokens": 4, "cache_read_input_tokens": 6,
+                "cache_creation_input_tokens": 0, "output_tokens": output,
+            },
+        },
+    }
+
+
+def _snapshot(timestamp: str, total: int, last: int) -> dict[str, Any]:
+    """Return one increment paired with the running counter."""
+    return {
+        "type": "event_msg", "timestamp": timestamp,
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": {"total_tokens": total},
+                "last_token_usage": {
+                    "total_tokens": last, "input_tokens": last - 2, "cached_input_tokens": 3,
+                    "output_tokens": 2, "reasoning_output_tokens": 1,
+                },
+            },
+        },
+    }
+
+
+def test_import_resumes_and_deduplicates_across_sources(tmp_path: Path) -> None:
+    """Repeated rows, active appends, archival copies and removal retain consistent totals."""
+    response = tmp_path / "response.jsonl"
+    rollout = tmp_path / "rollout.jsonl"
+    _write(response, _response("response", 2), _response("response", 5))
+    response_copy = tmp_path / "response-copy.jsonl"
+    response_copy.write_bytes(response.read_bytes())
+    _write(
+        rollout,
+        {"type": "session_meta", "payload": {"id": "rollout-session", "model_provider": "openai"}},
+        {"type": "turn_context", "payload": {"model": "test-model"}},
+        _snapshot("2026-01-04T02:00:00Z", 10, 10),
+        _snapshot("2026-01-04T02:02:00Z", 10, 10),
+    )
+    arguments = (
+        "import", "--source", f"claude-code={response}", "--source", f"claude-code={response_copy}",
+        "--source", f"codex={rollout}",
+    )
+    with ThreadPoolExecutor() as pool:
+        for result in pool.map(lambda _: _cli(tmp_path, *arguments), range(2)):
+            assert result.returncode == 0
+
+    payload = json.dumps(_snapshot("2026-01-05T02:00:00Z", 30, 20))
+    with rollout.open("a", encoding="utf-8", newline="\n") as stream:
+        stream.write(payload[:50])
+    partial = json.loads(_cli(tmp_path, *arguments).stdout)
+    assert partial["sources"]["codex"]["partial_files"] == 1
+    with rollout.open("a", encoding="utf-8", newline="\n") as stream:
+        stream.write(payload[50:] + "\n")
+    _cli(tmp_path, *arguments)
+    repeat = json.loads(_cli(tmp_path, *arguments).stdout)
+    assert repeat["sources"]["codex"]["observed_records"] == 0
+    response.unlink()
+    response_copy.unlink()
+    rollout.unlink()
+
+    report = json.loads(_cli(tmp_path, "summary", "--group-by", "week").stdout)
+    assert report["records"] == 3
+    assert report["responses"] == 1
+    assert report["usage_events"] == 2
+    assert report["tokens"]["total"] == 45
+    assert report["tokens"]["without_cache_read"] == 33
+    assert report["known_records"]["cache_write"] == 1
+    assert [row["key"] for row in report["groups"]] == ["2025-12-29", "2026-01-05"]
+    assert [row["tokens"]["total"] for row in report["groups"]] == [10, 35]
+    for group, expected in (("day", ["2026-01-04", "2026-01-05"]), ("month", ["2026-01"]), ("year", ["2026"])):
+        report = json.loads(_cli(tmp_path, "summary", "--group-by", group).stdout)
+        assert [row["key"] for row in report["groups"]] == expected
+
+    backup = tmp_path / "backup.sqlite"
+    _cli(tmp_path, "backup", "--output", str(backup))
+    with sqlite3.connect(backup) as database:
+        assert database.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 3
+    assert b"secret-content" not in backup.read_bytes()
+
+
+def test_public_report_removes_private_activity_and_performs_dated_pricing(tmp_path: Path) -> None:
+    """Use the publication allowlist before all statistics and price only known rates."""
+    config = {
+        "projects": {"/public": "public-project", "/secret": "private-project"},
+        "share_projects": ["public-project"],
+        "rates": [
+            {"provider": "anthropic", "model": "synthetic-model", "from": "2026-01-01",
+             "until": "2026-02-01", "input": 10, "output": 20, "cache_read": 1},
+            {"provider": "anthropic", "model": "synthetic-model", "from": "2026-02-01",
+             "input": 100, "output": 200, "cache_read": 10},
+        ],
+    }
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    response = tmp_path / "response.jsonl"
+    _write(response, _response("public", 5), _response("private", 100, "/secret"))
+    _cli(tmp_path, "import", "--source", f"claude-code={response}")
+
+    period = ("summary", "--project", "public-project", "--pricing")
+    report = json.loads(_cli(tmp_path, *period).stdout)
+    assert report["pricing"]["estimated_cost"] == "0.000146"
+    newer = json.loads(_cli(tmp_path, *period, "--pricing-date", "2026-02-01").stdout)
+    assert newer["pricing"]["estimated_cost"] == "0.00146"
+    projects = json.loads(_cli(tmp_path, "summary", "--group-by", "project").stdout)
+    assert {row["key"] for row in projects["groups"]} == {"public-project", "private-project"}
+
+    arguments = ("wrapped", "--year", "2026", "--public")
+    public = _cli(tmp_path, *arguments).stdout
+    assert public == _cli(tmp_path, *arguments).stdout
+    assert "private-project" not in public
+    assert "public-project" not in public
+    wrapped_report = json.loads(public)
+    assert wrapped_report["overview"]["tokens"]["total"] == 15
+    assert wrapped_report["peak_day"]["key"] == "2026-01-05"
+    assert wrapped_report["longest_streak_days"] == 1
+
+
+def test_current_rates_account_for_cache_durations_and_long_context(tmp_path: Path) -> None:
+    """Price a complete long prompt and flag one without a write retention breakdown."""
+    transcript = tmp_path / "transcript.jsonl"
+    request = _response("long-context", 5)
+    request["message"]["model"] = "claude-haiku-5-5"
+    request["message"]["usage"].update({
+        "input_tokens": 100_000, "cache_creation_input_tokens": 20,
+        "cache_creation": {"ephemeral_5m_input_tokens": 10, "ephemeral_1h_input_tokens": 10},
+    })
+    without_retention = _response("without-retention", 5)
+    without_retention["message"]["model"] = "claude-haiku-5-5"
+    without_retention["message"]["usage"].update({"cache_creation_input_tokens": 20})
+    _write(transcript, request, without_retention)
+    _cli(tmp_path, "import", "--source", f"claude-code={transcript}")
+    report = json.loads(_cli(tmp_path, "summary", "--pricing", "--group-by", "month").stdout)
+    assert report["pricing"]["estimated_cost"] == "0.05002905"
+    assert report["pricing"]["priced_records"] == 1
+    assert report["pricing"]["unpriced_records"] == 1
+    assert report["pricing"]["groups"][0]["key"] == "2026-01"
+
+
+def test_wrapped_uses_local_git_and_milestones_only_in_private_reports(tmp_path: Path) -> None:
+    """Keep local repository names, milestones, and commit counters out of public output."""
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    hooks = tmp_path / "empty-hooks"
+    hooks.mkdir()
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    environment.update({"GIT_AUTHOR_DATE": "2026-01-05T08:00:00Z", "GIT_COMMITTER_DATE": "2026-01-05T08:00:00Z"})
+    subprocess.run(["git", "init", "-q"], cwd=repository, env=environment, check=True)
+    subprocess.run(
+        [
+            "git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+            "-c", "commit.gpgsign=false", "-c", f"core.hooksPath={hooks}",
+            "commit", "--allow-empty", "-qm", "private commit contents",
+        ],
+        cwd=repository, env=environment, check=True,
+    )
+    config = {
+        "git_repositories": {"internal-repository": [str(repository), str(repository)]},
+        "milestones": [{"date": "2026-01-05", "title": "Internal milestone"}],
+    }
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    report = json.loads(_cli(tmp_path, "wrapped", "--year", "2026").stdout)
+    assert report["git_activity"]["projects"] == [
+        {"project": "internal-repository", "commits": 1, "months": [{"month": "2026-01", "commits": 1}]},
+    ]
+    assert report["milestones"] == config["milestones"]
+    public = json.loads(_cli(tmp_path, "wrapped", "--year", "2026", "--public").stdout)
+    assert "git_activity" not in public
+    assert "milestones" not in public
+
+
+def test_sharing_updates_settings_without_reimporting_or_revealing_names(tmp_path: Path) -> None:
+    """Select projects independently while keeping import checkpoints and public output intact."""
+    config_path = tmp_path / "config.json"
+    config = {"projects": {"/public": "first", "/another": "second"}, "project_labels": {"first": "Local label"}}
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    transcript = tmp_path / "transcript.jsonl"
+    _write(transcript, _response("one", 5), _response("two", 15, "/another"), _response("three", 100, "/unknown"))
+    import_arguments = ("import", "--source", f"claude-code={transcript}")
+    _cli(tmp_path, *import_arguments)
+    for identifier in ("first", "second"):
+        _cli(tmp_path, "set-project-sharing", "--project", identifier, "--enabled", "yes")
+    _cli(tmp_path, "set-project-sharing", "--project", "second", "--enabled", "no")
+    assert json.loads(config_path.read_text(encoding="utf-8")) == {**config, "share_projects": ["first"]}
+    projects = json.loads(_cli(tmp_path, "projects").stdout)["projects"]
+    assert {"id": "first", "name": "Local label", "isShared": True} in projects
+    assert {"id": None, "name": None, "isShared": False} in projects
+    repeat = json.loads(_cli(tmp_path, *import_arguments).stdout)
+    assert repeat["sources"]["claude-code"]["observed_records"] == 0
+    public = _cli(tmp_path, "wrapped", "--year", "2026", "--public").stdout
+    assert json.loads(public)["overview"]["records"] == 1
+    assert "Local label" not in public
+
+
+def test_project_markers_and_explicit_roots_group_non_git_work(tmp_path: Path) -> None:
+    """Keep Lore, P4, plain project subdirectories and unclassified work in the totals."""
+    roots = {name: tmp_path / name for name in ("LoreWorld", "P4Game", "Plain", "Unspecified", "UnrealGame")}
+    for root in roots.values():
+        (root / "Content").mkdir(parents=True)
+    (roots["LoreWorld"] / ".lore").mkdir()
+    (roots["P4Game"] / ".p4config").write_text("", encoding="utf-8")
+    (roots["UnrealGame"] / "Game.uproject").write_text("{}", encoding="utf-8")
+    config = {"projects": {str(roots["Plain"]): "My Plain Project"}}
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    transcript = tmp_path / "fixture.jsonl"
+    _write(transcript, *(_response(name, 5, str(root / "Content")) for name, root in roots.items()))
+    _cli(tmp_path, "import", "--source", f"claude-code={transcript}")
+    projects = json.loads(_cli(tmp_path, "projects").stdout)["projects"]
+    assert {item["name"] for item in projects} == {"LoreWorld", "P4Game", "My Plain Project", "UnrealGame", None}
+    report = json.loads(_cli(tmp_path, "summary").stdout)
+    assert report["records"] == 5
+
+
+def test_exchange_rate_converts_aggregates_and_omits_public_pricing(tmp_path: Path) -> None:
+    """Select a display currency without changing usage or revealing public costs."""
+    transcript = tmp_path / "fixture.jsonl"
+    _write(transcript, _response("priced", 5))
+    config = {"rates": [{"provider": "anthropic", "model": "synthetic-model", "from": "2026-01-01",
+                         "input": "10", "output": "20", "cache_read": "1"}]}
+    (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    _cli(tmp_path, "import", "--source", f"claude-code={transcript}")
+    report = json.loads(_cli(tmp_path, "summary", "--group-by", "day", "--pricing", "--currency", "JPY").stdout)
+    assert report["tokens"]["total"] == 15
+    pricing = report["pricing"]
+    assert pricing["currency"] == "JPY"
+    assert pricing["exchange_rate_date"] == "2026-12-03"
+    assert float(pricing["estimated_cost"]) == pytest.approx(0.000146 * 173.61 / 1.0827)
+    assert pricing["groups"][0]["estimated_cost"] == pricing["estimated_cost"]
+    public = json.loads(_cli(tmp_path, "wrapped", "--year", "2026", "--public", "--currency", "JPY").stdout)
+    assert "pricing" not in public
+
+
+def test_import_reports_completed_files_at_two_second_intervals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use elapsed time for intermediate counts and always report the completed total."""
+    monkeypatch.syspath_prepend(str(_SCRIPT.parent))
+    store = importlib.import_module("usage_store")
+    adapter, *_ = store.load_adapters(_SCRIPT.parent)
+    for index in range(5):
+        _write(tmp_path / f"fixture-{index}.jsonl", _response(f"event-{index}", 5))
+    ticks = iter((0.0, 0.9, 2.0, 2.2, 4.2, 4.3))
+    updates: list[tuple[str, int, int]] = []
+    database = store.open_store(tmp_path / "usage.sqlite3")
+    try:
+        monkeypatch.setattr(store, "monotonic", lambda: next(ticks))
+        store.import_logs(
+            database, (adapter,), {adapter.ADAPTER_ID: [tmp_path]}, {},
+            lambda source, current, total: updates.append((source, current, total)),
+        )
+    finally:
+        database.close()
+    assert updates == [(adapter.ADAPTER_ID, current, 5) for current in (0, 2, 4, 5)]

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "usage-analytics",
+  "version": "0.1.0",
+  "description": "利用履歴をローカルに保存し、期間・モデル・プロジェクト別に集計する",
+  "license": "MIT"
+}

@@ -1,0 +1,119 @@
+import type { RpcOutput } from '@getpaseo/plugin';
+import type { PluginServerContext } from '@getpaseo/plugin/server';
+import { execFile, type ChildProcess } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+import {
+  savedReports, setProjectSharing, usageExport, usageImport, usageProjects, usageSummary, usageWrapped,
+  wrappedExport, type ReportQuery, type UsageQuery,
+} from './shared/contracts';
+
+function launcher(): string {
+  return join(process.env.ADF_HOME || join(homedir(), '.adf'), 'bin', 'adf_launch.py');
+}
+
+/** Invoke only structured CLI commands and keep subprocess errors on the host. */
+function run(argumentsList: readonly string[], timeout = 120_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'python',
+      [launcher(), 'usage-analytics', 'scripts/usage.py', ...argumentsList],
+      { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout, windowsHide: true },
+      (error, stdout) => {
+        if (error !== null) {
+          reject(new Error('ADF Usage Analytics failed on the selected host. Check the ADF CLI there.'));
+          return;
+        }
+        resolve(stdout);
+      },
+    );
+  });
+}
+
+function option(name: string, value: string | undefined): string[] {
+  return (value === undefined ? [] : [`${name}=${value}`]);
+}
+
+function reportArguments(input: ReportQuery): string[] {
+  if (input.id !== undefined) {
+    return ['report', '--id', input.id, ...option('--currency', input.currency)];
+  }
+  return [
+    'wrapped', ...option('--year', input.year?.toString()), ...option('--start', input.start),
+    ...option('--end', input.end), ...option('--currency', input.currency), ...(input.isPublic ? ['--public'] : []),
+  ];
+}
+
+function summaryArguments(input: UsageQuery): string[] {
+  return [
+    '--period', input.period, '--group-by', input.group, '--limit', '400',
+    ...option('--model', input.model), ...option('--project', input.project),
+    ...option('--start', input.start), ...option('--end', input.end), ...option('--currency', input.currency),
+  ];
+}
+
+/** Wire the plugin to the existing ADF process on this host. */
+export default function contribute(server: PluginServerContext): () => void {
+  let importState: 'idle' | 'running' | 'complete' | 'error' = 'idle';
+  let importer: ChildProcess | undefined;
+  let progress: string | undefined;
+  let reportState: ({ key: string } & RpcOutput<typeof usageWrapped>) | undefined;
+  server.handle(usageSummary, async (input) => JSON.parse(await run(['summary', ...summaryArguments(input), '--pricing'])));
+  server.handle(usageProjects, async () => JSON.parse(await run(['projects'])));
+  server.handle(setProjectSharing, async ({ id, isShared }) => JSON.parse(await run([
+    'set-project-sharing', `--project=${id}`, '--enabled', isShared ? 'yes' : 'no',
+  ])));
+  server.handle(usageExport, (input) => run(['export', ...summaryArguments(input), '--pricing', '--format', input.format]));
+  server.handle(usageWrapped, async (input): Promise<RpcOutput<typeof usageWrapped>> => {
+    if (input.id !== undefined) {
+      return { state: 'complete', report: JSON.parse(await run(reportArguments(input))) };
+    }
+
+    const key = JSON.stringify(input);
+    if (reportState?.key !== key) {
+      if (reportState?.state === 'running') {
+        throw new Error('A Wrapped report is already being generated on this host.');
+      }
+      reportState = { key, state: 'running' };
+      void run([...reportArguments(input), '--save'], 15 * 60_000)
+        .then((output) => {
+          reportState = { key, state: 'complete', report: JSON.parse(output) };
+        })
+        .catch(() => {
+          reportState = { key, state: 'error' };
+        });
+    }
+    return { state: reportState.state, report: reportState.report };
+  });
+  server.handle(savedReports, async () => JSON.parse(await run(['reports'])));
+  server.handle(wrappedExport, (input) => run([...reportArguments(input), '--format', input.format]));
+  server.handle(usageImport, async ({ start }) => {
+    if (start && importState !== 'running') {
+      importState = 'running';
+      progress = undefined;
+      importer = execFile(
+        'python', [launcher(), 'usage-analytics', 'scripts/usage.py', 'import', '--progress'],
+        { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 45 * 60_000, windowsHide: true },
+        (error) => {
+          importState = (error === null ? 'complete' : 'error');
+          importer = undefined;
+          progress = undefined;
+        },
+      );
+      if (importer.stderr) {
+        // Read complete lines so a progress update can span subprocess output chunks.
+        createInterface({ input: importer.stderr, crlfDelay: Infinity }).on('line', (line: string) => {
+          if (/^(claude-code|codex): file [\d,]+ of [\d,]+$/.test(line)) {
+            progress = line;
+          }
+        });
+      }
+    }
+    return { state: importState, progress };
+  });
+  return () => {
+    importer?.kill();
+  };
+}

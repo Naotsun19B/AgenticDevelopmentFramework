@@ -53,6 +53,9 @@ from placeholders import (
 # Name of the generated marketplace, in every harness.
 MARKETPLACE_NAME: Final = "adf"
 
+# The local analytics runtime can be installed without a harness or an ADE.
+USAGE_ANALYTICS_PACK: Final = "usage-analytics"
+
 # Description of the generated marketplace.
 _MARKETPLACE_DESCRIPTION: Final = "Feature packs generated from the Agentic Development Framework sources."
 
@@ -152,7 +155,9 @@ def build_artifacts(
     raise ValueError(f"unsupported harness: {harness}")
 
 
-def build_runtime_artifacts(repository: Repository) -> dict[str, bytes]:
+def build_runtime_artifacts(
+    repository: Repository, only_pack: str | None = None,
+) -> dict[str, bytes]:
     """Generate the harness-independent copy of every pack's scripts, keyed by "<pack>/<path>".
 
     This copy is what the launcher runs. It belongs to no harness, so a hook
@@ -161,8 +166,17 @@ def build_runtime_artifacts(repository: Repository) -> dict[str, bytes]:
     """
     runtime_artifacts: dict[str, bytes] = {}
     for pack in repository.packs:
+        if only_pack is not None and pack.name != only_pack:
+            continue
         for relative_path, content in _support_files(pack, bundled_hooks_dialect=None).items():
             runtime_artifacts[f"{pack.name}/{relative_path}"] = content
+
+        if pack.name == USAGE_ANALYTICS_PACK:
+            for harness in SUPPORTED_HARNESSES:
+                adapter = repository.root / "harnesses" / harness / "core" / pack.name / "usage_adapter.py"
+                if adapter.is_file():
+                    destination = f"{pack.name}/scripts/adapters/{harness}.py"
+                    runtime_artifacts[destination] = adapter.read_bytes()
 
     return runtime_artifacts
 

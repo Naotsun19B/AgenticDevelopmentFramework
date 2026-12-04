@@ -1,0 +1,67 @@
+# Usage Analytics と Development Wrapped
+
+Claude Code と Codex のローカル履歴から、利用量と活動を集計する ADF パックです。CLI はエージェントや Paseo を起動せずに動きます。Paseo プラグインは選択中のホストで同じ CLI を実行します。
+
+## 導入と操作
+
+ADF の導入設定の `packs` に `usage-analytics` を追加します。Paseo で使う場合は `environments.paseo.plugins` にも `usage-analytics` を追加します。Paseo の対応バージョンは 0.19.0 以降です。導入設定と適用方法は [デプロイ手順](../../docs/deploy.md) を参照してください。
+
+Paseo の表示言語に合わせて画面を日本語または英語で表示します。料金の表示通貨は画面で個別に選択できます。
+
+PowerShell からは次のように実行できます。`ADF_HOME` を変更している場合は、その領域にあるランチャーを使ってください。
+
+```powershell
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py import --progress
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py status
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py summary --period last-4-weeks --group-by model --pricing
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py export --period this-year --group-by month --format csv
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py wrapped --year 2026 --save --format html --output wrapped-2026.html
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py reports
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py compare --years 2025,2026
+```
+
+- `--start` は集計に含む最初の日、`--end` は集計に含まない日です。既定のタイムゾーンは日本時間で、週は月曜に始まります。
+- `import --source ADAPTER=PATH` は対象を明示的に限定します。複数指定できます。現行ログのほか、保全先や個別の JSONL ファイルも指定できます。
+- Paseo の取り込み画面と CLI の `--progress` は、ソースごとの確認済みファイル数を処理が進む間は約2秒おきに更新します。
+- 出力先を指定するコマンドは、新規ファイルを作成します。PNG には `--format png --output ファイル名.png` と、サイズ指定付きの既定フォントを使える Pillow が必要です。
+- `backup --output ファイル名.sqlite3` は、SQLite の整合したスナップショットを作成します。確認・復元時は CLI 共通オプションの `--database` で複製したバックアップを指定できます。
+- `wrapped --save` の保存済みレポートは `reports` で一覧にし、`report --id` で再表示・再出力できます。
+
+## ローカル設定
+
+ADF のデータ領域の `config/usage-analytics.json` を使います。データベースと保存済みレポートは `state/usage-analytics/` に保存します。
+
+```json
+{
+  "projects": {
+    "D:/Repos/Example": "example",
+    "/work/Example": "example"
+  },
+  "exclude_directories": ["D:/Repos/Restricted"],
+  "exclude_projects": ["internal"],
+  "share_projects": ["example"],
+  "coverage_gaps": [
+    { "source": "claude-code", "start": "2026-01-01", "end": "2026-01-15" }
+  ]
+}
+```
+
+- `projects` は作業ディレクトリと統合先 ID の明示的な対応です。自動識別では Git のリモートまたは共通ディレクトリをハッシュ化します。特定できない活動は未分類として残します。
+- 明示したディレクトリの配下も同じプロジェクトに集計します。Lore の `.lore/`、P4 の `.p4config` や `P4CONFIG` 指定ファイル、Unreal / UEFN のプロジェクトファイルからもルートを識別します。既存の未分類レコードは **Import logs** で元ログが読める範囲を再分類できます。
+- `exclude_directories` は次回以降の取り込み時に該当ディレクトリと配下を除外します。取り込み済みのデータを集計から外すには、対応する ID を `exclude_projects` に指定します。
+- `share_projects` は公開用レポートに含める許可リストです。初期状態では空です。リストの適用は合計・ピーク・ランキングを計算する前に行います。公開レポートにはプロジェクト ID、セッション ID、ローカルパス、料金を出力しません。
+- Paseo の **Analytics → Projects & sharing** から、この許可リストをプロジェクトごとに変更できます。保存済みのレポートには生成時の集計が残ります。表示名は Git から取得し、必要に応じて `project_labels` に ID と表示名を登録できます。
+- `sources` に `{"claude-code":["D:/Backup/Claude"],"codex":["D:/Backup/Codex"]}` のように書くと、既定の探索先を置き換えられます。
+- `rates` を指定すると利用日ごとの API 換算に使われます。各行は `provider`、`model`、適用開始日 `from`、任意の終了日 `until` と、100万トークンあたりの米ドル単価 `input`、`output`、`cache_read`、`cache_write` を持ちます。`--pricing-date` で別の日付の単価を適用できます。
+- `milestones` に `date` と `title` の組を登録すると、その日付が入る個人用 Wrapped のタイムラインに表示します。
+- `git_repositories` には、任意でプロジェクト ID ごとにローカルリポジトリのパスを配列で指定できます。個人用 Wrapped に月別コミット件数を添えます。
+
+## 集計の読み方
+
+- Claude Code は応答 ID、Codex の旧形式はセッション・時刻・累積カウンタで重複を除きます。Codex の利用イベントの件数と応答の件数は別々に表示します。
+- 取得できない値は JSON の `null` とし、各指標にデータがあるレコード数を返します。利用開始・終了が分かるのは取り込んだ範囲です。既知の空白は `coverage_gaps` に記録できます。
+- API 換算は仮想的な標準料金です。設定した履歴料金がなければ、同梱の標準料金スナップショットを日付付きで表示します。キャッシュの保持期間、長文料金の適用条件、モデル単価を確定できない利用は換算対象外です。実際の支払額と稼働時間はログから算出しません。
+- **Cost currency** または CLI の `--currency` で USD・JPY・EUR・GBP を選択できます。言語設定から独立しており、USD 以外は同梱の ECB 基準レートの基準日を表示します。
+- 統計 DB には会話本文、コード、ツールの出力、認証情報を保存しません。元ログは読み取り専用で扱い、すでに取り込んだ記録は元ログを削除しても残ります。
+
+料金の出典は [Claude Platform の料金表](https://platform.claude.com/docs/en/about-claude/pricing)、[GPT-5.6 Sol の料金](https://developers.openai.com/api/docs/models/gpt-5.6-sol)、[GPT-6.2 Sol の料金](https://developers.openai.com/api/docs/models/gpt-6.2-sol) です。

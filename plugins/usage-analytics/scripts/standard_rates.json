@@ -1,0 +1,83 @@
+{
+  "snapshot": "2026-12-04",
+  "mode": "standard",
+  "sources": [
+    "https://platform.claude.com/docs/en/about-claude/pricing",
+    "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
+    "https://developers.openai.com/api/docs/models/gpt-6.2-sol"
+  ],
+  "rates": [
+    {
+      "provider": "anthropic",
+      "models": ["claude-opus-5-5"],
+      "input": 4, "output": 20, "cache_read": 0.2, "write_short": 5, "write_long": 8
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-sonnet-5-5"],
+      "input": 2, "output": 10, "cache_read": 0.1, "write_short": 2.5, "write_long": 4
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-haiku-5-5"],
+      "input": 0.1, "output": 0.5, "cache_read": 0.01, "write_short": 0.125, "write_long": 0.2,
+      "long_context": {
+        "over_input": 100000,
+        "input": 0.5, "output": 2.5, "cache_read": 0.05, "write_short": 0.625, "write_long": 1
+      }
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6"],
+      "input": 5, "output": 25, "cache_read": 0.5, "write_short": 6.25, "write_long": 10
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-sonnet-5"],
+      "input": 2, "output": 10, "cache_read": 0.2, "write_short": 2.5, "write_long": 4
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-sonnet-4-6"],
+      "input": 3, "output": 15, "cache_read": 0.3, "write_short": 3.75, "write_long": 6
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-haiku-4-5-20251001"],
+      "input": 1, "output": 5, "cache_read": 0.1, "write_short": 1.25, "write_long": 2
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-fable-5-2"],
+      "input": 8, "output": 40, "cache_read": 0.2, "write_short": 10, "write_long": 16
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-fable-5-1"],
+      "input": 10, "output": 50, "cache_read": 0.25, "write_short": 12.5, "write_long": 20
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-fable-5"],
+      "input": 10, "output": 50, "cache_read": 1, "write_short": 12.5, "write_long": 20
+    },
+    {
+      "provider": "openai",
+      "models": ["gpt-5.6-sol"],
+      "input": 5, "output": 30, "cache_read": 0.5, "write_short": 6.25, "write_long": 12.5,
+      "long_context": {
+        "over_input": 272000,
+        "input": 10, "output": 45, "cache_read": 1, "write_short": 12.5, "write_long": 25
+      }
+    },
+    {
+      "provider": "openai",
+      "models": ["gpt-6.2-sol"],
+      "input": 2, "output": 10, "cache_read": 0.1, "write_short": 2.5, "write_long": 5,
+      "long_context": {
+        "over_input": 272000,
+        "input": 4, "output": 15, "cache_read": 0.2, "write_short": 5, "write_long": 10
+      }
+    }
+  ]
+}
