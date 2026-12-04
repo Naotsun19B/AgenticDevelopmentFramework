@@ -1,7 +1,7 @@
 {
   "id": "peer-settings",
   "name": "Peer routing settings",
-  "description": "A tab under Settings > Plugins for the peer pack: which peers each use goes to, in order, and whether a peer of the asking harness may take it, as the use's default and as an override per asking harness. The peer definitions are shown, not edited. The pack's own peer.py reads and writes the settings; this plugin never writes the file itself.",
+  "description": "A screen for the peer pack, opened from a row at the top of the sidebar: which peers each use goes to, in order, and whether a peer of the asking harness may take it, as the use's default and as an override per asking harness. The peer definitions are shown, not edited. The pack's own peer.py reads and writes the settings; this plugin never writes the file itself.",
   "requirements": {
     "paseo": ">=0.19.0"
   }

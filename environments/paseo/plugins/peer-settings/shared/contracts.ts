@@ -85,7 +85,7 @@ export interface UseView {
   byHarness: Record<string, HarnessOverrideView>;
 }
 
-/** Everything the settings tab draws, as `peer.py routing` prints it. */
+/** Everything the settings screen draws, as `peer.py routing` prints it. */
 export interface PeerRouting {
   /** The settings file. */
   settings: PeerSettingsFile;

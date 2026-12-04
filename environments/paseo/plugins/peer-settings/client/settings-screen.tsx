@@ -1,7 +1,7 @@
-// The plugin's tab under Settings > Plugins. Each change is sent at once to the
-// daemon side, which hands it to the peer pack's peer.py; the tab then draws
-// the routing peer.py printed after the change, so it never shows a value the
-// file does not hold.
+// The plugin's screen, opened from its row at the top of the sidebar. Each
+// change is sent at once to the daemon side, which hands it to the peer pack's
+// peer.py; the screen then draws the routing peer.py printed after the change,
+// so it never shows a value the file does not hold.
 
 import { type PluginSurfaceProps, useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { Loading, ScrollView, SettingsSection, SettingsSwitch } from '@getpaseo/plugin/client/ui';
@@ -266,7 +266,7 @@ function ReadFailure({ reason, colors, onReload }: {
   );
 }
 
-/** The tab: the routing by use and by asking harness, and the peers as they are defined. */
+/** The screen: the routing by use and by asking harness, and the peers as they are defined. */
 export function PeerSettingsScreen({ theme, layout }: PluginSurfaceProps): ReactElement {
   const colors = theme.colors;
   const { t } = useTranslation(messages);

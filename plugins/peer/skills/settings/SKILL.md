@@ -45,7 +45,7 @@ peer パックの設定（相手の定義と、用途ごとの既定の相手）
 
 変更後の状態が表示されるので、そのまま報告する。終了コード 2 は変更できなかったことを表す（設定ファイルがまだ無い、読めない（壊れた設定は上書きしない）、定義に無い相手の名前、`--host` の無い `default` など）。エラー文をそのまま伝える。設定ファイルがまだ無いときは、先に `init` を実行する。
 
-画面から変えたい利用者には、Paseo の Settings > Plugins の `Peer routing` タブ（`peer-settings` プラグイン）がある、と伝えてよい。タブは `peer.py routing` / `set-routing`（JSON の入出力。書き方は README）を通して同じ設定を読み書きする。
+画面から変えたい利用者には、Paseo のサイドバーの上の `Peer routing` の行から開く画面（`peer-settings` プラグイン）がある、と伝えてよい。画面は `peer.py routing` / `set-routing`（JSON の入出力。書き方は README）を通して同じ設定を読み書きする。
 
 ## 相手の定義の追加・変更
 
