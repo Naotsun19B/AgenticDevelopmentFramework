@@ -8,7 +8,9 @@ import { ScrollView } from '@getpaseo/plugin/client/ui';
 import type { ComponentType, ReactElement } from 'react';
 import { View } from 'react-native';
 
+import { createClearPills } from './client/clear-pill';
 import { OfferList } from './client/offer-list';
+import { CommandButtonsSettingsScreen } from './client/settings-screen';
 import { messages } from './client/translations';
 import { type AgentCommandOffers, type CommandOffer, commandOfferRun, commandOffersWatch } from './shared/contracts';
 
@@ -20,6 +22,9 @@ const CLEAR_FIRST_ICON = 'RotateCcw';
 
 /** The Lucide icon of a pill that opens the list of offers. */
 const LIST_ICON = 'ListChecks';
+
+/** The Lucide icon of the plugin's settings tab. */
+const SETTINGS_ICON = 'Eraser';
 
 /** The popover's size on a wide window; on a phone the host shows it as a sheet. */
 const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
@@ -45,8 +50,21 @@ function pillIdOf(agentId: string): string {
  * With more, the pill opens a list of them in full, where a press on a row sends
  * that one. The daemon sends the whole list on every change, and hides an agent's
  * pill while it runs, so each event adds and removes pills to match.
+ *
+ * Also keeps a clear pill above each idle Claude agent's composer, which clears
+ * the conversation and keeps the chat, and a tab under Settings > Plugins that
+ * sets how long that pill waits for its second press.
  */
 export default function contribute(client: PluginClientContext): () => void {
+  const removeSettings = client.addSettingsScreen({
+    id: 'command-buttons',
+    title: messages.message('settings.title'),
+    icon: SETTINGS_ICON,
+    Component: CommandButtonsSettingsScreen,
+  });
+
+  const clearPills = createClearPills(client);
+
   // The pill of each agent, by agent ID.
   const pills = new Map<string, ShownPill>();
 
@@ -130,12 +148,17 @@ export default function contribute(client: PluginClientContext): () => void {
         removePill(agentId);
       }
     }
+
+    clearPills.sync(event);
   });
 
   return () => {
+    void removeSettings();
     subscription();
     for (const agentId of [...pills.keys()]) {
       removePill(agentId);
     }
+
+    clearPills.dispose();
   };
 }

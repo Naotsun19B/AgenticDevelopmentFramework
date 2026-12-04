@@ -9,4 +9,18 @@ export const EN_MESSAGES = {
     heading: 'Next commands',
     recommended: 'Recommended',
   },
+  clearPill: {
+    title: 'Clear the conversation, keeping this chat (press twice)',
+    label: 'Clear',
+    confirmLabel: 'Press again to clear',
+  },
+  settings: {
+    title: 'Command buttons',
+    clearSectionTitle: 'Clear pill',
+    confirmSecondsLabel: 'Time to press again',
+    confirmSecondsHint: 'After the first press, a second press within this time clears the conversation.',
+    seconds: '{{seconds}} s',
+    readFailed: 'Could not read the settings: {{error}}',
+    saveFailed: 'Could not save the settings.',
+  },
 } as const;

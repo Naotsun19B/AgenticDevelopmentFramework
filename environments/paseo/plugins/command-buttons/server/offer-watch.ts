@@ -15,13 +15,23 @@
 // step to take before the recommended block (a commit before `/clear` and the
 // next skill), so the block has to still be offered once the alternative's turn
 // ends.
+//
+// The same stream lists every idle Claude agent for the clear pill, and the press
+// of that pill sends `/clear` the way an offer does. A `/clear` typed in Paseo's
+// composer archives the agent and opens a new draft; sent this way, Claude Code
+// clears its own conversation and the chat goes on. A stopgap until Paseo can
+// clear a provider session inside the same chat (getpaseo/paseo discussion 11406).
 
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
 import {
   type AgentCommandOffers,
+  type ClearableAgent,
   type CommandOffer,
   type CommandOffersEvent,
+  DEFAULT_CLEAR_CONFIRM_SECONDS,
+  clearPillSettings,
+  commandClearRun,
   commandOfferRun,
   commandOffersWatch,
 } from '../shared/contracts';
@@ -79,6 +89,15 @@ interface UsedOffers {
 
   // The labels of the alternatives pressed, each used up on its own.
   pressedLabels: ReadonlySet<string>;
+}
+
+/** What one read of the agents found. */
+interface AgentsReading {
+  // The idle agents that hold a runnable recommendation.
+  agents: AgentCommandOffers[];
+
+  // The idle agents the clear pill serves.
+  clearableAgents: ClearableAgent[];
 }
 
 /** A session's command names, and when they were asked for. */
@@ -172,12 +191,15 @@ async function readOfferChange(paseo: PaseoClient, agentId: string): Promise<Off
 }
 
 /** Serves the offer stream and the press RPC. */
-export function registerOfferWatch(server: PluginServerContext): void {
+export function registerOfferWatch(server: PluginServerContext): () => void {
   // The push function of each subscribed client.
   const subscribers = new Set<(event: CommandOffersEvent) => Promise<void>>();
 
+  // The clear pill's wait for its second press, as the host's settings last said.
+  let clearConfirmSeconds = DEFAULT_CLEAR_CONFIRM_SECONDS;
+
   // The last list sent, to send again only on a change.
-  let lastEvent: CommandOffersEvent = { agents: [] };
+  let lastEvent: CommandOffersEvent = { agents: [], clearableAgents: [], clearConfirmSeconds };
   let lastKey = '';
 
   // What each agent holds, and the snapshot it was read at, so an unchanged agent
@@ -262,9 +284,10 @@ export function registerOfferWatch(server: PluginServerContext): void {
     return (offers.length > 0 ? { agentId, workspaceId, messageId: offerChange.messageId, offers } : null);
   };
 
-  const readAgentOffers = async (paseo: PaseoClient): Promise<AgentCommandOffers[]> => {
+  const readAgents = async (paseo: PaseoClient): Promise<AgentsReading> => {
     const listing = await paseo.agents.list();
     const agents: AgentCommandOffers[] = [];
+    const clearableAgents: ClearableAgent[] = [];
     const listed = new Set<string>();
     for (const { agent } of listing.entries) {
       listed.add(agent.id);
@@ -298,6 +321,10 @@ export function registerOfferWatch(server: PluginServerContext): void {
         continue;
       }
 
+      // Only an idle agent gets the clear pill: sent into a running turn, `/clear`
+      // would cut it short, and a closed agent would be resumed just to clear it.
+      clearableAgents.push({ agentId: agent.id, workspaceId: agent.workspaceId });
+
       const offers = (
         held?.updatedAt === agent.updatedAt ?
         held.offers :
@@ -317,7 +344,21 @@ export function registerOfferWatch(server: PluginServerContext): void {
       }
     }
 
-    return agents;
+    return { agents, clearableAgents };
+  };
+
+  // Sends the event to every subscribed client, unless it is the one last sent.
+  const publish = (event: CommandOffersEvent): void => {
+    const key = JSON.stringify(event);
+    if (key === lastKey) {
+      return;
+    }
+
+    lastKey = key;
+    lastEvent = event;
+    for (const push of subscribers) {
+      void push(lastEvent);
+    }
   };
 
   const poll = async (): Promise<void> => {
@@ -327,15 +368,8 @@ export function registerOfferWatch(server: PluginServerContext): void {
 
     isPolling = true;
     try {
-      const agents = await readAgentOffers(latestPaseo);
-      const key = JSON.stringify(agents);
-      if (key !== lastKey) {
-        lastKey = key;
-        lastEvent = { agents };
-        for (const push of subscribers) {
-          void push(lastEvent);
-        }
-      }
+      const reading = await readAgents(latestPaseo);
+      publish({ ...reading, clearConfirmSeconds });
     } catch (error: unknown) {
       console.error('[command-buttons] could not read the agents:', error);
     } finally {
@@ -363,9 +397,29 @@ export function registerOfferWatch(server: PluginServerContext): void {
     clearInterval(pollTimer);
     pollTimer = undefined;
     heldOffers.clear();
-    lastEvent = { agents: [] };
+    lastEvent = { agents: [], clearableAgents: [], clearConfirmSeconds };
     lastKey = '';
   };
+
+  // A change in the settings reaches the clients at once, with the agents as last read.
+  const clearSettings = server.registerSettings(clearPillSettings);
+  const applyClearSettings = (state: Awaited<ReturnType<typeof clearSettings.read>>): void => {
+    if (state.status !== 'ready') {
+      console.error(`[command-buttons] the clear pill's settings are invalid: ${state.error}`);
+      return;
+    }
+
+    clearConfirmSeconds = state.values.confirmSeconds;
+    if (subscribers.size > 0) {
+      publish({ ...lastEvent, clearConfirmSeconds });
+    } else {
+      lastEvent = { ...lastEvent, clearConfirmSeconds };
+    }
+  };
+  const stopSettingsWatch = clearSettings.subscribe(applyClearSettings);
+  void clearSettings.read()
+    .then(applyClearSettings)
+    .catch((error: unknown) => console.error('[command-buttons] could not read the clear pill\'s settings:', error));
 
   // Not async: Paseo closes a subscription once its handler's promise settles, so
   // an async handler would end the stream right after the first list.
@@ -430,4 +484,32 @@ export function registerOfferWatch(server: PluginServerContext): void {
     void poll();
     return { isStarted: true, reason: null };
   });
+
+  server.handle(commandClearRun, ({ agentId }, { paseo }) => {
+    if (!lastEvent.clearableAgents.some((agent) => agent.agentId === agentId)) {
+      return { isStarted: false, reason: 'The agent is no longer idle.' };
+    }
+
+    if (pressedAgents.has(agentId)) {
+      return { isStarted: false, reason: 'Commands are already being sent to this agent.' };
+    }
+
+    // The conversation the offers came from ends here; the `/clear` row the turn
+    // leaves in the timeline also takes them away on the next read.
+    heldOffers.delete(agentId);
+    usedOffers.delete(agentId);
+    pressedAgents.add(agentId);
+    void sendLines(paseo, agentId, [`/${CLEAR_COMMAND_NAME}`])
+      .catch((error: unknown) => console.error('[command-buttons] could not send /clear:', error))
+      .finally(() => {
+        pressedAgents.delete(agentId);
+        void poll();
+      });
+    void poll();
+    return { isStarted: true, reason: null };
+  });
+
+  return () => {
+    void stopSettingsWatch();
+  };
 }
