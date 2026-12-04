@@ -25,10 +25,11 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 | ADF のユーザーデータ領域 | `~/.adf` | `ADF_HOME` |
 | Claude Code の設定ディレクトリ | `~/.claude` | `CLAUDE_CONFIG_DIR` |
 | Codex のホーム | `~/.codex` | `CODEX_HOME` |
+| GitHub Copilot CLI のホーム | `~/.copilot` | `COPILOT_HOME` |
 | Paseo のホーム | `~/.paseo` | `PASEO_HOME` |
 | VS Code のユーザーディレクトリ | Windows は `%APPDATA%\Code\User`、macOS は `~/Library/Application Support/Code/User`、ほかは `~/.config/Code/User` | `ADF_VSCODE_USER_DIRECTORY` |
 
-上の 3 つの環境変数は各製品が自分で解釈するものと同じなので、ツールと製品が同じ場所を見る。Paseo はホームをコマンドのオプション（`--home`）で受け取るので、`PASEO_HOME` を設定したときは、ツールが Paseo のコマンドを呼ぶたびにその場所を渡す。VS Code も同じで、`ADF_VSCODE_USER_DIRECTORY`（このツール独自の変数）を設定したときは、その 1 つ上のフォルダを `--user-data-dir` で渡す。すべて一時フォルダへ向ければ、実環境に触れずに試せる。
+上の 4 つの環境変数は各製品が自分で解釈するものと同じなので、ツールと製品が同じ場所を見る。Paseo はホームをコマンドのオプション（`--home`）で受け取るので、`PASEO_HOME` を設定したときは、ツールが Paseo のコマンドを呼ぶたびにその場所を渡す。VS Code も同じで、`ADF_VSCODE_USER_DIRECTORY`（このツール独自の変数）を設定したときは、その 1 つ上のフォルダを `--user-data-dir` で渡す。すべて一時フォルダへ向ければ、実環境に触れずに試せる。
 
 ```text
 ~/.adf/
@@ -75,6 +76,7 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 }
 ```
 
+- `harnesses` に書けるのは `claude`、`codex`、`copilot`。`copilot`（GitHub Copilot CLI）は利用者の知識（§4.3.1）だけを受け取るハーネスで、パックは届かない（生成物も、ルールも、フックも作らない）。パックを 1 つも選ばなくても知識は出す。
 - `packs` と `skills` から外したものは、次の `apply` で生成物と登録が消える。
 - `commands` は、ツールが呼ぶコマンド（ハーネスの `claude` / `codex`、Paseo の `paseo`、パッケージ管理の `npm`、VS Code の `code`、拡張をパッケージする `vsce`）の起動方法。書かなければ `PATH` から探す。`PATH` 上のコマンドがラッパーで、プラグイン操作のたびに余計な処理が走る場合は、ここに実体を書く。`paseo` は、`PATH` に無ければデスクトップアプリに同梱のものを使う。
 - `environments.paseo.plugins` は、導入する Paseo プラグインの ID。`init` は、Paseo のホームがある PC でだけ全プラグインを初期値にする。
@@ -156,13 +158,14 @@ VS Code の設定ファイルも同じ扱いにする。インデントがタブ
 |---|---|---|
 | Claude Code | 2 つのファイルを読み込む行（`@~/.adf/knowledge/rules.md`、`@~/.adf/knowledge/lessons/index.md`） | 次のセッションから効く。適用は要らない |
 | Codex | 2 つのファイルの本文そのもの | `apply` で反映する（`status` が、反映していない変更があることを示す） |
+| GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` に、2 つのファイルの本文そのもの。Copilot CLI がユーザー単位で読む指示ファイルで、別のファイルを読み込む書き方は無い | Codex と同じ |
 
 - **`knowledge/` のファイルは利用者のもので、ツールは読むだけ。** 書かない、動かさない、`uninstall` でも消さない。
 - 出すのは、存在して、中身が空でないファイルだけ。どちらも無ければブロックを作らず、あったブロックは消す。ファイルを初めて作ったときは、Claude Code でも `apply` が 1 回要る（読み込む行を足すため）。
-- 知識は、パックかスキルを導入するハーネスにだけ出す。
-- 索引に書く本文の場所は、どのハーネスのセッションからも辿れる形（`~/.adf/knowledge/lessons/<slug>.md`）で書く。Codex へは索引の本文だけが渡るので、索引のファイルからの相対パスでは辿れない。
+- Claude Code と Codex には、パックかスキルを導入するときにだけ出す。Copilot CLI には、選択の `harnesses` に書けば、パックを選ばなくても出す（Copilot CLI にはパックが届かないため）。
+- 索引に書く本文の場所は、どのハーネスのセッションからも辿れる形（`~/.adf/knowledge/lessons/<slug>.md`）で書く。Codex と Copilot CLI へは索引の本文だけが渡るので、索引のファイルからの相対パスでは辿れない。
 - UTF-8 として読めないファイルと、管理ブロックの目印（`<!-- BEGIN ADF ` / `<!-- END ADF ` で始まる行）を含むファイルは受け付けず、何も書かずに終了コード 2 で終わる。
-- Codex へ出した本文は、インストール記録と前の世代（`state/deploy/`）にも残る。どちらもユーザーデータ領域の中にある。
+- Codex と Copilot CLI へ出した本文は、インストール記録と前の世代（`state/deploy/`）にも残る。どちらもユーザーデータ領域の中にある。
 
 ### 4.4 ロールバック
 

@@ -64,7 +64,7 @@ from records import (  # noqa: E402
     save_record,
 )
 from registrars import Registrar  # noqa: E402
-from selections import Selection, problems_of, selected_repository  # noqa: E402
+from selections import Selection, default_selection, problems_of, selected_repository  # noqa: E402
 
 # Stand-in for the launcher source. The tests that run the real launcher import it instead.
 _LAUNCHER_SOURCE: Final = b"# launcher\n"
@@ -932,6 +932,94 @@ class KnowledgeBlockTests(InstallationTestCase):
         size_notes = [note for note in self.desired().notes if "bytes of the instruction file" in note]
         self.assertEqual(len(size_notes), 1)
         self.assertTrue(size_notes[0].startswith("codex: "))
+
+
+class KnowledgeOnlyHarnessTests(InstallationTestCase):
+    """A harness that gets the user's knowledge and nothing of the packs: the GitHub Copilot CLI."""
+
+    # Rules the user keeps for every session.
+    _RULES_TEXT: Final = "# My rules\n\nAnswer briefly.\n"
+
+    def setUp(self) -> None:
+        """Write the user's rules and a rule of a pack, and name the Copilot instruction file."""
+        super().setUp()
+        rules_file = self.locations.adf_path(KNOWLEDGE_RULES_PATH)
+        rules_file.parent.mkdir(parents=True)
+        rules_file.write_text(self._RULES_TEXT, encoding="utf-8", newline="\n")
+        rule_path = self.sandbox / "repository/plugins/review/rules/conduct.md"
+        rule_path.parent.mkdir()
+        rule_path.write_text("# Conduct\n\nBe exact.\n", encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+
+        # Instruction file of the Copilot CLI below the temporary home.
+        self.copilot_file = self.sandbox / "home/.copilot/copilot-instructions.md"
+
+    def _desired_for(self, harnesses: tuple[str, ...], pack_names: tuple[str, ...]) -> DesiredState:
+        """Return the desired state for the given harnesses and packs."""
+        selection = Selection(harnesses=harnesses, pack_names=pack_names, skill_names=(), commands={})
+        return build_desired_state(
+            selected_repository(self.repository, selection),
+            selection.harnesses,
+            self.locations,
+            _LAUNCHER_SOURCE,
+            knowledge_files=load_knowledge_files(self.locations),
+        )
+
+    def test_copilot_gets_the_text_of_the_knowledge_and_no_rules_of_the_packs(self) -> None:
+        """The block carries the text itself, and nothing generated for the packs lands below its home."""
+        self.deploy(self._desired_for(("claude", "codex", "copilot"), ("guard", "review")))
+        self.assertEqual(
+            self.copilot_file.read_text(encoding="utf-8"),
+            "<!-- BEGIN ADF KNOWLEDGE -->\n"
+            "<!-- Knowledge the user keeps in the user data area, written by the deploy tool. "
+            "Change the files there, not this block. -->\n"
+            "\n" + self._RULES_TEXT + "<!-- END ADF KNOWLEDGE -->\n",
+        )
+        self.assertEqual(
+            {path for path in self.managed_files() if path.startswith(".copilot/") or "/copilot/" in path},
+            {".copilot/copilot-instructions.md"},
+        )
+        self.assertIn("ADF RULES", (self.sandbox / "home/.codex/AGENTS.md").read_text(encoding="utf-8"))
+
+    def test_copilot_alone_gets_the_knowledge_without_packs(self) -> None:
+        """No pack reaches Copilot, so selecting none still hands it the knowledge, and nothing else is written."""
+        desired_state = self._desired_for(("copilot",), ())
+        self.assertEqual([text_block.root_key for text_block in desired_state.text_blocks], ["copilot"])
+        self.assertEqual(desired_state.files, {})
+        self.assertEqual(desired_state.registrations, ())
+
+    def test_copilot_without_knowledge_gets_nothing(self) -> None:
+        """Without the user's knowledge there is nothing to hand to Copilot."""
+        self.locations.adf_path(KNOWLEDGE_RULES_PATH).unlink()
+        self.assertEqual(self._desired_for(("copilot",), ()), EMPTY_STATE)
+
+    def test_copilot_home_follows_its_variable(self) -> None:
+        """The block goes where COPILOT_HOME points, as the Copilot CLI reads it from there."""
+        redirected_home = self.sandbox / "elsewhere/copilot"
+        self.locations = resolve_locations(
+            {"ADF_HOME": str(self.locations.adf_path("")), "COPILOT_HOME": str(redirected_home)},
+            self.sandbox / "home",
+        )
+        self.deploy(self._desired_for(("copilot",), ()))
+        self.assertIn(self._RULES_TEXT, (redirected_home / "copilot-instructions.md").read_text(encoding="utf-8"))
+        self.assertFalse(self.copilot_file.exists())
+
+    def test_dropping_copilot_removes_only_the_block(self) -> None:
+        """The user's own text in the instruction file stays when Copilot leaves the selection."""
+        self.copilot_file.parent.mkdir(parents=True)
+        self.copilot_file.write_bytes(b"# Mine\n")
+        self.deploy(self._desired_for(("codex", "copilot"), ("review",)))
+        self.assertIn(b"ADF KNOWLEDGE", self.copilot_file.read_bytes())
+        self.deploy(self._desired_for(("codex",), ("review",)))
+        self.assertEqual(self.copilot_file.read_bytes(), b"# Mine\n")
+
+    def test_selection_accepts_copilot_and_proposes_it_when_its_home_exists(self) -> None:
+        """Copilot is a known harness, and the first selection names it once its home directory is there."""
+        selection = Selection(harnesses=("copilot",), pack_names=(), skill_names=(), commands={})
+        self.assertEqual(problems_of(selection, self.repository), [])
+        self.assertNotIn("copilot", default_selection(self.repository, self.locations).harnesses)
+        self.copilot_file.parent.mkdir(parents=True)
+        self.assertIn("copilot", default_selection(self.repository, self.locations).harnesses)
 
 
 class RecordTests(InstallationTestCase):

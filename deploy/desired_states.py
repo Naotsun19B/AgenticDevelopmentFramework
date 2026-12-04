@@ -42,6 +42,7 @@ from locations import (
     ROOT_ADF,
     ROOT_CLAUDE,
     ROOT_CODEX,
+    ROOT_COPILOT,
     ROOT_VSCODE,
     RUNTIME_PACKS_DIRECTORY,
     VSCODE_EXTENSIONS_DIRECTORY,
@@ -58,8 +59,18 @@ from packs import (
     Repository,
     packs_of,
 )
-from placeholders import CLAUDE_DIALECT, CODEX_DIALECT
+from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS
 from vscode_sources import VscodeProfile, vscode_extension_files
+
+# Name of the GitHub Copilot CLI as a harness.
+COPILOT_HARNESS: Final = "copilot"
+
+# Harnesses that get only the user's knowledge. No pack is built for them, so neither the rules of the
+# packs nor their skills, roles and hooks reach them.
+KNOWLEDGE_ONLY_HARNESSES: Final = (COPILOT_HARNESS,)
+
+# Every harness a selection may name: those that get packs, then those that get only the user's knowledge.
+SELECTABLE_HARNESSES: Final = (*DIALECTS, *KNOWLEDGE_ONLY_HARNESSES)
 
 # Registration of the generated marketplace with Claude Code.
 REGISTRATION_CLAUDE_MARKETPLACE: Final = "claude-marketplace"
@@ -97,7 +108,11 @@ _MARKETPLACE_DIRECTORY: Final = "marketplace"
 _MARKETPLACE_PREFIX: Final = _MARKETPLACE_DIRECTORY + "/"
 
 # Root that receives the artifacts of each harness that are not part of its marketplace.
-_HARNESS_ROOTS: Final = {CLAUDE_DIALECT.harness: ROOT_CLAUDE, CODEX_DIALECT.harness: ROOT_CODEX}
+_HARNESS_ROOTS: Final = {
+    CLAUDE_DIALECT.harness: ROOT_CLAUDE,
+    CODEX_DIALECT.harness: ROOT_CODEX,
+    COPILOT_HARNESS: ROOT_COPILOT,
+}
 
 # Claude Code settings file, relative to its configuration directory.
 _CLAUDE_SETTINGS_FILE: Final = "settings.json"
@@ -115,7 +130,11 @@ _CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
 _LAUNCHER_INTERPRETER: Final = "python"
 
 # Instruction file every session of a harness reads, relative to the harness's own directory.
-_INSTRUCTION_FILES: Final = {CLAUDE_DIALECT.harness: "CLAUDE.md", CODEX_DIALECT.harness: "AGENTS.md"}
+_INSTRUCTION_FILES: Final = {
+    CLAUDE_DIALECT.harness: "CLAUDE.md",
+    CODEX_DIALECT.harness: "AGENTS.md",
+    COPILOT_HARNESS: "copilot-instructions.md",
+}
 
 # Name of the block the tool owns in an instruction file.
 _RULES_BLOCK_NAME: Final = "RULES"
@@ -271,16 +290,23 @@ def build_desired_state(
     harness is selected: they carry copies of what they take from the packs
     and reach the pack scripts through the launcher, which is only there
     when a harness is selected. The user's knowledge goes to the harnesses
-    that get packs or skills.
+    that get packs or skills, and to every selected harness that gets only
+    the knowledge.
     """
-    has_harness_content = bool(harnesses) and bool(repository.packs or repository.standalone_skills)
-    if not has_harness_content and not paseo_plugins and vscode_target is None:
+    pack_harnesses = tuple(harness for harness in harnesses if harness in DIALECTS)
+    has_harness_content = bool(pack_harnesses) and bool(repository.packs or repository.standalone_skills)
+    knowledge_only_blocks = _knowledge_only_blocks(harnesses, knowledge_files, locations)
+    if not has_harness_content and not knowledge_only_blocks and not paseo_plugins and vscode_target is None:
         return EMPTY_STATE
 
-    harness_state = (
-        _harness_state(repository, harnesses, locations, launcher_source, knowledge_files)
+    pack_harness_state = (
+        _harness_state(repository, pack_harnesses, locations, launcher_source, knowledge_files)
         if has_harness_content
         else EMPTY_STATE
+    )
+    harness_state = dataclasses.replace(
+        pack_harness_state,
+        text_blocks=pack_harness_state.text_blocks + knowledge_only_blocks,
     )
     assets_directory = locations.adf_path(ASSETS_DIRECTORY)
     files = dict(harness_state.files)
@@ -508,6 +534,24 @@ def _knowledge_block(
         name=_KNOWLEDGE_BLOCK_NAME,
         content="\n".join(block_lines),
     )
+
+
+def _knowledge_only_blocks(
+    harnesses: tuple[str, ...],
+    knowledge_files: tuple[KnowledgeFile, ...],
+    locations: Locations,
+) -> tuple[TextBlock, ...]:
+    """Return the knowledge block of every selected harness that gets only the user's knowledge.
+
+    Such a harness gets the block whether or not packs are selected, since
+    no pack ever reaches it. It gets the text of the files, as Codex does.
+    """
+    knowledge_blocks = (
+        _knowledge_block(harness, knowledge_files, locations)
+        for harness in harnesses
+        if harness in KNOWLEDGE_ONLY_HARNESSES
+    )
+    return tuple(knowledge_block for knowledge_block in knowledge_blocks if knowledge_block is not None)
 
 
 def _is_rule_path(relative_path: str) -> bool:

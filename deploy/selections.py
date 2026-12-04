@@ -13,9 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from desired_states import VscodeTarget
+from desired_states import SELECTABLE_HARNESSES, VscodeTarget
 from environments import PASEO_ENVIRONMENT, VSCODE_ENVIRONMENT, PaseoPlugin
-from generators import SUPPORTED_HARNESSES
 from locations import ROOT_PASEO, ROOT_VSCODE, VSCODE_USER_LAYERS_DIRECTORY, Locations
 from packs import Repository, RepositoryError
 from registrars import read_json_object
@@ -104,7 +103,7 @@ def default_selection(
     has_paseo = locations.roots[ROOT_PASEO].is_dir()
     return Selection(
         paseo_plugin_names=tuple(plugin.plugin_id for plugin in paseo_plugins if has_paseo),
-        harnesses=tuple(harness for harness in SUPPORTED_HARNESSES if locations.roots[harness].is_dir()),
+        harnesses=tuple(harness for harness in SELECTABLE_HARNESSES if locations.roots[harness].is_dir()),
         pack_names=tuple(pack.name for pack in repository.packs),
         skill_names=tuple(skill.name for skill in repository.standalone_skills),
         commands={},
@@ -164,7 +163,7 @@ def problems_of(
     known_packs = {pack.name for pack in repository.packs}
     known_skills = {skill.name for skill in repository.standalone_skills}
     checked_names = (
-        ("harness", selection.harnesses, set(SUPPORTED_HARNESSES)),
+        ("harness", selection.harnesses, set(SELECTABLE_HARNESSES)),
         ("pack", selection.pack_names, known_packs),
         ("standalone skill", selection.skill_names, known_skills),
         ("Paseo plugin", selection.paseo_plugin_names, {plugin.plugin_id for plugin in paseo_plugins}),

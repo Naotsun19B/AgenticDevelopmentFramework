@@ -28,6 +28,9 @@ ROOT_CLAUDE: Final = "claude"
 # Root key of the Codex home directory.
 ROOT_CODEX: Final = "codex"
 
+# Root key of the GitHub Copilot CLI home directory.
+ROOT_COPILOT: Final = "copilot"
+
 # Root key of the Paseo home directory.
 ROOT_PASEO: Final = "paseo"
 
@@ -35,13 +38,14 @@ ROOT_PASEO: Final = "paseo"
 ROOT_VSCODE: Final = "vscode"
 
 # Every root key, in the order they are reported.
-ROOT_KEYS: Final = (ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX, ROOT_PASEO, ROOT_VSCODE)
+ROOT_KEYS: Final = (ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX, ROOT_COPILOT, ROOT_PASEO, ROOT_VSCODE)
 
 # Environment variable that redirects each root, and the directory under the user home it defaults to.
 _ROOT_SOURCES: Final = {
     ROOT_ADF: ("ADF_HOME", ".adf"),
     ROOT_CLAUDE: ("CLAUDE_CONFIG_DIR", ".claude"),
     ROOT_CODEX: ("CODEX_HOME", ".codex"),
+    ROOT_COPILOT: ("COPILOT_HOME", ".copilot"),
     ROOT_PASEO: ("PASEO_HOME", ".paseo"),
 }
 
