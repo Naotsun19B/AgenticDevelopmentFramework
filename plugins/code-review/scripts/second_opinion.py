@@ -28,12 +28,18 @@ Usage:
         Show the setting and which external reviewers are available.
 
     second_opinion.py set <role | name of an external reviewer>
-        Choose who gives the second opinion.
+        Choose who gives the second opinion, for every asking harness: the
+        peer of the use is set, and the peer an asking harness names for
+        itself is removed (its permission for the same harness is kept), in
+        one write. Then print the status and who gives the second opinion
+        from each harness. Exits with 1 when the setting was written but a
+        harness is still answered by another external reviewer.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -45,6 +51,9 @@ PROVIDER_ROLE: Final = "role"
 
 # First word of the "provider" answer when an external reviewer gives the second opinion.
 ANSWER_EXTERNAL: Final = "external"
+
+# Exit code when the setting was written, but some asking harness still gets another external reviewer.
+EXIT_NOT_EFFECTIVE: Final = 1
 
 # Exit code for a command line this script cannot act on.
 EXIT_USAGE: Final = 2
@@ -160,7 +169,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _provider(host_harness: str) -> str:
     """Return who gives the second opinion in a session of the given harness."""
-    access = peer_access()
+    return _provider_through(peer_access(), host_harness)
+
+
+def _provider_through(access: PeerAccess, host_harness: str) -> str:
+    """Return who gives the second opinion in a session of the given harness, asking the peer pack through access."""
     if not access.command:
         return f"{PROVIDER_ROLE} ({access.reason})"
 
@@ -229,32 +242,133 @@ def _print_status() -> int:
 
 
 def _set_provider(provider: str) -> int:
-    """Store the provider as the peer of the use "opinion", and print the resulting status."""
+    """Store the provider for the use "opinion" from every asking harness, and print the status and the outcome.
+
+    The peer of the use is set, and the peer each asking harness names for
+    itself is removed, in one write: an override left in place would keep
+    sending that harness's second opinion elsewhere. Each harness's
+    permission for the same harness is kept. Afterwards the peer pack is asked
+    who gives the second opinion from each harness, and a harness still
+    answered by another external reviewer is reported (exit code 1).
+    """
     access = peer_access()
     if not access.command:
         print(f"error: cannot change the second opinion: {access.reason}", file=sys.stderr)
         return EXIT_USAGE
 
-    peer_name = (_PEER_NONE if provider == PROVIDER_ROLE else provider)
+    current_routing = _peer_json(access, ("routing",), None)
+    if current_routing is None:
+        return EXIT_USAGE
+
+    overridden_peers = _overridden_peers(current_routing)
+    changes: list[dict[str, object]] = [
+        {"use": _USE_OPINION, "peer": ([] if provider == PROVIDER_ROLE else [provider])},
+        *({"use": _USE_OPINION, "harness": harness, "peer": None} for harness in overridden_peers),
+    ]
+    updated_routing = _peer_json(access, ("set-routing",), {"changes": changes})
+    if updated_routing is None:
+        return EXIT_USAGE
+
+    for harness, peer_names in overridden_peers.items():
+        peer_text = (" then ".join(peer_names) or _PEER_NONE)
+        print(f"removed        : the peer '{_USE_OPINION}' asked from {harness} named for itself ({peer_text})")
+
+    status_exit_code = _print_status()
+    if status_exit_code != 0:
+        return status_exit_code
+
+    return _print_outcome(access, provider, _harness_names(updated_routing))
+
+
+def _peer_json(access: PeerAccess, arguments: tuple[str, ...], input_document: object) -> dict[str, object] | None:
+    """Run a command of the peer pack that prints JSON, and return what it printed.
+
+    The input document, when there is one, is sent as JSON on standard input.
+    The peer pack's own error reaches standard error unchanged. Return None,
+    after saying why, when the command fails or prints something else.
+    """
+    input_bytes = (json.dumps(input_document).encode("utf-8") if input_document is not None else b"")
     try:
         completed_process = subprocess.run(
-            [*access.command, "use", _USE_OPINION, peer_name],
-            stdin=subprocess.DEVNULL,
+            [*access.command, *arguments],
+            input=input_bytes,
             stdout=subprocess.PIPE,
             timeout=_QUERY_TIMEOUT_SECONDS,
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as error:
         print(f"error: the peer pack could not be asked: {error}", file=sys.stderr)
-        return EXIT_USAGE
+        return None
 
     if completed_process.returncode != 0:
-        sys.stdout.flush()
-        sys.stdout.buffer.write(completed_process.stdout)
-        sys.stdout.buffer.flush()
-        return completed_process.returncode
+        print(
+            f"error: the peer pack refused '{arguments[0]}' (exit {completed_process.returncode}); nothing was changed",
+            file=sys.stderr,
+        )
+        return None
 
-    return _print_status()
+    try:
+        printed_document = json.loads(completed_process.stdout.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        print(f"error: the peer pack's '{arguments[0]}' did not print JSON: {error}", file=sys.stderr)
+        return None
+
+    if not isinstance(printed_document, dict):
+        print(f"error: the peer pack's '{arguments[0]}' did not print a JSON object", file=sys.stderr)
+        return None
+
+    return printed_document
+
+
+def _overridden_peers(routing: dict[str, object]) -> dict[str, list[str]]:
+    """Return, by asking harness, the peers the use "opinion" names for that harness in place of its own."""
+    uses = routing.get("uses")
+    opinion_entry = next(
+        (
+            use_entry
+            for use_entry in (uses if isinstance(uses, list) else [])
+            if isinstance(use_entry, dict) and use_entry.get("name") == _USE_OPINION
+        ),
+        {},
+    )
+    overrides = opinion_entry.get("byHarness")
+    return {
+        harness: [str(peer_name) for peer_name in override["peer"]]
+        for harness, override in (overrides if isinstance(overrides, dict) else {}).items()
+        if isinstance(override, dict) and isinstance(override.get("peer"), list)
+    }
+
+
+def _harness_names(routing: dict[str, object]) -> list[str]:
+    """Return the asking harnesses the routing knows: those of the peers, then those only the overrides name."""
+    harnesses = routing.get("harnesses")
+    return [harness for harness in (harnesses if isinstance(harnesses, list) else []) if isinstance(harness, str)]
+
+
+def _print_outcome(access: PeerAccess, provider: str, harnesses: list[str]) -> int:
+    """Print who gives the second opinion from each asking harness, and return whether that is the chosen one.
+
+    A harness counts as wrong only when another external reviewer answers it:
+    the role answering in place of the chosen reviewer (the reviewer is the
+    asking harness, its command is missing, the use is off) is shown with its
+    reason but is not a failure of the setting.
+    """
+    chosen_answer = ("" if provider == PROVIDER_ROLE else f"{ANSWER_EXTERNAL} {provider}")
+    wrong_harnesses: list[str] = []
+    for harness in harnesses:
+        answer = _provider_through(access, harness)
+        print(f"effective      : asked from {harness} -> {answer}")
+        if answer.startswith(f"{ANSWER_EXTERNAL} ") and answer != chosen_answer:
+            wrong_harnesses.append(harness)
+
+    if not wrong_harnesses:
+        return 0
+
+    print(
+        f"warning        : the second opinion asked from {', '.join(wrong_harnesses)} "
+        f"still goes to another external reviewer than '{provider}'; see the 'from' lines of the status",
+    )
+    return EXIT_NOT_EFFECTIVE
 
 
 if __name__ == "__main__":

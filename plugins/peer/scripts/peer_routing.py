@@ -92,7 +92,9 @@ def parse_changes(document: object) -> tuple[RoutingChange, ...]:
     itself), "peer" (a list of peer names in order; an empty list names none),
     "allowSameHarness" (true or false), "enabled" (true or false, only without a
     harness), or "inherit": true (only with a harness, alone: removes the whole
-    override). Unknown keys are refused, so a mistyped key is never ignored.
+    override). With a harness, a null "peer" or "allowSameHarness" removes that
+    one value of the override, as "routing" shows null for a value left to the
+    use. Unknown keys are refused, so a mistyped key is never ignored.
     """
     if not isinstance(document, dict):
         raise RoutingError("the input is not a JSON object")
@@ -216,33 +218,53 @@ def _parse_change(change_index: int, stored_change: object) -> RoutingChange:
     if harness is not None and not _is_name(harness):
         raise RoutingError(f"{label}: '{_CHANGE_KEY_HARNESS}' is neither a name nor null")
 
+    # A null peer or permission removes that one value of the override, so the use's applies again.
+    null_keys = tuple(
+        value_key
+        for value_key in (KEY_PEER, KEY_ALLOW_SAME_HARNESS)
+        if value_key in stored_change and stored_change[value_key] is None
+    )
+    if harness is None and null_keys:
+        raise RoutingError(f"{label}: a null '{null_keys[0]}' needs a harness")
+
     for flag_key in (KEY_ALLOW_SAME_HARNESS, KEY_ENABLED, _CHANGE_KEY_INHERIT):
-        if flag_key in stored_change and not isinstance(stored_change[flag_key], bool):
+        if flag_key in stored_change and flag_key not in null_keys and not isinstance(stored_change[flag_key], bool):
             raise RoutingError(f"{label}: '{flag_key}' is neither true nor false")
 
-    peer_names = (_parse_peer_names(label, stored_change[KEY_PEER]) if KEY_PEER in stored_change else None)
+    peer_names = (
+        _parse_peer_names(label, stored_change[KEY_PEER])
+        if KEY_PEER in stored_change and KEY_PEER not in null_keys
+        else None
+    )
     allows_same_harness = stored_change.get(KEY_ALLOW_SAME_HARNESS)
     is_enabled = stored_change.get(KEY_ENABLED)
     should_inherit = (stored_change.get(_CHANGE_KEY_INHERIT) is True)
     if harness is None and should_inherit:
         raise RoutingError(f"{label}: '{_CHANGE_KEY_INHERIT}' needs a harness")
 
-    if should_inherit and (peer_names is not None or allows_same_harness is not None):
+    if should_inherit and (KEY_PEER in stored_change or KEY_ALLOW_SAME_HARNESS in stored_change):
         raise RoutingError(f"{label}: '{_CHANGE_KEY_INHERIT}' cannot be given together with values")
 
     if harness is not None and is_enabled is not None:
         raise RoutingError(f"{label}: '{KEY_ENABLED}' belongs to the use, not to a harness")
 
-    if peer_names is None and allows_same_harness is None and is_enabled is None and not should_inherit:
+    is_change_empty = (
+        peer_names is None and
+        allows_same_harness is None and
+        is_enabled is None and
+        not should_inherit and
+        not null_keys
+    )
+    if is_change_empty:
         raise RoutingError(f"{label} changes nothing")
 
     return RoutingChange(
         use_name=str(use_name),
         harness=(str(harness) if harness is not None else None),
         peer_names=peer_names,
-        should_inherit_peer=should_inherit,
+        should_inherit_peer=(should_inherit or KEY_PEER in null_keys),
         allows_same_harness=(allows_same_harness if isinstance(allows_same_harness, bool) else None),
-        should_inherit_same_harness=should_inherit,
+        should_inherit_same_harness=(should_inherit or KEY_ALLOW_SAME_HARNESS in null_keys),
         is_enabled=(is_enabled if isinstance(is_enabled, bool) else None),
     )
 

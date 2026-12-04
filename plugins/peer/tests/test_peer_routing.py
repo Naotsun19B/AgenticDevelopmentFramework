@@ -61,6 +61,8 @@ class ParseChangesTests(unittest.TestCase):
                     {"use": "opinion", "harness": "alpha", "peer": []},
                     {"use": "opinion", "harness": "beta", "inherit": True},
                     {"use": "work", "harness": None, "allowSameHarness": True},
+                    {"use": "work", "harness": "alpha", "peer": None},
+                    {"use": "work", "harness": "beta", "peer": ["alpha"], "allowSameHarness": None},
                 ],
             },
         )
@@ -81,6 +83,13 @@ class ParseChangesTests(unittest.TestCase):
                     should_inherit_same_harness=True,
                 ),
                 peer_routing.RoutingChange(use_name="work", allows_same_harness=True),
+                peer_routing.RoutingChange(use_name="work", harness="alpha", should_inherit_peer=True),
+                peer_routing.RoutingChange(
+                    use_name="work",
+                    harness="beta",
+                    peer_names=("alpha",),
+                    should_inherit_same_harness=True,
+                ),
             ),
         )
 
@@ -101,6 +110,15 @@ class ParseChangesTests(unittest.TestCase):
             ({"changes": [{"use": "opinion", "allowSameHarness": "yes"}]}, "'allowSameHarness' is neither"),
             ({"changes": [{"use": "opinion", "enabled": 1}]}, "'enabled' is neither true nor false"),
             ({"changes": [{"use": "opinion", "inherit": True}]}, "'inherit' needs a harness"),
+            ({"changes": [{"use": "opinion", "peer": None}]}, "a null 'peer' needs a harness"),
+            (
+                {"changes": [{"use": "opinion", "harness": None, "allowSameHarness": None}]},
+                "a null 'allowSameHarness' needs a harness",
+            ),
+            (
+                {"changes": [{"use": "opinion", "harness": "alpha", "inherit": True, "peer": None}]},
+                "'inherit' cannot be given together with values",
+            ),
             (
                 {"changes": [{"use": "opinion", "harness": "alpha", "inherit": True, "peer": []}]},
                 "'inherit' cannot be given together with values",

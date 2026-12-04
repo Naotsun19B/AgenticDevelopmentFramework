@@ -52,7 +52,7 @@
 | `test` | `test` の、コマンド実行とコード確認の項目 |
 | `fix` | `test` の、範囲が明確な 1〜2 ファイルの小修正 |
 
-- 外部の作業者を選んで起動するのは peer パック（任意のパック）で、このパックは分野と方針だけを持つ。分野は peer パックの用途 `workflow-build` / `workflow-test` / `workflow-fix` に当たり、分野ごとに相手とオン・オフを持つ。`set self` で相手を外しても、オン・オフの組み合わせは残る。
+- 外部の作業者を選んで起動するのは peer パック（任意のパック）で、このパックは分野と方針だけを持つ。分野は peer パックの用途 `workflow-build` / `workflow-test` / `workflow-fix` に当たり、分野ごとに相手とオン・オフを持つ。`set self` で相手を外しても、オン・オフの組み合わせは残る。`set` は、3 つの用途の相手と、依頼元のハーネスごとの上書き（`byHarness.<ハーネス>.peer`）の相手を、peer パックの `set-routing` で 1 回に書き換える（上書きの相手が残ると、そのハーネスからは `set` が効かないため。上書きの「同じハーネスを許すか」は残す）。書いたあと、分野とハーネスごとに `worker` と同じ判定を `effective` の行に出し、指定と違う外部の作業者へ渡る分野が残れば `warning` の行を出して終了コード 1 で終わる。
 - 判定は `delegation.py worker <分野> --host <ハーネス>` が行い、`external <名前>` と答えたときだけ渡す。外部の作業者は、既定では自分と同じ種類のエージェントからは使われない（peer パックの設定で分野ごとに許せる）。peer パックが無いとき・コマンドが見つからないとき・失敗したときは、自分の側で行う。
 - 依頼は `delegation.py run <分野> ... --scope <パス>` で、実行パケット（Goal / Scope / Constraints / Steps（任意）/ Output Required）を標準入力で渡す。答えは、外部の作業者の最後の応答、依頼の前後で変わったファイルの要約（`--scope` の外の変更とコミットの有無を含む）、実行の記録の場所の 3 つ。手順と読み方は `references/delegation.md`。
 - 外部の作業者は、peer パックの設定にある書き込みの引数で起動される。プロジェクトのフォルダの外へ書く作業は渡さない。外部の作業者が失敗したら、その作業を自分の側でやり直す。
@@ -118,4 +118,4 @@ python -m unittest discover -s plugins/workflow/tests
 python -m unittest discover -s harnesses/claude/extensions/workflow/tests
 ```
 
-どちらも、ハーネスも外部の作業者も起動せずに走る。`test_understanding_sync.py` は一時フォルダに Git リポジトリを作るので、`git` が要る。`test_delegation.py` は peer パックの代わりに偽のランチャーを一時フォルダに置き、`delegation.py` が渡す引数と標準入出力・終了コードの受け渡しを確かめる（相手の選択そのものは peer パックのテストが確かめる）。
+どちらも、ハーネスも外部の作業者も起動せずに走る。`test_understanding_sync.py` は一時フォルダに Git リポジトリを作るので、`git` が要る。`test_delegation.py` は peer パックの代わりに偽のランチャーを一時フォルダに置き、`delegation.py` が渡す引数と標準入出力・終了コードの受け渡しを確かめる（相手の選択そのものは peer パックのテストが確かめる）。`set` のあとの `worker` だけは、このリポジトリの peer パックを一時のユーザーデータ領域（`ADF_HOME`）で実際に動かし、上書きが無いときとあるときに、分野とハーネスごとの答えが指定どおりになることを確かめる。

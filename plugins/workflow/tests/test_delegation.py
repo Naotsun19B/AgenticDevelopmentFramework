@@ -40,9 +40,42 @@ AREAS: Final = ("build", "test", "fix")
 # Seconds one run of the script may take.
 RUN_TIMEOUT_SECONDS: Final = 120
 
+# The peer pack's entry script in this repository, which the end-to-end tests run.
+PEER_SCRIPT_PATH: Final = Path(__file__).resolve().parents[2] / "peer" / "scripts" / "peer.py"
+
+# Variable that moves the user data area, where the peer pack keeps its settings.
+USER_DATA_VARIABLE: Final = "ADF_HOME"
+
+# Source of a launcher that runs the real peer pack: "--locate" always finds it,
+# and "peer scripts/peer.py <arguments>" runs it with the same streams.
+PEER_PACK_LAUNCHER_SOURCE: Final = '''
+"""A stand-in for the framework's launcher that runs the peer pack of the repository."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+
+# The peer pack's entry script.
+PEER_SCRIPT = "{peer_script}"
+
+
+def main(arguments: list[str]) -> int:
+    """Answer "--locate", or run the peer pack's script with the arguments after the pack and script names."""
+    if arguments[:1] == ["--locate"]:
+        print(PEER_SCRIPT)
+        return 0
+
+    return subprocess.run([sys.executable, PEER_SCRIPT, *arguments[2:]], check=False).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+'''
+
 # Source of the fake launcher. It answers from "answers.json" beside it, keyed by
 # "--locate" or by the subcommand of the peer pack's script, and appends every
-# call to "calls.jsonl". It reads standard input only for "run".
+# call to "calls.jsonl". It reads standard input only for "run" and "set-routing".
 FAKE_LAUNCHER_SOURCE: Final = '''
 """A stand-in for the framework's launcher that records its calls and answers as it is told."""
 
@@ -61,7 +94,7 @@ def main(arguments: list[str]) -> int:
     answers = json.loads((DIRECTORY / "answers.json").read_text(encoding="utf-8"))
     is_locate = (arguments[:1] == ["--locate"])
     answer_key = ("--locate" if is_locate else (arguments[2] if len(arguments) > 2 else ""))
-    standard_input = (sys.stdin.buffer.read().decode("utf-8") if answer_key == "run" else "")
+    standard_input = (sys.stdin.buffer.read().decode("utf-8") if answer_key in ("run", "set-routing") else "")
     with (DIRECTORY / "calls.jsonl").open("a", encoding="utf-8") as record_file:
         record_file.write(json.dumps({"arguments": arguments, "input": standard_input}) + "\\n")
 
@@ -307,19 +340,86 @@ class SettingTests(WrapperTestCase):
         self.assertIn("area     : build", finished_process.stdout.decode())
         self.assertIn("the peer pack is not installed", finished_process.stdout.decode())
 
-    def test_set_chooses_the_peer_of_every_area(self) -> None:
-        """Setting a worker names it as the peer of each area's use, and self removes the peers."""
-        self.assertEqual(self.run_script(["set", "codex"]).returncode, 0)
-        self.assertEqual(self.run_script(["set", "self"]).returncode, 0)
+    def answer_routing(self, overrides_by_use: dict[str, dict[str, object]], choose_text: str) -> None:
+        """Answer "routing" and "set-routing" with the areas' uses and their overrides, and "choose" as given."""
+        routing_text = json.dumps(
+            {
+                "harnesses": ["claude", "codex"],
+                "uses": [
+                    {"name": f"workflow-{area}", "byHarness": overrides_by_use.get(f"workflow-{area}", {})}
+                    for area in AREAS
+                ],
+            },
+        )
+        self.answer(
+            {
+                "routing": {"stdout": routing_text},
+                "set-routing": {"stdout": routing_text},
+                "choose": {"stdout": choose_text},
+            },
+        )
+
+    def sent_changes(self) -> list[dict[str, object]]:
+        """Return the changes the script sent to "set-routing"."""
+        routing_calls = [call for call in self.recorded_calls() if call["arguments"][2:3] == ["set-routing"]]
+        self.assertEqual(len(routing_calls), 1)
+        return json.loads(routing_calls[0]["input"])["changes"]
+
+    def test_set_without_overrides_changes_the_uses_only(self) -> None:
+        """Without overrides, one write names the worker for every area, then each area and harness is checked."""
+        self.answer_routing({}, "external codex\n")
+        finished_process = self.run_script(["set", "codex"])
+        output_text = finished_process.stdout.decode()
+        self.assertEqual(finished_process.returncode, 0)
+        self.assertEqual(self.sent_changes(), [{"use": f"workflow-{area}", "peer": ["codex"]} for area in AREAS])
         self.assertEqual(
             self.peer_calls(),
             [
-                *(["use", f"workflow-{area}", "codex"] for area in AREAS),
+                ["routing"],
+                ["set-routing"],
                 ["status"],
-                *(["use", f"workflow-{area}", "none"] for area in AREAS),
-                ["status"],
+                *(
+                    ["choose", "--use", f"workflow-{area}", "--mode", "write", "--host", harness]
+                    for area in AREAS
+                    for harness in ("claude", "codex")
+                ),
             ],
         )
+        self.assertIn("effective: fix asked from claude -> external codex", output_text)
+        self.assertNotIn("removed", output_text)
+        self.assertNotIn("warning", output_text)
+
+    def test_set_removes_the_peer_each_harness_names_for_itself(self) -> None:
+        """The peer of every override goes in the same write; an override without a peer is left alone."""
+        self.answer_routing(
+            {
+                "workflow-fix": {"claude": {"peer": ["codex"], "allowSameHarness": None}},
+                "workflow-test": {"codex": {"peer": None, "allowSameHarness": True}},
+            },
+            "none (no peer is set for 'workflow-fix')\n",
+        )
+        finished_process = self.run_script(["set", "self"])
+        output_text = finished_process.stdout.decode()
+        self.assertEqual(finished_process.returncode, 0)
+        self.assertEqual(
+            self.sent_changes(),
+            [
+                *({"use": f"workflow-{area}", "peer": []} for area in AREAS),
+                {"use": "workflow-fix", "harness": "claude", "peer": None},
+            ],
+        )
+        self.assertIn("removed  : the peer 'workflow-fix' asked from claude named for itself (codex)", output_text)
+        self.assertNotIn("warning", output_text)
+
+    def test_set_warns_when_another_worker_still_takes_an_area(self) -> None:
+        """An area still handed to another external worker is named, and the exit code is 1."""
+        for worker, choose_text in (("self", "external codex\n"), ("codex", "external claude\n")):
+            with self.subTest(worker=worker):
+                self.answer_routing({}, choose_text)
+                finished_process = self.run_script(["set", worker])
+                self.assertEqual(finished_process.returncode, 1)
+                self.assertIn("warning  : build from claude, build from codex,", finished_process.stdout.decode())
+
 
     def test_areas_are_switched_one_by_one(self) -> None:
         """Enabling and disabling switch only the named areas, in one call to the peer pack."""
@@ -330,35 +430,18 @@ class SettingTests(WrapperTestCase):
             [["disable", "workflow-test", "workflow-fix"], ["status"], ["enable", "workflow-test"], ["status"]],
         )
 
-    def test_choices_per_area_survive_a_change_of_worker(self) -> None:
-        """Keeping all work for a while and choosing a worker again leaves the switches of the areas alone.
-
-        The peer pack keeps a use's switch apart from its peer, so the
-        combination of areas comes back as long as choosing the worker only
-        changes the peers and switching an area only changes its switch.
-        """
-        self.run_script(["set", "codex"])
-        self.run_script(["disable", "fix"])
-        self.run_script(["set", "self"])
-        self.run_script(["set", "codex"])
-        changes = [peer_arguments for peer_arguments in self.peer_calls() if peer_arguments != ["status"]]
-        self.assertEqual(
-            changes,
-            [
-                *(["use", f"workflow-{area}", "codex"] for area in AREAS),
-                ["disable", "workflow-fix"],
-                *(["use", f"workflow-{area}", "none"] for area in AREAS),
-                *(["use", f"workflow-{area}", "codex"] for area in AREAS),
-            ],
+    def test_refused_setting_is_passed_through(self) -> None:
+        """A change the peer pack refuses ends with exit code 2 and its message, and nothing else is asked."""
+        self.answer(
+            {
+                "routing": {"stdout": json.dumps({"harnesses": [], "uses": []})},
+                "set-routing": {"stderr": "error: unknown peer 'nobody'; nothing was written\n", "exit": 2},
+            },
         )
-
-    def test_refused_setting_stops_and_is_passed_through(self) -> None:
-        """A name the peer pack refuses stops at the first area, with the peer pack's exit code and message."""
-        self.answer({"use": {"stdout": "unknown peer 'nobody'\n", "exit": 2}})
         finished_process = self.run_script(["set", "nobody"])
         self.assertEqual(finished_process.returncode, 2)
-        self.assertIn("unknown peer 'nobody'", finished_process.stdout.decode())
-        self.assertEqual(self.peer_calls(), [["use", "workflow-build", "nobody"]])
+        self.assertIn("unknown peer 'nobody'", finished_process.stderr.decode())
+        self.assertEqual(self.peer_calls(), [["routing"], ["set-routing"]])
 
     def test_changes_without_the_peer_pack_fail(self) -> None:
         """There is nothing to store a choice in without the peer pack."""
@@ -368,6 +451,144 @@ class SettingTests(WrapperTestCase):
                 finished_process = self.run_script(arguments)
                 self.assertEqual(finished_process.returncode, 2)
                 self.assertIn("the peer pack is not installed", finished_process.stderr.decode())
+
+
+class PeerPackSettingTests(unittest.TestCase):
+    """"set" followed by "worker", end to end through the peer pack of this repository.
+
+    A launcher in a temporary directory runs the real peer.py, whose settings
+    live in a temporary user data area. Both peers start this Python, so they
+    are found on every machine.
+    """
+
+    def setUp(self) -> None:
+        """Write the launcher and an empty user data area."""
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+
+        # Directory that holds the launcher and the user data area.
+        self.work_directory = Path(temporary_directory.name)
+
+        # Path of the launcher that runs the real peer pack.
+        self.launcher_path = self.work_directory / "adf_launch.py"
+
+        # Settings file of the peer pack in the temporary user data area.
+        self.settings_path = self.work_directory / "adf" / "config" / "peer.json"
+
+        self.launcher_path.write_text(
+            PEER_PACK_LAUNCHER_SOURCE.replace("{peer_script}", PEER_SCRIPT_PATH.as_posix()),
+            encoding="utf-8",
+        )
+
+    def write_uses(self, uses: dict[str, object]) -> None:
+        """Write settings with the peers "claude" and "codex" and the given uses."""
+        peers = {
+            harness: {"harness": harness, "command": [sys.executable], "writeArguments": ["-c", "pass"]}
+            for harness in ("claude", "codex")
+        }
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        self.settings_path.write_text(json.dumps({"peers": peers, "uses": uses}), encoding="utf-8")
+
+    def stored_uses(self) -> dict[str, object]:
+        """Return the uses as the settings file holds them."""
+        return json.loads(self.settings_path.read_text(encoding="utf-8"))["uses"]
+
+    def run_script(self, arguments: list[str]) -> subprocess.CompletedProcess[bytes]:
+        """Run the script with the launcher and the temporary user data area."""
+        environment = {
+            **os.environ,
+            LAUNCHER_VARIABLE: str(self.launcher_path),
+            USER_DATA_VARIABLE: str(self.work_directory / "adf"),
+        }
+        return subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), *arguments],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            env=environment,
+            timeout=RUN_TIMEOUT_SECONDS,
+            check=False,
+        )
+
+    def workers(self) -> dict[tuple[str, str], str]:
+        """Return the answer of "worker" for each area from each harness."""
+        answers: dict[tuple[str, str], str] = {}
+        for area in AREAS:
+            for harness in ("claude", "codex"):
+                finished_process = self.run_script(["worker", area, "--host", harness])
+                self.assertEqual(finished_process.returncode, 0)
+                answers[(area, harness)] = finished_process.stdout.decode("utf-8").strip()
+
+        return answers
+
+    def set_worker(self, worker: str) -> str:
+        """Run "set", require it to succeed, and return what it printed."""
+        finished_process = self.run_script(["set", worker])
+        self.assertEqual(
+            finished_process.returncode,
+            0,
+            finished_process.stdout.decode("utf-8") + finished_process.stderr.decode("utf-8"),
+        )
+        return finished_process.stdout.decode("utf-8")
+
+    def test_set_without_overrides(self) -> None:
+        """Without overrides, every area goes to the chosen worker from each harness that is not the worker."""
+        self.write_uses({})
+        self.set_worker("codex")
+        self.assertEqual(
+            self.workers(),
+            {
+                (area, harness): (
+                    "external codex"
+                    if harness == "claude"
+                    else "self (codex is the harness that is asking)"
+                )
+                for area in AREAS
+                for harness in ("claude", "codex")
+            },
+        )
+
+        self.set_worker("self")
+        self.assertEqual(
+            self.workers(),
+            {
+                (area, harness): f"self (no peer is set for 'workflow-{area}')"
+                for area in AREAS
+                for harness in ("claude", "codex")
+            },
+        )
+
+    def test_self_replaces_the_worker_a_harness_names_for_itself(self) -> None:
+        """The asking session keeps an area whose override named a worker, and the override's permission stays."""
+        self.write_uses(
+            {
+                "workflow-fix": {
+                    "peer": "codex",
+                    "byHarness": {"claude": {"peer": "codex", "allowSameHarness": False}},
+                },
+            },
+        )
+        output_text = self.set_worker("self")
+        self.assertEqual(self.workers()[("fix", "claude")], "self (no peer is set for 'workflow-fix')")
+        self.assertEqual(
+            self.stored_uses()["workflow-fix"],
+            {"peer": None, "byHarness": {"claude": {"allowSameHarness": False}}},
+        )
+        self.assertIn("asked from claude named for itself (codex)", output_text)
+        self.assertNotIn("warning", output_text)
+
+    def test_switches_of_the_areas_survive_a_change_of_worker(self) -> None:
+        """Keeping all work for a while and choosing a worker again leaves the switches of the areas alone."""
+        self.write_uses({})
+        self.set_worker("codex")
+        self.assertEqual(self.run_script(["disable", "fix"]).returncode, 0)
+        self.set_worker("self")
+        self.set_worker("codex")
+        self.assertEqual(
+            {area_use: use_values.get("enabled") for area_use, use_values in self.stored_uses().items()},
+            {"workflow-build": None, "workflow-test": None, "workflow-fix": False},
+        )
+        self.assertEqual(self.workers()[("fix", "claude")], "self (the use 'workflow-fix' is off)")
+        self.assertEqual(self.workers()[("build", "claude")], "external codex")
 
 
 if __name__ == "__main__":

@@ -30,7 +30,13 @@ Usage:
         Show the areas and the settings of the peer pack.
 
     delegation.py set <self | name of an external worker>
-        Choose who does the delegated work, for every area. The switches per area are kept.
+        Choose who does the delegated work, for every area and every asking
+        harness: the peer of each area's use is set, and the peer an asking
+        harness names for itself in that use is removed (its permission for
+        the same harness is kept), in one write. The switches per area are
+        kept. Then print the status and who does each area's work from each
+        harness. Exits with 1 when the setting was written but an area is
+        still handed, from some harness, to another external worker.
 
     delegation.py enable <area>...
     delegation.py disable <area>...
@@ -40,6 +46,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -58,6 +65,9 @@ AREAS: Final = {
     "test": "running the command and code-check items of a test round",
     "fix": "small fixes of one or two files in a test round",
 }
+
+# Exit code when the setting was written, but some area still goes to another external worker from some harness.
+EXIT_NOT_EFFECTIVE: Final = 1
 
 # Exit code for a command line this script cannot act on.
 EXIT_USAGE: Final = 2
@@ -198,7 +208,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _worker(area: str, host_harness: str) -> str:
     """Return who does the work of an area in a session of the given harness."""
-    access = peer_access()
+    return _worker_through(peer_access(), area, host_harness)
+
+
+def _worker_through(access: PeerAccess, area: str, host_harness: str) -> str:
+    """Return who does the work of an area in a session of the given harness, asking the peer pack through access."""
     if not access.command:
         return f"{WORKER_SELF} ({access.reason})"
 
@@ -272,9 +286,137 @@ def _print_status() -> int:
 
 
 def _store_worker(worker: str) -> int:
-    """Store the worker as the peer of every area, leaving the switches of the areas as they are."""
-    peer_name = (_PEER_NONE if worker == WORKER_SELF else worker)
-    return _change_settings([("use", use_name(area), peer_name) for area in AREAS])
+    """Store the worker for every area and every asking harness, and print the status and the outcome.
+
+    The peer of each area's use is set, and the peer each asking harness
+    names for itself in that use is removed, in one write: an override left
+    in place would keep sending that harness's work elsewhere. The switches of
+    the areas and each harness's permission for the same harness are kept.
+    Afterwards the peer pack is asked who does each area's work from each
+    harness, and an area still handed to another external worker is reported
+    (exit code 1).
+    """
+    access = peer_access()
+    if not access.command:
+        print(f"error: cannot change the delegation: {access.reason}", file=sys.stderr)
+        return EXIT_USAGE
+
+    current_routing = _peer_json(access, ("routing",), None)
+    if current_routing is None:
+        return EXIT_USAGE
+
+    peer_names = ([] if worker == WORKER_SELF else [worker])
+    overridden_peers = {area: _overridden_peers(current_routing, use_name(area)) for area in AREAS}
+    changes: list[dict[str, object]] = [{"use": use_name(area), "peer": peer_names} for area in AREAS]
+    for area, area_overrides in overridden_peers.items():
+        changes.extend({"use": use_name(area), "harness": harness, "peer": None} for harness in area_overrides)
+
+    updated_routing = _peer_json(access, ("set-routing",), {"changes": changes})
+    if updated_routing is None:
+        return EXIT_USAGE
+
+    for area, area_overrides in overridden_peers.items():
+        for harness, override_peer_names in area_overrides.items():
+            peer_text = (" then ".join(override_peer_names) or _PEER_NONE)
+            print(f"removed  : the peer '{use_name(area)}' asked from {harness} named for itself ({peer_text})")
+
+    status_exit_code = _print_status()
+    if status_exit_code != 0:
+        return status_exit_code
+
+    return _print_outcome(access, worker, _harness_names(updated_routing))
+
+
+def _peer_json(access: PeerAccess, arguments: tuple[str, ...], input_document: object) -> dict[str, object] | None:
+    """Run a command of the peer pack that prints JSON, and return what it printed.
+
+    The input document, when there is one, is sent as JSON on standard input.
+    The peer pack's own error reaches standard error unchanged. Return None,
+    after saying why, when the command fails or prints something else.
+    """
+    input_bytes = (json.dumps(input_document).encode("utf-8") if input_document is not None else b"")
+    try:
+        completed_process = subprocess.run(
+            [*access.command, *arguments],
+            input=input_bytes,
+            stdout=subprocess.PIPE,
+            timeout=_QUERY_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"error: the peer pack could not be asked: {error}", file=sys.stderr)
+        return None
+
+    if completed_process.returncode != 0:
+        print(
+            f"error: the peer pack refused '{arguments[0]}' (exit {completed_process.returncode}); nothing was changed",
+            file=sys.stderr,
+        )
+        return None
+
+    try:
+        printed_document = json.loads(completed_process.stdout.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        print(f"error: the peer pack's '{arguments[0]}' did not print JSON: {error}", file=sys.stderr)
+        return None
+
+    if not isinstance(printed_document, dict):
+        print(f"error: the peer pack's '{arguments[0]}' did not print a JSON object", file=sys.stderr)
+        return None
+
+    return printed_document
+
+
+def _overridden_peers(routing: dict[str, object], area_use: str) -> dict[str, list[str]]:
+    """Return, by asking harness, the peers a use names for that harness in place of its own."""
+    uses = routing.get("uses")
+    use_entry = next(
+        (
+            candidate_entry
+            for candidate_entry in (uses if isinstance(uses, list) else [])
+            if isinstance(candidate_entry, dict) and candidate_entry.get("name") == area_use
+        ),
+        {},
+    )
+    overrides = use_entry.get("byHarness")
+    return {
+        harness: [str(peer_name) for peer_name in override["peer"]]
+        for harness, override in (overrides if isinstance(overrides, dict) else {}).items()
+        if isinstance(override, dict) and isinstance(override.get("peer"), list)
+    }
+
+
+def _harness_names(routing: dict[str, object]) -> list[str]:
+    """Return the asking harnesses the routing knows: those of the peers, then those only the overrides name."""
+    harnesses = routing.get("harnesses")
+    return [harness for harness in (harnesses if isinstance(harnesses, list) else []) if isinstance(harness, str)]
+
+
+def _print_outcome(access: PeerAccess, worker: str, harnesses: list[str]) -> int:
+    """Print who does each area's work from each asking harness, and return whether that is the chosen worker.
+
+    An area counts as wrong only when another external worker takes it: the
+    asking session keeping the work in place of the chosen worker (the area
+    is off, the worker is the asking harness, its command is missing) is shown
+    with its reason but is not a failure of the setting.
+    """
+    chosen_answer = ("" if worker == WORKER_SELF else f"{ANSWER_EXTERNAL} {worker}")
+    wrong_cases: list[str] = []
+    for area in AREAS:
+        for harness in harnesses:
+            answer = _worker_through(access, area, harness)
+            print(f"effective: {area} asked from {harness} -> {answer}")
+            if answer.startswith(f"{ANSWER_EXTERNAL} ") and answer != chosen_answer:
+                wrong_cases.append(f"{area} from {harness}")
+
+    if not wrong_cases:
+        return 0
+
+    print(
+        f"warning  : {', '.join(wrong_cases)} still goes to another external worker than '{worker}'; "
+        "see the 'from' lines of the status",
+    )
+    return EXIT_NOT_EFFECTIVE
 
 
 def _store_areas(command_name: str, areas: list[str]) -> int:

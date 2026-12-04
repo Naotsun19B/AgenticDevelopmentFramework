@@ -37,9 +37,42 @@ PEER_SCRIPT_ARGUMENTS: Final = ["peer", "scripts/peer.py"]
 # Seconds one run of the script may take.
 RUN_TIMEOUT_SECONDS: Final = 120
 
+# The peer pack's entry script in this repository, which the end-to-end tests run.
+PEER_SCRIPT_PATH: Final = Path(__file__).resolve().parents[2] / "peer" / "scripts" / "peer.py"
+
+# Variable that moves the user data area, where the peer pack keeps its settings.
+USER_DATA_VARIABLE: Final = "ADF_HOME"
+
+# Source of a launcher that runs the real peer pack: "--locate" always finds it,
+# and "peer scripts/peer.py <arguments>" runs it with the same streams.
+PEER_PACK_LAUNCHER_SOURCE: Final = '''
+"""A stand-in for the framework's launcher that runs the peer pack of the repository."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+
+# The peer pack's entry script.
+PEER_SCRIPT = "{peer_script}"
+
+
+def main(arguments: list[str]) -> int:
+    """Answer "--locate", or run the peer pack's script with the arguments after the pack and script names."""
+    if arguments[:1] == ["--locate"]:
+        print(PEER_SCRIPT)
+        return 0
+
+    return subprocess.run([sys.executable, PEER_SCRIPT, *arguments[2:]], check=False).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+'''
+
 # Source of the fake launcher. It answers from "answers.json" beside it, keyed by
 # "--locate" or by the subcommand of the peer pack's script, and appends every
-# call to "calls.jsonl". It reads standard input only for "run".
+# call to "calls.jsonl". It reads standard input only for "run" and "set-routing".
 FAKE_LAUNCHER_SOURCE: Final = '''
 """A stand-in for the framework's launcher that records its calls and answers as it is told."""
 
@@ -58,7 +91,7 @@ def main(arguments: list[str]) -> int:
     answers = json.loads((DIRECTORY / "answers.json").read_text(encoding="utf-8"))
     is_locate = (arguments[:1] == ["--locate"])
     answer_key = ("--locate" if is_locate else (arguments[2] if len(arguments) > 2 else ""))
-    standard_input = (sys.stdin.buffer.read().decode("utf-8") if answer_key == "run" else "")
+    standard_input = (sys.stdin.buffer.read().decode("utf-8") if answer_key in ("run", "set-routing") else "")
     with (DIRECTORY / "calls.jsonl").open("a", encoding="utf-8") as record_file:
         record_file.write(json.dumps({"arguments": arguments, "input": standard_input}) + "\\n")
 
@@ -256,22 +289,110 @@ class SettingTests(WrapperTestCase):
         self.assertIn("the peer pack is not installed", finished_process.stdout.decode())
         self.assertIn("adversarial-critic", finished_process.stdout.decode())
 
-    def test_set_chooses_the_peer_of_the_use(self) -> None:
-        """Setting a reviewer names it as the peer of the use, and the role removes the peer."""
-        self.assertEqual(self.run_script(["set", "codex"]).returncode, 0)
-        self.assertEqual(self.run_script(["set", "role"]).returncode, 0)
-        self.assertEqual(
-            self.peer_calls(),
-            [["use", "opinion", "codex"], ["status"], ["use", "opinion", "none"], ["status"]],
+    def answer_routing(self, overrides: dict[str, object], choose_text: str) -> None:
+        """Answer "routing" and "set-routing" with the use "opinion" and its overrides, and "choose" as given."""
+        routing_text = json.dumps(
+            {"harnesses": ["claude", "codex"], "uses": [{"name": "opinion", "byHarness": overrides}]},
+        )
+        self.answer(
+            {
+                "routing": {"stdout": routing_text},
+                "set-routing": {"stdout": routing_text},
+                "choose": {"stdout": choose_text},
+            },
         )
 
+    def sent_changes(self) -> list[dict[str, object]]:
+        """Return the changes the script sent to "set-routing"."""
+        routing_calls = [call for call in self.recorded_calls() if call["arguments"][2:3] == ["set-routing"]]
+        self.assertEqual(len(routing_calls), 1)
+        return json.loads(routing_calls[0]["input"])["changes"]
+
+    def test_set_without_overrides_changes_the_use_only(self) -> None:
+        """Without overrides, one write names the reviewer for the use, then each harness is checked."""
+        self.answer_routing({}, "external codex\n")
+        finished_process = self.run_script(["set", "codex"])
+        output_text = finished_process.stdout.decode()
+        self.assertEqual(finished_process.returncode, 0)
+        self.assertEqual(self.sent_changes(), [{"use": "opinion", "peer": ["codex"]}])
+        self.assertEqual(
+            self.peer_calls(),
+            [
+                ["routing"],
+                ["set-routing"],
+                ["status"],
+                ["choose", "--use", "opinion", "--mode", "read", "--host", "claude"],
+                ["choose", "--use", "opinion", "--mode", "read", "--host", "codex"],
+            ],
+        )
+        self.assertIn("effective      : asked from claude -> external codex", output_text)
+        self.assertNotIn("removed", output_text)
+        self.assertNotIn("warning", output_text)
+
+    def test_set_removes_the_peer_each_harness_names_for_itself(self) -> None:
+        """The peer of every override goes in the same write; an override without a peer is left alone."""
+        self.answer_routing(
+            {
+                "claude": {"peer": ["codex"], "allowSameHarness": False},
+                "codex": {"peer": None, "allowSameHarness": True},
+                "gemini": {"peer": [], "allowSameHarness": None},
+            },
+            "none (no peer is set for 'opinion')\n",
+        )
+        finished_process = self.run_script(["set", "role"])
+        output_text = finished_process.stdout.decode()
+        self.assertEqual(finished_process.returncode, 0)
+        self.assertEqual(
+            self.sent_changes(),
+            [
+                {"use": "opinion", "peer": []},
+                {"use": "opinion", "harness": "claude", "peer": None},
+                {"use": "opinion", "harness": "gemini", "peer": None},
+            ],
+        )
+        self.assertIn("removed        : the peer 'opinion' asked from claude named for itself (codex)", output_text)
+        self.assertIn("removed        : the peer 'opinion' asked from gemini named for itself (none)", output_text)
+        self.assertIn("effective      : asked from claude -> role (no peer is set for 'opinion')", output_text)
+
+    def test_set_warns_when_another_reviewer_still_answers(self) -> None:
+        """A harness still answered by another external reviewer is named, and the exit code is 1."""
+        for provider, choose_text in (("role", "external codex\n"), ("codex", "external claude\n")):
+            with self.subTest(provider=provider):
+                self.answer_routing({}, choose_text)
+                finished_process = self.run_script(["set", provider])
+                output_text = finished_process.stdout.decode()
+                self.assertEqual(finished_process.returncode, 1)
+                self.assertIn("warning        : the second opinion asked from claude, codex", output_text)
+
+    def test_role_in_place_of_the_chosen_reviewer_is_not_a_failure(self) -> None:
+        """The role answering for a reason of the peer pack is shown, without a warning."""
+        self.answer_routing({}, "none (codex is the harness that is asking)\n")
+        finished_process = self.run_script(["set", "codex"])
+        output_text = finished_process.stdout.decode()
+        self.assertEqual(finished_process.returncode, 0)
+        self.assertIn("asked from codex -> role (codex is the harness that is asking)", output_text)
+        self.assertNotIn("warning", output_text)
+
     def test_refused_setting_is_passed_through(self) -> None:
-        """A name the peer pack refuses ends with its exit code and its message."""
-        self.answer({"use": {"stdout": "unknown peer 'nobody'\n", "exit": 2}})
+        """A change the peer pack refuses ends with exit code 2 and its message, and nothing else is asked."""
+        self.answer(
+            {
+                "routing": {"stdout": json.dumps({"harnesses": [], "uses": []})},
+                "set-routing": {"stderr": "error: unknown peer 'nobody'; nothing was written\n", "exit": 2},
+            },
+        )
         finished_process = self.run_script(["set", "nobody"])
         self.assertEqual(finished_process.returncode, 2)
-        self.assertIn("unknown peer 'nobody'", finished_process.stdout.decode())
-        self.assertEqual(self.peer_calls(), [["use", "opinion", "nobody"]])
+        self.assertIn("unknown peer 'nobody'", finished_process.stderr.decode())
+        self.assertEqual(self.peer_calls(), [["routing"], ["set-routing"]])
+
+    def test_unreadable_routing_changes_nothing(self) -> None:
+        """When the routing cannot be read, nothing is written."""
+        self.answer({"routing": {"stdout": "not json"}})
+        finished_process = self.run_script(["set", "codex"])
+        self.assertEqual(finished_process.returncode, 2)
+        self.assertIn("did not print JSON", finished_process.stderr.decode())
+        self.assertEqual(self.peer_calls(), [["routing"]])
 
     def test_set_without_the_peer_pack_fails(self) -> None:
         """There is nothing to store the choice in without the peer pack."""
@@ -279,6 +400,119 @@ class SettingTests(WrapperTestCase):
         finished_process = self.run_script(["set", "codex"])
         self.assertEqual(finished_process.returncode, 2)
         self.assertIn("the peer pack is not installed", finished_process.stderr.decode())
+
+
+class PeerPackSettingTests(unittest.TestCase):
+    """"set" followed by "provider", end to end through the peer pack of this repository.
+
+    A launcher in a temporary directory runs the real peer.py, whose settings
+    live in a temporary user data area. Both peers start this Python, so they
+    are found on every machine.
+    """
+
+    def setUp(self) -> None:
+        """Write the launcher and an empty user data area."""
+        temporary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_directory.cleanup)
+
+        # Directory that holds the launcher and the user data area.
+        self.work_directory = Path(temporary_directory.name)
+
+        # Path of the launcher that runs the real peer pack.
+        self.launcher_path = self.work_directory / "adf_launch.py"
+
+        # Settings file of the peer pack in the temporary user data area.
+        self.settings_path = self.work_directory / "adf" / "config" / "peer.json"
+
+        self.launcher_path.write_text(
+            PEER_PACK_LAUNCHER_SOURCE.replace("{peer_script}", PEER_SCRIPT_PATH.as_posix()),
+            encoding="utf-8",
+        )
+
+    def write_opinion(self, opinion_use: dict[str, object]) -> None:
+        """Write settings with the peers "claude" and "codex" and the given use "opinion"."""
+        peers = {
+            harness: {"harness": harness, "command": [sys.executable], "readArguments": ["-c", "pass"]}
+            for harness in ("claude", "codex")
+        }
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        self.settings_path.write_text(
+            json.dumps({"peers": peers, "uses": {"opinion": opinion_use}}),
+            encoding="utf-8",
+        )
+
+    def stored_opinion(self) -> dict[str, object]:
+        """Return the use "opinion" as the settings file holds it."""
+        return json.loads(self.settings_path.read_text(encoding="utf-8"))["uses"]["opinion"]
+
+    def run_script(self, arguments: list[str]) -> subprocess.CompletedProcess[bytes]:
+        """Run the script with the launcher and the temporary user data area."""
+        environment = {
+            **os.environ,
+            LAUNCHER_VARIABLE: str(self.launcher_path),
+            USER_DATA_VARIABLE: str(self.work_directory / "adf"),
+        }
+        return subprocess.run(
+            [sys.executable, str(SCRIPT_PATH), *arguments],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            env=environment,
+            timeout=RUN_TIMEOUT_SECONDS,
+            check=False,
+        )
+
+    def providers(self) -> dict[str, str]:
+        """Return the answer of "provider" from each harness."""
+        answers: dict[str, str] = {}
+        for harness in ("claude", "codex"):
+            finished_process = self.run_script(["provider", "--host", harness])
+            self.assertEqual(finished_process.returncode, 0)
+            answers[harness] = finished_process.stdout.decode("utf-8").strip()
+
+        return answers
+
+    def set_provider(self, provider: str) -> str:
+        """Run "set", require it to succeed, and return what it printed."""
+        finished_process = self.run_script(["set", provider])
+        self.assertEqual(
+            finished_process.returncode,
+            0,
+            finished_process.stdout.decode("utf-8") + finished_process.stderr.decode("utf-8"),
+        )
+        return finished_process.stdout.decode("utf-8")
+
+    def test_set_without_overrides(self) -> None:
+        """Without overrides, each harness gets the chosen reviewer, or the role when it would ask itself."""
+        self.write_opinion({})
+        self.set_provider("codex")
+        self.assertEqual(
+            self.providers(),
+            {"claude": "external codex", "codex": "role (codex is the harness that is asking)"},
+        )
+
+        self.set_provider("role")
+        no_peer = "role (no peer is set for 'opinion')"
+        self.assertEqual(self.providers(), {"claude": no_peer, "codex": no_peer})
+
+    def test_role_replaces_the_reviewer_a_harness_names_for_itself(self) -> None:
+        """The role reaches a harness whose override named a reviewer, and its own permission stays."""
+        self.write_opinion({"peer": "codex", "byHarness": {"claude": {"peer": "codex", "allowSameHarness": False}}})
+        output_text = self.set_provider("role")
+        no_peer = "role (no peer is set for 'opinion')"
+        self.assertEqual(self.providers(), {"claude": no_peer, "codex": no_peer})
+        self.assertEqual(self.stored_opinion(), {"peer": None, "byHarness": {"claude": {"allowSameHarness": False}}})
+        self.assertIn("asked from claude named for itself (codex)", output_text)
+        self.assertNotIn("warning", output_text)
+
+    def test_reviewer_replaces_the_reviewer_a_harness_names_for_itself(self) -> None:
+        """A harness whose override named another reviewer gets the chosen one, and an override left empty goes."""
+        self.write_opinion({"byHarness": {"codex": {"peer": "claude"}, "claude": {"peer": []}}})
+        self.set_provider("codex")
+        self.assertEqual(
+            self.providers(),
+            {"claude": "external codex", "codex": "role (codex is the harness that is asking)"},
+        )
+        self.assertEqual(self.stored_opinion(), {"peer": "codex"})
 
 
 if __name__ == "__main__":
