@@ -170,8 +170,10 @@ class ProfilesRootTests(unittest.TestCase):
         self.assertEqual({profile["id"] for profile in listing["profiles"]}, _BUNDLED_PROFILE_IDS)
         self.assertEqual({profile["source"] for profile in listing["profiles"]}, {resolve_profiles.SOURCE_BUNDLED})
         self.assertEqual(len(listing["warnings"]), 1)
+        # Both sides are resolved: the script reports the path as it was given, and a temporary directory
+        # given in its short (8.3) form on Windows resolves to the long form.
         expected_root = self._data_root / resolve_profiles.DEFAULT_PROFILES_RELATIVE_PATH
-        self.assertEqual(Path(listing["profiles_root"]), expected_root.resolve())
+        self.assertEqual(Path(listing["profiles_root"]).resolve(), expected_root.resolve())
 
 
 class ActiveProfilesTests(unittest.TestCase):
