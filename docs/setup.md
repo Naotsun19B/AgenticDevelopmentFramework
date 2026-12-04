@@ -480,6 +480,7 @@ node --import ./tests/support/resolve-ts.mjs --test plugins/<pack>/tests/<name>.
 | `tests/repository` | 正本全体が検証を通ることと、追跡対象のファイルに個人や PC を特定する情報が無いこと。自分の禁止語は `~/.adf/config/publication-denylist.txt` に 1 行 1 語で書く |
 | パックのテスト | パックのスクリプトと `core/`。どれを使うかは `conventions.md` §7 と、パックの `README.md` |
 
+- テストをまとめて走らせるときは `python tests/run_all.py`。リポジトリの外のものが要らないテストをすべて走らせ、外したテストを理由つきで出す（`conventions.md` §7.1）。GitHub Actions は、push と pull request のたびに `validate` とこのスクリプトを走らせる。
 - 生成物の中身を見たいときは `python deploy/adf_deploy.py generate --output <リポジトリの外のフォルダ>`。適用はしない。
 - 適用そのものを実環境に触れずに試したいときは、置き場所の環境変数をすべて一時フォルダへ向ける（`deploy.md` §2）。
 - 通したら、`apply --dry-run` で実環境への差分を見てから `apply` する（§3.1）。

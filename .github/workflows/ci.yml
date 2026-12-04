@@ -1,0 +1,67 @@
+# Checks every push and pull request: the sources pass the deploy tool's validation, every test that
+# needs nothing outside the repository passes, and no commit carries a credential.
+#
+# The same test entry point runs locally: python tests/run_all.py (see docs/conventions.md section 7).
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Validate and test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      # docs/setup.md section 1: Python 3.12 or later. The lowest supported version is the one tested.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # docs/setup.md section 1: a Node.js that runs TypeScript as it is (type stripping without a flag).
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Validate the sources
+        run: python deploy/adf_deploy.py validate
+
+      - name: Run the tests
+        run: python tests/run_all.py
+
+  secrets:
+    name: Scan for secrets (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # The gitleaks command-line tool, pinned with the checksum its release publishes. The tool is MIT
+      # licensed and needs no license key or account, unlike the gitleaks action in organization repositories.
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history is scanned, not just the last commit.
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $archive" | sha256sum --check --strict
+          tar --extract --gzip --file "$archive" --directory "$RUNNER_TEMP" gitleaks
+
+      - name: Scan the history
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose --exit-code 1 .'

@@ -427,6 +427,22 @@ node --import ./tests/support/resolve-ts.mjs --test harnesses/<harness>/tests/<p
 
 `tests/repository` は、正本全体が検証を通ることと、追跡対象のファイルに個人や PC を特定する情報（ホームディレクトリのパス、メールアドレス、個人の禁止語）が無いことを確かめる。禁止語は `~/.adf/config/publication-denylist.txt` に 1 行 1 語で書く（個人のファイルなのでリポジトリには置かない）。
 
+### 7.1 まとめて走らせる
+
+上のテストは `tests/run_all.py` がまとめて走らせる。対象は手で並べず、`tests` フォルダの下を走査して見つける（`test_*.py` のフォルダ、`*.test.ts` などの Node のテスト、`test_*.sh`、`verify_*.js` / `verify_*.py`）。
+
+```bash
+python tests/run_all.py                    # すべて
+python tests/run_all.py --list             # 走らせる対象と外す対象を出すだけ
+python tests/run_all.py plugins/<pack>     # 指定したパスの下だけ
+```
+
+- ハーネスのログイン、UE、ハーネス自身のテスト機構など、リポジトリの外のものが要るテストは、`tests/run_all.py` の `EXCLUDED_TESTS` に理由つきで書いて外す。外したファイルは実行のたびに理由つきで出る。どのファイルにも当たらなくなった項目があると、何も走らせずに失敗する。
+- 終了コードが 0 でも、テストを 1 件も報告しなかった対象は失敗として扱う。
+- まだコミットしていないパックのテストも、作業ツリーにあれば走査で拾われる。
+
+GitHub Actions（`.github/workflows/ci.yml`）は、push と pull request のたびに、Windows の上で `validate` とこのスクリプトを走らせ、別のジョブで gitleaks が履歴全体の秘密情報を走査する。新しいテストは、外さずに走る形（ハーネスも開発環境も起動しない形）で書く。`EXCLUDED_TESTS` に足すのは、リポジトリの外のものがどうしても要るときだけにする。
+
 ## 8. 開発環境の拡張
 
 開発環境（ADE / IDE）に固有の表示と接続は `environments/<environment>/` に置く。パックに依存してよいが、パックの側から参照してはならない。
