@@ -12,6 +12,7 @@ import {
   providerStatusSaveSettings,
   providerStatusWatch,
 } from '../shared/contracts';
+import { withoutReplacedSources } from './replaced-sources';
 import { readSettings, writeSettings } from './settings-store';
 import { createStatusMonitors } from './status-monitors';
 import { createUsageReader } from './usage-reader';
@@ -83,7 +84,7 @@ export function startProviderWatch(server: PluginServerContext): () => void {
 
     const read = (async (): Promise<void> => {
       try {
-        const reports = await usageReader.read(shouldForceRefresh);
+        const reports = withoutReplacedSources(await usageReader.read(shouldForceRefresh));
         if (subscribers.size > 0) {
           monitors.setWatched(connectedSourceIdsOf(reports));
         }

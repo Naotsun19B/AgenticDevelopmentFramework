@@ -1,0 +1,8 @@
+{
+  "id": "copilot-quotas",
+  "name": "GitHub Copilot quotas",
+  "description": "Reports every quota a GitHub Copilot plan limits (included credits, inline suggestions, premium requests) as a usage source. Paseo's built-in Copilot source reads only the premium request quota, which the Free plan does not grant, and so shows that plan as used up.",
+  "requirements": {
+    "paseo": ">=0.19.0"
+  }
+}

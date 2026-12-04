@@ -29,6 +29,7 @@ const STATUS_PROVIDER_BY_SOURCE: Readonly<Record<string, string>> = {
   claude: 'claude',
   codex: 'codex',
   copilot: 'copilot',
+  'copilot-quotas': 'copilot',
 };
 
 /** The loopback port Claude Code's hook posts to; the VS Code extension's default. */
