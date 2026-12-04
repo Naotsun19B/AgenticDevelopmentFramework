@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { WorkOrder, WorkOrderEntry, WorkOrderId, WorkOrderStage, WorkOrderStep } from '../shared/feature-model';
-import { CopyButton, FoldHeader, LinkText, Notice, Pill, ProgressBar, useFold } from './common-parts';
+import { CommandButton, FoldHeader, LinkText, Notice, Pill, ProgressBar, useFold } from './common-parts';
 import { workOrderText } from './feature-queries';
 import { usePanelServices } from './panel-context';
 import { messages } from './translations';
@@ -95,7 +95,7 @@ function NextSteps({ order, file }: NextStepsProps): ReactElement {
                   <Pill label={t('workOrder.inProgress')} tone='accent' /> :
                   (
                     step.command ?
-                    <CopyButton command={step.command} /> :
+                    <CommandButton command={step.command} /> :
                     <Text style={styles.muted}>{t('workOrder.checkByHand')}</Text>
                   )
                 )}
@@ -238,7 +238,7 @@ export function WorkOrderView({ order }: WorkOrderViewProps): ReactElement {
       <View style={styles.inline}>
         <LinkText label={t('workOrder.openWorkOrder')} onPress={() => openDocument(file)} />
         <Text style={styles.muted}>{t('workOrder.reorderWith')}</Text>
-        <CopyButton command='/workflow:plan-work-order' />
+        <CommandButton command='/workflow:plan-work-order' />
       </View>
     </>
   );

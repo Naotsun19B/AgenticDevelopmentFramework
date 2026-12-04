@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 
 import type { PanelStyles, ThemeColors } from './panel-styles';
 
-/** What every view of the panel reaches for: styles, folding, the reader and the clipboard. */
+/** What every view of the panel reaches for: styles, folding, the reader, the clipboard and new chats. */
 export interface PanelServices {
   /** The workspace directory the panel shows. */
   directory: string;
@@ -30,6 +30,12 @@ export interface PanelServices {
 
   /** Copies a slash command and confirms it with a toast. */
   copyCommand(command: string): void;
+
+  /**
+   * Opens a new chat in the workspace with a slash command waiting in its composer, unsent.
+   * Absent in panels that show no next-step buttons; a button there copies the command instead.
+   */
+  startChat?(command: string): void;
 
   /** Shows the Q&A log in the Q&A panel, narrowed to one feature or to every feature when null. */
   showQa(feature: string | null): void;

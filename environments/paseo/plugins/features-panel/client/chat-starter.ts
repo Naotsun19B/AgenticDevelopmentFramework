@@ -1,0 +1,188 @@
+// Starts a new chat in a workspace with a slash command waiting in its composer.
+// Paseo gives plugins no way to open the New agent draft or to reach a draft's
+// composer, so this creates the agent first, without a prompt, opens its tab and
+// puts the command in the composer. Nothing is sent: the person can still change
+// the model, mode or effort, and sends the command with Enter.
+
+import type { PluginAgentSnapshot } from '@getpaseo/plugin';
+import type {
+  PluginComposer,
+  PluginComposerSelector,
+  PluginPaseoApi,
+  PluginWorkspaceLayout,
+} from '@getpaseo/plugin/client';
+
+/** The provider a new chat uses when the workspace has no agent to copy. */
+const DEFAULT_PROVIDER = 'claude';
+
+/**
+ * The mode and effort a new chat uses when the workspace has no agent to copy: Auto mode
+ * and High effort, the same defaults the new-chat-defaults plugin gives a fresh Claude draft.
+ */
+const DEFAULT_MODE_ID = 'auto';
+const DEFAULT_THINKING_ID = 'high';
+
+/** How often, and for how long, the new agent's composer is looked for before giving up. */
+const COMPOSER_POLL_INTERVAL_MS = 100;
+const COMPOSER_WAIT_LIMIT_MS = 10000;
+
+/** What a new chat copies from the workspace's latest agent. */
+export interface ChatTemplate {
+  /** The provider, such as "claude". */
+  provider: string;
+
+  /** The model ID, or null when the agent did not report one. */
+  model: string | null;
+
+  /** The mode ID, or null when the agent did not report one. */
+  modeId: string | null;
+
+  /** The effort (thinking option) ID, or null when the agent did not report one. */
+  thinkingOptionId: string | null;
+}
+
+/** What starting a chat needs from the plugin and the panel. */
+export interface ChatStarterHost {
+  /** The Paseo SDK of the plugin's host. */
+  paseo: PluginPaseoApi;
+
+  /** Resolves the composer of a running agent; from the plugin's client context. */
+  composers(selector: PluginComposerSelector): readonly PluginComposer[];
+
+  /** The panes and tabs of the workspace the chat starts in. */
+  workspaceLayout: PluginWorkspaceLayout;
+}
+
+/** The agent configuration passed to `agents.create`. */
+interface NewChatConfig {
+  // Provider and model in "provider/model" form.
+  provider: string;
+
+  // The mode, left out for the provider's own default.
+  modeId?: string;
+
+  // The effort, left out for the model's own default.
+  thinkingOptionId?: string;
+}
+
+/** The template a new chat takes from an agent: its provider, model, mode and effort. */
+export function templateOf(agent: PluginAgentSnapshot): ChatTemplate {
+  return {
+    provider: agent.provider,
+    model: agent.model,
+    modeId: agent.currentModeId,
+    thinkingOptionId: agent.thinkingOptionId,
+  };
+}
+
+/**
+ * True for an agent a new chat may copy: one the person talks to, not a helper
+ * hidden in the background or a subagent another agent started.
+ */
+export function isTemplateCandidate(agent: PluginAgentSnapshot, workspaceId: string): boolean {
+  return (
+    agent.workspaceId === workspaceId &&
+    !agent.background &&
+    agent.parentAgentId === null
+  );
+}
+
+/** Waits for the duration, so the composer of a just-created agent can reach this client. */
+function delay(durationMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, durationMs);
+  });
+}
+
+/**
+ * The composer of a just-created agent. The client learns of the agent a moment
+ * after `agents.create` resolves, so the composer is looked for until it appears.
+ */
+async function waitForComposer(host: ChatStarterHost, agentId: string): Promise<PluginComposer> {
+  const deadline = Date.now() + COMPOSER_WAIT_LIMIT_MS;
+  for (;;) {
+    const [composer] = host.composers({ agentId });
+    if (composer !== undefined) {
+      return composer;
+    }
+
+    if (Date.now() >= deadline) {
+      throw new Error(`The composer of the new agent ${agentId} did not appear.`);
+    }
+
+    await delay(COMPOSER_POLL_INTERVAL_MS);
+  }
+}
+
+/** The configuration copied from `template`, filling in the provider's default model when it has none. */
+async function configFromTemplate(
+  paseo: PluginPaseoApi,
+  template: ChatTemplate,
+  directory: string,
+): Promise<NewChatConfig> {
+  const model = template.model ?? (await defaultModelOf(paseo, template.provider, directory)).id;
+  return {
+    provider: `${template.provider}/${model}`,
+    ...(template.modeId !== null ? { modeId: template.modeId } : {}),
+    ...(template.thinkingOptionId !== null ? { thinkingOptionId: template.thinkingOptionId } : {}),
+  };
+}
+
+/**
+ * The configuration of a chat with nothing to copy: the default provider and its
+ * default model, in Auto mode with High effort when the provider and model offer them.
+ */
+async function defaultConfig(paseo: PluginPaseoApi, directory: string): Promise<NewChatConfig> {
+  const [model, modes] = await Promise.all([
+    defaultModelOf(paseo, DEFAULT_PROVIDER, directory),
+    paseo.providers.listModes(DEFAULT_PROVIDER, { cwd: directory }),
+  ]);
+  const hasDefaultMode = (modes.modes ?? []).some((mode) => mode.id === DEFAULT_MODE_ID);
+  const hasDefaultThinking = (model.thinkingOptions ?? []).some((option) => option.id === DEFAULT_THINKING_ID);
+  return {
+    provider: `${DEFAULT_PROVIDER}/${model.id}`,
+    ...(hasDefaultMode ? { modeId: DEFAULT_MODE_ID } : {}),
+    ...(hasDefaultThinking ? { thinkingOptionId: DEFAULT_THINKING_ID } : {}),
+  };
+}
+
+/** The model the provider marks as its default, or its first selectable model. */
+async function defaultModelOf(
+  paseo: PluginPaseoApi,
+  provider: string,
+  directory: string,
+): Promise<{ id: string; thinkingOptions?: readonly { id: string }[] }> {
+  const listing = await paseo.providers.listModels(provider, { cwd: directory });
+  const selectable = (listing.models ?? []).filter((model) => model.isSelectable !== false);
+  const model = selectable.find((candidate) => candidate.isDefault === true) ?? selectable[0];
+  if (model === undefined) {
+    throw new Error(listing.error ?? `The provider ${provider} offers no model.`);
+  }
+
+  return model;
+}
+
+/**
+ * Creates an agent in the workspace without sending anything, opens its tab and
+ * leaves `command` in its composer with the cursor after it. The agent copies
+ * `template`, the workspace's latest agent, or takes the defaults when it is null.
+ */
+export async function startChatWithCommand(
+  host: ChatStarterHost,
+  workspaceId: string,
+  directory: string,
+  template: ChatTemplate | null,
+  command: string,
+): Promise<void> {
+  const config = (
+    template !== null ?
+    await configFromTemplate(host.paseo, template, directory) :
+    await defaultConfig(host.paseo, directory)
+  );
+  const agent = await host.paseo.workspaces.ref(workspaceId).agents.create({ config });
+  host.workspaceLayout.open({ panelId: 'paseo/agent', params: { agentId: agent.id } });
+
+  const composer = await waitForComposer(host, agent.id);
+  composer.setPrompt(command);
+  await composer.focus({ selection: { start: command.length, end: command.length } });
+}

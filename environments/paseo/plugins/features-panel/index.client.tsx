@@ -63,7 +63,7 @@ export default function contribute(client: PluginClientContext): () => void {
     id: PANEL_ID,
     title: messages.message('panel.featuresTitle'),
     icon: PANEL_ICON,
-    Component: createFeaturesPanel(openQa),
+    Component: createFeaturesPanel(openQa, (selector) => client.composers(selector)),
   });
   client.addCommandCenterItem({
     id: 'open-features',

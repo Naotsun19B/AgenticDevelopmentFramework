@@ -77,28 +77,58 @@ export function Pill({ label, tone = 'muted' }: PillProps): ReactElement {
   );
 }
 
-/** Props of {@link CopyButton}. */
-export interface CopyButtonProps {
-  /** The slash command copied when pressed. */
+/** Props of {@link CommandButton}. */
+export interface CommandButtonProps {
+  /** The slash command the button offers. */
   command: string;
 
   /** The text on the button; defaults to the command itself. */
   label?: string;
 }
 
-/** A button that copies a slash command to paste into an agent's composer. */
-export function CopyButton({ command, label }: CopyButtonProps): ReactElement {
-  const { colors, copyCommand } = usePanelServices();
+/**
+ * A next-step button. Pressing it opens a new chat with the slash command waiting in
+ * its composer, so Enter sends it; the small button beside it copies the command, to
+ * paste into a chat that is already open. Where the panel cannot start chats, the
+ * button itself copies.
+ */
+export function CommandButton({ command, label }: CommandButtonProps): ReactElement {
+  const { styles, colors, copyCommand, startChat } = usePanelServices();
   const { t } = useTranslation(messages);
+  const buttonStyle = { borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3 };
+  if (startChat === undefined) {
+    return (
+      <Pressable
+        accessibilityRole='button'
+        accessibilityLabel={t('common.copyCommandLabel', { command })}
+        onPress={() => copyCommand(command)}
+        style={[buttonStyle, { backgroundColor: colors.accent }]}
+      >
+        <Text style={{ color: colors.accentForeground, fontSize: 12 }}>{`→ ${label ?? command}`}</Text>
+      </Pressable>
+    );
+  }
+
   return (
-    <Pressable
-      accessibilityRole='button'
-      accessibilityLabel={t('common.copyCommandLabel', { command })}
-      onPress={() => copyCommand(command)}
-      style={{ borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: colors.accent }}
-    >
-      <Text style={{ color: colors.accentForeground, fontSize: 12 }}>{`→ ${label ?? command}`}</Text>
-    </Pressable>
+    <View style={[styles.inline, { gap: 2, flexWrap: 'nowrap' }]}>
+      <Pressable
+        accessibilityRole='button'
+        accessibilityLabel={t('common.startChatLabel', { command })}
+        onPress={() => startChat(command)}
+        style={[buttonStyle, { backgroundColor: colors.accent }]}
+      >
+        <Text style={{ color: colors.accentForeground, fontSize: 12 }}>{`→ ${label ?? command}`}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole='button'
+        accessibilityLabel={t('common.copyCommandLabel', { command })}
+        onPress={() => copyCommand(command)}
+        hitSlop={4}
+        style={[buttonStyle, { borderWidth: 1, borderColor: colors.accent }]}
+      >
+        <Text style={{ color: colors.accent, fontSize: 12 }}>{t('common.copy')}</Text>
+      </Pressable>
+    </View>
   );
 }
 

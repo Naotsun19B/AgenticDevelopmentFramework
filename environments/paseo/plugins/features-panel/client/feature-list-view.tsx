@@ -13,7 +13,7 @@ import type {
 } from '../shared/feature-model';
 import {
   CappedList,
-  CopyButton,
+  CommandButton,
   ExpandableItem,
   FoldHeader,
   LinkText,
@@ -293,7 +293,7 @@ function FeatureCard({ feature, qaCount }: FeatureCardProps): ReactElement {
         (
           <View style={styles.inline}>
             {feature.badges.map((badge) => (
-              <CopyButton
+              <CommandButton
                 key={badge.skill}
                 command={commandForBadge(badge, feature, directory)}
                 label={badge.skill}

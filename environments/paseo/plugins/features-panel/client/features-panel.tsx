@@ -1,5 +1,10 @@
 import {
+  type PluginComposer,
+  type PluginComposerSelector,
   type PluginWorkspacePanelProps,
+  useAgent,
+  useAgents,
+  usePaseo,
   useSubscription,
   useTabState,
   useTranslation,
@@ -7,13 +12,14 @@ import {
   useWorkspaceLayout,
 } from '@getpaseo/plugin/client';
 import { Loading, ScrollView, copyText, useToast } from '@getpaseo/plugin/client/ui';
-import { useCallback, useMemo, useState, type ComponentType, type ReactElement } from 'react';
+import { useCallback, useMemo, useRef, useState, type ComponentType, type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
 
 import { featuresWatch } from '../shared/contracts';
 import type { FeaturesSnapshot } from '../shared/feature-model';
 import { AttentionView } from './attention-view';
+import { type ChatTemplate, isTemplateCandidate, startChatWithCommand, templateOf } from './chat-starter';
 import { Notice } from './common-parts';
 import { openDocumentTab } from './document-reader';
 import { FeatureListView } from './feature-list-view';
@@ -50,6 +56,9 @@ const DEFAULT_TAB_STATE: TabState = { view: 'features', expanded: [] };
 /** Opens the Q&A panel of a workspace, narrowed to one feature or to every feature when null. */
 export type OpenQaPanel = (workspaceId: string, feature: string | null) => void;
 
+/** Resolves the composer of a running agent: the plugin client context's `composers`. */
+export type ResolveComposers = (selector: PluginComposerSelector) => readonly PluginComposer[];
+
 /** Props of {@link FeaturesPanelBody}. */
 interface FeaturesPanelBodyProps extends PluginWorkspacePanelProps {
   // The workspace directory, known by now.
@@ -57,21 +66,87 @@ interface FeaturesPanelBodyProps extends PluginWorkspacePanelProps {
 
   // Opens the Q&A panel, which the feature cards' Q&A links lead to.
   openQa: OpenQaPanel;
+
+  // Reaches the composer of the agent a next-step button creates.
+  composers: ResolveComposers;
+}
+
+/**
+ * The template a new chat copies: the workspace's agent with the latest activity,
+ * or null when the workspace has none. Selected field by field, so the panel
+ * re-renders only when the template changes, not on every turn of the agent.
+ */
+function useLatestChatTemplate(workspaceId: string): ChatTemplate | null {
+  const query = useMemo(
+    () => ({
+      where: (agent: Parameters<typeof isTemplateCandidate>[0]) => isTemplateCandidate(agent, workspaceId),
+      orderBy: ['lastActivityAt', 'desc'] as const,
+    }),
+    [workspaceId],
+  );
+  const [latestAgent] = useAgents(query);
+
+  // An empty ID names no agent, so the hook keeps its place in the order while there is none.
+  return useAgent(latestAgent ?? '', templateOf);
 }
 
 /** The panel once the workspace directory is known: subscribes and draws the chosen view. */
-function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa }: FeaturesPanelBodyProps): ReactElement {
+function FeaturesPanelBody({
+  theme,
+  layout,
+  tab,
+  workspaceId,
+  directory,
+  openQa,
+  composers,
+}: FeaturesPanelBodyProps): ReactElement {
   const toast = useToast();
+  const paseo = usePaseo();
   const { t } = useTranslation(messages);
   const [snapshot, setSnapshot] = useState<FeaturesSnapshot | null>(null);
   const workspaceLayout = useWorkspaceLayout(workspaceId);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const subscription = useSubscription(featuresWatch, { directory }, setSnapshot);
   const styles = useMemo(() => createPanelStyles(theme.colors, layout.compact), [theme, layout.compact]);
+  const chatTemplate = useLatestChatTemplate(workspaceId);
+
+  // Set while a next-step button is creating its chat, so a second press does not create another.
+  const isStartingChatRef = useRef(false);
 
   const updateTabState = useCallback(
     (change: Partial<TabState>) => setTabState({ ...tabState, ...change }),
     [tabState, setTabState],
+  );
+
+  const copyCommand = useCallback(
+    (command: string) => {
+      copyText(command).then(
+        () => toast.show(t('common.copied', { command }), { variant: 'success' }),
+        (error: unknown) => toast.error(t('common.copyFailed', { error: String(error) })),
+      );
+    },
+    [toast, t],
+  );
+
+  // A chat that cannot be started still leaves the command on the clipboard, to paste by hand.
+  const startChat = useCallback(
+    (command: string) => {
+      if (isStartingChatRef.current) {
+        return;
+      }
+
+      isStartingChatRef.current = true;
+      startChatWithCommand({ paseo, composers, workspaceLayout }, workspaceId, directory, chatTemplate, command)
+        .catch((error: unknown) => {
+          console.error('Features: could not start a chat', error);
+          toast.error(t('common.startChatFailed', { error: String(error) }));
+          copyCommand(command);
+        })
+        .finally(() => {
+          isStartingChatRef.current = false;
+        });
+    },
+    [paseo, composers, workspaceLayout, workspaceId, directory, chatTemplate, toast, t, copyCommand],
   );
 
   const services = useMemo<PanelServices>(() => {
@@ -96,12 +171,8 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
           toast.error(t('reader.openFailed', { error: String(error) }));
         }
       },
-      copyCommand: (command) => {
-        copyText(command).then(
-          () => toast.show(t('common.copied', { command }), { variant: 'success' }),
-          (error: unknown) => toast.error(t('common.copyFailed', { error: String(error) })),
-        );
-      },
+      copyCommand,
+      startChat,
       showQa: (feature) => openQa(workspaceId, feature),
     };
   }, [
@@ -115,6 +186,8 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
     tab.id,
     toast,
     t,
+    copyCommand,
+    startChat,
     openQa,
     workspaceId,
   ]);
@@ -188,9 +261,13 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
 /**
  * Builds the Features panel: the .ai-work documents of the workspace in three views
  * (features / attention / work order), kept current as the agent writes them.
- * `openQa` comes from the plugin's registration, which alone can open another panel.
+ * `openQa` comes from the plugin's registration, which alone can open another panel,
+ * and `composers` from its client context, which alone resolves a composer on demand.
  */
-export function createFeaturesPanel(openQa: OpenQaPanel): ComponentType<PluginWorkspacePanelProps> {
+export function createFeaturesPanel(
+  openQa: OpenQaPanel,
+  composers: ResolveComposers,
+): ComponentType<PluginWorkspacePanelProps> {
   return function FeaturesPanel(props: PluginWorkspacePanelProps): ReactElement {
     const directory = useWorkspace(props.workspaceId, (workspace) => workspace.directory);
     if (directory === null) {
@@ -201,6 +278,8 @@ export function createFeaturesPanel(openQa: OpenQaPanel): ComponentType<PluginWo
       );
     }
     // Keyed by directory so a workspace moved to another folder starts a fresh subscription and state.
-    return <FeaturesPanelBody key={directory} {...props} directory={directory} openQa={openQa} />;
+    return (
+      <FeaturesPanelBody key={directory} {...props} directory={directory} openQa={openQa} composers={composers} />
+    );
   };
 }
