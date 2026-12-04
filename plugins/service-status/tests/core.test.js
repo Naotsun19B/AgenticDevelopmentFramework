@@ -21,7 +21,7 @@ const CORE = path.join(__dirname, '..', 'core');
 const { parseSummary } = require(path.join(CORE, 'status/statusParser.js'));
 const { parseFeed } = require(path.join(CORE, 'status/feeds.js'));
 const officialState = require(path.join(CORE, 'status/officialState.js'));
-const { CLAUDE_PROVIDER, CODEX_PROVIDER, providerOf } = require(path.join(CORE, 'providers/index.js'));
+const { CLAUDE_PROVIDER, CODEX_PROVIDER, COPILOT_PROVIDER, providerOf } = require(path.join(CORE, 'providers/index.js'));
 const { buildTooltipMarkdown } = require(path.join(CORE, 'ui/tooltipBuilder.js'));
 const { formatElapsed } = require(path.join(CORE, 'ui/elapsedFormatter.js'));
 const { classifyFailure } = require(path.join(CORE, 'local/localTypes.js'));
@@ -241,6 +241,66 @@ if (!unknownKindThrew) {
     fail('an unknown feed kind was read without complaint');
 } else {
     ok('an unknown feed kind is refused');
+}
+
+if (providerOf('copilot') !== COPILOT_PROVIDER) {
+    fail('providerOf does not find the Copilot definition');
+} else {
+    ok('providerOf finds the Copilot definition');
+}
+
+// The shape www.githubstatus.com's summary.json has: the whole of GitHub, and
+// incidents that sometimes name no components.
+const githubSummaryFixture = {
+    page: { id: 'g', name: 'GitHub', url: '', time_zone: 'UTC', updated_at: '' },
+    components: [
+        { id: 'g1', name: 'Actions', status: 'major_outage' },
+        { id: 'g2', name: 'Copilot', status: 'operational' },
+        { id: 'g3', name: 'Copilot AI Model Providers', status: 'operational' },
+    ],
+    incidents: [],
+    scheduled_maintenances: [],
+};
+const githubWith = (componentStatuses, incidents) => {
+    const summary = JSON.parse(JSON.stringify(githubSummaryFixture));
+    summary.components.forEach((component) => {
+        component.status = componentStatuses[component.name] || component.status;
+    });
+    summary.incidents = incidents;
+    return officialState.evaluate(parseFeed(COPILOT_PROVIDER.feed.kind, summary), COPILOT_PROVIDER);
+};
+const githubIncident = (id, name, componentNames) => ({
+    id, name, status: 'investigating', impact: 'minor',
+    started_at: '2026-08-24T14:00:00Z', created_at: '2026-08-24T14:00:00Z', updated_at: '', resolved_at: null,
+    components: componentNames.map((componentName) => ({ id: componentName, name: componentName, status: 'degraded_performance' })),
+    incident_updates: [],
+});
+
+const actionsOnly = githubWith({}, [githubIncident('g-actions', 'Incident with Actions', ['Actions'])]);
+if (actionsOnly.state !== 'operational' || actionsOnly.incidents.length !== 0) {
+    fail('an Actions outage counted for Copilot: ' + actionsOnly.state);
+} else {
+    ok('an outage of another GitHub product does not count for Copilot');
+}
+
+const modelProviders = githubWith(
+    { 'Copilot AI Model Providers': 'degraded_performance' },
+    [githubIncident('g-model', 'Disruption with some GitHub services', ['Copilot AI Model Providers'])],
+);
+if (modelProviders.state !== 'degraded_performance' || modelProviders.incidents.length !== 1) {
+    fail('a degraded Copilot model provider did not read as Degraded: ' + modelProviders.state);
+} else {
+    ok('the Copilot AI Model Providers component counts for Copilot');
+}
+
+const componentlessGithub = githubWith({}, [
+    githubIncident('g-connectors', 'Temporary degradation of Copilot Connectors (Preview)', []),
+    githubIncident('g-mail', 'Disruption with Email Delivery', []),
+]);
+if (componentlessGithub.incidents.length !== 1 || componentlessGithub.incidents[0].id !== 'g-connectors') {
+    fail('component-less GitHub incidents were not told apart by name: ' + componentlessGithub.incidents.length);
+} else {
+    ok('a component-less GitHub incident counts for Copilot only when its name says Copilot');
 }
 
 section('elapsed formatting');

@@ -28,6 +28,7 @@ type StatusProvider = (typeof STATUS_PROVIDERS)[number];
 const STATUS_PROVIDER_BY_SOURCE: Readonly<Record<string, string>> = {
   claude: 'claude',
   codex: 'codex',
+  copilot: 'copilot',
 };
 
 /** The loopback port Claude Code's hook posts to; the VS Code extension's default. */

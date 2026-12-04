@@ -43,6 +43,7 @@
 |---|---|---|---|
 | Claude | `status.claude.com` の `summary.json`（コンポーネント、障害、メンテナンスをまとめて読む） | コンポーネント `Claude Code` と、名前に `Claude API` を含むもの。claude.ai などの障害は関係しないものとして扱う | あり |
 | Codex | `status.openai.com` の `incidents.json`（障害の一覧だけを読む） | 一覧の障害はコンポーネントを持たないので、障害の名前に `codex`、`responses`、`api` の語を含むもの | 無い（失敗を知らせるフックが無い） |
+| GitHub Copilot | `www.githubstatus.com` の `summary.json`（GitHub 全体のページ） | コンポーネント `Copilot` と、`Copilot ` で始まるもの（モデルごとの障害が載る `Copilot AI Model Providers`）。コンポーネントを持たない障害は、名前に `copilot` の語を含むもの。Actions などの障害は関係しないものとして扱う | 無い（Copilot CLI には失敗を知らせるフックが無い） |
 
 提供元を足すときは `core/providers/` に定義を足す。どの読み方にも当たらない形のページなら、`core/status/feeds.js` に読み取りも足す。
 

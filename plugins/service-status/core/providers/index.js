@@ -13,6 +13,7 @@
 
 const { CLAUDE_PROVIDER } = require('./claude');
 const { CODEX_PROVIDER } = require('./codex');
+const { COPILOT_PROVIDER } = require('./copilot');
 
 /**
  * @typedef {object} StatusFeed
@@ -32,11 +33,11 @@ const { CODEX_PROVIDER } = require('./codex');
  */
 
 /** Every provider with a definition, in display order. */
-const STATUS_PROVIDERS = Object.freeze([CLAUDE_PROVIDER, CODEX_PROVIDER]);
+const STATUS_PROVIDERS = Object.freeze([CLAUDE_PROVIDER, CODEX_PROVIDER, COPILOT_PROVIDER]);
 
 /** The definition with this ID, or null. */
 function providerOf(id) {
     return STATUS_PROVIDERS.find((provider) => provider.id === id) || null;
 }
 
-module.exports = { STATUS_PROVIDERS, providerOf, CLAUDE_PROVIDER, CODEX_PROVIDER };
+module.exports = { STATUS_PROVIDERS, providerOf, CLAUDE_PROVIDER, CODEX_PROVIDER, COPILOT_PROVIDER };
