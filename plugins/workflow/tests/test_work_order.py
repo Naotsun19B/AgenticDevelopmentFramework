@@ -285,6 +285,15 @@ class WorkOrderTests(unittest.TestCase):
 
         self.assertIn("-> /workflow:discuss-draft B-002\n", _output(completed_process))
 
+    def test_work_order_recommends_every_open_id_of_a_bundle(self) -> None:
+        """A bundle with several open IDs passes them all, joined with " / " as the line writes them."""
+        _set_up_project(self.project_root, WORK_ORDER_TEXT.replace("- [ ] Specs approval\n", "- [x] Specs approval\n"))
+        self.assertEqual(_run_registry(self.project_root, "close", "D-001", "--adr", ADR_RELATIVE_PATH).returncode, 0)
+
+        completed_process = _run_registry(self.project_root, "work-order")
+
+        self.assertIn("-> /workflow:discuss-draft B-001 / B-002\n", _output(completed_process))
+
 
 if __name__ == "__main__":
     unittest.main()

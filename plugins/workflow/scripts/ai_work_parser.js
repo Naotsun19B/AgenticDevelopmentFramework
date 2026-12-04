@@ -635,20 +635,20 @@ function featureDirectoryOf(workspaceRoot, id) {
 }
 
 /**
- * The command that takes up a step, from its first ID still open: decide for a
- * D-###, discuss-draft for a B-### (a bundle names the rest as part of it).
- * Null for a step with no open ID, which is done by hand.
+ * The command that takes up a step, from its IDs still open: decide for the first
+ * one when it is a D-### (decide settles one entry per run), otherwise
+ * discuss-draft with every open ID joined as "B-003 / B-002", the way a bundled
+ * WorkOrder.md line writes them. Null for a step with no open ID, which is done by hand.
  */
 function workOrderCommand(openIds) {
     if (openIds.length === 0) {
         return null;
     }
     const first = openIds[0];
-    const rest = openIds.slice(1);
     if (first.startsWith('D-')) {
         return '/workflow:decide ' + first;
     }
-    return '/workflow:discuss-draft ' + first + (rest.length > 0 ? ' also covering ' + rest.join(', ') + ' in the same feature' : '');
+    return '/workflow:discuss-draft ' + openIds.join(' / ');
 }
 
 /** Read .ai-work/Knowledge/WorkOrder.md into stages, parked entries and the steps to take up next. */

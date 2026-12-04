@@ -806,7 +806,12 @@ def print_work_order() -> int:
 
 
 def recommended_command(step: work_order.OrderLine, state: work_order.RegistryState) -> str:
-    """The command that takes up `step`, worked out from the first ID on it that is still open."""
+    """The command that takes up `step`, worked out from the IDs on it that are still open.
+
+    A D-### first on the line goes to decide alone, because decide settles one entry
+    per run. Otherwise every open ID goes to discuss-draft joined as "B-003 / B-002",
+    the way a bundled WorkOrder.md line writes them.
+    """
     open_identifiers = [identifier for identifier in step.identifiers if identifier in state.open_titles]
     if not open_identifiers:
         return "not an open registry entry; done by hand, then tick the line"
@@ -821,8 +826,7 @@ def recommended_command(step: work_order.OrderLine, state: work_order.RegistrySt
         suffix = (f" (the line also owns {' / '.join(others)})" if others else "")
         return f"/workflow:decide {first_identifier}{suffix}"
 
-    suffix = (f" (one feature that also covers {' / '.join(others)})" if others else "")
-    return f"/workflow:discuss-draft {first_identifier}{suffix}"
+    return f"/workflow:discuss-draft {' / '.join(open_identifiers)}"
 
 
 def feature_directory_of(identifier: str) -> str | None:

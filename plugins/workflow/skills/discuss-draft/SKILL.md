@@ -24,6 +24,7 @@ description: |
 |---|---|
 | 機能名 | 要求を会話から把握して Draft を書く |
 | `B-###` | `Backlog.md` の該当エントリを要求として読み、機能名はエントリの題から付ける（ユーザーに確認）。**機能名の先頭に B 番号を付ける**（形式: `B-###-<PascalCase の名前>`。例: `B-015-EffectBadgeDerivationUnification`）。ユーザーに確認するのは B 番号より後ろの名前部分だけ。Draft §1 に B-### を明記する（make-report がそれを見て閉じる） |
+| `B-### / B-### ...` | WorkOrder.md の束ね（1 つの機能で扱うと決めた単位）。並べた B-### をすべて要求として読み、機能名の先頭には最初の B 番号を付ける。Draft §1 に全部の B 番号を載せる（make-report がまとめて閉じる）。ほかは `B-###` と同じ |
 | `D-###` | **本スキルの対象外**。未決事項を決めるのは `{{adf:skill workflow:decide}} D-###`。実装してみないと決められない判断だけを、機能名で起動して Draft §7 に D-### を載せる |
 
 **横断仕様（`.ai-work/Specs/` の仕様書）の起草・改訂は、中身を `{{adf:skill workflow:draft-spec}}` が担う。** 本スキルは入口だけを受け持つ: 要求の成果物が `Specs/` の仕様書だと分かったら、調査（Step 3）と規模の判定（Step 3.5）を行わず、Step 4S で Notes.md を書いて draft-spec を次のコマンドにする。Draft.md は作らない。

@@ -434,7 +434,7 @@ if (!failures) ok('parser handles current and legacy documents');
     expectOrder('decide command', first.steps[2].command, '/workflow:decide D-001');
     expectOrder('parallel', first.steps[2].parallel, true);
     expectOrder('bundle ids', first.steps[3].ids.map((id) => id.id), ['B-003', 'B-002']);
-    expectOrder('bundle command', first.steps[3].command, '/workflow:discuss-draft B-003 also covering B-002 in the same feature');
+    expectOrder('bundle command', first.steps[3].command, '/workflow:discuss-draft B-003 / B-002');
     expectOrder('feature in progress', first.steps[3].feature, 'B-003-Bundle');
     expectOrder('step line (0-based)', first.steps[3].line, 11);
     expectOrder('stage B steps (bullet and fence skipped)', second.steps.map((s) => s.ids[0].id), ['D-003']);
