@@ -173,7 +173,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 |---|---|---|---|
 | `auto-resume-status` | 失敗したターンを待ってから再開する実行役（利用上限は、デーモンから読んだそのエージェントの使用量のリセットまで待つ）。予約投稿（入力欄の時計のボタン、`/schedule`、予約のピル）。予約中と中止の状態を入力欄の上のピルに出し、通知を送る。待機中の再開と予約投稿は、デーモンの再起動のあとに戻す。使用量は、`copilot-quotas` が報告している間、Paseo 標準の Copilot の情報源を除いて読む | `auto-resume` の `core/`、各ハーネスの `core/auto-resume/provider-profile.ts`、共有コード `replaced-usage-sources` | 一時的なエラーの再開: ハーネスが失敗を報告するエージェント（いまは Claude Code だけ）。利用上限の再開: Paseo が使用量を知っている提供者。予約投稿: すべてのエージェント |
 | `command-buttons` | 書式どおりに勧めた直近の返答のコマンドを、入力欄の上のピルに出す。押すと順に送る。候補が 2 つ以上なら、ピルが小窓を開く | `command-buttons` の `core/` | Claude のエージェント |
-| `copilot-quotas` | GitHub Copilot の利用枠を、使用量の情報源（`copilot-quotas`）として Paseo に足す。プランが上限を設けている枠（含まれるクレジット、インライン補完、premium request）だけを出し、プランが与えていない枠と無制限の枠は出さない。Paseo 標準の Copilot の情報源は premium request の枠だけを読むので、その枠を持たない Free のプランを使い切りと表示する。標準の情報源は止められないため、別の ID で足し、`provider-status` が標準の方の代わりに表示する。トークンは、Copilot CLI と同じ順の環境変数（`COPILOT_GITHUB_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN`）、無ければ `gh auth token` から、読むたびに取る | なし | Copilot の利用枠 |
+| `copilot-quotas` | GitHub Copilot の利用枠を、使用量の情報源（`copilot-quotas`）として Paseo に足す。プランが上限を設けている枠（含まれるクレジット、インライン補完、premium request）だけを出し、プランが与えていない枠と無制限の枠は出さない。Paseo 標準の Copilot の情報源は premium request の枠だけを読むので、その枠を持たない Free のプランを使い切りと表示する。標準の情報源は止められないため、別の ID で足し、`provider-status` が標準の方の代わりに表示する。トークンは、Copilot CLI と同じ順の環境変数（`COPILOT_GITHUB_TOKEN`、`GH_TOKEN`、`GITHUB_TOKEN`）、無ければ `gh auth token` から、読むたびに取る | 情報源のアイコン: Paseo に同梱の Copilot のアイコン（`local:paseo/copilot-quotas/icon.svg`。利用者が Paseo の `resources/builtin-plugins/copilot-usage-source/icon.svg` を置く）。無ければ共有コード `usage-source-icons` の簡単なアイコン | Copilot の利用枠 |
 | `features-panel` | ワークスペースの `.ai-work` の文書（機能、人の対応を待つ項目、作業順）を表示する。Q&A ログを検索するパネルも持つ。`workspace-bootstrap` が作ったワークスペースでは、Q&A のパネルを Explorer に自動で開く | `workflow` の `ai_work_parser.js`、`question-assist` の `core/`、共有コード `question-background`・`open-on-create` | `.ai-work` の表示はハーネスに依らない。Q&A は `question-assist` のログがあるとき |
 | `lr-status` | ターン終了とルーティングの直近の判定を、入力欄の上のピルに出す | `lightweight-router` の `core/session-status.ts` | Claude のエージェント |
 | `mcp-status` | ワークスペースの MCP サーバーと接続の可否を一覧し、再接続する | `mcp-status` の `core/`、Claude と Codex の `core/mcp-status/`（§4.4） | Claude Code と Codex のエージェント（それぞれの設定を読む） |
@@ -190,6 +190,7 @@ Codex 向けの overlay と拡張は、いまは 1 つも無い（`harnesses/cod
 
 `environments/paseo/shared/question-background/` は、`features-panel` と `question-assist` が使う共有コード。
 `environments/paseo/shared/replaced-usage-sources/` は、ADF が自前の情報源で置き換える使用量の情報源の対応表（いまは Paseo 標準の `copilot` を `copilot-quotas` で置き換える）。デーモンの使用量の報告を読むプラグイン（`provider-status`、`auto-resume-status`）は、どれもこれを取り込み、置き換え先が報告している間は置き換え元の報告を除く。
+`environments/paseo/shared/usage-source-icons/` は、ADF が足す使用量の情報源のアイコンの代わり。Paseo は、登録したアイコンのファイルが無い情報源をエラーにするので、`local:` の資産が無い PC でも必ず置く。
 `environments/paseo/shared/open-on-create/` は、`workspace-bootstrap` が付ける印のキーと、`multi-root` と `features-panel` が印を見て自分のパネルを開く処理。印はパネルごとに別のキー（`adf.open-on-create.<パネル>`）で、受け取った側が印を消してから開く。Q&A を先に、Folders を後に開くので、Folders が前に出る。作ってから 10 分を過ぎた印は、開かずに消す。
 
 ### 5.2 VS Code 拡張（`environments/vscode/extensions/`）

@@ -121,6 +121,28 @@ describe('copilot-quotas report', () => {
   });
 });
 
+describe('copilot-quotas icon', () => {
+  test('the icon the source names is always copied in, with the local asset laid over it', () => {
+    const pluginDirectory = path.join(PLUGINS_DIRECTORY, 'copilot-quotas');
+    const entry = readFileSync(path.join(pluginDirectory, 'index.server.ts'), 'utf8');
+    const iconPath = /const ICON_PATH = '([^']+)';/.exec(entry)?.[1];
+    assert.ok(iconPath !== undefined, 'index.server.ts names no ICON_PATH');
+
+    const imports = (JSON.parse(readFileSync(path.join(pluginDirectory, 'imports.json'), 'utf8')) as {
+      // The plugin's imports, in the order the deploy copies them.
+      imports: Array<{ to: string; from: string }>;
+    }).imports.filter((pluginImport) => pluginImport.to === iconPath);
+    assert.deepEqual(
+      imports.map((pluginImport) => pluginImport.from.split(':')[0]),
+      ['shared', 'local'],
+      'the icon needs a shared fallback first and the local asset last',
+    );
+
+    const fallbackPath = path.resolve(PLUGINS_DIRECTORY, '..', 'shared', imports[0]!.from.slice('shared:'.length));
+    assert.match(readFileSync(fallbackPath, 'utf8'),/^\s*<svg[\s>]/, 'Paseo refuses an icon that does not start with <svg');
+  });
+});
+
 describe('replaced usage sources', () => {
   test('every plugin that reads the usage reports takes in the shared table and uses it', () => {
     const readerNames: string[] = [];

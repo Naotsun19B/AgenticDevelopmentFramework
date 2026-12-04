@@ -1,0 +1,12 @@
+{
+  "imports": [
+    {
+      "to": "vendored-modules/icons/copilot.svg",
+      "from": "shared:usage-source-icons/copilot.svg"
+    },
+    {
+      "to": "vendored-modules/icons/copilot.svg",
+      "from": "local:paseo/copilot-quotas/icon.svg"
+    }
+  ]
+}
