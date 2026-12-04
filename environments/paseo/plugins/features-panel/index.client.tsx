@@ -1,7 +1,7 @@
 import type { PluginButtonRegistration, PluginClientContext, PluginText } from '@getpaseo/plugin/client';
 
 import { DocumentReaderPanel } from './client/document-reader';
-import { DOCUMENT_PANEL_ID } from './client/document-request';
+import { DOCUMENT_PANEL_ID, FEATURES_PANEL_ID } from './client/document-request';
 import { createFeaturesPanel } from './client/features-panel';
 import { QaPanel } from './client/qa-panel';
 import { requestQaFeature } from './client/qa-request';
@@ -10,7 +10,7 @@ import { watchOpenOnCreate } from './client/vendored-modules/open-on-create/open
 import { aiWorkPresence } from './shared/contracts';
 
 /** The panel's ID, shared by its registration and everything that opens it. */
-const PANEL_ID = 'features';
+const PANEL_ID = FEATURES_PANEL_ID;
 
 /** The panel's Lucide icon. */
 const PANEL_ICON = 'LayoutList';
@@ -49,7 +49,8 @@ function buttonIdOf(prefix: string, workspaceId: string): string {
  * the desktop app runs the right one. Paseo removes every registration when the
  * plugin stops. In a workspace that workspace-bootstrap created for a newly added
  * project, the Q&A panel opens by itself in the Explorer, before Folders. A
- * document chosen in either panel opens in a document tab beside it.
+ * document chosen in either panel opens in a document tab among the Features tab's
+ * tabs, or in the focused pane when no Features tab is open.
  */
 export default function contribute(client: PluginClientContext): () => void {
   // A feature card's Q&A link opens the Q&A panel narrowed to that feature.

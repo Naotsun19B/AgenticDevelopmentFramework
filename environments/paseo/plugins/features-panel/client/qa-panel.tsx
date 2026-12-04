@@ -105,7 +105,7 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
       },
       openDocument: (file, line) => {
         try {
-          openDocumentTab(workspaceLayout, { file, line });
+          openDocumentTab(workspaceLayout, tab.id, { file, line });
         } catch (error: unknown) {
           toast.error(t('reader.openFailed', { error: String(error) }));
         }
@@ -118,7 +118,18 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
       },
       showQa: showFeature,
     };
-  }, [directory, styles, theme.colors, tabState.expanded, updateTabState, workspaceLayout, toast, t, showFeature]);
+  }, [
+    directory,
+    styles,
+    theme.colors,
+    tabState.expanded,
+    updateTabState,
+    workspaceLayout,
+    tab.id,
+    toast,
+    t,
+    showFeature,
+  ]);
 
   const onQueryChange = useCallback((query: string) => updateTabState({ query }), [updateTabState]);
 

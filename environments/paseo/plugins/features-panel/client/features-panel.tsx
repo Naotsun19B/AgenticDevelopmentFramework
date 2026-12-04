@@ -91,7 +91,7 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
       },
       openDocument: (file, line) => {
         try {
-          openDocumentTab(workspaceLayout, { file, line });
+          openDocumentTab(workspaceLayout, tab.id, { file, line });
         } catch (error: unknown) {
           toast.error(t('reader.openFailed', { error: String(error) }));
         }
@@ -112,6 +112,7 @@ function FeaturesPanelBody({ theme, layout, tab, workspaceId, directory, openQa 
     tabState,
     updateTabState,
     workspaceLayout,
+    tab.id,
     toast,
     t,
     openQa,

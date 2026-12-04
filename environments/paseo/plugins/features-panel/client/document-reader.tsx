@@ -1,4 +1,5 @@
 import {
+  type PluginTabPlacement,
   type PluginWorkspaceLayout,
   type PluginWorkspacePanelProps,
   useRpc,
@@ -16,6 +17,7 @@ import { documentRead } from '../shared/contracts';
 import {
   DOCUMENT_PANEL_ID,
   type DocumentTarget,
+  FEATURES_PANEL_ID,
   requestDocument,
   takeDocumentRequest,
   usePendingDocumentRequest,
@@ -36,16 +38,43 @@ type TabState = z.infer<typeof TAB_STATE_SCHEMA>;
 const DEFAULT_TAB_STATE: TabState = { file: null, line: null };
 
 /**
- * Shows a document in the workspace's document tab, beside the panel it was chosen
- * in. The document used to open in a modal over the panel, but a diagram's
- * fullscreen view inside a modal froze the app: the modal and the fullscreen view
- * each trap focus and pull it back from the other forever. A tab traps nothing.
- * Throws when the workspace's layout cannot open the tab.
+ * The pane of the workspace's Features tab, found through the tab that asks, or null
+ * when no Features tab is open or it has no pane (on a phone). The layout names a
+ * panel `<pluginId>/<panelId>`, and the plugin does not know the ID it was installed
+ * under, so the asking tab's own name gives it.
  */
-export function openDocumentTab(layout: PluginWorkspaceLayout, target: DocumentTarget): void {
+function featuresPaneId(layout: PluginWorkspaceLayout, sourceTabId: string): string | null {
+  const tabs = layout.get().tabs;
+  const sourcePanelId = tabs.find((layoutTab) => layoutTab.id === sourceTabId)?.panelId;
+  if (sourcePanelId === undefined) {
+    return null;
+  }
+
+  const pluginPrefix = sourcePanelId.slice(0, sourcePanelId.lastIndexOf('/') + 1);
+  const featuresPanelId = `${pluginPrefix}${FEATURES_PANEL_ID}`;
+  return tabs.find((layoutTab) => layoutTab.panelId === featuresPanelId)?.paneId ?? null;
+}
+
+/**
+ * Shows a document in the workspace's document tab, which joins the tabs of the
+ * Features tab's pane, so documents never open in a split of their own. Without a
+ * Features tab, the document tab opens in the focused pane. The document used to
+ * open in a modal over the panel, but a diagram's fullscreen view inside a modal
+ * froze the app: the modal and the fullscreen view each trap focus and pull it back
+ * from the other forever. A tab traps nothing. `sourceTabId` is the tab of the panel
+ * the document was chosen in. Throws when the workspace's layout cannot open the tab.
+ */
+export function openDocumentTab(layout: PluginWorkspaceLayout, sourceTabId: string, target: DocumentTarget): void {
+  const paneId = featuresPaneId(layout, sourceTabId);
+  const placement: PluginTabPlacement = (paneId !== null ? { type: 'pane', paneId } : { type: 'focused' });
   requestDocument(layout.workspaceId, target);
   try {
-    layout.open({ panelId: DOCUMENT_PANEL_ID }, { placement: { type: 'beside' } });
+    // An open document tab is reused where it is, so one left in another pane is brought to the Features tab's.
+    const location = layout.open({ panelId: DOCUMENT_PANEL_ID }, { placement });
+    if (paneId !== null && location.paneId !== paneId) {
+      layout.move(location.tabId, placement);
+      layout.focus(location.tabId);
+    }
   } catch (error: unknown) {
     takeDocumentRequest(layout.workspaceId);
     throw error;

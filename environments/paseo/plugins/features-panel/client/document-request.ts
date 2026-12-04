@@ -3,6 +3,9 @@ import { useSyncExternalStore } from 'react';
 /** The ID of the panel that shows one .ai-work document in its own workspace tab. */
 export const DOCUMENT_PANEL_ID = 'document';
 
+/** The Features panel's ID, shared by its registration and the document tab, which opens among its tabs. */
+export const FEATURES_PANEL_ID = 'features';
+
 /** A document to show in the document tab, and the item's line in it when opened from one. */
 export interface DocumentTarget {
   /** The document's path. */
