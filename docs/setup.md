@@ -167,8 +167,9 @@ python deploy/adf_deploy.py status
 | ファイル | 書くもの |
 |---|---|
 | `~/.adf/knowledge/rules.md` | 常に守らせたいルール。毎回読まれるので、短く保つ |
-| `~/.adf/knowledge/lessons/index.md` | 教訓の索引。冒頭の 1 文に本文のフォルダ（`~/.adf/knowledge/lessons/`）を書き、1 件 1 行で、どんなときに読むかと本文のファイル名（`<slug>.md`）を書く。Claude Code では毎回読まれるので、1 行を短く保つ |
-| `~/.adf/knowledge/lessons/<slug>.md` | 教訓の本文。索引を見たセッションが、必要なときに読む |
+| `~/.adf/knowledge/lessons/index.md` | 教訓の索引。冒頭の 1 文に教訓のフォルダ（`~/.adf/knowledge/lessons/`）を書き、カテゴリごとに 1 行で、どんなときにそのカテゴリの目次を読むかを書く。Claude Code では毎回読まれるので短く保つ |
+| `~/.adf/knowledge/lessons/<カテゴリ>/index.md` | カテゴリの目次。1 件 1 行で、どんなときに読むかと本文のファイル名（`<slug>.md`）を書く |
+| `~/.adf/knowledge/lessons/<カテゴリ>/<slug>.md` | 教訓の本文。目次を見たセッションが、必要なときに読む |
 
 1. ファイルを作る（どれも無くてよい。空のファイルは無いものとして扱われる）。
 2. `apply --dry-run` で、指示ファイルに `KNOWLEDGE` ブロックが足されること（`insert ... block KNOWLEDGE`）を確かめ、`apply` する。
