@@ -101,6 +101,12 @@ HARNESS_EXTENSIONS_DIRECTORY: Final = "extensions"
 # Key of an overlay that adds fields to the manifest a harness reads for the pack.
 OVERLAY_MANIFEST_KEY: Final = "manifest"
 
+# Key of an overlay that limits rules of the pack to the files they are about, keyed by rule name.
+OVERLAY_RULES_KEY: Final = "rules"
+
+# Key of one rule in that section: the glob patterns of the files whose reading loads the rule.
+OVERLAY_RULE_PATHS_KEY: Final = "paths"
+
 # File in which a plugin, or the part of a pack written for one harness, declares what it takes from elsewhere.
 IMPORTS_FILE: Final = "imports.json"
 
@@ -471,6 +477,17 @@ def overlay_manifest(repository: Repository, harness: str, pack_name: str) -> di
     """Return the fields a harness overlay adds to the manifest of a pack."""
     manifest_fields = repository.overlays.get(harness, {}).get(pack_name, {}).get(OVERLAY_MANIFEST_KEY, {})
     return (dict(manifest_fields) if isinstance(manifest_fields, dict) else {})
+
+
+def overlay_rule_paths(repository: Repository, harness: str, pack_name: str, rule_name: str) -> tuple[str, ...]:
+    """Return the glob patterns a harness overlay limits one rule of a pack to.
+
+    An empty result means the rule is not limited: every session reads it.
+    """
+    rules_section = repository.overlays.get(harness, {}).get(pack_name, {}).get(OVERLAY_RULES_KEY, {})
+    rule_overlay = (rules_section.get(rule_name, {}) if isinstance(rules_section, dict) else {})
+    rule_paths = (rule_overlay.get(OVERLAY_RULE_PATHS_KEY, []) if isinstance(rule_overlay, dict) else [])
+    return (tuple(rule_paths) if isinstance(rule_paths, list) else ())
 
 
 def optional_packs_of(pack: Pack) -> frozenset[str]:

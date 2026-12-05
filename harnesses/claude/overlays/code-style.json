@@ -71,5 +71,15 @@
         "default": 20
       }
     }
+  },
+  "rules": {
+    "code-style": {
+      "paths": [
+        "**/*.{h,hh,hpp,hxx,inl,ixx,c,cc,cpp,cxx}",
+        "**/*.{cs,py,pyi,verse}",
+        "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "**/*.{go,rs,java,kt,swift,lua,ps1,psm1,sh}"
+      ]
+    }
   }
 }

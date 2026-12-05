@@ -36,6 +36,7 @@ from packs import (
     extension_files,
     extension_rule_paths,
     overlay_manifest,
+    overlay_rule_paths,
     has_hook_event,
     packs_of,
 )
@@ -117,6 +118,16 @@ _USER_INVOKED_CATALOG_HEADER: Final = (
     "\n"
     "次のスキルはスキルの一覧に出ず、セッションからは起動できない。"
     "頼まれた作業に当たるものがあれば、コマンドとして人に示す。\n"
+)
+
+# Directory of the Claude Code rules limited to some files, relative to the Claude Code home. Claude Code
+# loads a rule there only once a session reads a file that matches its paths, so such a rule stays out
+# of the instruction file. Each pack gets its own folder, apart from the rules the user keeps there.
+SCOPED_RULES_DIRECTORY: Final = f"{RULES_DIRECTORY}/{MARKETPLACE_NAME}"
+
+# Line below the frontmatter of a scoped rule, which tells a reader where the content comes from.
+_SCOPED_RULE_NOTICE_FORMAT: Final = (
+    "<!-- Rule of the {pack} pack, written by the deploy tool. Change the pack, not this file. -->"
 )
 
 
@@ -497,7 +508,15 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
             pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role, dialect)
 
         pack_artifacts.update(_reference_files(pack, dialect))
-        pack_artifacts.update(_rule_files(repository, pack, dialect))
+        for rule_path, rule_content in _rule_files(repository, pack, dialect).items():
+            rule_name = Path(rule_path).stem
+            scoped_paths = overlay_rule_paths(repository, harness, pack.name, rule_name)
+            if scoped_paths:
+                scoped_rule_path = f"{SCOPED_RULES_DIRECTORY}/{pack.name}/{rule_name}.md"
+                artifacts[scoped_rule_path] = _scoped_rule(pack.name, scoped_paths, rule_content)
+            else:
+                pack_artifacts[rule_path] = rule_content
+
         pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=dialect))
         harness_files = _harness_files(repository, harness, pack.name)
         if HOOKS_FILE_PATH in pack_artifacts and HOOKS_FILE_PATH in harness_files:
@@ -557,6 +576,18 @@ def _user_invoked_catalog(user_invoked_skills: list[tuple[str, str]], dialect: D
         catalog_lines.append(f"- `{command}`: {description}")
 
     return _encode_text("\n".join(catalog_lines) + "\n")
+
+
+def _scoped_rule(pack_name: str, scoped_paths: tuple[str, ...], rule_content: bytes) -> bytes:
+    """Return a generated rule as a Claude Code rule that loads only with the files its paths match.
+
+    Each pattern is written as a JSON string, which YAML reads as a quoted
+    string, so that the braces and stars of a glob keep their meaning.
+    """
+    frontmatter_lines = ["---", "paths:", *(f"  - {json.dumps(path)}" for path in scoped_paths), "---"]
+    rule_text = rule_content.decode("utf-8").strip("\n")
+    notice = _SCOPED_RULE_NOTICE_FORMAT.format(pack=pack_name)
+    return _encode_text("\n".join(frontmatter_lines) + f"\n\n{notice}\n\n{rule_text}\n")
 
 
 def _claude_role(repository: Repository, pack: Pack, role: Role, dialect: Dialect) -> bytes:

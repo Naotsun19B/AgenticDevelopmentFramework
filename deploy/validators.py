@@ -34,6 +34,8 @@ from packs import (
     MEMORY_DIRECTORY_WILDCARD,
     OPTIONAL_PACKS_KEY,
     OVERLAY_MANIFEST_KEY,
+    OVERLAY_RULE_PATHS_KEY,
+    OVERLAY_RULES_KEY,
     REFERENCES_DIRECTORY,
     RULES_DIRECTORY,
     SCRIPTS_DIRECTORY,
@@ -51,6 +53,7 @@ from packs import (
     read_json,
 )
 from placeholders import (
+    CLAUDE_DIALECT,
     KIND_ARGUMENTS,
     KIND_ASK,
     KIND_HARNESS,
@@ -193,7 +196,10 @@ _OVERLAY_PROTECTED_FIELDS: Final = ("name", "description")
 _OVERLAY_PROTECTED_MANIFEST_FIELDS: Final = ("name", "version", "skills", *COPIED_MANIFEST_FIELDS)
 
 # Top-level keys of an overlay.
-_OVERLAY_KEYS: Final = ("skills", "roles", OVERLAY_MANIFEST_KEY)
+_OVERLAY_KEYS: Final = ("skills", "roles", OVERLAY_MANIFEST_KEY, OVERLAY_RULES_KEY)
+
+# Harnesses that load a rule only when a session reads a file its paths match.
+_PATH_SCOPED_RULE_HARNESSES: Final = (CLAUDE_DIALECT.harness,)
 
 # Folders of a generated plugin that are filled from the neutral sources. A harness extension
 # may not put files there, so that a neutral file is never replaced by a harness-specific one.
@@ -532,6 +538,62 @@ def _validate_overlays(repository: Repository) -> list[Finding]:
             known_roles = roles_by_owner.get(owner_name, set())
             findings.extend(_validate_overlay_section(location, "roles", overlay, known_roles))
             findings.extend(_validate_overlay_manifest(location, owner_name, overlay))
+            findings.extend(_validate_overlay_rules(repository, location, harness_name, owner_name, overlay))
+
+    return findings
+
+
+def _validate_overlay_rules(
+    repository: Repository,
+    location: str,
+    harness_name: str,
+    owner_name: str,
+    overlay: dict[str, Any],
+) -> list[Finding]:
+    """Check the rules one overlay limits to the files they are about.
+
+    Each entry must name a rule the pack or the harness's extension holds,
+    and give at least one glob pattern. Only a harness that loads rules by
+    the files a session reads can honor the limit.
+    """
+    if OVERLAY_RULES_KEY not in overlay:
+        return []
+
+    if owner_name == STANDALONE_OVERLAY_NAME:
+        return [_error(location, f"'{OVERLAY_RULES_KEY}' has no meaning for standalone skills")]
+
+    if harness_name not in _PATH_SCOPED_RULE_HARNESSES:
+        return [_error(location, f"'{OVERLAY_RULES_KEY}' has no meaning for {harness_name}, which loads every rule")]
+
+    rules_section = overlay[OVERLAY_RULES_KEY]
+    if not isinstance(rules_section, dict):
+        return [_error(location, f"'{OVERLAY_RULES_KEY}' must be an object")]
+
+    pack = next(pack for pack in repository.packs if pack.name == owner_name)
+    known_rules = {
+        *(rule_path.stem for rule_path in (pack.directory / RULES_DIRECTORY).glob("*.md")),
+        *(rule_path.stem for rule_path in extension_rule_paths(repository, harness_name, owner_name)),
+    }
+    findings: list[Finding] = []
+    for rule_name, rule_overlay in rules_section.items():
+        rule_label = f"{OVERLAY_RULES_KEY}.{rule_name}"
+        if rule_name not in known_rules:
+            findings.append(_error(location, f"'{rule_label}' is not a rule of the pack"))
+            continue
+
+        if not isinstance(rule_overlay, dict) or set(rule_overlay) != {OVERLAY_RULE_PATHS_KEY}:
+            findings.append(_error(location, f"'{rule_label}' must be an object with only '{OVERLAY_RULE_PATHS_KEY}'"))
+            continue
+
+        rule_paths = rule_overlay[OVERLAY_RULE_PATHS_KEY]
+        is_path_list = (
+            isinstance(rule_paths, list) and
+            bool(rule_paths) and
+            all(isinstance(rule_path, str) and rule_path for rule_path in rule_paths)
+        )
+        if not is_path_list:
+            message = f"'{rule_label}.{OVERLAY_RULE_PATHS_KEY}' must be a non-empty list of glob patterns"
+            findings.append(_error(location, message))
 
     return findings
 

@@ -1155,6 +1155,47 @@ class HarnessRuleTests(unittest.TestCase):
             ["the pack has a rule of the same name; give the codex extension's rule another name"],
         )
 
+    def _write_overlay(self, harness: str, overlay: dict[str, object]) -> None:
+        """Write the overlay of the sample pack for one harness."""
+        overlay_path = self._root / "harnesses" / harness / "overlays" / "sample.json"
+        overlay_path.parent.mkdir(parents=True, exist_ok=True)
+        overlay_path.write_text(json.dumps(overlay), encoding="utf-8")
+
+    def test_scoped_rule_leaves_the_instruction_file_for_claude_only(self) -> None:
+        """A rule the Claude overlay limits to paths becomes a Claude Code rule with them; Codex still gets it whole."""
+        self._write_overlay("claude", {"rules": {"conduct": {"paths": ["**/*.{h,cpp}", "**/*.Build.cs"]}}})
+        self.assertEqual(self._messages(), [])
+
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        codex_artifacts = build_artifacts(load_repository(self._root), "codex").artifacts
+
+        self.assertEqual(
+            claude_artifacts["rules/adf/sample/conduct.md"],
+            (
+                b'---\npaths:\n  - "**/*.{h,cpp}"\n  - "**/*.Build.cs"\n---\n\n'
+                b"<!-- Rule of the sample pack, written by the deploy tool. Change the pack, not this file. -->\n\n"
+                b"# Conduct\n\nBe exact.\n"
+            ),
+        )
+        self.assertNotIn("marketplace/plugins/sample/rules/conduct.md", claude_artifacts)
+        self.assertIn("marketplace/plugins/sample/rules/conduct.md", codex_artifacts)
+        self.assertNotIn("rules/adf/sample/conduct.md", codex_artifacts)
+
+    def test_overlay_rules_name_a_rule_and_give_paths_for_claude_only(self) -> None:
+        """A path limit must name a rule of the pack and list patterns, and only Claude Code's overlay may hold one."""
+        self._write_overlay("claude", {"rules": {"absent": {"paths": ["**/*.h"]}, "conduct": {"paths": []}}})
+        self.assertEqual(
+            self._messages(),
+            [
+                "'rules.absent' is not a rule of the pack",
+                "'rules.conduct.paths' must be a non-empty list of glob patterns",
+            ],
+        )
+
+        self._write_overlay("claude", {})
+        self._write_overlay("codex", {"rules": {"conduct": {"paths": ["**/*.h"]}}})
+        self.assertEqual(self._messages(), ["'rules' has no meaning for codex, which loads every rule"])
+
     def test_other_files_below_rules_are_still_refused(self) -> None:
         """Only Markdown files directly below 'rules/' are rules; anything else there is still refused."""
         (self._codex_rules_directory / "notes.txt").write_text("notes\n", encoding="utf-8")

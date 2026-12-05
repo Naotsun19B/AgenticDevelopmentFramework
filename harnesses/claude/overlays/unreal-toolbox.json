@@ -72,5 +72,27 @@
   },
   "manifest": {
     "displayName": "ue-toolbox"
+  },
+  "rules": {
+    "msvc-linking": {
+      "paths": [
+        "**/*.{h,hh,hpp,hxx,inl,ixx,c,cc,cpp,cxx}",
+        "**/*.Build.cs"
+      ]
+    },
+    "source-exploration": {
+      "paths": [
+        "**/*.{h,hh,hpp,hxx,inl,ixx,c,cc,cpp,cxx}",
+        "**/*.{Build,Target}.cs",
+        "**/*.{uproject,uplugin}"
+      ]
+    },
+    "ue-development": {
+      "paths": [
+        "**/*.{h,hh,hpp,hxx,inl,ixx,c,cc,cpp,cxx}",
+        "**/*.{Build,Target}.cs",
+        "**/*.{uproject,uplugin}"
+      ]
+    }
   }
 }
