@@ -1,6 +1,6 @@
 ---
 name: impl-worker
-description: 実装計画（Tasks.md）のタスクを担当してコードを実装し、判断内容を Journals に記録して返す。implement スキルから起動される実装 worker。
+description: "Tasks.md のタスクを実装し、判断を Journals に記録する。implement スキルが起動する。"
 access: read-write
 model-tier: standard
 ---

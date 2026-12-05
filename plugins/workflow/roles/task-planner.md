@@ -1,6 +1,6 @@
 ---
 name: task-planner
-description: 設計書（Architecture.md / Behavior.md）から実装タスクを分解し、Phase・依存関係・Phase ゲート付きの Tasks.md を作成する。plan-tasks スキルから起動される。
+description: "設計書から Phase ゲート付きの実装タスク Tasks.md を作る。plan-tasks スキルが起動する。"
 access: read-write
 model-tier: standard
 max-turns: 25

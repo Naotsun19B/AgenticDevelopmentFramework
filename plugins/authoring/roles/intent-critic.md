@@ -1,6 +1,6 @@
 ---
 name: intent-critic
-description: 記事の原稿を著者の Author Intent と根拠に照らし、必須の主張の脱落、意味の変質、条件の消失、勝手な一般化・新しい主張、未解決のものの解決を指摘する読み取り専用のレビュアー。authoring の review スキルから起動される。
+description: "記事の原稿を Author Intent に照らし、主張の脱落・変質・勝手な一般化を指摘する（読み取り専用）。authoring の review スキルが起動する。"
 access: read-only
 model-tier: high
 max-turns: 20

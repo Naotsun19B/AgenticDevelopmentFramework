@@ -1,8 +1,6 @@
 ---
 name: outline
-description: |
-  記事の構成を設計する。Brief・Sources・Intent・Profile から、読者にとって自然な章の順序と、各章の目的・扱う Intent・温度を決め、必須の Intent を脱落させずに配置する。章の長さや温度を機械的にそろえない。
-  トリガー: "記事の構成", "outline", "章立てを考えて", "構成案"
+description: "Brief・Intent・Profile から記事の構成（章の順序・目的・温度）を決める。authoring の write の工程。"
 ---
 
 # Outline

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews changed source code against the current project's generated code-style rules. Use only for code-style review tasks.
+description: "Reviews changed code against the project's generated code-style rules."
 access: read-only
 model-tier: standard
 max-turns: 120

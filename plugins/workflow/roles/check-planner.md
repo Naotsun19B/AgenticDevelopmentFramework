@@ -1,6 +1,6 @@
 ---
 name: check-planner
-description: 設計書（Architecture.md / Behavior.md）からテストチェックリスト Checks.md を作成する。振る舞い・分岐・失敗ケースを網羅したチェックボックス駆動のテスト計画を生成する。plan-checks スキルから起動される。
+description: "設計書からテストのチェックリスト Checks.md を作る。plan-checks スキルが起動する。"
 access: read-write
 model-tier: standard
 max-turns: 25

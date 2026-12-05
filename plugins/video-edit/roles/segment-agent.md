@@ -1,6 +1,6 @@
 ---
 name: segment-agent
-description: ffmpeg を使って 1 本または複数のソース動画から映像セグメントを切り出して速度調整し、幕間カードを挟みつつ無音の単一動画に結合する。cut スキルから起動される。
+description: "ソース動画から映像セグメントを切り出して速度を調整し、1 本に結合する。cut スキルが起動する。"
 access: read-write
 model-tier: fast
 ---

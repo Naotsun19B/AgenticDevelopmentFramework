@@ -1,9 +1,6 @@
 ---
 name: setup-project-cache
-description: >
-  プロジェクト固有のキャッシュ（.agents/unreal-toolbox/ue-project-cache.json）を作成・更新する。
-  uproject パスと UBT パスを自動検出してキャッシュに保存する。
-  プロジェクトルートが変わったとき・初回セットアップ時に実行する。
+description: "UE プロジェクトのキャッシュ（uproject と UBT のパス）を作る・更新する。初回やプロジェクトのルートが変わったときに使う。"
 ---
 
 ## 手順

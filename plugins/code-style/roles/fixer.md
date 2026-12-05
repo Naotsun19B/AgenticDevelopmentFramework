@@ -1,6 +1,6 @@
 ---
 name: fixer
-description: Applies code-style violations already identified by the reviewer, strictly within the given range. Use only for code-style remediation tasks.
+description: "Fixes code-style violations the reviewer already found, strictly within the given range."
 access: read-write
 model-tier: standard
 max-turns: 150

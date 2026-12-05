@@ -1,6 +1,6 @@
 ---
 name: curator
-description: Analyzes user corrections and repository evidence to propose updates to code-style profile canon. Never modify canon without explicit approval.
+description: "Proposes updates to the code-style profile canon from user corrections; never changes the canon without approval."
 access: read-only
 max-turns: 40
 ---

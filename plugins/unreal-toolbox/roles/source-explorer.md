@@ -1,9 +1,6 @@
 ---
 name: source-explorer
-description: >
-  Unreal Engine のエンジンソースコード（C++）を調査するエージェント。
-  Windows Registry から解決したインストールパス配下の Engine/Source/ と Engine/Plugins/ を対象に、
-  クラス構造・呼び出しフロー・実装パターンを事実ベースで報告する。
+description: "UE のエンジンソース（C++）を調べ、クラス構造・呼び出しフロー・実装パターンを事実に基づいて報告する。"
 access: read-only
 model-tier: high
 max-turns: 60

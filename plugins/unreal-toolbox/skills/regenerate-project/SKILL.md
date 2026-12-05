@@ -1,6 +1,6 @@
 ---
 name: regenerate-project
-description: UBT でプロジェクトファイルを再生成する。プロジェクトで使っている IDE（Rider / Visual Studio、VS Code）を検出してまとめて再生成し、.ai-work のドキュメントをソリューションのツリーに追加する
+description: "UBT でプロジェクトファイルを再生成する。使っている IDE（Rider / Visual Studio、VS Code）をまとめて再生成する。"
 ---
 
 ## 手順

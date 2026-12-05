@@ -1,9 +1,6 @@
 ---
 name: api-history-explorer
-description: >
-  Unreal Engine API の変更履歴を調査するエージェント。
-  UE Git リポジトリ（設定済みの場合）またはローカルインストール済みバージョンを横断して
-  指定した API がどのバージョンで追加・削除・非推奨化されたかを調査する。
+description: "UE の API がどの版で追加・削除・非推奨になったかを、UE の Git リポジトリか導入済みの版から調べる。"
 access: read-only
 model-tier: standard
 max-turns: 20

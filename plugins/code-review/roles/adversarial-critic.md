@@ -1,6 +1,6 @@
 ---
 name: adversarial-critic
-description: 設計内容またはコードに対する第二意見を、他のレビュアーとは独立に「反証役」として返す。観点別の問題列挙ではなく、壊れる具体的なシナリオと、実装者が手を止める曖昧さを探す。design-critic と並列で起動される。
+description: "設計やコードへの第二意見を、壊れる具体的なシナリオと曖昧さを探す反証役として返す。design-critic と並列で起動される。"
 access: read-only
 model-tier: high
 max-turns: 20

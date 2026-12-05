@@ -1,6 +1,6 @@
 ---
 name: fact-checker
-description: 記事の原稿の数値・技術的な事実・引用・出典・時系列、経験の裏付け、確信度の表し方、公開してよいかを監査する読み取り専用のレビュアー。authoring の review スキルから起動される。
+description: "記事の原稿の事実・数値・引用・出典と、公開してよいかを監査する（読み取り専用）。authoring の review スキルが起動する。"
 access: read-only
 model-tier: high
 max-turns: 25

@@ -1,8 +1,6 @@
 ---
 name: builder
-description: >
-  UE プロジェクトのビルド（既定はエディタターゲットの Development。構成・ターゲットは指定可）を Windows の Git Bash から実行し、結果を分析するエージェント。
-  成功時はその旨を、失敗時はエラーログを分類して原因を特定し、ソース起因のエラーは最大3回まで自動修正を試みる。
+description: "UE プロジェクトをビルドし、失敗はエラーログを分類して原因を特定する。ソース起因のエラーは最大 3 回まで自動で直す。"
 access: read-write
 model-tier: standard
 max-turns: 30

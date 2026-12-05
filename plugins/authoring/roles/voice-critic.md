@@ -1,6 +1,6 @@
 ---
 name: voice-critic
-description: 記事の原稿の熱量と語り口を監査する読み取り専用のレビュアー。熱量の均一化・誇張、感情や経験の捏造、Profile との文体の不整合、意図しない教訓化を指摘する。authoring の review スキルから起動される。
+description: "記事の原稿の熱量と語り口を監査する（読み取り専用）。authoring の review スキルが起動する。"
 access: read-only
 model-tier: high
 max-turns: 20

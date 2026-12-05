@@ -1,6 +1,6 @@
 ---
 name: editor
-description: 記事の原稿を読者の視点で監査する読み取り専用のレビュアー。読みやすさ、情報の密度、重複、過剰な自分語り、説明の不足、構造の機械的な反復を指摘する。authoring の review スキルから起動される。
+description: "記事の原稿を読者の視点で、読みやすさ・密度・重複・説明の不足について監査する（読み取り専用）。authoring の review スキルが起動する。"
 access: read-only
 model-tier: high
 max-turns: 20

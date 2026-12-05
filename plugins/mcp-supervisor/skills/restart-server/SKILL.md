@@ -1,6 +1,6 @@
 ---
 name: restart-server
-description: mcp-supervisor 越しに動かしている stdio MCP サーバー（例: uaip ブリッジ）を、このセッションの中から再起動して新しい実装を反映する。サーバーのコードを変えた後や、サーバーが「再接続して」と再起動を求めたときに使う。トリガー: "MCP を再起動", "restart-server", "ブリッジを再起動", "MCP サーバーを起動し直して"
+description: "mcp-supervisor 越しの stdio MCP サーバー（uaip のブリッジなど）を、このセッションの中から再起動する。サーバーのコードを変えた後や、サーバーが再接続を求めたときに使う。"
 ---
 
 # MCP サーバーの再起動

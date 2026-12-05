@@ -1,8 +1,6 @@
 ---
 name: interview
-description: |
-  記事の素材を集め、著者が伝えたいこと（Author Intent）を引き出す。渡されたメモ・会話・資料・原稿を先に読み、Brief・Sources・Intent を書き、足りないことだけを著者に聞く。主張・熱量・確信度・公開範囲を分けて記録し、推定は推定のまま残す。
-  トリガー: "記事の素材を整理", "interview", "記事を書きたい", "伝えたいことを整理"
+description: "記事の素材を読み、著者が伝えたいこと（Author Intent）を引き出して Brief・Sources・Intent に書く。authoring の write が最初に行う工程。"
 ---
 
 # Interview

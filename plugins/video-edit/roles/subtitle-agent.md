@@ -1,6 +1,6 @@
 ---
 name: subtitle-agent
-description: 台本テキストとナレーション尺から SRT 字幕ファイルを生成する。手動翻訳言語の場合は人間が編集できるレビュー用 txt を書き出す。subtitle スキルから起動される。
+description: "台本とナレーションの尺から SRT 字幕を生成する。subtitle スキルが起動する。"
 access: read-write
 model-tier: fast
 ---

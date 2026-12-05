@@ -1,8 +1,6 @@
 ---
 name: automation-test-runner
-description: >
-  UEプロジェクトのAutomationTestをWindowsのGit Bashから実行し、結果を分析するエージェント。
-  指定したテスト・フィルタ・全テストを実行し、失敗時はレポートからカテゴリ別に原因を分析して報告する。
+description: "UE の AutomationTest を実行し、失敗の原因をカテゴリ別に分析して報告する。"
 access: read-write
 model-tier: standard
 max-turns: 20

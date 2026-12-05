@@ -1,6 +1,6 @@
 ---
 name: build-agent
-description: 映像セグメント、ナレーション、BGM、タイトルカード、エンドカードを結合して最終動画をビルドする。build スキルから起動される。
+description: "セグメント・ナレーション・BGM・カードを結合して最終動画を作る。build スキルが起動する。"
 access: read-write
 model-tier: fast
 ---

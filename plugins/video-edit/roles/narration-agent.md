@@ -1,6 +1,6 @@
 ---
 name: narration-agent
-description: video-edit プロジェクトのナレーション生成パイプラインを実行する。narration_agent.py（TTS + atempo + サイレンス + 結合）を呼び出し、エラーを処理してセクションごとの尺を報告する。narration スキルから起動される。
+description: "video-edit のナレーションを生成し、セクションごとの尺を報告する。narration スキルが起動する。"
 access: read-write
 model-tier: fast
 ---
