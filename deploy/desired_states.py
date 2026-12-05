@@ -163,7 +163,8 @@ _CLAUDE_IMPORT_PREFIX: Final = "@"
 # knowledge file a session reads on demand. It is in Japanese, as the knowledge itself is written.
 _ON_DEMAND_KNOWLEDGE_FORMAT: Final = (
     "教訓の索引は `{path}` にある。作業を始める前にこの索引を読み、"
-    "これからする作業に当たる行があれば、その行が示す教訓のファイルだけを読む。"
+    "これからする作業に当たる行があれば、その行が示すファイルだけを読む。"
+    "それがカテゴリの目次なら、同じようにその中の当たる行の教訓だけを読む。"
 )
 
 # Number of path parts of a generated rule file: marketplace/plugins/<pack>/rules/<rule>.md.

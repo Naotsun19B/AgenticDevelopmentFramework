@@ -826,7 +826,8 @@ class KnowledgeBlockTests(InstallationTestCase):
     # Line a harness that gets the text of the knowledge gets in place of the index.
     _INDEX_POINTER: Final = (
         "教訓の索引は `~/.adf/knowledge/lessons/index.md` にある。作業を始める前にこの索引を読み、"
-        "これからする作業に当たる行があれば、その行が示す教訓のファイルだけを読む。"
+        "これからする作業に当たる行があれば、その行が示すファイルだけを読む。"
+        "それがカテゴリの目次なら、同じようにその中の当たる行の教訓だけを読む。"
     )
 
     def setUp(self) -> None:
