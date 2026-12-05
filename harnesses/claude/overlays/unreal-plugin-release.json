@@ -2,43 +2,51 @@
   "skills": {
     "auth-onedrive": {
       "frontmatter": {
-        "allowed-tools": "Bash, Read, AskUserQuestion"
+        "allowed-tools": "Bash, Read, AskUserQuestion",
+        "disable-model-invocation": "true"
       }
     },
     "build": {
       "frontmatter": {
-        "allowed-tools": "Bash, Read"
+        "allowed-tools": "Bash, Read",
+        "disable-model-invocation": "true"
       }
     },
     "bump-version": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Edit, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス（省略時はカレント）]"
+        "argument-hint": "[プロジェクトルートの絶対パス（省略時はカレント）]",
+        "disable-model-invocation": "true"
       }
     },
     "init": {
       "frontmatter": {
-        "allowed-tools": "Bash, Read, AskUserQuestion"
+        "allowed-tools": "Bash, Read, AskUserQuestion",
+        "disable-model-invocation": "true"
       }
     },
     "release": {
       "frontmatter": {
-        "allowed-tools": "Bash, Read, Edit, Write, Grep, Glob"
+        "allowed-tools": "Bash, Read, Edit, Write, Grep, Glob",
+        "disable-model-invocation": "true"
       }
     },
     "setup": {
       "frontmatter": {
-        "allowed-tools": "Bash, Read, AskUserQuestion, Write"
+        "allowed-tools": "Bash, Read, AskUserQuestion, Write",
+        "disable-model-invocation": "true"
       }
     },
     "upload": {
       "frontmatter": {
-        "allowed-tools": "Bash, Read"
+        "allowed-tools": "Bash, Read",
+        "disable-model-invocation": "true"
       }
     },
     "zip-up": {
       "frontmatter": {
-        "allowed-tools": "Bash, Read"
+        "allowed-tools": "Bash, Read",
+        "disable-model-invocation": "true"
       }
     }
   },

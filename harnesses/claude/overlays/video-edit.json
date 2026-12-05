@@ -3,51 +3,60 @@
     "build": {
       "frontmatter": {
         "allowed-tools": "Read, Write, Agent",
-        "argument-hint": "[--review-bgm]"
+        "argument-hint": "[--review-bgm]",
+        "disable-model-invocation": "true"
       }
     },
     "cut": {
       "frontmatter": {
         "allowed-tools": "Read, Write, Agent",
-        "argument-hint": "[--force] [--segments <name,...>]"
+        "argument-hint": "[--force] [--segments <name,...>]",
+        "disable-model-invocation": "true"
       }
     },
     "footage-guide": {
       "frontmatter": {
-        "allowed-tools": "Read, Write"
+        "allowed-tools": "Read, Write",
+        "disable-model-invocation": "true"
       }
     },
     "init": {
       "frontmatter": {
-        "allowed-tools": "Read, Write, Bash"
+        "allowed-tools": "Read, Write, Bash",
+        "disable-model-invocation": "true"
       }
     },
     "narration": {
       "frontmatter": {
         "allowed-tools": "Read, Write, Agent",
-        "argument-hint": "[--force]"
+        "argument-hint": "[--force]",
+        "disable-model-invocation": "true"
       }
     },
     "screenplay": {
       "frontmatter": {
         "allowed-tools": "Read, Write",
-        "argument-hint": "[--bulk | --import]"
+        "argument-hint": "[--bulk | --import]",
+        "disable-model-invocation": "true"
       }
     },
     "status": {
       "frontmatter": {
-        "allowed-tools": "Read"
+        "allowed-tools": "Read",
+        "disable-model-invocation": "true"
       }
     },
     "subtitle": {
       "frontmatter": {
         "allowed-tools": "Read, Write, Agent",
-        "argument-hint": "[--import <lang>]"
+        "argument-hint": "[--import <lang>]",
+        "disable-model-invocation": "true"
       }
     },
     "upload-prep": {
       "frontmatter": {
-        "allowed-tools": "Read, Write"
+        "allowed-tools": "Read, Write",
+        "disable-model-invocation": "true"
       }
     }
   },

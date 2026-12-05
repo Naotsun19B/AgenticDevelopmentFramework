@@ -24,6 +24,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 from frontmatters import FrontmatterError, parse_document, render_document  # noqa: E402
 from generators import (  # noqa: E402
     HOOK_EVENTS,
+    USER_INVOKED_CATALOG_PATH,
     build_artifacts,
     compare_with_directory,
     hook_matcher,
@@ -856,6 +857,20 @@ class HarnessExtensionTests(unittest.TestCase):
         self.assertEqual(claude_manifest["userConfig"], {"check": {"type": "boolean"}})
         self.assertNotEqual(claude_manifest["version"], first_version)
         self.assertNotIn("userConfig", self._manifest("codex", ".codex-plugin"))
+
+    def test_user_invoked_skills_are_cataloged_for_claude(self) -> None:
+        """A skill an overlay keeps away from the model is listed, with its command, in a catalog only Claude gets."""
+        self._write_overlay({"skills": {"inspect": {"frontmatter": {"disable-model-invocation": "true"}}}})
+        self.assertEqual(self._messages(), [])
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        catalog_text = claude_artifacts[USER_INVOKED_CATALOG_PATH].decode("utf-8")
+        self.assertIn("- `/sample:inspect`: ", catalog_text)
+        self.assertNotIn(USER_INVOKED_CATALOG_PATH, build_artifacts(load_repository(self._root), "codex").artifacts)
+
+    def test_no_catalog_without_user_invoked_skills(self) -> None:
+        """Without a skill kept away from the model, no catalog is generated."""
+        claude_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        self.assertNotIn(USER_INVOKED_CATALOG_PATH, claude_artifacts)
 
     def test_overlay_cannot_replace_neutral_manifest_fields(self) -> None:
         """An overlay may add manifest fields, but not the ones the neutral manifest owns."""

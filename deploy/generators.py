@@ -100,6 +100,25 @@ _PREVIOUS_SUFFIX: Final = ".previous"
 # Length of the content hash appended to a pack version.
 _HASH_LENGTH: Final = 12
 
+# Catalog of the Claude Code skills only the user can start, relative to the harness output directory.
+# Such skills are left out of the skill listing a session carries, so a session reads this file when
+# a request matches none of the listed skills, and recommends the matching command to the user.
+USER_INVOKED_CATALOG_PATH: Final = "marketplace/user-invoked-skills.md"
+
+# Frontmatter field with which Claude Code keeps a skill out of the listing and away from the model.
+_DISABLE_MODEL_INVOCATION_FIELD: Final = "disable-model-invocation"
+
+# Value of that field that turns it on, compared without regard to case.
+_DISABLE_MODEL_INVOCATION_VALUE: Final = "true"
+
+# Heading and opening sentence of that catalog. They are in Japanese, as the rules a session reads are.
+_USER_INVOKED_CATALOG_HEADER: Final = (
+    "# 人が呼ぶスキルのカタログ\n"
+    "\n"
+    "次のスキルはスキルの一覧に出ず、セッションからは起動できない。"
+    "頼まれた作業に当たるものがあれば、コマンドとして人に示す。\n"
+)
+
 
 @dataclass(frozen=True)
 class GenerationResult:
@@ -463,12 +482,16 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
     harness = dialect.harness
     harness_packs = packs_of(repository, harness)
     artifacts: dict[str, bytes] = {}
+    # Command and description of every skill only the user can start, in generation order.
+    user_invoked_skills: list[tuple[str, str]] = []
     for pack in harness_packs:
         pack_artifacts: dict[str, bytes] = {}
         for skill in pack.skills:
             frontmatter = dict(skill.skill_document.fields)
             frontmatter.update(_overlay_frontmatter(repository, harness, pack.name, "skills", skill.name))
             pack_artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
+            if _is_user_invoked(frontmatter):
+                user_invoked_skills.append((f"{pack.name}:{skill.name}", _one_line(frontmatter.get("description"))))
 
         for role in pack.roles:
             pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role, dialect)
@@ -503,8 +526,37 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
         frontmatter = dict(skill.skill_document.fields)
         frontmatter.update(_overlay_frontmatter(repository, harness, STANDALONE_OVERLAY_NAME, "skills", skill.name))
         artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
+        if _is_user_invoked(frontmatter):
+            user_invoked_skills.append((skill.name, _one_line(frontmatter.get("description"))))
+
+    if user_invoked_skills:
+        artifacts[USER_INVOKED_CATALOG_PATH] = _user_invoked_catalog(user_invoked_skills, dialect)
 
     return GenerationResult(artifacts=artifacts, notes=())
+
+
+def _is_user_invoked(frontmatter: dict[str, FrontmatterValue]) -> bool:
+    """Return whether a skill's frontmatter keeps Claude Code sessions from starting it."""
+    return str(frontmatter.get(_DISABLE_MODEL_INVOCATION_FIELD, "")).lower() == _DISABLE_MODEL_INVOCATION_VALUE
+
+
+def _one_line(value: FrontmatterValue | None) -> str:
+    """Return a frontmatter value as one line, with its runs of white space joined by single spaces."""
+    return " ".join(str(value or "").split())
+
+
+def _user_invoked_catalog(user_invoked_skills: list[tuple[str, str]], dialect: Dialect) -> bytes:
+    """Return the catalog of the skills only the user can start, one line each with its command.
+
+    The command is written as the harness names the skill, the way a rule
+    that recommends it would name it.
+    """
+    catalog_lines = [_USER_INVOKED_CATALOG_HEADER]
+    for skill_reference, description in user_invoked_skills:
+        command = expand_placeholders(f"{{{{adf:skill {skill_reference}}}}}", dialect)
+        catalog_lines.append(f"- `{command}`: {description}")
+
+    return _encode_text("\n".join(catalog_lines) + "\n")
 
 
 def _claude_role(repository: Repository, pack: Pack, role: Role, dialect: Dialect) -> bytes:

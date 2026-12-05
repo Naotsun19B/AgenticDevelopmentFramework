@@ -9,13 +9,15 @@
     "review-design": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Agent",
-        "argument-hint": "[設計書のファイルパス（省略時: 会話中の設計内容）]"
+        "argument-hint": "[設計書のファイルパス（省略時: 会話中の設計内容）]",
+        "disable-model-invocation": "true"
       }
     },
     "second-opinion": {
       "frontmatter": {
         "allowed-tools": "Bash",
-        "argument-hint": "[role | 外部のレビュアーの名前（省略時: 現在の設定を表示）]"
+        "argument-hint": "[role | 外部のレビュアーの名前（省略時: 現在の設定を表示）]",
+        "disable-model-invocation": "true"
       }
     }
   }

@@ -162,6 +162,8 @@ harnesses/<harness>/overlays/standalone-skills.json # 単体スキル
 
 overlay で `name` と `description` は変えられない。
 
+Claude Code の overlay で `"disable-model-invocation": "true"` を付けたスキルは、スキルの一覧に出ず（セッションの文脈を使わない）、人がスラッシュで打つかボタンを押したときだけ動く。人が呼ぶだけのスキルに付ける。ほかのスキル・役割・ルール・フックがモデルに起動させるスキル（例: `{{adf:skill git-workflow:commit}}` の手順でコミットする、と書かれているもの）には付けない。付けたスキルは、デプロイが名前と説明を `$HOME/.adf/dist/claude/marketplace/user-invoked-skills.md` にカタログとして書き出し、一覧に当たるスキルが無いときにセッションがそれを読んで、コマンドとして人に示す（command-buttons の Claude Code 向けのルール）。
+
 ### 3.3 ハーネス固有の拡張
 
 あるハーネスにしか無い仕組み（ツール呼び出しを横取りする拡張モジュール、プラグインの設定項目など）を使う部分は、パックに入れず、そのハーネスの層に置く。

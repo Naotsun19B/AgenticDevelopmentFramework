@@ -8,22 +8,26 @@
     "init": {
       "frontmatter": {
         "allowed-tools": "Bash, Read, AskUserQuestion",
-        "argument-hint": "[--commit-lang en|ja] [--lfs] [--lfs-art] [--lfs-pattern GLOB]... [--lockable] [リポジトリパス]"
+        "argument-hint": "[--commit-lang en|ja] [--lfs] [--lfs-art] [--lfs-pattern GLOB]... [--lockable] [リポジトリパス]",
+        "disable-model-invocation": "true"
       }
     },
     "issue-reply": {
       "frontmatter": {
-        "argument-hint": "<issue番号> [owner/repo | リポジトリパス]"
+        "argument-hint": "<issue番号> [owner/repo | リポジトリパス]",
+        "disable-model-invocation": "true"
       }
     },
     "review-pr": {
       "frontmatter": {
-        "argument-hint": "<PR番号> [owner/repo | リポジトリパス]"
+        "argument-hint": "<PR番号> [owner/repo | リポジトリパス]",
+        "disable-model-invocation": "true"
       }
     },
     "triage-issue": {
       "frontmatter": {
-        "argument-hint": "<issue番号> [owner/repo | リポジトリパス]"
+        "argument-hint": "<issue番号> [owner/repo | リポジトリパス]",
+        "disable-model-invocation": "true"
       }
     }
   },

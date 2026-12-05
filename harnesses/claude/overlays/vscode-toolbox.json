@@ -2,7 +2,8 @@
   "skills": {
     "setup-vscode": {
       "frontmatter": {
-        "allowed-tools": "Read, Bash, Glob"
+        "allowed-tools": "Read, Bash, Glob",
+        "disable-model-invocation": "true"
       }
     }
   }

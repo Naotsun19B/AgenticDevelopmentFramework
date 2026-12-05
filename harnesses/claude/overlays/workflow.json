@@ -3,97 +3,113 @@
     "decide": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Agent, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] D-###"
+        "argument-hint": "[プロジェクトルートの絶対パス] D-###",
+        "disable-model-invocation": "true"
       }
     },
     "discuss-draft": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Agent, AskUserQuestion",
-        "argument-hint": "[機能名 | B-###] [--full | --lite | --direct] [要求の概要（自由記述）]"
+        "argument-hint": "[機能名 | B-###] [--full | --lite | --direct] [要求の概要（自由記述）]",
+        "disable-model-invocation": "true"
       }
     },
     "draft-spec": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [B-### | 仕様書の番号と名前（例: 02-GraphEditing。B-### が無ければ起票する）]"
+        "argument-hint": "[プロジェクトルートの絶対パス] [B-### | 仕様書の番号と名前（例: 02-GraphEditing。B-### が無ければ起票する）]",
+        "disable-model-invocation": "true"
       }
     },
     "finalize-draft": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]",
+        "disable-model-invocation": "true"
       }
     },
     "implement": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]",
+        "disable-model-invocation": "true"
       }
     },
     "init": {
       "frontmatter": {
         "allowed-tools": "Read, Write, Bash, AskUserQuestion, Glob",
-        "argument-hint": "[プロジェクトルートの絶対パス（省略時はカレント）]"
+        "argument-hint": "[プロジェクトルートの絶対パス（省略時はカレント）]",
+        "disable-model-invocation": "true"
       }
     },
     "make-report": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Write, Edit, Bash, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]",
+        "disable-model-invocation": "true"
       }
     },
     "plan-checks": {
       "frontmatter": {
         "allowed-tools": "Glob, Grep, Agent, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]（機能ディレクトリの絶対パス 1 つでも可）"
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]（機能ディレクトリの絶対パス 1 つでも可）",
+        "disable-model-invocation": "true"
       }
     },
     "plan-tasks": {
       "frontmatter": {
         "allowed-tools": "Glob, Grep, Agent, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]（機能ディレクトリの絶対パス 1 つでも可）"
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]（機能ディレクトリの絶対パス 1 つでも可）",
+        "disable-model-invocation": "true"
       }
     },
     "plan-work-order": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [要望（自由記述。例: 未配置だけ / 段階を組み直す / P3 を順序の外へ）]"
+        "argument-hint": "[プロジェクトルートの絶対パス] [要望（自由記述。例: 未配置だけ / 段階を組み直す / P3 を順序の外へ）]",
+        "disable-model-invocation": "true"
       }
     },
     "promote-memory": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, AskUserQuestion",
-        "argument-hint": "[対象のプロジェクトやフォルダ（省略時は一覧から選ぶ）]"
+        "argument-hint": "[対象のプロジェクトやフォルダ（省略時は一覧から選ぶ）]",
+        "disable-model-invocation": "true"
       }
     },
     "quick-fix": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [機能名 | B-###] [要求の概要（自由記述）]"
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名 | B-###] [要求の概要（自由記述）]",
+        "disable-model-invocation": "true"
       }
     },
     "set-delegation": {
       "frontmatter": {
         "allowed-tools": "Bash",
-        "argument-hint": "[status | set <self | name> | enable <area>... | disable <area>...]"
+        "argument-hint": "[status | set <self | name> | enable <area>... | disable <area>...]",
+        "disable-model-invocation": "true"
       }
     },
     "status": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash",
-        "argument-hint": "[プロジェクトルートの絶対パス] [機能名（省略時: 全機能）]"
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名（省略時: 全機能）]",
+        "disable-model-invocation": "true"
       }
     },
     "sync-understanding": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Edit, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]",
+        "disable-model-invocation": "true"
       }
     },
     "test": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash, Write, Edit, Agent, AskUserQuestion",
-        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]"
+        "argument-hint": "[プロジェクトルートの絶対パス] [機能名]",
+        "disable-model-invocation": "true"
       }
     }
   },

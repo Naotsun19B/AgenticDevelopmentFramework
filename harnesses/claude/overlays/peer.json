@@ -3,7 +3,8 @@
     "ask": {
       "frontmatter": {
         "allowed-tools": "Read, Grep, Glob, Bash",
-        "argument-hint": "[問い] [--peer <相手の名前>]"
+        "argument-hint": "[問い] [--peer <相手の名前>]",
+        "disable-model-invocation": "true"
       }
     },
     "delegate": {
@@ -15,7 +16,8 @@
     "settings": {
       "frontmatter": {
         "allowed-tools": "Bash",
-        "argument-hint": "[init | use <用途> <相手> | enable/disable <用途> | same-harness <用途> allow/deny]"
+        "argument-hint": "[init | use <用途> <相手> | enable/disable <用途> | same-harness <用途> allow/deny]",
+        "disable-model-invocation": "true"
       }
     }
   }

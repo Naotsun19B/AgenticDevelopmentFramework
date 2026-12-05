@@ -4,12 +4,14 @@
       "frontmatter": {
         "context": "fork",
         "agent": "unreal-toolbox:source-explorer",
-        "argument-hint": "[調査トピック（例: AssetTools のアセット作成フロー、UAbilitySystemComponent の初期化順）]"
+        "argument-hint": "[調査トピック（例: AssetTools のアセット作成フロー、UAbilitySystemComponent の初期化順）]",
+        "disable-model-invocation": "true"
       }
     },
     "lint-clang": {
       "frontmatter": {
-        "allowed-tools": "Bash, Read"
+        "allowed-tools": "Bash, Read",
+        "disable-model-invocation": "true"
       }
     },
     "regenerate-project": {
@@ -24,7 +26,8 @@
     },
     "setup-global-cache": {
       "frontmatter": {
-        "allowed-tools": "Bash, Read"
+        "allowed-tools": "Bash, Read",
+        "disable-model-invocation": "true"
       }
     },
     "setup-project-cache": {
@@ -36,7 +39,8 @@
       "frontmatter": {
         "context": "fork",
         "agent": "unreal-toolbox:api-history-explorer",
-        "argument-hint": "[API名（例: FGameplayTag, UE4.27 の FProperty, UE4とUE5両方で FGenericPlatformMath）]"
+        "argument-hint": "[API名（例: FGameplayTag, UE4.27 の FProperty, UE4とUE5両方で FGenericPlatformMath）]",
+        "disable-model-invocation": "true"
       }
     }
   },

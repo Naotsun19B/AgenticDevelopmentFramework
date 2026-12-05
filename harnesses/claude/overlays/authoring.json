@@ -3,7 +3,8 @@
     "profile": {
       "frontmatter": {
         "allowed-tools": "Read, Write, Edit, Bash",
-        "argument-hint": "[global | project | show] [過去の原稿のパス...]"
+        "argument-hint": "[global | project | show] [過去の原稿のパス...]",
+        "disable-model-invocation": "true"
       }
     },
     "interview": {
@@ -39,7 +40,8 @@
     "write": {
       "frontmatter": {
         "allowed-tools": "Read, Write, Edit, Bash, Agent",
-        "argument-hint": "[work の ID | 記事の題] [素材のパス...] [--to <書き出し先>]"
+        "argument-hint": "[work の ID | 記事の題] [素材のパス...] [--to <書き出し先>]",
+        "disable-model-invocation": "true"
       }
     }
   },
