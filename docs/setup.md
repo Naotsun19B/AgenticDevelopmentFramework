@@ -166,7 +166,8 @@ python deploy/adf_deploy.py status
 
 | ファイル | 書くもの |
 |---|---|
-| `~/.adf/knowledge/rules.md` | 常に守らせたいルール。毎回読まれるので、短く保つ |
+| `~/.adf/knowledge/rules.md` | 常に守らせたいルール。毎回読まれるので、短く保つ。ある場面でだけ要るルールは、末尾の「場面のルール」の節に、どんな場面で読むかとファイル名の 1 行だけを書く |
+| `~/.adf/knowledge/rules/<slug>.md` | 場面のルールの本文。`rules.md` の目次を見たセッションが、その場面で読む |
 | `~/.adf/knowledge/lessons/index.md` | 教訓の索引。冒頭の 1 文に教訓のフォルダ（`~/.adf/knowledge/lessons/`）を書き、カテゴリごとに 1 行で、どんなときにそのカテゴリの目次を読むかを書く。Claude Code では毎回読まれるので短く保つ |
 | `~/.adf/knowledge/lessons/<カテゴリ>/index.md` | カテゴリの目次。1 件 1 行で、どんなときに読むかと本文のファイル名（`<slug>.md`）を書く |
 | `~/.adf/knowledge/lessons/<カテゴリ>/<slug>.md` | 教訓の本文。目次を見たセッションが、必要なときに読む |
