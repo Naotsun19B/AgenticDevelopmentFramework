@@ -126,6 +126,7 @@ _CODEX_HOOKS_FILE: Final = "hooks.json"
 
 # Seconds Codex waits for a hook. The value is part of what Codex asks the user to trust, so it is fixed.
 _CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
+_CODEX_SESSION_END_TIMEOUT_SECONDS: Final = 3
 
 # Program that runs the launcher.
 _LAUNCHER_INTERPRETER: Final = "python"
@@ -677,10 +678,16 @@ def _codex_hook_item(pack: Pack, hook: HookDefinition, locations: Locations) -> 
     fixed here, and the script itself is reached through the launcher, so
     updating a pack never asks the user to approve the hook again.
     """
+    # Codex clamps SessionEnd to three seconds and emits a warning for larger values.
+    timeout_seconds = (
+        _CODEX_SESSION_END_TIMEOUT_SECONDS
+        if hook.event == "session-end"
+        else _CODEX_HOOK_TIMEOUT_SECONDS
+    )
     handler = {
         "type": "command",
         "command": launcher_command(locations, pack.name, hook.script),
-        "timeout": _CODEX_HOOK_TIMEOUT_SECONDS,
+        "timeout": timeout_seconds,
     }
     return JsonListItem(
         root_key=ROOT_CODEX,

@@ -291,6 +291,25 @@ class DeployTests(InstallationTestCase):
         # A plugin can only be installed from a marketplace that is already registered.
         self.assertEqual(self.registrar.calls, ["add adf", "add adf", "add guard@adf", "add review@adf"])
 
+    def test_codex_session_end_hook_uses_the_supported_timeout(self) -> None:
+        """Deploy a SessionEnd hook with Codex's maximum timeout for that event."""
+        hook_path = self.repository.root / "plugins/guard/hooks/hooks.json"
+        hooks_document = json.loads(hook_path.read_text(encoding="utf-8"))
+        hooks_document["hooks"].append({
+            "name": "cleanup",
+            "event": "session-end",
+            "runtime": "python",
+            "script": "scripts/echo.py",
+        })
+        hook_path.write_text(json.dumps(hooks_document), encoding="utf-8")
+        self.repository = load_repository(self.repository.root)
+
+        self.deploy(self.desired())
+
+        codex_hooks = json.loads((self.sandbox / "home/.codex/hooks.json").read_text(encoding="utf-8"))
+        self.assertEqual(codex_hooks["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3)
+        self.assertEqual(codex_hooks["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"], 30)
+
     def test_pack_bound_to_a_harness_is_installed_into_that_harness_only(self) -> None:
         """A pack that belongs to Claude Code is enabled there and never offered to Codex."""
         bound_pack_directory = self.sandbox / "repository/harnesses/claude/packs/band"
