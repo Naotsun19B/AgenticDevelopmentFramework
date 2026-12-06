@@ -41,6 +41,7 @@ import argparse
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import time
 from typing import Any, Final
@@ -110,7 +111,39 @@ def is_process_alive(pid: int) -> bool:
     except PermissionError:
         # The process exists but belongs to somebody this user cannot signal.
         return True
-    return True
+
+    # Signal 0 also reaches a zombie: a process that has ended but whose parent has
+    # not collected it yet. It runs no more, so it counts as gone.
+    return not is_zombie(pid)
+
+
+def is_zombie(pid: int) -> bool:
+    """Return whether a process has ended and only waits for its parent to collect it."""
+    try:
+        with open(f'/proc/{pid}/stat', encoding='utf-8') as stat_file:
+            stat_text = stat_file.read()
+    except OSError:
+        return _is_zombie_by_ps(pid)
+
+    # The command name sits in parentheses and may itself hold spaces or parentheses,
+    # so the state is the first field after the last closing parenthesis.
+    fields_after_name = stat_text[stat_text.rfind(')') + 1:].split()
+    return bool(fields_after_name) and fields_after_name[0] == 'Z'
+
+
+def _is_zombie_by_ps(pid: int) -> bool:
+    """Ask ps for the state where there is no /proc (macOS). An unanswered question counts as no."""
+    try:
+        completed_process = subprocess.run(
+            ['ps', '-o', 'stat=', '-p', str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return completed_process.stdout.strip().startswith('Z')
 
 
 def holds_lease(record: dict[str, Any]) -> bool:
