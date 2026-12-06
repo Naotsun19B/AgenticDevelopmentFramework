@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import os
+import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,7 @@ from typing import Final
 from appliers import ApplyError, apply_plan, previous_state
 from desired_states import (
     EMPTY_STATE,
+    LAUNCHER_INTERPRETER,
     REGISTRATION_PASEO_PLUGIN,
     REGISTRATION_VSCODE_EXTENSION,
     REGISTRATION_VSCODE_MARKETPLACE_EXTENSION,
@@ -294,6 +296,11 @@ def _run_planned_command(sources: _Sources, locations: Locations, command: str, 
             _print_lines("error", selection_problems)
             return EXIT_INVALID
 
+        interpreter_problem = launcher_interpreter_problem(shutil.which(LAUNCHER_INTERPRETER))
+        if interpreter_problem is not None:
+            _print_lines("error", [interpreter_problem])
+            return EXIT_INVALID
+
         desired_state = _desired_state_of(sources, selection, locations)
     elif command == "rollback":
         desired_state = previous_state(locations)
@@ -333,6 +340,23 @@ def _run_planned_command(sources: _Sources, locations: Locations, command: str, 
         print(f"applied {plan.change_count} change(s); sessions that are already running pick them up when restarted")
 
     return EXIT_SUCCESS
+
+
+def launcher_interpreter_problem(interpreter_path: str | None) -> str | None:
+    """Return why the installed hooks could not start, given where PATH finds the launcher's interpreter.
+
+    Every hook, and every development environment that runs a pack script, starts the launcher
+    as `python`. Where only `python3` exists (a fresh Ubuntu, macOS), all of them would fail at
+    their first run, so apply stops before writing anything.
+    """
+    if interpreter_path is not None:
+        return None
+
+    return (
+        f"'{LAUNCHER_INTERPRETER}' is not on PATH. Hooks and development environments start the launcher "
+        f"by that name, so make it run Python 3.12 or later (on Debian and Ubuntu, install python-is-python3) "
+        f"and apply again. Nothing was written."
+    )
 
 
 def _problems_of(selection: Selection, sources: _Sources) -> list[str]:

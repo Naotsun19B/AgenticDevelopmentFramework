@@ -29,11 +29,13 @@ REPOSITORY_ROOT: Final = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 sys.path.insert(0, str(REPOSITORY_ROOT / "deploy" / "launchers"))
 
+import adf_deploy  # noqa: E402
 import adf_launch  # noqa: E402
 import appliers  # noqa: E402
 from appliers import ApplyError, apply_plan, previous_state  # noqa: E402
 from desired_states import (  # noqa: E402
     EMPTY_STATE,
+    LAUNCHER_INTERPRETER,
     DesiredState,
     Registration,
     build_desired_state,
@@ -1581,6 +1583,26 @@ class HarnessRuleBlockTests(InstallationTestCase):
         codex_text = self.codex_file.read_text(encoding="utf-8")
         self.assertIn("# Conduct", codex_text)
         self.assertNotIn("# Sandbox", codex_text)
+
+
+class LauncherInterpreterTests(unittest.TestCase):
+    """The check that the hooks will find the program they start the launcher with."""
+
+    def test_interpreter_on_path_passes(self) -> None:
+        """Wherever PATH finds the interpreter, apply goes ahead."""
+        self.assertIsNone(adf_deploy.launcher_interpreter_problem("/usr/bin/python"))
+
+    def test_missing_interpreter_stops_apply_with_the_way_out(self) -> None:
+        """Without it, apply stops, naming the program and how to provide it."""
+        interpreter_problem = str(adf_deploy.launcher_interpreter_problem(None))
+        self.assertIn(f"'{LAUNCHER_INTERPRETER}' is not on PATH", interpreter_problem)
+        self.assertIn("python-is-python3", interpreter_problem)
+
+    def test_launcher_command_uses_the_checked_name(self) -> None:
+        """The command written into the hooks starts the launcher by the very name the check looks for."""
+        locations = resolve_locations({}, Path("/profiles/someone"))
+        command = launcher_command(locations, "guard", "scripts/echo.py")
+        self.assertTrue(command.startswith(LAUNCHER_INTERPRETER + " "))
 
 
 if __name__ == "__main__":

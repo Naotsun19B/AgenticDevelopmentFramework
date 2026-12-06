@@ -128,8 +128,8 @@ _CODEX_HOOKS_FILE: Final = "hooks.json"
 _CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
 _CODEX_SESSION_END_TIMEOUT_SECONDS: Final = 3
 
-# Program that runs the launcher.
-_LAUNCHER_INTERPRETER: Final = "python"
+# Program that runs the launcher. Hooks and development environments find it on PATH by this name.
+LAUNCHER_INTERPRETER: Final = "python"
 
 # Instruction file every session of a harness reads, relative to the harness's own directory.
 _INSTRUCTION_FILES: Final = {
@@ -642,7 +642,7 @@ def launcher_command(locations: Locations, pack_name: str, script_path: str) -> 
 
 def launcher_prefix(locations: Locations) -> str:
     """Return the start of every launcher command line: the interpreter and the launcher."""
-    return f'{_LAUNCHER_INTERPRETER} "{_portable_path(locations, locations.adf_path(LAUNCHER_PATH))}"'
+    return f'{LAUNCHER_INTERPRETER} "{_portable_path(locations, locations.adf_path(LAUNCHER_PATH))}"'
 
 
 def distribution_root(locations: Locations) -> str:
