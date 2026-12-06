@@ -128,15 +128,18 @@ try:
         check(f'other tree: {label} leaves the lease with its holder', lease_holder(), 'solo')
 
     # The controls: each of these still writes (or may write) this repository's index.
-    msys_repo = '/' + repo[0].lower() + repo[2:].replace('\\', '/')
-    for label, command in [
+    this_tree_commands = [
         ('cd <this repository>/sub && git add', f'cd "{os.path.join(repo, "sub")}" && git add x.txt'),
         ('git -C with a variable', 'git -C "$TARGET" add x.txt'),
         ('a heredoc', 'git add x.txt <<EOF\nEOF'),
-        ('this repository in Git Bash path form', f'git -C "{msys_repo}" add x.txt'),
         ('another tree, then this one', f'git -C "{other_repo}" add x.txt && git add y.txt'),
         ('cd - is not followed', f'cd "{other_repo}" && cd - && git add x.txt'),
-    ]:
+    ]
+    if os.name == 'nt':
+        # Git Bash writes a drive path as /f/...; there is no such spelling elsewhere.
+        msys_repo = '/' + repo[0].lower() + repo[2:].replace('\\', '/')
+        this_tree_commands.append(('this repository in Git Bash path form', f'git -C "{msys_repo}" add x.txt'))
+    for label, command in this_tree_commands:
         check(f'this tree: {label} is denied', fire(repo, 'other', command)[0], 'deny')
 
     # --- this repository reached from a session working in another one ----

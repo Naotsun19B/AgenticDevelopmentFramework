@@ -397,8 +397,10 @@ try:
             shutil.rmtree(path, ignore_errors=True)
 
     # --- repo key normalisation ------------------------------------------
-    upper = repo.replace('/', '\\')
-    check('key is stable across path spellings', C.repo_key(repo)[0], C.repo_key(upper)[0])
+    # A backslash separates directories only on Windows; elsewhere it is part of a name.
+    spellings = ([repo + '/./', repo.replace('/', '\\')] if os.name == 'nt' else [repo + '/./'])
+    for spelling in spellings:
+        check(f'key is stable across path spellings: {spelling}', C.repo_key(repo)[0], C.repo_key(spelling)[0])
 finally:
     shutil.rmtree(repo, ignore_errors=True)
     shutil.rmtree(state_dir, ignore_errors=True)
