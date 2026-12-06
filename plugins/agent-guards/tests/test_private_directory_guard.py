@@ -30,6 +30,12 @@ HOME_PARTS: Final = ("d:", "profiles", "someone")
 # A project directory that contains no private directory.
 PROJECT_PARTS: Final = ("f:", "projects", "game")
 
+# Home directory of the tests that place paths below the POSIX root.
+POSIX_HOME_PARTS: Final = ("/", "profiles", "someone")
+
+# A project directory below the POSIX root that contains no private directory.
+POSIX_PROJECT_PARTS: Final = ("/", "profiles", "someone", "projects", "game")
+
 # Settings the tests use: the phone link folder and the whole cloud storage folder.
 SETTINGS_TEXT: Final = json.dumps({"privateDirectories": ["~/CrossDevice", "~/OneDrive"]})
 
@@ -172,6 +178,76 @@ class SweepTests(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertIsNone(check(command))
+
+
+class PosixRootTests(unittest.TestCase):
+    """Paths from "/", which are real paths on Linux and macOS and only Git Bash's own on Windows."""
+
+    def _check_on_posix(self, command: str, working_parts: tuple[str, ...] | None = POSIX_PROJECT_PARTS) -> str | None:
+        """Check a command as the guard does where "/" is the root, with a home directory below it."""
+        with mock.patch.object(private_directory_guard, "_IS_POSIX_ROOT_A_PATH", True):
+            private_directories = private_directory_guard.parse_private_directories(
+                SETTINGS_TEXT,
+                POSIX_HOME_PARTS,
+            )
+            return private_directory_guard.check_command(
+                command,
+                working_parts,
+                private_directories,
+                POSIX_HOME_PARTS,
+            )
+
+    def test_home_below_the_root_resolves(self) -> None:
+        """A home directory such as /profiles/someone gives parts below the root, so entries under it resolve."""
+        with mock.patch.object(private_directory_guard, "_IS_POSIX_ROOT_A_PATH", True):
+            home_parts = private_directory_guard.path_parts("/profiles/someone", (), None, False)
+            private_directories = private_directory_guard.parse_private_directories(SETTINGS_TEXT, POSIX_HOME_PARTS)
+
+        self.assertEqual(home_parts, POSIX_HOME_PARTS)
+        self.assertEqual(
+            [directory.parts for directory in private_directories],
+            [("/", "profiles", "someone", "crossdevice"), ("/", "profiles", "someone", "onedrive")],
+        )
+
+    def test_reach_and_sweep_are_denied(self) -> None:
+        """Absolute, home-relative and relative spellings reach the directory, and sweeps from above it are denied."""
+        for command in (
+            "cat ~/OneDrive/notes.txt",
+            "cat /profiles/someone/OneDrive/notes.txt",
+            "cd /profiles/someone && ls CrossDevice",
+            "ls /profiles/someone/Documents/../OneDrive",
+            "find ~ -name x",
+            "find / -name x",
+            "grep -rn TODO /profiles",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self._check_on_posix(command))
+
+    def test_sweep_names_the_start_from_the_root(self) -> None:
+        """The reason spells the starting directory as a path from the root."""
+        reason = str(self._check_on_posix("find /profiles -name x"))
+        self.assertIn("searches /profiles recursively", reason)
+
+    def test_other_directories_pass(self) -> None:
+        """Searching a directory without a private one below it, and system paths, pass."""
+        for command in (
+            "find /profiles/someone/projects -name x",
+            "rg TODO",
+            "ls -la ~",
+            "cat /etc/hosts 2>/dev/null",
+            "find /tmp -name x",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self._check_on_posix(command))
+
+    def test_root_paths_are_not_placed_on_windows(self) -> None:
+        """On Windows a path from "/" other than a drive is Git Bash's own, and is left alone."""
+        with mock.patch.object(private_directory_guard, "_IS_POSIX_ROOT_A_PATH", False):
+            self.assertIsNone(private_directory_guard.path_parts("/tmp/x", HOME_PARTS, PROJECT_PARTS, True))
+            self.assertEqual(
+                private_directory_guard.path_parts("/d/x", HOME_PARTS, PROJECT_PARTS, True),
+                ("d:", "x"),
+            )
 
 
 class HookContractTests(unittest.TestCase):

@@ -23,7 +23,8 @@ With no list the guard does nothing. With one, a shell command is denied when
   home directory). The way out is a narrower starting directory.
 
 Paths are compared after resolving ``~``, ``$HOME``, ``$USERPROFILE``, the Git Bash
-drive form (``/c/...``), backslashes, ``..`` and the case Windows ignores. A
+drive form (``/c/...``), backslashes, ``..`` and the case Windows ignores. Case is
+ignored on every system, which on a case-sensitive one can only deny more. A
 relative path is resolved against the command's working directory, followed
 through ``cd`` within the command. A heredoc body is data (a commit message, a
 document) and is not read, and neither is code inside a script: this stops the
@@ -96,6 +97,13 @@ _DRIVE_PATH: Final = re.compile(r"^([a-z]):(?:/|$)")
 
 # A drive in the POSIX form of Git Bash, Cygwin and WSL: "/c/...", "/cygdrive/c/...", "/mnt/c/...".
 _POSIX_DRIVE_PATH: Final = re.compile(r"^/(?:cygdrive/|mnt/)?([a-z])(?:/|$)")
+
+# First part of a path below the root of a POSIX file system, where a Windows path has its drive.
+POSIX_ROOT: Final = "/"
+
+# Whether a path from "/" is a real path. On Windows only Git Bash spells one ("/tmp" of its own
+# install), and this guard cannot place it; elsewhere it is where everything is, the home included.
+_IS_POSIX_ROOT_A_PATH: Final = (os.name != "nt")
 
 # A heredoc, from its opening marker to the line that closes it.
 _HEREDOC: Final = re.compile(r"<<-?\s*(['\"]?)(\w+)\1.*?^\2$", re.DOTALL | re.MULTILINE)
@@ -205,8 +213,11 @@ def path_parts(
         drive_part = drive_match.group(1) + ":"
         return _collapse((drive_part,) + tuple(lowered_text[drive_match.end():].split("/")))
 
+    if lowered_text.startswith("/") and _IS_POSIX_ROOT_A_PATH:
+        return _collapse((POSIX_ROOT,) + tuple(lowered_text[1:].split("/")))
+
     if lowered_text.startswith(("/", "$", "%")):
-        # Another POSIX root ("/tmp", "/" of Git Bash) or a variable this guard cannot resolve.
+        # Another POSIX root of Git Bash ("/tmp", "/") or a variable this guard cannot resolve.
         return None
 
     is_relative_path = (lowered_text.startswith(".") or "/" in lowered_text or is_bare_name_a_path)
@@ -355,7 +366,7 @@ def _check_one_command(
             private_directory = _first_contained(start_parts, private_directories)
             if private_directory is not None:
                 return _SWEEP_MESSAGE.format(
-                    start="/".join(start_parts),
+                    start=_display_path(start_parts),
                     private=private_directory.configured_path,
                     settings=_settings_location(),
                 )
@@ -575,6 +586,14 @@ def _collapse(parts: tuple[str, ...]) -> tuple[str, ...]:
         collapsed_parts.append(part)
 
     return tuple(collapsed_parts)
+
+
+def _display_path(parts: tuple[str, ...]) -> str:
+    """Return comparable parts as a path to show: "c:/users" for a drive, "/home" below the POSIX root."""
+    if parts and parts[0] == POSIX_ROOT:
+        return POSIX_ROOT + "/".join(parts[1:])
+
+    return "/".join(parts)
 
 
 def _settings_location() -> str:
