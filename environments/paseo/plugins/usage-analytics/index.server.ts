@@ -9,7 +9,7 @@ import {
   deleteSavedReport, savedReports, setProjectSharing, usageExport, usageFilterOptions, usageImport,
   usageProjects, usageSummary, usageWrapped, wrappedExport, type ReportQuery, type UsageQuery,
 } from './shared/contracts';
-import { pythonCommand } from './vendored-modules/python-command/python-command';
+import { pythonCommand } from './server/vendored-modules/python-command/python-command';
 
 function launcher(): string {
   return join(process.env.ADF_HOME || join(homedir(), '.adf'), 'bin', 'adf_launch.py');
