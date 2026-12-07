@@ -145,6 +145,9 @@ Python の標準ライブラリだけを使う。
 python -m unittest discover -s plugins/code-style/tests
 node --import ./tests/support/resolve-ts.mjs --test plugins/code-style/tests/patch-files.test.ts
 
+# core/ の、書き込みの検査が使う部品（パスと glob、規則のファイル、検査の結果）
+node --import ./tests/support/resolve-ts.mjs --test plugins/code-style/tests/path-globs.test.ts plugins/code-style/tests/rule-files.test.ts plugins/code-style/tests/style-findings.test.ts
+
 # Codex と Antigravity のフック（配布物の実行用ファイルを組み立てて動かす）
 python -m unittest tests.deploy.test_native_hooks
 ```
