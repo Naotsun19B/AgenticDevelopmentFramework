@@ -439,7 +439,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
     || (importAction.error ? errorText(importAction.error, t) : '')
     || (importStatus.data?.state === 'error' ? t('importError') : '');
   const dateRange = { start: start || undefined, end: end || undefined };
-  const progress = /^(claude-code|codex): file ([\d,]+) of ([\d,]+)$/.exec(importStatus.data?.progress ?? '');
+  const progress = /^(claude-code|codex|antigravity): file ([\d,]+) of ([\d,]+)$/.exec(importStatus.data?.progress ?? '');
   // The end date is exclusive, so each calendar keeps at least one day between the two dates.
   const dateFields = (
     <>
@@ -487,7 +487,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
       </View>
       {isImporting && progress ? <Text style={{ color: theme.colors.foregroundMuted }}>
         {t('importProgress', {
-          provider: progress[1] === 'claude-code' ? 'Claude Code' : 'Codex',
+          provider: (progress[1] === 'claude-code' ? 'Claude Code' : (progress[1] === 'codex' ? 'Codex' : 'Antigravity')),
           current: count(Number(progress[2].replace(/,/g, ''))),
           total: count(Number(progress[3].replace(/,/g, ''))),
         })}

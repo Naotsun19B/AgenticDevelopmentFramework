@@ -109,7 +109,7 @@ export default function contribute(server: PluginServerContext): () => void {
       if (importer.stderr) {
         // Read complete lines so a progress update can span subprocess output chunks.
         createInterface({ input: importer.stderr, crlfDelay: Infinity }).on('line', (line: string) => {
-          if (/^(claude-code|codex): file [\d,]+ of [\d,]+$/.test(line)) {
+          if (/^(claude-code|codex|antigravity): file [\d,]+ of [\d,]+$/.test(line)) {
             progress = line;
           }
         });

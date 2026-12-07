@@ -315,7 +315,8 @@ def _import_file(
 
         offset = 0
         issues = 0
-        state: dict[str, Any] = {}
+        initial_state = getattr(adapter, "initial_state", None)
+        state: dict[str, Any] = (initial_state(path) if initial_state is not None else {})
         checkpoint_prefix = f"{adapter.ADAPTER_VERSION}:{policy}:{before.st_ino}:"
         if (
             checkpoint is not None and checkpoint["signature"].startswith(checkpoint_prefix) and
