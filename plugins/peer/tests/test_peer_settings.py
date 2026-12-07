@@ -200,6 +200,149 @@ class HarnessOverrideSettingsTests(unittest.TestCase):
                 self.assertNotEqual(known_use.description, "")
 
 
+class FieldInheritanceTests(unittest.TestCase):
+    """How a field of the second opinion takes what it does not hold from "opinion"."""
+
+    def _resolved(self, content: dict[str, object], use_name: str, host_harness: str | None) -> tuple[object, ...]:
+        """Return the values of a use for a request from a harness, each followed by where it came from."""
+        use = peer_settings.use_settings(content, use_name, host_harness)
+        return (
+            use.peer_names,
+            use.peer_source,
+            use.allows_same_harness,
+            use.same_harness_source,
+            use.is_enabled,
+            use.enabled_source,
+        )
+
+    def test_known_fields_read_and_inherit_from_opinion(self) -> None:
+        """The fields of code reviews and of article reviews are known, read-only, and inherit from "opinion"."""
+        known_uses = {known_use.name: known_use for known_use in peer_settings.KNOWN_USES}
+        for field_name in ("opinion-code-review", "opinion-writing"):
+            with self.subTest(field_name=field_name):
+                self.assertEqual(known_uses[field_name].mode, peer_settings.MODE_READ)
+                self.assertEqual(peer_settings.parent_use(field_name), "opinion")
+
+    def test_only_fields_of_the_second_opinion_inherit(self) -> None:
+        """A use inherits only when its name is "opinion-" followed by a field."""
+        cases = (
+            ("opinion", None),
+            ("opinion-code-review", "opinion"),
+            ("opinion-design", "opinion"),
+            ("opinion-", None),
+            ("opinionated", None),
+            ("work", None),
+            ("workflow-fix", None),
+        )
+        for use_name, inherits_from in cases:
+            with self.subTest(use_name=use_name):
+                self.assertEqual(peer_settings.parent_use(use_name), inherits_from)
+
+    def test_field_without_an_item_routes_as_opinion(self) -> None:
+        """Settings that hold only "opinion" give a field the values of "opinion" for every asking harness."""
+        content = {
+            "uses": {
+                "opinion": {
+                    "peer": "alpha",
+                    "allowSameHarness": True,
+                    "enabled": False,
+                    "byHarness": {"alpha": {"peer": ["beta"]}, "beta": {"allowSameHarness": False}},
+                },
+            },
+        }
+        for host_harness in (None, "alpha", "beta", "gamma"):
+            with self.subTest(host_harness=host_harness):
+                opinion_use = peer_settings.use_settings(content, "opinion", host_harness)
+                field_use = peer_settings.use_settings(content, "opinion-code-review", host_harness)
+                self.assertEqual(
+                    (field_use.peer_names, field_use.allows_same_harness, field_use.is_enabled),
+                    (opinion_use.peer_names, opinion_use.allows_same_harness, opinion_use.is_enabled),
+                )
+                self.assertEqual(
+                    (field_use.peer_source, field_use.same_harness_source, field_use.enabled_source),
+                    ("inherited", "inherited", "inherited"),
+                )
+                self.assertEqual(field_use.inherits_from, "opinion")
+
+    def test_field_without_anything_set_is_inherited_defaults(self) -> None:
+        """Without "opinion" either, a field has the defaults, which it is said to inherit."""
+        self.assertEqual(
+            self._resolved({}, "opinion-writing", "alpha"),
+            ((), "inherited", False, "inherited", True, "inherited"),
+        )
+        self.assertEqual(self._resolved({}, "opinion", "alpha"), ((), "use", False, "use", True, "use"))
+
+    def test_field_keys_are_inherited_one_by_one(self) -> None:
+        """A field that holds some keys keeps them and inherits the others."""
+        content = {
+            "uses": {
+                "opinion": {"peer": "alpha", "allowSameHarness": True, "enabled": False},
+                "opinion-code-review": {"allowSameHarness": False},
+            },
+        }
+        self.assertEqual(
+            self._resolved(content, "opinion-code-review", None),
+            (("alpha",), "inherited", False, "use", False, "inherited"),
+        )
+
+    def test_null_or_unusable_value_of_a_field_is_its_own(self) -> None:
+        """A key the field holds counts even when it names no peer, so a field can have none while "opinion" has."""
+        content = {
+            "uses": {
+                "opinion": {"peer": "alpha", "allowSameHarness": True},
+                "opinion-code-review": {"peer": None, "allowSameHarness": "yes", "enabled": "on"},
+            },
+        }
+        self.assertEqual(
+            self._resolved(content, "opinion-code-review", "alpha"),
+            ((), "use", False, "use", True, "use"),
+        )
+
+    def test_values_of_a_field_come_before_those_of_opinion(self) -> None:
+        """A field's own value applies to every asking harness, even one "opinion" holds an override for."""
+        content = {
+            "uses": {
+                "opinion": {"peer": "alpha", "byHarness": {"beta": {"peer": "gamma", "allowSameHarness": True}}},
+                "opinion-code-review": {"peer": "delta"},
+            },
+        }
+        self.assertEqual(
+            self._resolved(content, "opinion-code-review", "beta"),
+            (("delta",), "use", True, "inherited", True, "inherited"),
+        )
+        self.assertEqual(
+            self._resolved(content, "opinion-code-review", "alpha"),
+            (("delta",), "use", False, "inherited", True, "inherited"),
+        )
+
+    def test_overrides_are_inherited_harness_by_harness_and_key_by_key(self) -> None:
+        """An override of a field replaces only the keys it holds, for its harness only."""
+        content = {
+            "uses": {
+                "opinion": {
+                    "peer": "alpha",
+                    "byHarness": {"alpha": {"peer": "beta"}, "beta": {"peer": "alpha", "allowSameHarness": True}},
+                },
+                "opinion-writing": {"byHarness": {"alpha": {"allowSameHarness": True}, "gamma": {"peer": []}}},
+            },
+        }
+        cases = (
+            ("alpha", (("beta",), "inherited", True, "harness", True, "inherited")),
+            ("beta", (("alpha",), "inherited", True, "inherited", True, "inherited")),
+            ("gamma", ((), "harness", False, "inherited", True, "inherited")),
+            ("delta", (("alpha",), "inherited", False, "inherited", True, "inherited")),
+        )
+        for host_harness, resolved_values in cases:
+            with self.subTest(host_harness=host_harness):
+                self.assertEqual(self._resolved(content, "opinion-writing", host_harness), resolved_values)
+
+    def test_other_uses_inherit_nothing(self) -> None:
+        """A use that is not a field of the second opinion never takes the values of "opinion"."""
+        content = {"uses": {"opinion": {"peer": "alpha", "enabled": False}}}
+        self.assertEqual(self._resolved(content, "work", None), ((), "use", False, "use", True, "use"))
+        self.assertIsNone(peer_settings.use_settings(content, "work").inherits_from)
+
+
 class CommandLineTests(IsolatedTestCase):
     """How the command line of a peer is resolved."""
 

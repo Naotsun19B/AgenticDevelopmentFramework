@@ -4,7 +4,9 @@ A change names a use and, optionally, an asking harness. Without a harness it
 changes the use itself: its peers, its permission for the same harness, and its
 switch. With a harness it changes the override of that harness: its peers and
 its permission for the same harness, or it removes either of them (or the whole
-override) so the use's own values apply again.
+override) so the use's own values apply again. A use that inherits (a field of
+the second opinion) may also lose its own values, one by one or all together
+with its overrides, so the values of the use it inherits from apply again.
 
 Every change is checked before anything is applied, and a list of changes is
 applied whole or not at all. The settings file is written by the caller; this
@@ -13,7 +15,8 @@ module only computes the new content.
 The JSON description is what a settings screen draws from: the peers as they
 are defined (shown, not edited), the asking harnesses the peers and the
 overrides name, and every use the framework knows or the settings name, with
-its values and its overrides.
+its values, its overrides, where each value came from, and what a request from
+each asking harness gets.
 """
 
 from __future__ import annotations
@@ -32,8 +35,10 @@ from peer_settings import (
     ExecutableFinder,
     HarnessOverride,
     LoadedSettings,
+    UseSettings,
     find_program,
     harness_overrides,
+    parent_use,
     parse_peer,
     resolve_command,
     stored_peers,
@@ -71,17 +76,25 @@ class RoutingChange:
     # Peers to try in order (empty for none), or None to leave them as they are.
     peer_names: tuple[str, ...] | None = None
 
-    # Whether the override's peers are removed, so the use's apply. Only with a harness.
+    # Whether the peers are removed: those of the override, so the use's apply, or without a harness those of a
+    # use that inherits, so the inherited ones apply.
     should_inherit_peer: bool = False
 
     # Whether a peer of the asking harness may take the request, or None to leave it as it is.
     allows_same_harness: bool | None = None
 
-    # Whether the override's permission for the same harness is removed, so the use's applies. Only with a harness.
+    # Whether the permission for the same harness is removed, the same way as the peers.
     should_inherit_same_harness: bool = False
 
     # Whether the use is on, or None to leave it as it is. Only without a harness.
     is_enabled: bool | None = None
+
+    # Whether the switch of a use that inherits is removed, so the inherited one applies. Only without a harness.
+    should_inherit_enabled: bool = False
+
+    # Whether every override of a use that inherits is removed, so it follows the inherited use for every asking
+    # harness. Only without a harness.
+    should_inherit_overrides: bool = False
 
 
 def parse_changes(document: object) -> tuple[RoutingChange, ...]:
@@ -91,10 +104,14 @@ def parse_changes(document: object) -> tuple[RoutingChange, ...]:
     "use" (a name), and optionally "harness" (a name, or null for the use
     itself), "peer" (a list of peer names in order; an empty list names none),
     "allowSameHarness" (true or false), "enabled" (true or false, only without a
-    harness), or "inherit": true (only with a harness, alone: removes the whole
+    harness), or "inherit": true (alone: with a harness, removes the whole
     override). With a harness, a null "peer" or "allowSameHarness" removes that
     one value of the override, as "routing" shows null for a value left to the
-    use. Unknown keys are refused, so a mistyped key is never ignored.
+    use. Without a harness, only for a use that inherits, a null "peer",
+    "allowSameHarness" or "enabled" removes that one value of the use, and
+    "inherit": true removes all three and every override, so the use follows the
+    use it inherits from again. Unknown keys are refused, so a mistyped key is
+    never ignored.
     """
     if not isinstance(document, dict):
         raise RoutingError("the input is not a JSON object")
@@ -117,7 +134,8 @@ def apply_changes(content: dict[str, object], changes: Sequence[RoutingChange]) 
     """Return the settings content with the changes applied, or raise RoutingError when one cannot be made.
 
     Every key the changes do not touch is kept, in the file and in each use. An
-    override left empty is removed, and so is a map of overrides left empty.
+    override left empty is removed, and so is a map of overrides left empty, and
+    a use left empty.
     """
     defined_peers = stored_peers(content)
     stored_use_values = content.get(KEY_USES, {})
@@ -142,11 +160,15 @@ def apply_changes(content: dict[str, object], changes: Sequence[RoutingChange]) 
         if not isinstance(stored_use, dict):
             raise RoutingError(f"the use '{change.use_name}' is not an object")
 
-        updated_uses[change.use_name] = (
+        updated_use = (
             _changed_use(stored_use, change)
             if change.harness is None
             else _changed_override(stored_use, change, change.harness)
         )
+        if updated_use:
+            updated_uses[change.use_name] = updated_use
+        else:
+            updated_uses.pop(change.use_name, None)
 
     return {**content, KEY_USES: updated_uses}
 
@@ -166,11 +188,15 @@ def routing_document(
         *(known_use.name for known_use in KNOWN_USES),
         *(use_name for use_name in stored_uses(content) if use_name not in _known_use_names()),
     ]
-    use_entries = [_use_entry(content, use_name) for use_name in use_names]
-    harness_names = [
-        *(entry["harness"] for entry in peer_entries if isinstance(entry["harness"], str)),
-        *(harness for use_name in use_names for harness in harness_overrides(content, use_name)),
-    ]
+    harness_names = list(
+        dict.fromkeys(
+            [
+                *(entry["harness"] for entry in peer_entries if isinstance(entry["harness"], str)),
+                *(harness for use_name in use_names for harness in harness_overrides(content, use_name)),
+            ],
+        ),
+    )
+    use_entries = [_use_entry(content, use_name, harness_names) for use_name in use_names]
     return {
         "settings": {
             "path": str(settings.path),
@@ -179,7 +205,7 @@ def routing_document(
             "canBeWritten": settings.can_be_written,
         },
         "peers": peer_entries,
-        "harnesses": list(dict.fromkeys(harness_names)),
+        "harnesses": harness_names,
         "uses": use_entries,
     }
 
@@ -218,14 +244,19 @@ def _parse_change(change_index: int, stored_change: object) -> RoutingChange:
     if harness is not None and not _is_name(harness):
         raise RoutingError(f"{label}: '{_CHANGE_KEY_HARNESS}' is neither a name nor null")
 
-    # A null peer or permission removes that one value of the override, so the use's applies again.
+    if harness is not None and KEY_ENABLED in stored_change:
+        raise RoutingError(f"{label}: '{KEY_ENABLED}' belongs to the use, not to a harness")
+
+    # A null value removes that one value: of the override, so the use's applies again, or without a harness of a
+    # use that inherits, so the inherited one applies again.
     null_keys = tuple(
         value_key
-        for value_key in (KEY_PEER, KEY_ALLOW_SAME_HARNESS)
+        for value_key in (KEY_PEER, KEY_ALLOW_SAME_HARNESS, KEY_ENABLED)
         if value_key in stored_change and stored_change[value_key] is None
     )
-    if harness is None and null_keys:
-        raise RoutingError(f"{label}: a null '{null_keys[0]}' needs a harness")
+    can_inherit_without_harness = (parent_use(str(use_name)) is not None)
+    if harness is None and null_keys and not can_inherit_without_harness:
+        raise RoutingError(f"{label}: a null '{null_keys[0]}' needs a harness, or a use that inherits")
 
     for flag_key in (KEY_ALLOW_SAME_HARNESS, KEY_ENABLED, _CHANGE_KEY_INHERIT):
         if flag_key in stored_change and flag_key not in null_keys and not isinstance(stored_change[flag_key], bool):
@@ -239,14 +270,12 @@ def _parse_change(change_index: int, stored_change: object) -> RoutingChange:
     allows_same_harness = stored_change.get(KEY_ALLOW_SAME_HARNESS)
     is_enabled = stored_change.get(KEY_ENABLED)
     should_inherit = (stored_change.get(_CHANGE_KEY_INHERIT) is True)
-    if harness is None and should_inherit:
-        raise RoutingError(f"{label}: '{_CHANGE_KEY_INHERIT}' needs a harness")
+    if harness is None and should_inherit and not can_inherit_without_harness:
+        raise RoutingError(f"{label}: '{_CHANGE_KEY_INHERIT}' needs a harness, or a use that inherits")
 
-    if should_inherit and (KEY_PEER in stored_change or KEY_ALLOW_SAME_HARNESS in stored_change):
+    has_values = any(value_key in stored_change for value_key in (KEY_PEER, KEY_ALLOW_SAME_HARNESS, KEY_ENABLED))
+    if should_inherit and has_values:
         raise RoutingError(f"{label}: '{_CHANGE_KEY_INHERIT}' cannot be given together with values")
-
-    if harness is not None and is_enabled is not None:
-        raise RoutingError(f"{label}: '{KEY_ENABLED}' belongs to the use, not to a harness")
 
     is_change_empty = (
         peer_names is None and
@@ -266,6 +295,8 @@ def _parse_change(change_index: int, stored_change: object) -> RoutingChange:
         allows_same_harness=(allows_same_harness if isinstance(allows_same_harness, bool) else None),
         should_inherit_same_harness=(should_inherit or KEY_ALLOW_SAME_HARNESS in null_keys),
         is_enabled=(is_enabled if isinstance(is_enabled, bool) else None),
+        should_inherit_enabled=((should_inherit and harness is None) or KEY_ENABLED in null_keys),
+        should_inherit_overrides=(should_inherit and harness is None),
     )
 
 
@@ -281,8 +312,24 @@ def _parse_peer_names(label: str, stored_peer: object) -> tuple[str, ...]:
 
 
 def _changed_use(stored_use: dict[str, object], change: RoutingChange) -> dict[str, object]:
-    """Return the values of a use with a change for every asking harness applied."""
-    updated_use = dict(stored_use)
+    """Return the values of a use with a change for every asking harness applied.
+
+    Removing a value is refused for a use that inherits from none: it has nothing to fall back on but its default.
+    """
+    removed_keys = tuple(
+        value_key
+        for value_key, should_remove in (
+            (KEY_PEER, change.should_inherit_peer),
+            (KEY_ALLOW_SAME_HARNESS, change.should_inherit_same_harness),
+            (KEY_ENABLED, change.should_inherit_enabled),
+            (KEY_BY_HARNESS, change.should_inherit_overrides),
+        )
+        if should_remove
+    )
+    if removed_keys and parent_use(change.use_name) is None:
+        raise RoutingError(f"the use '{change.use_name}' inherits from no use, so its values cannot be removed")
+
+    updated_use = {key: value for key, value in stored_use.items() if key not in removed_keys}
     if change.peer_names is not None:
         updated_use[KEY_PEER] = stored_peer_value(change.peer_names)
 
@@ -368,8 +415,16 @@ def _peer_entry(
     }
 
 
-def _use_entry(content: dict[str, object], use_name: str) -> dict[str, object]:
-    """Return what the JSON says about one use: its own values and its overrides as they are stored."""
+def _use_entry(content: dict[str, object], use_name: str, harness_names: list[str]) -> dict[str, object]:
+    """Return what the JSON says about one use.
+
+    The values for every asking harness are those a request without an override
+    gets (the use's own, or inherited), and "valueFrom" says which. "byHarness"
+    holds only the use's own overrides as they are stored. "effectiveByHarness"
+    holds what a request from each asking harness gets, and where each value
+    came from: the use's override ("harness"), the use's value ("use"), or the
+    use it inherits from ("inherited").
+    """
     use = use_settings(content, use_name)
     known_use = next((candidate for candidate in KNOWN_USES if candidate.name == use_name), None)
     return {
@@ -378,13 +433,32 @@ def _use_entry(content: dict[str, object], use_name: str) -> dict[str, object]:
         "isStored": (use_name in stored_uses(content)),
         "mode": (known_use.mode if known_use is not None else None),
         "description": (known_use.description if known_use is not None else ""),
+        "inheritsFrom": use.inherits_from,
         "peer": list(use.peer_names),
         "allowSameHarness": use.allows_same_harness,
         "enabled": use.is_enabled,
+        "valueFrom": {
+            KEY_PEER: use.peer_source,
+            KEY_ALLOW_SAME_HARNESS: use.same_harness_source,
+            KEY_ENABLED: use.enabled_source,
+        },
         "byHarness": {
             harness: _override_entry(harness_override)
             for harness, harness_override in harness_overrides(content, use_name).items()
         },
+        "effectiveByHarness": {
+            harness: _effective_entry(use_settings(content, use_name, harness))
+            for harness in harness_names
+        },
+    }
+
+
+def _effective_entry(use: UseSettings) -> dict[str, object]:
+    """Return what a request from one asking harness gets, and where each value came from."""
+    return {
+        "peer": list(use.peer_names),
+        "allowSameHarness": use.allows_same_harness,
+        "valueFrom": {KEY_PEER: use.peer_source, KEY_ALLOW_SAME_HARNESS: use.same_harness_source},
     }
 
 

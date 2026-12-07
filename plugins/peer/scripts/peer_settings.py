@@ -11,6 +11,17 @@ A use may say something different for the requests of one asking harness: which
 peers to try, and whether a peer of that harness may take them. What such an
 override leaves out follows the use.
 
+The second opinion is split into fields: "opinion" is the general one, and a use
+named "opinion-<field>" (such as "opinion-code-review") is the second opinion of
+one field. A field takes from "opinion" every value it does not hold itself. For
+a request from one asking harness, each value (the peers, the permission for the
+same harness) is looked up in the field first (its override of that harness,
+then its own value), and only when the field holds neither, in "opinion" (its
+override of that harness, then its own value). The switch is looked up in the
+field, then in "opinion". So settings that hold only "opinion" route every field
+as they route "opinion", and a value set for a field is never overruled by one
+set for "opinion".
+
 A peer names its command either as a list (started as it is) or as a name.
 A name is looked up first in the commands of the install selection, so that
 a command line written there for the deploy tool is not written twice, and
@@ -72,6 +83,21 @@ KEY_BY_HARNESS: Final = "byHarness"
 
 # Key of the install selection that maps a command name to the command line that starts it.
 _KEY_COMMANDS: Final = "commands"
+
+# Use of the general second opinion, whose values every field of the second opinion inherits.
+OPINION_USE: Final = "opinion"
+
+# Prefix of the name of a use that is one field of the second opinion and inherits from the general one.
+_OPINION_FIELD_PREFIX: Final = f"{OPINION_USE}-"
+
+# Where a value of a use came from: the use's override of the asking harness.
+SOURCE_HARNESS: Final = "harness"
+
+# Where a value of a use came from: the use's own value for every asking harness, or the default when it has none.
+SOURCE_USE: Final = "use"
+
+# Where a value of a use came from: the use it inherits from, because the use itself holds no such value.
+SOURCE_INHERITED: Final = "inherited"
 
 # Direction of a request: the peer only reads the project.
 MODE_READ: Final = "read"
@@ -172,6 +198,18 @@ class UseSettings:
     # Whether the use goes to a peer at all.
     is_enabled: bool
 
+    # Use whose values this use takes for what it does not hold itself, or None when it inherits from none.
+    inherits_from: str | None = None
+
+    # Where the peers came from: SOURCE_HARNESS, SOURCE_USE or SOURCE_INHERITED.
+    peer_source: str = SOURCE_USE
+
+    # Where the permission for the same harness came from: SOURCE_HARNESS, SOURCE_USE or SOURCE_INHERITED.
+    same_harness_source: str = SOURCE_USE
+
+    # Where the switch came from: SOURCE_USE or SOURCE_INHERITED.
+    enabled_source: str = SOURCE_USE
+
 
 @dataclass(frozen=True)
 class HarnessOverride:
@@ -200,7 +238,13 @@ class KnownUse:
 
 # Uses the callers of the framework ask for, in the order a settings screen shows them.
 KNOWN_USES: Final = (
-    KnownUse(name="opinion", mode=MODE_READ, description="Second opinions, including those of reviews"),
+    KnownUse(
+        name=OPINION_USE,
+        mode=MODE_READ,
+        description="Second opinions on general questions, and the default of every field",
+    ),
+    KnownUse(name="opinion-code-review", mode=MODE_READ, description="Second opinions of code and design reviews"),
+    KnownUse(name="opinion-writing", mode=MODE_READ, description="Second opinions of article reviews"),
     KnownUse(name="work", mode=MODE_WRITE, description="Work requests"),
     KnownUse(name="workflow-build", mode=MODE_WRITE, description="Builds the workflow pack hands over"),
     KnownUse(name="workflow-test", mode=MODE_WRITE, description="Test runs the workflow pack hands over"),
@@ -309,40 +353,37 @@ def parse_peer(name: str, stored_peer: object) -> PeerDefinition | None:
     )
 
 
+def parent_use(use_name: str) -> str | None:
+    """Return the use whose values a use takes for what it does not hold itself, or None when it inherits from none.
+
+    Every field of the second opinion ("opinion-<field>") inherits from the general second opinion.
+    """
+    is_opinion_field = (use_name.startswith(_OPINION_FIELD_PREFIX) and len(use_name) > len(_OPINION_FIELD_PREFIX))
+    return (OPINION_USE if is_opinion_field else None)
+
+
 def use_settings(content: dict[str, object], use_name: str, host_harness: str | None = None) -> UseSettings:
     """Return the settings of a use for the requests of an asking harness. A use the settings do not name goes nowhere.
 
     The peer of a use is one name, or a list of names tried in order. Anything
     else names no peer. The override of the asking harness, when the use has
     one, replaces the peers and the permission for the same harness it names.
+    A use that inherits takes each value it holds neither in its override nor
+    itself from the use it inherits from, looked up the same way. Without an
+    asking harness, only the uses' own values are looked up.
     """
-    use_values = _use_values(content, use_name)
-    harness_override = (
-        harness_overrides(content, use_name).get(host_harness)
-        if host_harness is not None
-        else None
-    )
-    use_peer_names = _peer_names(use_values.get(KEY_PEER))
-    use_allows_same_harness = (use_values.get(KEY_ALLOW_SAME_HARNESS) is True)
-    if harness_override is None:
-        return UseSettings(
-            peer_names=use_peer_names,
-            allows_same_harness=use_allows_same_harness,
-            is_enabled=(use_values.get(KEY_ENABLED) is not False),
-        )
-
+    inherits_from = parent_use(use_name)
+    stored_peer, peer_source = _lookup_value(content, use_name, host_harness, KEY_PEER)
+    stored_permission, same_harness_source = _lookup_value(content, use_name, host_harness, KEY_ALLOW_SAME_HARNESS)
+    stored_switch, enabled_source = _lookup_value(content, use_name, None, KEY_ENABLED)
     return UseSettings(
-        peer_names=(
-            harness_override.peer_names
-            if harness_override.peer_names is not None
-            else use_peer_names
-        ),
-        allows_same_harness=(
-            harness_override.allows_same_harness
-            if harness_override.allows_same_harness is not None
-            else use_allows_same_harness
-        ),
-        is_enabled=(use_values.get(KEY_ENABLED) is not False),
+        peer_names=_peer_names(stored_peer),
+        allows_same_harness=(stored_permission is True),
+        is_enabled=(stored_switch is not False),
+        inherits_from=inherits_from,
+        peer_source=peer_source,
+        same_harness_source=same_harness_source,
+        enabled_source=enabled_source,
     )
 
 
@@ -456,6 +497,39 @@ def _use_values(content: dict[str, object], use_name: str) -> dict[str, object]:
     """Return the stored values of a use, or an empty mapping when the use is missing or not an object."""
     stored_use = stored_uses(content).get(use_name)
     return (stored_use if isinstance(stored_use, dict) else {})
+
+
+def _lookup_value(
+    content: dict[str, object],
+    use_name: str,
+    host_harness: str | None,
+    value_key: str,
+) -> tuple[object, str]:
+    """Return the stored value of a key for a request of a use, and where it came from.
+
+    The use is looked at first, then the use it inherits from. In each, the
+    override of the asking harness comes before the use's own value. A key that
+    is there counts, whatever its value, as it does for the use itself. The
+    value is None when no use holds the key; it then comes from the use itself
+    (its default) or, for a use that inherits, from the use it inherits from.
+    """
+    inherits_from = parent_use(use_name)
+    looked_up_uses = ((use_name, False), *(((inherits_from, True),) if inherits_from is not None else ()))
+    for looked_up_use, is_inherited in looked_up_uses:
+        use_values = _use_values(content, looked_up_use)
+        stored_overrides = use_values.get(KEY_BY_HARNESS)
+        stored_override = (
+            stored_overrides.get(host_harness)
+            if host_harness is not None and isinstance(stored_overrides, dict)
+            else None
+        )
+        if isinstance(stored_override, dict) and value_key in stored_override:
+            return (stored_override[value_key], (SOURCE_INHERITED if is_inherited else SOURCE_HARNESS))
+
+        if value_key in use_values:
+            return (use_values[value_key], (SOURCE_INHERITED if is_inherited else SOURCE_USE))
+
+    return (None, (SOURCE_INHERITED if inherits_from is not None else SOURCE_USE))
 
 
 def _peer_names(stored_peer: object) -> tuple[str, ...]:

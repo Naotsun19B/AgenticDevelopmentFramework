@@ -39,11 +39,15 @@ Usage:
         With --host, "use" and "same-harness" change only the requests asked
         from that harness (the override of the harness), and "default" in
         place of the peers or of allow|deny removes that value of the
-        override, so the use's own applies again.
+        override, so the use's own applies again. Without --host, "default"
+        is taken only by a use that inherits (a field of the second opinion,
+        "opinion-<field>"): it removes the use's own value, so the value of
+        "opinion" applies again.
 
     peer.py routing
-        Print the peers, the asking harnesses, and every use with its values
-        and its overrides, as JSON.
+        Print the peers, the asking harnesses, and every use with its values,
+        its overrides, where each value came from and what a request from each
+        asking harness gets, as JSON.
 
     peer.py set-routing
         Read changes as JSON from standard input ({"changes": [...]}), check
@@ -82,12 +86,15 @@ from peer_run import (
 from peer_settings import (
     KEY_PEERS,
     KEY_USES,
+    KNOWN_USES,
     LAST_MESSAGE_FILE,
     MODE_WRITE,
     MODES,
+    SOURCE_INHERITED,
     HarnessOverride,
     LoadedSettings,
     PeerDefinition,
+    UseSettings,
     expand_arguments,
     find_program,
     harness_overrides,
@@ -96,6 +103,7 @@ from peer_settings import (
     load_deploy_commands,
     load_settings,
     load_template,
+    parent_use,
     parse_peer,
     resolve_command,
     runs_directory,
@@ -486,13 +494,42 @@ def _print_status() -> int:
         same_harness = ("allowed" if use.allows_same_harness else "denied")
         switch = ("on" if use.is_enabled else "off")
         peer_text = (" then ".join(use.peer_names) or NO_PEER)
-        print(f"use      : {use_name} -> {peer_text} (same harness {same_harness}; {switch})")
+        print(f"use      : {use_name} -> {peer_text} (same harness {same_harness}; {switch}{_inherited_text(use)})")
         for harness, harness_override in harness_overrides(settings.content, use_name).items():
             print(f"from     : {use_name} asked from {harness} -> {_override_text(harness_override)}")
+
+    # A field of the second opinion the settings do not hold follows "opinion" whole; say so, since it is not listed.
+    inheriting_names = [
+        known_use.name
+        for known_use in KNOWN_USES
+        if uses and known_use.name not in uses and parent_use(known_use.name) is not None
+    ]
+    for use_name in inheriting_names:
+        print(f"use      : {use_name} -> everything as {parent_use(use_name)}")
 
     print(f"template : {_template_note(settings)}")
     print(f"runs     : {runs_directory()}")
     return 0
+
+
+def _inherited_text(use: UseSettings) -> str:
+    """Return the note on the values a use inherited for every asking harness, or an empty string when it has none.
+
+    The overrides of the inherited use are not named here: "routing" shows what each asking harness gets.
+    """
+    inherited_names = [
+        value_name
+        for value_name, value_source in (
+            ("peers", use.peer_source),
+            ("same harness", use.same_harness_source),
+            ("switch", use.enabled_source),
+        )
+        if value_source == SOURCE_INHERITED
+    ]
+    if not inherited_names or use.inherits_from is None:
+        return ""
+
+    return f"; {', '.join(inherited_names)} as {use.inherits_from}"
 
 
 def _override_text(harness_override: HarnessOverride) -> str:
@@ -575,12 +612,16 @@ def _set_peer(use_name: str, peer_names: list[str], host_harness: str | None) ->
     """Choose the peers of a use in order, for every asking harness or for one.
 
     One name is stored as a name, several as a list; "none" alone clears the
-    peer. With a harness, "default" alone removes the harness's own peers.
+    peer. With a harness, "default" alone removes the harness's own peers;
+    without one, it removes the peers of a use that inherits.
     A peer the settings do not define is refused.
     """
     if peer_names == [AS_THE_USE]:
-        if host_harness is None:
-            _print_error(f"'{AS_THE_USE}' needs --host: it removes the peers of one asking harness")
+        if host_harness is None and parent_use(use_name) is None:
+            _print_error(
+                f"'{AS_THE_USE}' needs --host, or a use that inherits: "
+                "it removes the peers of one asking harness, or those of the use so it inherits them",
+            )
             return EXIT_USAGE
 
         return _write_changes([RoutingChange(use_name=use_name, harness=host_harness, should_inherit_peer=True)])
@@ -599,10 +640,16 @@ def _set_peer(use_name: str, peer_names: list[str], host_harness: str | None) ->
 
 
 def _set_same_harness(use_name: str, permission: str, host_harness: str | None) -> int:
-    """Allow or deny a use to go to a peer of the asking harness, for every asking harness or for one."""
+    """Allow or deny a use to go to a peer of the asking harness, for every asking harness or for one.
+
+    "default" removes the permission of the asking harness, or without a harness that of a use that inherits.
+    """
     if permission == AS_THE_USE:
-        if host_harness is None:
-            _print_error(f"'{AS_THE_USE}' needs --host: it removes the permission of one asking harness")
+        if host_harness is None and parent_use(use_name) is None:
+            _print_error(
+                f"'{AS_THE_USE}' needs --host, or a use that inherits: "
+                "it removes the permission of one asking harness, or that of the use so it inherits it",
+            )
             return EXIT_USAGE
 
         return _write_changes(

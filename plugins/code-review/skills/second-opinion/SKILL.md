@@ -8,7 +8,7 @@ description: |
 # Second Opinion
 
 `{{adf:skill code-review:review-code}}` と `{{adf:skill code-review:review-design}}` が第二意見を誰に頼むかを、表示または変更する。
-外部のレビュアーを選んで起動するのは peer パックで、この設定は peer パックの設定に、用途 `opinion` の相手として保存される。設定は利用者ごとに 1 つで、どのプロジェクト・どのエージェントから実行しても同じ設定を読む。
+外部のレビュアーを選んで起動するのは peer パックで、この設定は peer パックの設定に、用途 `opinion-code-review`（コードと設計のレビューの第二意見）の相手として保存される。この用途に設定が無い値は、一般の第二意見の用途 `opinion`（`{{adf:skill peer:ask}}` が使う）の値を継ぐ。ここでの変更は、レビューの第二意見だけに効き、`opinion` は変えない。設定は利用者ごとに 1 つで、どのプロジェクト・どのエージェントから実行しても同じ設定を読む。
 
 ## Step 1: 引数の解釈
 
@@ -17,7 +17,8 @@ description: |
 | 引数 | 動作 |
 |---|---|
 | なし | 現在の設定を表示する（Step 2） |
-| `role` | 第二意見を反証役 adversarial-critic に戻す（用途 `opinion` の相手を外す。Step 3） |
+| `role` | 第二意見を反証役 adversarial-critic に戻す（用途 `opinion-code-review` の相手を「相手なし」にする。`opinion` に相手がいても反証役になる。Step 3） |
+| `default` | レビューの第二意見を、一般の第二意見 `opinion` と同じ相手に戻す（`opinion-code-review` の相手を外して継ぐ。Step 3） |
 | 外部のレビュアーの名前（peer パックの設定に定義した相手の名前。例: `codex`） | 第二意見をその外部のレビュアーに任せる（Step 3） |
 
 どれにも当たらない場合は、Step 2 の表示を見せたうえで、選べる名前をユーザーに伝える。
@@ -28,7 +29,7 @@ description: |
 {{adf:run code-review:scripts/second_opinion.py}} status
 ```
 
-最初の行が第二意見の扱い、続く行が peer パックの状態（設定ファイルの場所、相手ごとに使えるか、用途ごとの相手）。用途 `opinion` の相手が現在の設定で、相手が無ければ adversarial-critic が担う。peer パックが導入されていなければ、その旨と、第二意見は常に adversarial-critic が担うことが表示される。
+最初の行が第二意見の扱い、続く行が peer パックの状態（設定ファイルの場所、相手ごとに使えるか、用途ごとの相手）。用途 `opinion-code-review` の相手が現在の設定で（行が無いか、`as opinion` と出る値は `opinion` から継いでいる）、相手が無ければ adversarial-critic が担う。peer パックが導入されていなければ、その旨と、第二意見は常に adversarial-critic が担うことが表示される。
 
 ## Step 3: 変更
 
@@ -36,7 +37,7 @@ description: |
 {{adf:run code-review:scripts/second_opinion.py}} set <role または外部のレビュアーの名前>
 ```
 
-変更は、どのハーネスから頼んだ第二意見にも効く。依頼元のハーネスごとに相手を上書きしていた場合は、その上書きの相手も外す（`removed` の行に出る）。
+変更は、どのハーネスから頼んだレビューの第二意見にも効く（`opinion` にハーネスごとの上書きがあっても、レビューで指定した相手が優先する）。`opinion-code-review` で依頼元のハーネスごとに相手を上書きしていた場合は、その上書きの相手も外す（`removed` の行に出る）。`default` のときは、各ハーネスで `opinion` が選ぶ相手が `effective` の行に出て、`warning` にはならない。
 
 変更後の状態に続いて、ハーネスごとに実際に第二意見を出す相手が `effective` の行に出るので、状態とあわせて報告する。`role (...)` は、指定した相手の代わりに adversarial-critic が担うことを表し、括弧の中が理由（頼んだハーネスが相手と同じ、など）。
 

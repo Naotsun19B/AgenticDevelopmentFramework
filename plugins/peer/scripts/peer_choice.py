@@ -15,6 +15,10 @@ the use's own. The checks run in a fixed order:
 The first named peer that passes takes the request. When none passes, the
 reason lists why each was passed over.
 
+A field of the second opinion ("opinion-<field>") takes what it does not hold
+itself from "opinion" (see peer_settings); the reason then says that the value
+was inherited.
+
 Asking an agent of one's own kind is not a second view of the same matter, so a
 use goes to a peer of the asking harness only when the user allowed it. Naming
 a second peer of another harness lets the same use work from either harness.
@@ -26,9 +30,11 @@ from dataclasses import dataclass
 from typing import Final
 
 from peer_settings import (
+    SOURCE_INHERITED,
     ExecutableFinder,
     LoadedSettings,
     PeerDefinition,
+    UseSettings,
     find_program,
     parse_peer,
     resolve_command,
@@ -77,10 +83,10 @@ def choose(
     use = use_settings(settings.content, use_name, host_harness)
     peer_names = ((explicit_peer,) if explicit_peer else use.peer_names)
     if not peer_names:
-        return _no_peer(f"no peer is set for '{use_name}'")
+        return _no_peer(f"no peer is set for '{use_name}'{_inherited_note(use, use.peer_source)}")
 
     if not use.is_enabled:
-        return _no_peer(f"the use '{use_name}' is off")
+        return _no_peer(f"the use '{use_name}' is off{_inherited_note(use, use.enabled_source)}")
 
     reasons: list[str] = []
     for peer_name in peer_names:
@@ -130,6 +136,14 @@ def _check_peer(
         return _no_peer(f"the '{command[0]}' command was not found")
 
     return PeerChoice(peer=peer, reason="", command=(program_path, *command[1:]))
+
+
+def _inherited_note(use: UseSettings, value_source: str) -> str:
+    """Return the note after a reason whose value the use inherited, or an empty string when it is the use's own."""
+    if value_source != SOURCE_INHERITED or use.inherits_from is None:
+        return ""
+
+    return f" (inherited from '{use.inherits_from}')"
 
 
 def _no_peer(reason: str) -> PeerChoice:

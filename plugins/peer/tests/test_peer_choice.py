@@ -274,5 +274,57 @@ class HarnessOverrideTests(unittest.TestCase):
                 self.assertEqual(_answer(content, host="alpha"), "external beta")
 
 
+class FieldTests(unittest.TestCase):
+    """Choosing for a field of the second opinion, which takes what it does not hold from "opinion"."""
+
+    def _field_answer(self, uses: dict[str, object], host: str, field_name: str = "opinion-code-review") -> str:
+        """Return the answer for a read request of a field, with a peer of each of two harnesses defined."""
+        content = {"peers": {"alpha": _peer(harness="alpha"), "beta": _peer(harness="beta")}, "uses": uses}
+        return peer_choice.choose(_settings(content), field_name, "read", host, None, _found, {}).answer()
+
+    def test_field_without_an_item_answers_as_opinion(self) -> None:
+        """With only "opinion" set, every field gets the peer "opinion" gets, from every asking harness."""
+        uses = {"opinion": {"peer": ["alpha", "beta"], "byHarness": {"gamma": {"peer": "beta"}}}}
+        cases = (("alpha", "external beta"), ("beta", "external alpha"), ("gamma", "external beta"))
+        for field_name in ("opinion-code-review", "opinion-writing"):
+            for host, expected_answer in cases:
+                with self.subTest(field_name=field_name, host=host):
+                    self.assertEqual(self._field_answer(uses, host, field_name), expected_answer)
+
+    def test_reasons_say_the_value_was_inherited(self) -> None:
+        """A missing peer or a switch taken from "opinion" is named as inherited."""
+        self.assertEqual(
+            self._field_answer({"opinion": {"byHarness": {"alpha": {"peer": None}}}}, "alpha"),
+            "none (no peer is set for 'opinion-code-review' (inherited from 'opinion'))",
+        )
+        self.assertEqual(
+            self._field_answer({"opinion": {"peer": "alpha", "enabled": False}}, "beta"),
+            "none (the use 'opinion-code-review' is off (inherited from 'opinion'))",
+        )
+        self.assertEqual(
+            self._field_answer({"opinion": {"peer": "alpha"}, "opinion-code-review": {"peer": None}}, "beta"),
+            "none (no peer is set for 'opinion-code-review')",
+        )
+
+    def test_field_value_wins_over_an_override_of_opinion(self) -> None:
+        """A peer set for the field applies even from a harness "opinion" holds an override for."""
+        uses = {
+            "opinion": {"byHarness": {"beta": {"peer": None}}},
+            "opinion-code-review": {"peer": "alpha"},
+        }
+        self.assertEqual(self._field_answer(uses, "beta"), "external alpha")
+        self.assertEqual(self._field_answer(uses, "beta", "opinion-writing").split(" (")[0], "none")
+
+    def test_inherited_permission_applies_to_the_field_peer(self) -> None:
+        """The permission for the same harness "opinion" gives a harness applies to the peers of the field."""
+        uses = {
+            "opinion": {"byHarness": {"alpha": {"allowSameHarness": True}}},
+            "opinion-code-review": {"peer": "alpha"},
+        }
+        self.assertEqual(self._field_answer(uses, "alpha"), "external alpha")
+        uses["opinion-code-review"]["byHarness"] = {"alpha": {"allowSameHarness": False}}
+        self.assertEqual(self._field_answer(uses, "alpha"), "none (alpha is the harness that is asking)")
+
+
 if __name__ == "__main__":
     unittest.main()

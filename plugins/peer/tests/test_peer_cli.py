@@ -260,6 +260,94 @@ class HarnessOverrideCommandTests(IsolatedTestCase):
                 self.assertEqual(self.settings_path.read_text(encoding="utf-8"), settings_text)
 
 
+class FieldCommandTests(IsolatedTestCase):
+    """The commands on a field of the second opinion, which inherits from "opinion"."""
+
+    def setUp(self) -> None:
+        """Write settings with a fake peer of each of two harnesses, and only the use "opinion"."""
+        super().setUp()
+        self.write_settings(
+            {
+                "peers": {
+                    "alpha": self.fake_peer("stdout", harness="alpha"),
+                    "beta": self.fake_peer("stdout", harness="beta"),
+                },
+                "uses": {"opinion": {"peer": "alpha", "byHarness": {"alpha": {"peer": "beta"}}}},
+            },
+        )
+
+    def _answer(self, use_name: str, host_harness: str) -> str:
+        """Return who takes a read request of a use asked from the given harness."""
+        choose_arguments = ["choose", "--use", use_name, "--mode", "read", "--host", host_harness]
+        return self.run_peer_command(choose_arguments)[1].strip()
+
+    def test_field_follows_opinion_until_it_is_set(self) -> None:
+        """A field answers as "opinion" until it gets its own peers, which leave "opinion" as it is."""
+        self.assertEqual(self._answer("opinion-code-review", "alpha"), "external beta")
+        self.assertEqual(self._answer("opinion-code-review", "beta"), "external alpha")
+        self.assertEqual(self.run_peer_command(["use", "opinion-code-review", "beta"])[0], 0)
+        self.assertEqual(self._answer("opinion-code-review", "alpha"), "external beta")
+        self.assertEqual(self._answer("opinion-code-review", "beta"), "none (beta is the harness that is asking)")
+        self.assertEqual(self._answer("opinion-writing", "beta"), "external alpha")
+        self.assertEqual(self._answer("opinion", "beta"), "external alpha")
+
+    def test_default_without_host_gives_a_field_value_back(self) -> None:
+        """'default' without --host removes the field's own value; the field leaves the settings when it is empty."""
+        self.run_peer_command(["use", "opinion-code-review", "none"])
+        self.run_peer_command(["same-harness", "opinion-code-review", "allow"])
+        self.assertEqual(self._answer("opinion-code-review", "beta"), "none (no peer is set for 'opinion-code-review')")
+        self.assertEqual(
+            self.read_settings()["uses"]["opinion-code-review"],
+            {"peer": None, "allowSameHarness": True},
+        )
+        self.assertEqual(self.run_peer_command(["use", "opinion-code-review", "default"])[0], 0)
+        self.assertEqual(self._answer("opinion-code-review", "beta"), "external alpha")
+        self.assertEqual(self.run_peer_command(["same-harness", "opinion-code-review", "default"])[0], 0)
+        self.assertNotIn("opinion-code-review", self.read_settings()["uses"])
+
+    def test_host_overrides_of_a_field(self) -> None:
+        """--host on a field changes the field's override only, and 'default' takes it back."""
+        self.assertEqual(self.run_peer_command(["use", "opinion-writing", "alpha", "--host", "alpha"])[0], 0)
+        self.run_peer_command(["same-harness", "opinion-writing", "allow", "--host", "alpha"])
+        self.assertEqual(self._answer("opinion-writing", "alpha"), "external alpha")
+        self.assertEqual(self._answer("opinion-code-review", "alpha"), "external beta")
+        self.run_peer_command(["use", "opinion-writing", "default", "--host", "alpha"])
+        self.run_peer_command(["same-harness", "opinion-writing", "default", "--host", "alpha"])
+        self.assertNotIn("opinion-writing", self.read_settings()["uses"])
+        self.assertEqual(self._answer("opinion-writing", "alpha"), "external beta")
+
+    def test_switch_of_a_field(self) -> None:
+        """A field may be turned off on its own; turning "opinion" off reaches a field without a switch."""
+        self.run_peer_command(["disable", "opinion-writing"])
+        self.assertEqual(self._answer("opinion-writing", "beta"), "none (the use 'opinion-writing' is off)")
+        self.assertEqual(self._answer("opinion-code-review", "beta"), "external alpha")
+        self.run_peer_command(["disable", "opinion"])
+        self.assertEqual(
+            self._answer("opinion-code-review", "beta"),
+            "none (the use 'opinion-code-review' is off (inherited from 'opinion'))",
+        )
+
+    def test_status_shows_what_a_field_inherits(self) -> None:
+        """The status names the values a field inherits, and the known fields the settings do not hold."""
+        _exit_code, output_text, _error_text = self.run_peer_command(["same-harness", "opinion-code-review", "deny"])
+        self.assertIn(
+            "use      : opinion-code-review -> alpha (same harness denied; on; peers, switch as opinion)\n",
+            output_text,
+        )
+        self.assertIn("use      : opinion-writing -> everything as opinion\n", output_text)
+        self.assertIn("use      : opinion -> alpha (same harness denied; on)\n", output_text)
+
+    def test_default_is_still_refused_for_uses_that_inherit_nothing(self) -> None:
+        """'default' without --host on a use that inherits nothing is refused without writing."""
+        settings_text = self.settings_path.read_text(encoding="utf-8")
+        for command_line in (["use", "work", "default"], ["same-harness", "opinion", "default"]):
+            with self.subTest(command_line=command_line):
+                exit_code, _output_text, error_text = self.run_peer_command(command_line)
+                self.assertEqual(exit_code, 2)
+                self.assertIn("'default' needs --host, or a use that inherits", error_text)
+                self.assertEqual(self.settings_path.read_text(encoding="utf-8"), settings_text)
+
+
 class RoutingJsonCommandTests(IsolatedTestCase):
     """routing and set-routing: the JSON a settings screen reads and the changes it writes."""
 
@@ -331,6 +419,32 @@ class RoutingJsonCommandTests(IsolatedTestCase):
         )
         self.assertEqual(exit_code, 0)
         self.assertEqual(self.read_settings()["uses"]["opinion"], {"peer": "alpha", "note": "kept"})
+
+    def test_set_routing_gives_a_field_back_to_opinion(self) -> None:
+        """A field set through set-routing is marked as its own, and "inherit" gives it back to "opinion"."""
+        exit_code, output_text, error_text = self._set_routing(
+            json.dumps({"changes": [{"use": "opinion-code-review", "peer": ["beta"], "enabled": False}]}),
+        )
+        self.assertEqual((exit_code, error_text), (0, ""))
+        field_entry = next(
+            use_entry for use_entry in json.loads(output_text)["uses"] if use_entry["name"] == "opinion-code-review"
+        )
+        self.assertEqual(
+            field_entry["valueFrom"],
+            {"peer": "use", "allowSameHarness": "inherited", "enabled": "use"},
+        )
+        exit_code, output_text, _error_text = self._set_routing(
+            json.dumps({"changes": [{"use": "opinion-code-review", "inherit": True}]}),
+        )
+        self.assertEqual(exit_code, 0)
+        self.assertNotIn("opinion-code-review", self.read_settings()["uses"])
+        field_entry = next(
+            use_entry for use_entry in json.loads(output_text)["uses"] if use_entry["name"] == "opinion-code-review"
+        )
+        self.assertEqual(
+            (field_entry["isStored"], field_entry["peer"], field_entry["inheritsFrom"]),
+            (False, ["alpha"], "opinion"),
+        )
 
     def test_set_routing_refuses_bad_input_without_writing(self) -> None:
         """Input that is not JSON, malformed changes, and a change that cannot be made write nothing at all."""

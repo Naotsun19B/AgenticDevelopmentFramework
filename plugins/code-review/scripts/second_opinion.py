@@ -7,9 +7,12 @@ process, that reads the same files with other eyes.
 
 Choosing and starting the external reviewer is the work of the peer pack. This
 script is a thin wrapper around it that keeps the answers the skills of this
-pack read, under the use "opinion" of that pack. The peer pack is optional:
-without it, or without the framework's launcher to reach it, the role gives
-the second opinion.
+pack read, under the use "opinion-code-review" of that pack: the second opinion
+of the field of code and design reviews. The peer pack gives that use every
+value it does not hold itself from its general second opinion, the use
+"opinion", so a review follows the general setting until a reviewer is set for
+reviews. The peer pack is optional: without it, or without the framework's
+launcher to reach it, the role gives the second opinion.
 
 Usage:
 
@@ -27,13 +30,15 @@ Usage:
     second_opinion.py status
         Show the setting and which external reviewers are available.
 
-    second_opinion.py set <role | name of an external reviewer>
-        Choose who gives the second opinion, for every asking harness: the
-        peer of the use is set, and the peer an asking harness names for
-        itself is removed (its permission for the same harness is kept), in
-        one write. Then print the status and who gives the second opinion
-        from each harness. Exits with 1 when the setting was written but a
-        harness is still answered by another external reviewer.
+    second_opinion.py set <role | default | name of an external reviewer>
+        Choose who gives the second opinion of reviews, for every asking
+        harness: the peer of the use is set, and the peer an asking harness
+        names for itself is removed (its permission for the same harness is
+        kept), in one write. "default" removes the use's own peer instead, so
+        reviews follow the general second opinion again. Then print the status
+        and who gives the second opinion from each harness. Exits with 1 when
+        the setting was written but a harness is still answered by another
+        external reviewer than the one chosen.
 """
 
 from __future__ import annotations
@@ -48,6 +53,9 @@ from typing import Final
 
 # Provider name that selects the role of this pack.
 PROVIDER_ROLE: Final = "role"
+
+# Provider name that gives the use back to the general second opinion of the peer pack.
+PROVIDER_DEFAULT: Final = "default"
 
 # First word of the "provider" answer when an external reviewer gives the second opinion.
 ANSWER_EXTERNAL: Final = "external"
@@ -69,7 +77,10 @@ _PEER_PACK: Final = "peer"
 _PEER_SCRIPT: Final = "scripts/peer.py"
 
 # Use of the peer pack that stands for the second opinion of a review.
-_USE_OPINION: Final = "opinion"
+_USE_OPINION: Final = "opinion-code-review"
+
+# Use of the peer pack whose values the use of reviews takes for what it does not hold itself.
+_USE_GENERAL_OPINION: Final = "opinion"
 
 # Peer name with which the peer pack says, and is told, that a use has no peer.
 _PEER_NONE: Final = "none"
@@ -163,7 +174,10 @@ def _build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--project-root", required=True, help="directory the reviewer works in")
     commands.add_parser("status", help="show the setting and the available reviewers")
     set_parser = commands.add_parser("set", help="choose who gives the second opinion")
-    set_parser.add_argument("provider", help=f"'{PROVIDER_ROLE}' or the name of a peer of the peer pack")
+    set_parser.add_argument(
+        "provider",
+        help=f"'{PROVIDER_ROLE}', '{PROVIDER_DEFAULT}', or the name of a peer of the peer pack",
+    )
     return parser
 
 
@@ -225,7 +239,10 @@ def _run_reviewer(host_harness: str, project_root: str) -> int:
 
 def _print_status() -> int:
     """Print what gives the second opinion, followed by the peer pack's own status."""
-    print(f"second opinion : the use '{_USE_OPINION}' of the peer pack; without a peer, the role {_ROLE_NAME}")
+    print(
+        f"second opinion : the use '{_USE_OPINION}' of the peer pack (what it does not hold comes from "
+        f"'{_USE_GENERAL_OPINION}'); without a peer, the role {_ROLE_NAME}",
+    )
     access = peer_access()
     if not access.command:
         print(f"peer pack      : {access.reason}; the role {_ROLE_NAME} gives every second opinion")
@@ -242,14 +259,17 @@ def _print_status() -> int:
 
 
 def _set_provider(provider: str) -> int:
-    """Store the provider for the use "opinion" from every asking harness, and print the status and the outcome.
+    """Store the provider of reviews from every asking harness, and print the status and the outcome.
 
     The peer of the use is set, and the peer each asking harness names for
     itself is removed, in one write: an override left in place would keep
     sending that harness's second opinion elsewhere. Each harness's
-    permission for the same harness is kept. Afterwards the peer pack is asked
-    who gives the second opinion from each harness, and a harness still
-    answered by another external reviewer is reported (exit code 1).
+    permission for the same harness is kept. "default" removes the use's own
+    peer instead of setting one (a null peer without a harness, which the peer
+    pack takes for a use that inherits), so the peers of the general second
+    opinion apply again. Afterwards the peer pack is asked who gives the second
+    opinion from each harness, and a harness still answered by another
+    external reviewer than the chosen one is reported (exit code 1).
     """
     access = peer_access()
     if not access.command:
@@ -262,7 +282,7 @@ def _set_provider(provider: str) -> int:
 
     overridden_peers = _overridden_peers(current_routing)
     changes: list[dict[str, object]] = [
-        {"use": _USE_OPINION, "peer": ([] if provider == PROVIDER_ROLE else [provider])},
+        {"use": _USE_OPINION, "peer": _stored_peer_change(provider)},
         *({"use": _USE_OPINION, "harness": harness, "peer": None} for harness in overridden_peers),
     ]
     updated_routing = _peer_json(access, ("set-routing",), {"changes": changes})
@@ -278,6 +298,17 @@ def _set_provider(provider: str) -> int:
         return status_exit_code
 
     return _print_outcome(access, provider, _harness_names(updated_routing))
+
+
+def _stored_peer_change(provider: str) -> list[str] | None:
+    """Return the peer a change of the use sends for a provider: none for the role, null to inherit, else the name."""
+    if provider == PROVIDER_ROLE:
+        return []
+
+    if provider == PROVIDER_DEFAULT:
+        return None
+
+    return [provider]
 
 
 def _peer_json(access: PeerAccess, arguments: tuple[str, ...], input_document: object) -> dict[str, object] | None:
@@ -321,7 +352,10 @@ def _peer_json(access: PeerAccess, arguments: tuple[str, ...], input_document: o
 
 
 def _overridden_peers(routing: dict[str, object]) -> dict[str, list[str]]:
-    """Return, by asking harness, the peers the use "opinion" names for that harness in place of its own."""
+    """Return, by asking harness, the peers the use of reviews itself names for that harness in place of its own.
+
+    Overrides the use takes from the general second opinion are not its own and are left alone.
+    """
     uses = routing.get("uses")
     opinion_entry = next(
         (
@@ -351,14 +385,20 @@ def _print_outcome(access: PeerAccess, provider: str, harnesses: list[str]) -> i
     A harness counts as wrong only when another external reviewer answers it:
     the role answering in place of the chosen reviewer (the reviewer is the
     asking harness, its command is missing, the use is off) is shown with its
-    reason but is not a failure of the setting.
+    reason but is not a failure of the setting. After "default" every answer
+    is the general second opinion's, so none is a failure.
     """
     chosen_answer = ("" if provider == PROVIDER_ROLE else f"{ANSWER_EXTERNAL} {provider}")
     wrong_harnesses: list[str] = []
     for harness in harnesses:
         answer = _provider_through(access, harness)
         print(f"effective      : asked from {harness} -> {answer}")
-        if answer.startswith(f"{ANSWER_EXTERNAL} ") and answer != chosen_answer:
+        is_wrong = (
+            provider != PROVIDER_DEFAULT and
+            answer.startswith(f"{ANSWER_EXTERNAL} ") and
+            answer != chosen_answer
+        )
+        if is_wrong:
             wrong_harnesses.append(harness)
 
     if not wrong_harnesses:

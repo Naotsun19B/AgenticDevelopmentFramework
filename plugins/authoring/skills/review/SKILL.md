@@ -38,7 +38,7 @@ work のときは `{{adf:reference authoring:work-handling.md}}` に従って印
 
 外部のレビューは、著者が求めたときだけ行う。peer の設定があるだけでは許可とみなさない。work が無い原稿では行わない（許可を記録する場所が無いため）。
 
-1. 相手を確かめる: `{{adf:run peer:scripts/peer.py}} choose --use opinion --mode read --host {{adf:harness}}`。出力が `external <名前>` でなければ（`none (...)`、peer パックが無くてコマンドが失敗した）、外部レビューは `未実施` として理由を報告に書き、Step 2 の結果だけで進める。
+1. 相手を確かめる: `{{adf:run peer:scripts/peer.py}} choose --use opinion-writing --mode read --host {{adf:harness}}`。出力が `external <名前>` でなければ（`none (...)`、peer パックが無くてコマンドが失敗した）、外部レビューは `未実施` として理由を報告に書き、Step 2 の結果だけで進める。
 2. 許可を確かめる: `status <work-id>` の external の行を見る。`current` で相手が同じなら 3 へ。`none` か `stale`（Brief・Sources・Intent が許可の後に変わった）か相手が違うなら、`{{adf:ask}}` で著者に確かめる。質問には次を書く:
    - 相手の名前と、相手はその提供者へ内容を送ること。相手が記録（ログ）を残しうること。
    - 渡すファイルの候補（原稿だけ / 原稿と Intent / 原稿・Intent・Brief）。Sources は要約に非公開の情報が残りうるので、既定の候補に入れない。
@@ -47,7 +47,7 @@ work のときは `{{adf:reference authoring:work-handling.md}}` に従って印
 3. 渡す: `external stage <work-id>` で一時フォルダを作る（出力の `stage:` の行がフォルダ）。次をバックグラウンドで実行し、完了を待つ。
 
    ```bash
-   {{adf:run peer:scripts/peer.py}} run --use opinion --mode read --host {{adf:harness}} --project-root "<stage のフォルダ>" --peer <名前> << 'PEER_PROMPT'
+   {{adf:run peer:scripts/peer.py}} run --use opinion-writing --mode read --host {{adf:harness}} --project-root "<stage のフォルダ>" --peer <名前> << 'PEER_PROMPT'
    <依頼文>
    PEER_PROMPT
    ```

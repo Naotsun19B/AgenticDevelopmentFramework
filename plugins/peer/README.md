@@ -6,16 +6,19 @@
 
 | スキル | すること |
 |---|---|
-| `ask` | 任意の問いを、相手へ読み取り専用で渡し、答えを返す（用途 `opinion`） |
+| `ask` | 任意の問いを、相手へ読み取り専用で渡し、答えを返す（用途 `opinion`。一般の質問の第二意見） |
 | `delegate` | 任意の作業を、相手へ書き込みありで渡し、相手の報告と、実際に変わったファイルの要約を返す（用途 `work`） |
 | `settings` | 相手の定義と、用途ごとの既定の相手を表示・変更する |
 
 ほかのパックも同じ部品を使う。
 
-- `code-review` の第二意見: 用途 `opinion`（`scripts/second_opinion.py` が `peer.py` を呼ぶ）。
+- `code-review` の第二意見: 用途 `opinion-code-review`（`scripts/second_opinion.py` が `peer.py` を呼ぶ）。
+- `authoring` の `review` の外部の第二意見: 用途 `opinion-writing`（スキルが `peer.py` を呼ぶ）。
 - `workflow` の分野ごとの移譲: 用途 `workflow-build` / `workflow-test` / `workflow-fix`（`scripts/delegation.py` が `peer.py` を呼ぶ）。
 
-このパックが導入されていなければ、どちらも今までどおり、第二意見は役割 `adversarial-critic`、移譲は自分の側で行う。
+第二意見の分野の用途（`opinion-code-review`、`opinion-writing`）は、設定に無い値を一般の第二意見 `opinion` から継ぐ（2.2）。
+
+このパックが導入されていなければ、今までどおり、レビューの第二意見は役割 `adversarial-critic`（authoring は外部レビューを `未実施`）、移譲は自分の側で行う。
 
 ## 2. 設定
 
@@ -58,6 +61,7 @@
 | `uses.<用途>.peer` | 用途の既定の相手。名前 1 つか、名前のリスト。リストは先頭から順に試し、依頼を受けられる最初の相手に渡す（たとえば `["codex", "claude"]` なら、Claude Code のセッションからは codex、Codex のセッションからは同じハーネスの codex を飛ばして claude）。無ければ、その用途は「相手なし」 |
 | `uses.<用途>.enabled` | `false` なら、相手が書かれていても「相手なし」。相手とは別に持つので、相手を外して付け直してもオン・オフは残る。依頼元のハーネスごとの上書きより優先する |
 | `uses.<用途>.byHarness` | 依頼元のハーネスごとの上書き。キーは依頼元のハーネス（`--host` に渡る名前）。上書きにある `peer` と `allowSameHarness` だけが、そのハーネスからの依頼で用途の値の代わりに使われ、**無いキーは用途の値に従う**。上書きの `peer` が `null`（または名前でない値）なら、そのハーネスからの依頼は「相手なし」。上書きが無ければ今までと同じ動き。オブジェクトでない上書きは無視する |
+| `uses.opinion-<分野>` | 第二意見の分野の用途。無いキー（上書きの中のキーも）は `opinion` の値を継ぐ（2.2） |
 | `idleTimeoutSeconds` | 相手の出力がこの秒数伸びなければ止める（既定 600） |
 | `keepRuns` | 残す実行の記録の数（既定 50） |
 
@@ -72,7 +76,33 @@
 
 保証が破られても気付けるように、読み取りの依頼でも相手の起動の前後で作業ツリーを比べ、変わっていれば依頼側へ警告を返す（§3 の「読み取りの依頼の警告」）。警告は気付くためのもので、書き込みを防ぎも戻しもしない。
 
-### 2.2 依頼元のハーネスごとの振り分け
+### 2.2 第二意見の分野と継承
+
+第二意見は、依頼元の分野ごとに相手を決められる。分野ごとに用途が分かれ、分野の用途は、設定に無い値を一般の第二意見 `opinion` から継ぐ。
+
+| 用途 | 分野 | 使うところ |
+|---|---|---|
+| `opinion` | 一般の質問。ほかの分野の既定の値でもある | `ask` |
+| `opinion-code-review` | コードと設計のレビュー | `code-review` の `review-code` / `review-design`（`second_opinion.py`） |
+| `opinion-writing` | 記事のレビュー | `authoring` の `review` |
+
+名前が `opinion-` で始まる用途はどれも分野の用途で、`opinion` から継ぐ（上の 2 つのほかに、呼び出し側が新しい分野を足せる）。ほかの用途（`work`、`workflow-*` など）は何も継がない。
+
+値の決まり方（依頼元のハーネス H からの、分野の用途 F への依頼）:
+
+| 値 | 探す順（最初に見つかった値を使う） |
+|---|---|
+| `peer`、`allowSameHarness` | F の `byHarness.H` → F の値 → `opinion` の `byHarness.H` → `opinion` の値 → 既定（相手なし / 許さない） |
+| `enabled` | F の値 → `opinion` の値 → 既定（オン） |
+
+- キーがあれば、値が `null` や `[]` でもその用途の値として扱う（`"peer": null` の分野は、`opinion` に相手がいても「相手なし」）。継ぐのは、キーそのものが無いときだけ。
+- 継ぐ単位はキーごと・ハーネスごと。F に `byHarness.claude` があっても、F に無い `byHarness.codex` は `opinion` のものが効き、F の `byHarness.claude` に無いキーも F の値、`opinion` の順で探す。
+- **分野の値は、`opinion` の値より常に先に効く。** F の値（ハーネスを問わない値）は、`opinion` のハーネスごとの上書きよりも優先する。分野に設定した相手が、`opinion` の上書きのあるハーネスから黙って無視されないようにするため（`second_opinion.py set codex` は、`opinion` に `claude` の上書きがあっても Claude Code のセッションからのレビューに効く）。
+- 設定に `opinion` しか無ければ、どの分野も `opinion` と同じ相手になる（分野を分ける前と同じ動き）。
+
+分野の値を「継ぐ」に戻すには、CLI では `--host` なしの `default`（`use <分野> default`、`same-harness <分野> default`）、JSON では `harness` なしの `null` か `inherit`（2.4）。値をすべて外した分野は、設定から消える。`status` は、継いだ値を用途の行の括弧に `peers, same harness, switch as opinion` のように出し、設定に無い既知の分野を `use      : <分野> -> everything as opinion` の行で出す。`choose` の「相手なし」の理由は、継いだ値によるときに `(inherited from 'opinion')` が付く。
+
+### 2.3 依頼元のハーネスごとの振り分け
 
 用途の相手と同じハーネスの許可は、依頼元のハーネスごとに上書きできる（`uses.<用途>.byHarness`）。たとえば「第二意見は既定では A に渡すが、A のハーネスのセッションからは B に渡す」は、次のどちらでも書ける。
 
@@ -88,11 +118,11 @@ peer.py use opinion B --host <A のハーネス>   # A のハーネスからの�
 | `same-harness <用途> allow \| deny --host <ハーネス>` | そのハーネスからの依頼で、同じハーネスの相手を許すか |
 | `same-harness <用途> default --host <ハーネス>` | 上書きの許可を外し、用途の許可に戻す |
 
-上書きの両方を外すと、そのハーネスの上書きは消える（`byHarness` も空なら消える）。`default` は `--host` と一緒にしか使えない。`status` は、用途の行の下に `from     : <用途> asked from <ハーネス> -> ...` の行で上書きを出す（用途に従う値は「the use's peers」「same harness as the use」と出る）。
+上書きの両方を外すと、そのハーネスの上書きは消える（`byHarness` も空なら消える）。`default` は `--host` と一緒にしか使えない（分野の用途だけは `--host` なしでも使え、分野の値を外して `opinion` から継ぐ。2.2）。`status` は、用途の行の下に `from     : <用途> asked from <ハーネス> -> ...` の行で上書きを出す（用途に従う値は「the use's peers」「same harness as the use」と出る）。
 
-### 2.3 JSON の入出力（設定の画面向け）
+### 2.4 JSON の入出力（設定の画面向け）
 
-設定の画面（Paseo の `peer-settings` プラグインなど）は、ファイルを直接書かず、次の 2 つを通す。検査と書き込みを `peer.py` の 1 箇所に保つため。
+設定の画面（Paseo の `adf-settings` プラグインなど）は、ファイルを直接書かず、次の 2 つを通す。検査と書き込みを `peer.py` の 1 箇所に保つため。
 
 `peer.py routing` は、次の JSON を標準出力に出す（終了コード 0。設定が無い・読めないときも出し、`canBeWritten` が `false` になる）。
 
@@ -106,15 +136,23 @@ peer.py use opinion B --host <A のハーネス>   # A のハーネスからの�
   ],
   "harnesses": ["<相手の harness の値、続いて上書きにだけ出るハーネス>"],
   "uses": [
-    { "name": "opinion", "isKnown": true, "isStored": true, "mode": "read", "description": "...",
+    { "name": "opinion-code-review", "isKnown": true, "isStored": true, "mode": "read", "description": "...",
+      "inheritsFrom": "opinion",
       "peer": ["<相手>"], "allowSameHarness": false, "enabled": true,
-      "byHarness": { "<ハーネス>": { "peer": ["<相手>"] , "allowSameHarness": null } } }
+      "valueFrom": { "peer": "use", "allowSameHarness": "inherited", "enabled": "inherited" },
+      "byHarness": { "<ハーネス>": { "peer": ["<相手>"], "allowSameHarness": null } },
+      "effectiveByHarness": {
+        "<ハーネス>": { "peer": ["<相手>"], "allowSameHarness": false,
+                       "valueFrom": { "peer": "harness", "allowSameHarness": "inherited" } } } }
   ]
 }
 ```
 
-- `uses` は、フレームワークの呼び出し側が使う既知の用途（`scripts/peer_settings.py` の `KNOWN_USES`: `opinion`、`work`、`workflow-build`、`workflow-test`、`workflow-fix`）を設定の有無にかかわらず先に並べ、そのあとに設定にだけある用途を並べる。
-- `byHarness` の値の `null` は「用途に従う」。`peer` の `[]` は「相手なし」。
+- `uses` は、フレームワークの呼び出し側が使う既知の用途（`scripts/peer_settings.py` の `KNOWN_USES`: `opinion`、`opinion-code-review`、`opinion-writing`、`work`、`workflow-build`、`workflow-test`、`workflow-fix`）を設定の有無にかかわらず先に並べ、そのあとに設定にだけある用途を並べる。
+- `inheritsFrom` は、設定に無い値を継ぐ用途の名前（分野の用途は `"opinion"`、ほかは `null`）。
+- `peer`・`allowSameHarness`・`enabled` は、ハーネスの上書きが無い依頼に効く値（用途の値か、継いだ値）。`valueFrom` がその出どころで、`"use"`（用途の値。設定に無いときの既定も含む）か `"inherited"`（`inheritsFrom` の用途から継いだ）。
+- `byHarness` は、その用途**自身**の上書きだけを、保存されたとおりに出す。値の `null` は「その用途の上書きには無い」。`peer` の `[]` は「相手なし」。
+- `effectiveByHarness` は、`harnesses` のハーネスごとに、そのハーネスからの依頼に実際に効く `peer` と `allowSameHarness`、その出どころ `valueFrom`（`"harness"` = この用途の上書き、`"use"` = この用途の値、`"inherited"` = 継いだ値）を出す。画面は `"inherited"` のセルに「Inherits from opinion」と出せる。
 
 `peer.py set-routing` は、標準入力から変更の並びを読み、すべてを検査してからまとめて書き（ほかのキーは残す。書き方は他のコマンドと同じ一時ファイルからの置き換え）、`routing` と同じ JSON を出す。1 つでも不正なら何も書かず、終了コード 2 で理由を標準エラーに出す。
 
@@ -122,7 +160,9 @@ peer.py use opinion B --host <A のハーネス>   # A のハーネスからの�
 { "changes": [
   { "use": "opinion", "peer": ["A", "B"], "allowSameHarness": false, "enabled": true },
   { "use": "opinion", "harness": "<ハーネス>", "peer": ["B"], "allowSameHarness": true },
-  { "use": "work", "harness": "<ハーネス>", "inherit": true }
+  { "use": "work", "harness": "<ハーネス>", "inherit": true },
+  { "use": "opinion-code-review", "peer": null },
+  { "use": "opinion-writing", "inherit": true }
 ] }
 ```
 
@@ -130,12 +170,12 @@ peer.py use opinion B --host <A のハーネス>   # A のハーネスからの�
 |---|---|
 | `use` | 用途の名前（必須） |
 | `harness` | 依頼元のハーネス。無いか `null` なら用途そのもの |
-| `peer` | 試す相手の並び。定義に無い相手・重複は拒否。`[]` は相手なし。`harness` ありの `null` は、そのハーネスの上書きの相手だけを外す（用途の相手に従う） |
-| `allowSameHarness` | 同じハーネスの相手を許すか。`harness` ありの `null` は、そのハーネスの上書きの許可だけを外す |
-| `enabled` | 用途のオン・オフ（`harness` なしのときだけ） |
-| `inherit` | `true` で、そのハーネスの上書きを丸ごと外す（`harness` ありで、ほかの値と一緒には使えない） |
+| `peer` | 試す相手の並び。定義に無い相手・重複は拒否。`[]` は相手なし。`harness` ありの `null` は、そのハーネスの上書きの相手だけを外す（用途の相手に従う）。`harness` なしの `null` は、分野の用途だけで使え、用途の相手を外す（`opinion` から継ぐ） |
+| `allowSameHarness` | 同じハーネスの相手を許すか。`null` は `peer` と同じく、上書きの許可か、分野の用途の許可を外す |
+| `enabled` | 用途のオン・オフ（`harness` なしのときだけ）。`null` は、分野の用途だけで使え、オン・オフを外す（`opinion` から継ぐ） |
+| `inherit` | `true` で、`harness` ありならそのハーネスの上書きを丸ごと外す。`harness` なしは分野の用途だけで使え、用途の `peer`・`allowSameHarness`・`enabled`・`byHarness` をすべて外して `opinion` に従わせる（ほかのキーは残す）。ほかの値と一緒には使えない |
 
-知らないキー、型の違う値、何も変えない変更も拒否する。
+知らないキー、型の違う値、何も変えない変更も拒否する。継ぐ先の無い用途（`opinion`、`work` など）の、`harness` なしの `null` と `inherit` も拒否する。値をすべて外した用途は、設定から消える。
 
 ## 3. 依頼の流れ
 
@@ -193,7 +233,7 @@ HEAD moved: <前> -> <後> (a commit by the peer, or by other work in the same w
 
 ## 4. Paseo との使い分け
 
-振り分け（用途の既定と、依頼元のハーネスごとの上書き）は、Paseo のサイドバーの上の `Peer routing` の行から開く画面（Paseo のプラグイン `peer-settings`）からも変えられる。画面は 2.3 の JSON の入出力を呼ぶだけで、相手の定義は表示だけ。
+振り分け（用途の既定と、依頼元のハーネスごとの上書き）は、Paseo のサイドバーの上の `ADF Settings` の行から開く画面（Paseo のプラグイン `adf-settings`）からも変えられる。第二意見の分野（`opinion` / `opinion-*`）は Peer Routing、作業依頼（`work`）は Delegation、workflow の移譲（`workflow-*`）は Workflow のカテゴリにある。画面は 2.4 の JSON の入出力を呼ぶだけで、相手の定義は表示だけ。
 
 Paseo の上では、Paseo のスキル（相談役のエージェントを立てる、作業を引き継ぐ）でも同じことができ、相手が画面に出て続けて話せる。このパックは開発環境に依存せず、単体の CLI と、どのハーネスのセッションからも同じ入口で使える。相手との対話を続けたいときは Paseo のスキル、1 回の依頼で答えか成果物を受け取りたいときはこのパック、が目安。
 
