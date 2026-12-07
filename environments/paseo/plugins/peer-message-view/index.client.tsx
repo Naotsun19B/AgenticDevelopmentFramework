@@ -7,7 +7,7 @@ import {
   buildSendMessageRow,
   sendMessageRowSchema,
 } from './client/send-message-row';
-import { SEND_MESSAGE_TOOL } from './client/vendored-modules/peer-message-view/summary';
+import { ANTIGRAVITY_SEND_MESSAGE_TOOL, SEND_MESSAGE_TOOL } from './client/vendored-modules/peer-message-view/summary';
 
 /**
  * Replaces each finished SendMessage call in Claude's timeline with a row saying
@@ -28,7 +28,10 @@ export default function contribute(client: PluginClientContext): () => void {
     id: 'send-message',
     query: { itemType: 'tool_call' },
     transform({ item, phase }) {
-      if (item.name !== SEND_MESSAGE_TOOL || phase !== 'complete' || item.status === 'running') {
+      if (
+        (item.name !== SEND_MESSAGE_TOOL && item.name !== ANTIGRAVITY_SEND_MESSAGE_TOOL) ||
+        phase !== 'complete' || item.status === 'running'
+      ) {
         return undefined;
       }
 

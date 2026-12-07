@@ -4,6 +4,9 @@
 /** The tool whose rows this plugin redraws. */
 export const SEND_MESSAGE_TOOL = 'SendMessage';
 
+/** Antigravity's built-in subagent message tool. */
+export const ANTIGRAVITY_SEND_MESSAGE_TOOL = 'send_message';
+
 // Lines of the message shown before the rest is folded behind a button.
 const PREVIEW_LINE_COUNT = 3;
 
@@ -55,12 +58,13 @@ export interface DeliverySummary {
 /** Builds the call line and the message block from the input the model sent. */
 export function summarizeSend(input: unknown): SendSummary {
   const sendInput = asRecord(input) ?? {};
-  const message = (typeof sendInput.message === 'string' ? sendInput.message : '');
+  const rawMessage = sendInput.message ?? sendInput.Message;
+  const message = (typeof rawMessage === 'string' ? rawMessage : '');
   const lines = message.replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n').map((line) => truncate(line));
   const hasMessage = (message.trim() !== '');
 
   return {
-    recipient: String(sendInput.to ?? '?'),
+    recipient: String(sendInput.to ?? sendInput.Recipient ?? '?'),
     label: (typeof sendInput.summary === 'string' ? sendInput.summary.trim() : ''),
     previewLines: (hasMessage ? lines.slice(0, PREVIEW_LINE_COUNT) : []),
     remainingLines: (hasMessage ? capRemaining(lines.slice(PREVIEW_LINE_COUNT)) : []),
