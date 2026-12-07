@@ -1,5 +1,7 @@
 // The write hook's pure half: path and glob handling, rule file parsing, and
-// how check_style.py's findings are narrowed and rendered.
+// how check_style.py's findings are narrowed and rendered. These modules live in
+// the code-style pack's core/, which the hook gets as vendored copies only in the
+// generated plugin, so the test imports the pack's own sources.
 
 import { describe, expect, test } from 'claude-code/testing';
 
@@ -9,8 +11,8 @@ import {
   isCheckable,
   matchesAnyGlob,
   relativePath,
-} from '../hooks/vendored-modules/code-style/path-globs';
-import { parseManifestOutputs, parseRuleFile } from '../hooks/vendored-modules/code-style/rule-files';
+} from '../../../../../plugins/code-style/core/path-globs';
+import { parseManifestOutputs, parseRuleFile } from '../../../../../plugins/code-style/core/rule-files';
 import {
   formatFindings,
   formatRuleRequest,
@@ -19,7 +21,7 @@ import {
   type StyleFinding,
   withinRanges,
   withoutBaseline,
-} from '../hooks/vendored-modules/code-style/style-findings';
+} from '../../../../../plugins/code-style/core/style-findings';
 
 const finding = (line: number, ruleId: string, excerpt: string, severity = 'error'): StyleFinding => ({
   line,
