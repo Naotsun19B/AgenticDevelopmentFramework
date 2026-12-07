@@ -92,11 +92,13 @@ HOOK_TOOL_MCP: Final = "mcp"
 
 # Harnesses that have each neutral hook event only some harnesses have. An event that is not listed
 # exists in every harness. A hook on an event a harness lacks is left out for it. Codex runs no hook
-# when a turn dies on an API error, and Antigravity runs none when a subagent starts.
+# when a turn dies on an API error, and Antigravity runs none when a subagent starts. Antigravity has
+# no event for a submitted prompt either; its hook before a model call stands in for one (the
+# hook adapter runs a prompt hook once for each new input of the person).
 HOOK_EVENT_HARNESSES: Final = {
     "turn-failure": ("claude",),
     "session-end": ("claude", "codex"),
-    "prompt-submit": ("claude", "codex"),
+    "prompt-submit": ("claude", "codex", "antigravity"),
     "subagent-start": ("claude", "codex"),
 }
 

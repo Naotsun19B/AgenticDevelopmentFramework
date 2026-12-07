@@ -290,7 +290,7 @@ harnesses/<harness>/overlays/<pack>.json # マニフェストと frontmatter へ
 | キー | 値 |
 |---|---|
 | `event` | `before-tool`（ツール実行の前）/ `after-tool`（ツール実行の後）/ `session-start`（セッションの開始）/ `session-end`（セッションの終了）/ `prompt-submit`（ユーザーがプロンプトを送ったとき）/ `subagent-start`（サブエージェントが始まるとき）/ `stop`（エージェントがターンを終えようとしたとき）/ `turn-failure`（API のエラーでターンが止まったとき） |
-| `tool` | `shell`（シェルコマンド）/ `edit`（ファイルの編集）/ `question`（ユーザーへ選択式で尋ねる質問ツール）/ `mcp`（MCP サーバーのツール）。空にするとすべてのツール。`before-tool` と `after-tool` でだけ書ける |
+| `tool` | `shell`（シェルコマンド）/ `edit`（ファイルの編集）/ `question`（ユーザーへ選択式で尋ねる質問ツール）/ `subagent`（サブエージェントの報告を受け取るツール。Claude Code と Antigravity はサブエージェントを起動するツール、Codex はサブエージェントを待つツール）/ `mcp`（MCP サーバーのツール）。空にするとすべてのツール。`before-tool` と `after-tool` でだけ書ける |
 | `server` | `tool` が `mcp` のときだけ書く。対象にする MCP サーバーの名前の先頭部分 |
 | `runtime` | `python` / `node` |
 | `script` | `scripts/` 配下のスクリプト |
@@ -302,7 +302,7 @@ harnesses/<harness>/overlays/<pack>.json # マニフェストと frontmatter へ
 
 `tool` の種類に当たるツールを、フックから見える形で持たないハーネスがある（例: 質問ツールが特定のモードでしか使えないハーネス）。その場合、そのフックはそのハーネスには生成されず、生成の結果に、外したフックの名前が出る。ほかのハーネスでは通常どおり動く。
 
-イベントそのものを持たないハーネスもある（`turn-failure` は、今は Claude Code にだけある。`subagent-start` は Claude Code と Codex にある）。扱いは同じで、そのハーネスには生成されず、名前が出る。
+イベントそのものを持たないハーネスもある（`turn-failure` は、今は Claude Code にだけある。`subagent-start` は Claude Code と Codex にある）。Antigravity にはプロンプトの送信のイベントが無く、`prompt-submit` はモデル呼び出しの前のイベントで代える（利用者の新しい入力ごとに 1 回。`features.md` §6.5）。扱いは同じで、そのハーネスには生成されず、名前が出る。
 フックが 1 つも生成されず、ほかにエージェントが使うものも無いパックは、そのハーネスのプラグインにならない（§3.6）。
 
 ### 5.1 スクリプトの契約（シェルコマンドの実行前）

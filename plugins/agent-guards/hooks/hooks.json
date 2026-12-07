@@ -38,7 +38,7 @@
       "event": "prompt-submit",
       "runtime": "python",
       "script": "scripts/subagent_language_request.py",
-      "harnesses": ["codex"]
+      "harnesses": ["codex", "antigravity"]
     },
     {
       "name": "subagent-language-request",
@@ -46,6 +46,14 @@
       "runtime": "python",
       "script": "scripts/subagent_language_request.py",
       "harnesses": ["codex"]
+    },
+    {
+      "name": "subagent-report-note",
+      "event": "after-tool",
+      "tool": "subagent",
+      "runtime": "python",
+      "script": "scripts/subagent_language_request.py",
+      "harnesses": ["codex", "antigravity"]
     }
   ]
 }

@@ -21,7 +21,14 @@ DEPLOY_ROOT: Final = REPOSITORY_ROOT / "deploy"
 sys.path.insert(0, str(DEPLOY_ROOT))
 sys.path.insert(0, str(DEPLOY_ROOT / "launchers"))
 
-from adf_antigravity_hook import neutral_input, neutral_questions, queue_context, take_context  # noqa: E402
+from adf_antigravity_hook import (  # noqa: E402
+    is_new_prompt,
+    native_output,
+    neutral_input,
+    neutral_questions,
+    queue_context,
+    take_context,
+)
 from adf_launch import _INTERPRETER_OPTIONS  # noqa: E402
 from generators import build_runtime_artifacts  # noqa: E402
 from packs import load_repository  # noqa: E402
@@ -252,6 +259,25 @@ class AntigravityAdapterTests(unittest.TestCase):
             self.assertEqual(take_context(data_root, "conversation-2"), [])
             self.assertEqual(take_context(data_root, "conversation-1"), ["first", "second"])
             self.assertEqual(take_context(data_root, "conversation-1"), [])
+
+    def test_a_prompt_hook_runs_once_for_each_new_input(self) -> None:
+        """The event before a model call comes once per call; a prompt hook runs for the first of them."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            data_root = Path(temporary_directory)
+            self.assertTrue(is_new_prompt(data_root, "conversation-1", "agent-guards/a.py", "/workflow-status"))
+            self.assertFalse(is_new_prompt(data_root, "conversation-1", "agent-guards/a.py", "/workflow-status"))
+            self.assertTrue(is_new_prompt(data_root, "conversation-1", "other/b.py", "/workflow-status"))
+            self.assertTrue(is_new_prompt(data_root, "conversation-1", "agent-guards/a.py", "次へ進んでください"))
+            self.assertFalse(is_new_prompt(data_root, "../escape", "agent-guards/a.py", "text"))
+            self.assertFalse(is_new_prompt(data_root, "conversation-1", "agent-guards/a.py", None))
+
+    def test_context_from_a_prompt_hook_reaches_the_model_call(self) -> None:
+        """Context a prompt hook adds is injected into the model call it runs before."""
+        output = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "note"}}
+        self.assertEqual(
+            native_output("PreInvocation", output),
+            {"injectSteps": [{"systemMessage": {"systemMessage": "note"}}]},
+        )
 
     def test_the_context_hook_runs_with_its_single_argument(self) -> None:
         """The hook before each model call names no pack, and answers with the queued context."""

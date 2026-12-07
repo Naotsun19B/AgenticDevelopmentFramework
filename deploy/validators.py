@@ -114,7 +114,7 @@ HOOK_EVENTS: Final = (
 )
 
 # Neutral kinds of tool a hook can be limited to. The empty string means every tool.
-HOOK_TOOLS: Final = ("", "shell", "edit", "question", HOOK_TOOL_MCP)
+HOOK_TOOLS: Final = ("", "shell", "edit", "question", "subagent", HOOK_TOOL_MCP)
 
 # What the start of an MCP server name in a hook may consist of.
 _MCP_SERVER_PATTERN: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")

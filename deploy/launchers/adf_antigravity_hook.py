@@ -3,10 +3,15 @@
 Run as ``adf_antigravity_hook.py <pack> <script> [<server>]`` for a pack's hook, and as
 ``adf_antigravity_hook.py --deliver-context`` before each model call, to hand the model
 the context that tool hooks added since the last call.
+
+Antigravity has no event for a submitted prompt. A pack's prompt hook is registered on the
+event before each model call instead, and the adapter runs it only when the person's latest
+input differs from the one it last ran for, handing it the input as the prompt.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -20,6 +25,18 @@ DELIVER_CONTEXT_ARGUMENT: Final = "--deliver-context"
 
 # Folder, below the ADF home, of the context tool hooks left for each conversation's next model call.
 PENDING_CONTEXT_DIRECTORY: Final = "state/antigravity-hooks/context"
+
+# Antigravity event before each model call, which stands in for the event of a submitted prompt.
+BEFORE_MODEL_CALL_EVENT: Final = "PreInvocation"
+
+# Neutral name of the event of a submitted prompt, which the shared scripts read.
+PROMPT_SUBMIT_EVENT: Final = "UserPromptSubmit"
+
+# Folder, below the ADF home, of the latest input each prompt hook ran for, per conversation.
+SEEN_PROMPT_DIRECTORY: Final = "state/antigravity-hooks/prompts"
+
+# What a conversation identifier may look like; anything else is not used in a file name.
+CONVERSATION_ID_PATTERN: Final = re.compile(r"[A-Za-z0-9-]+")
 
 
 def neutral_questions(raw_questions: Any) -> list[dict[str, Any]]:
@@ -103,10 +120,39 @@ def native_output(event: str, output: dict[str, Any]) -> dict[str, Any] | None:
         return {"decision": "continue", "reason": output.get("reason", "")}
 
     context = specific.get("additionalContext")
-    if event == "SessionStart" and context:
+    if event in ("SessionStart", BEFORE_MODEL_CALL_EVENT) and context:
         return {"injectSteps": [{"systemMessage": {"systemMessage": context}}]}
 
     return {}
+
+
+def is_new_prompt(adf_home: Path, conversation_id: object, hook_key: str, prompt: object) -> bool:
+    """Return whether a prompt hook has not yet run for the person's latest input, and remember that it has.
+
+    The event before a model call comes several times for one input of the person (once for
+    each model call of the turn), so a prompt hook runs for the first of them. The same input
+    sent twice in a row counts once. An input that cannot be told apart runs nothing.
+    """
+    if (
+        not isinstance(prompt, str) or
+        not prompt.strip() or
+        not isinstance(conversation_id, str) or
+        not CONVERSATION_ID_PATTERN.fullmatch(conversation_id)
+    ):
+        return False
+
+    hook_file_name = hashlib.sha256(hook_key.encode("utf-8")).hexdigest()[:16]
+    seen_path = adf_home / SEEN_PROMPT_DIRECTORY / conversation_id / f"{hook_file_name}.txt"
+    prompt_digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    try:
+        if seen_path.read_text(encoding="utf-8") == prompt_digest:
+            return False
+    except OSError:
+        pass
+
+    seen_path.parent.mkdir(parents=True, exist_ok=True)
+    seen_path.write_text(prompt_digest, encoding="utf-8")
+    return True
 
 
 def _pending_context_path(adf_home: Path, conversation_id: object) -> Path | None:
@@ -180,6 +226,13 @@ def main(pack: str, script: str = "", server: str = "") -> int:
             return 0
 
         launcher = Path(__file__).resolve().with_name("adf_launch.py")
+        if event == BEFORE_MODEL_CALL_EVENT:
+            prompt = payload.get("lastUserInput")
+            if not is_new_prompt(launcher.parent.parent, payload.get("conversationId"), f"{pack}/{script}", prompt):
+                return 0
+
+            hook_input = {**hook_input, "hook_event_name": PROMPT_SUBMIT_EVENT, "prompt": prompt}
+
         command = [sys.executable, str(launcher), pack, script]
         process = subprocess.run(
             command,

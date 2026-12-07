@@ -139,6 +139,11 @@ _ANTIGRAVITY_CONTEXT_HOOK: Final = "adf-context-bridge"
 # Antigravity events of the hooks that run before or after a tool.
 _TOOL_EVENTS: Final = (HOOK_EVENTS["before-tool"], HOOK_EVENTS["after-tool"])
 
+# Antigravity event of each neutral event Antigravity names differently. Antigravity has no event for a
+# submitted prompt; the hook adapter runs a prompt hook from the event before a model call, once for
+# each new input of the person.
+_ANTIGRAVITY_EVENT_NAMES: Final = {"prompt-submit": "PreInvocation"}
+
 # Seconds Codex waits for a hook. The value is part of what Codex asks the user to trust, so it is fixed.
 _CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
 _CODEX_SESSION_END_TIMEOUT_SECONDS: Final = 3
@@ -752,7 +757,7 @@ def _antigravity_hook_key(pack: Pack, hook: HookDefinition, locations: Locations
     if hook.server:
         command += f" {hook.server}"
 
-    event = HOOK_EVENTS[hook.event]
+    event = _ANTIGRAVITY_EVENT_NAMES.get(hook.event, HOOK_EVENTS[hook.event])
     handler = {"type": "command", "command": command, "timeout": 30}
     handlers = (
         [{"matcher": hook_matcher(ANTIGRAVITY_DIALECT.harness, hook), "hooks": [handler]}]

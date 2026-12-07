@@ -109,13 +109,22 @@ HOOK_EVENTS: Final = {
 # Tool matcher of each harness for each neutral kind of tool that names fixed tools. A harness that
 # lacks a kind runs no hook before or after such a tool, so a hook limited to that kind is left out
 # for it. Codex has a question tool only in its planning mode, and no hook was seen to run for it.
+# The subagent kind is the tool that brings a subagent's report back to the agent that started it:
+# Codex returns reports from waiting for subagents, under a name that may carry the tool's namespace
+# in front ("multi_agent_v1wait_agent"), so its matcher only anchors the end.
 HOOK_TOOL_MATCHERS: Final = {
-    CLAUDE_DIALECT.harness: {"shell": "Bash", "edit": "Edit|Write|NotebookEdit", "question": "AskUserQuestion"},
-    CODEX_DIALECT.harness: {"shell": "Bash", "edit": "apply_patch"},
+    CLAUDE_DIALECT.harness: {
+        "shell": "Bash",
+        "edit": "Edit|Write|NotebookEdit",
+        "question": "AskUserQuestion",
+        "subagent": "Agent",
+    },
+    CODEX_DIALECT.harness: {"shell": "Bash", "edit": "apply_patch", "subagent": "wait_agent$"},
     ANTIGRAVITY_DIALECT.harness: {
         "shell": "^run_command$",
         "edit": "^(edit_file|write_file|apply_patch)$",
         "question": "^ask_question$",
+        "subagent": "^invoke_subagent$",
     },
 }
 
