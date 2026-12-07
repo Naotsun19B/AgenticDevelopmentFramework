@@ -1732,6 +1732,26 @@ class PythonCommandTests(InstallationTestCase):
         self.assertEqual(adf_launch.python_command(self.sandbox / "absent.json"), "python")
         self.assertEqual(adf_launch.python_command(broken_path), "python")
 
+    def test_launcher_reads_a_record_as_the_other_readers_do(self) -> None:
+        """A byte order mark and spaces around the command are dropped; spaces alone or no object mean "python"."""
+        record_path = self.sandbox / "runtime.json"
+        record_cases = (
+            ('{"python": "python3"}', "python3"),
+            ('﻿{"python": "python3"}', "python3"),
+            ('{"python": " python3 "}', "python3"),
+            ('{"python": "   "}', "python"),
+            ('{"python": 3}', "python"),
+            ('{}', "python"),
+            ('[]', "python"),
+            ('null', "python"),
+            ('"python3"', "python"),
+            ('not json', "python"),
+        )
+        for record_text, expected_command in record_cases:
+            with self.subTest(record_text=record_text):
+                record_path.write_text(record_text, encoding="utf-8")
+                self.assertEqual(adf_launch.python_command(record_path), expected_command)
+
 
 if __name__ == "__main__":
     unittest.main()

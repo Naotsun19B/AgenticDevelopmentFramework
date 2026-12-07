@@ -186,15 +186,20 @@ def python_command(facts_path: Path) -> str:
     """Return the command that starts Python on this machine, as the deploy recorded it.
 
     A missing or unreadable record yields "python", the command every deploy wrote before it
-    recorded one.
+    recorded one. The record is read the way the Paseo, VS Code and Claude Code readers read it:
+    a byte order mark is dropped, the command is trimmed, and one of spaces only counts as none.
     """
     try:
-        facts_document: Any = json.loads(facts_path.read_text(encoding="utf-8"))
+        # "utf-8-sig" drops a byte order mark, which json.loads would reject.
+        facts_document: Any = json.loads(facts_path.read_text(encoding="utf-8-sig"))
         recorded_command = facts_document[_RUNTIME_PYTHON_KEY]
     except (OSError, ValueError, KeyError, TypeError):
         return _DEFAULT_PYTHON_COMMAND
 
-    return (recorded_command if isinstance(recorded_command, str) and recorded_command else _DEFAULT_PYTHON_COMMAND)
+    if not isinstance(recorded_command, str) or not recorded_command.strip():
+        return _DEFAULT_PYTHON_COMMAND
+
+    return recorded_command.strip()
 
 
 def resolve_script(root: Path, pack_name: str, script_path: str) -> Path | None:
