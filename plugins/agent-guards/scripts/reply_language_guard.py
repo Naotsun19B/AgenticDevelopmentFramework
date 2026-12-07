@@ -94,7 +94,7 @@ def decide(payload: dict[str, Any]) -> tuple[str, str | None]:
         return DECISION_ALREADY_SENT_BACK, None
 
     record_path = payload.get("transcript_path")
-    person_language = person_language_of(record_path)
+    person_language = person_language_of(record_path, payload.get("last_user_input"))
     if person_language.language is None:
         return DECISION_LANGUAGE_UNKNOWN, None
 

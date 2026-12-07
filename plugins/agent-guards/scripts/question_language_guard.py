@@ -66,7 +66,7 @@ def first_without_japanese(questions: object) -> str | None:
 
 def check_questions(payload: dict[str, Any]) -> str | None:
     """Return the reason to deny the questions of a payload, or None when they may be asked."""
-    person_language = person_language_of(payload.get("transcript_path"))
+    person_language = person_language_of(payload.get("transcript_path"), payload.get("last_user_input"))
     if person_language.language != LANGUAGE_JAPANESE:
         return None
 

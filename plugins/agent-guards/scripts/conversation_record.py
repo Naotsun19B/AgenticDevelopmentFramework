@@ -6,7 +6,7 @@ language of the most recent message the person actually typed, and the agent's
 final text after that message.
 
 What a record looks like is up to the harness that writes it, so the record is
-read by shape. Two shapes are known, both measured on real records:
+read by shape. Three shapes are known, all measured on real records:
 
 - One message per line, with ``type`` saying who it is from and ``message.content``
   holding the text. A message from the person carries ``origin.kind`` "human".
@@ -15,6 +15,8 @@ read by shape. Two shapes are known, both measured on real records:
 - One event per line, where a finished item is ``type`` "event_msg" with
   ``payload.type`` "item_completed" and the item says whether it is the person's
   message or the agent's.
+- Antigravity steps, with explicit user input and completed model responses
+  distinguished from tool output by ``type`` and ``source``.
 
 A line of neither shape is skipped.
 
@@ -98,7 +100,25 @@ def entry_of(line_document: object) -> RecordEntry | None:
     if line_document.get("type") == "event_msg":
         return _event_entry_of(line_document.get("payload"))
 
+    if "step_index" in line_document and "source" in line_document:
+        return _antigravity_entry_of(line_document)
+
     return _message_entry_of(line_document)
+
+
+def _antigravity_entry_of(step: dict[str, Any]) -> RecordEntry | None:
+    """Read explicit prompts and model text, skipping thinking, tools, and generated input."""
+    content = step.get("content")
+    if step.get("status") != "DONE" or not isinstance(content, str):
+        return None
+
+    if step.get("source") == "USER_EXPLICIT" and step.get("type") == "USER_INPUT":
+        return RecordEntry(author=AUTHOR_PERSON, text=content)
+
+    if step.get("source") == "MODEL" and step.get("type") == "PLANNER_RESPONSE" and not step.get("tool_calls"):
+        return RecordEntry(author=AUTHOR_AGENT, text=content)
+
+    return None
 
 
 def entries_from_the_end(record_path: object) -> Iterator[RecordEntry] | None:
@@ -115,12 +135,17 @@ def entries_from_the_end(record_path: object) -> Iterator[RecordEntry] | None:
     return _entries_of(reversed(record_lines))
 
 
-def person_language_of(record_path: object) -> PersonLanguage:
+def person_language_of(record_path: object, last_user_input: object = None) -> PersonLanguage:
     """Return the language of the most recent message the person typed that can be judged.
 
     The language is None when the record cannot be read, and the default when it can be read but
     holds no message of the person that can be judged.
     """
+    if isinstance(last_user_input, str):
+        language = detect_person_language(last_user_input)
+        if language is not None:
+            return PersonLanguage(language=language, excerpt=excerpt_of(last_user_input))
+
     entries = entries_from_the_end(record_path)
     if entries is None:
         return PersonLanguage(language=None, excerpt=_UNREADABLE_RECORD_NOTE)

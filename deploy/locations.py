@@ -6,6 +6,7 @@ same code can target a real home or a throw-away one in a test.
 
 Each root can be redirected with the environment variable the owning product
 itself honours, which keeps the tool and the product looking at the same place.
+The Antigravity override only redirects deployment, for staging and tests.
 Paseo and VS Code are the exceptions: they take their directory as a
 command-line option, so the tool hands a redirected root to every command of
 theirs it runs. The variable that redirects the VS Code root is the tool's own.
@@ -28,6 +29,9 @@ ROOT_CLAUDE: Final = "claude"
 # Root key of the Codex home directory.
 ROOT_CODEX: Final = "codex"
 
+# Root key of the Google Antigravity home directory.
+ROOT_ANTIGRAVITY: Final = "antigravity"
+
 # Root key of the GitHub Copilot CLI home directory.
 ROOT_COPILOT: Final = "copilot"
 
@@ -38,13 +42,14 @@ ROOT_PASEO: Final = "paseo"
 ROOT_VSCODE: Final = "vscode"
 
 # Every root key, in the order they are reported.
-ROOT_KEYS: Final = (ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX, ROOT_COPILOT, ROOT_PASEO, ROOT_VSCODE)
+ROOT_KEYS: Final = (ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX, ROOT_ANTIGRAVITY, ROOT_COPILOT, ROOT_PASEO, ROOT_VSCODE)
 
 # Environment variable that redirects each root, and the directory under the user home it defaults to.
 _ROOT_SOURCES: Final = {
     ROOT_ADF: ("ADF_HOME", ".adf"),
     ROOT_CLAUDE: ("CLAUDE_CONFIG_DIR", ".claude"),
     ROOT_CODEX: ("CODEX_HOME", ".codex"),
+    ROOT_ANTIGRAVITY: ("ADF_ANTIGRAVITY_HOME", ".gemini"),
     ROOT_COPILOT: ("COPILOT_HOME", ".copilot"),
     ROOT_PASEO: ("PASEO_HOME", ".paseo"),
 }

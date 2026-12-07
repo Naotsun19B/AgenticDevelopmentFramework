@@ -73,6 +73,25 @@ class RecordTestCase(unittest.TestCase):
 class PersonLanguageTests(RecordTestCase):
     """The language of the most recent message the person typed."""
 
+    def test_antigravity_record_skips_tool_results_and_injected_input(self) -> None:
+        """Only the explicit prompt and completed model text represent the two speakers."""
+        record_path = self.write_record([
+            {
+                "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+                "content": "状態を確認してください",
+            },
+            {
+                "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                "content": "The status was checked.",
+            },
+            {
+                "step_index": 2, "source": "MODEL", "type": "GENERIC", "status": "DONE",
+                "content": "Output from a command",
+            },
+        ])
+        self.assertEqual(conversation_record.person_language_of(record_path).language, "ja")
+        self.assertEqual(conversation_record.final_reply_of(record_path), "The status was checked.")
+
     def test_latest_message_of_the_person_decides(self) -> None:
         """The newest message the person typed wins over older ones."""
         record_path = self.write_record(

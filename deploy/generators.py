@@ -31,6 +31,7 @@ from packs import (
     HookDefinition,
     Pack,
     Repository,
+    RepositoryError,
     Role,
     Skill,
     extension_files,
@@ -41,6 +42,7 @@ from packs import (
     packs_of,
 )
 from placeholders import (
+    ANTIGRAVITY_DIALECT,
     CLAUDE_DIALECT,
     CODEX_DIALECT,
     DEFAULT_DISTRIBUTION_ROOT,
@@ -86,6 +88,11 @@ HOOK_EVENTS: Final = {
 HOOK_TOOL_MATCHERS: Final = {
     CLAUDE_DIALECT.harness: {"shell": "Bash", "edit": "Edit|Write|NotebookEdit", "question": "AskUserQuestion"},
     CODEX_DIALECT.harness: {"shell": "Bash", "edit": "apply_patch"},
+    ANTIGRAVITY_DIALECT.harness: {
+        "shell": "^run_command$",
+        "edit": "^(edit_file|write_file|apply_patch)$",
+        "question": "^ask_question$",
+    },
 }
 
 # Tool matcher for the tools of the MCP servers whose names start with a given text (the same in
@@ -182,7 +189,7 @@ def build_artifacts(
     if harness == CODEX_DIALECT.harness:
         return _build_codex(repository, dialect)
 
-    raise ValueError(f"unsupported harness: {harness}")
+    return _build_antigravity(repository, dialect)
 
 
 def build_runtime_artifacts(
@@ -200,6 +207,17 @@ def build_runtime_artifacts(
             continue
         for relative_path, content in _support_files(pack, bundled_hooks_dialect=None).items():
             runtime_artifacts[f"{pack.name}/{relative_path}"] = content
+
+        if pack.name == "lightweight-router":
+            for module_path in (
+                "lightweight-router/core/turn-ending.ts",
+                "lightweight-router/core/session-status.ts",
+                "lightweight-router/core/guard-settings.ts",
+                "command-buttons/core/command-lines.ts",
+            ):
+                source = repository.root / "plugins" / module_path
+                if source.is_file():
+                    runtime_artifacts[f"{pack.name}/core/{source.name}"] = source.read_bytes()
 
         if pack.name == USAGE_ANALYTICS_PACK:
             for harness in SUPPORTED_HARNESSES:
@@ -413,6 +431,9 @@ def _left_out_hooks_note(harness: str, pack: Pack) -> str | None:
 def hook_matcher(harness: str, hook: HookDefinition) -> str:
     """Return the tool matcher of a harness for a neutral hook, or an empty string for every tool."""
     if hook.tool == HOOK_TOOL_MCP:
+        if harness == ANTIGRAVITY_DIALECT.harness:
+            return "^(call_mcp_tool|mcp_.*)$"
+
         return _MCP_TOOL_MATCHER.format(server=hook.server)
 
     return (HOOK_TOOL_MATCHERS[harness][hook.tool] if hook.tool else "")
@@ -712,4 +733,66 @@ def _codex_role(pack: Pack, role: Role, dialect: Dialect) -> bytes:
     # In a multi-line basic string only backslashes and runs of three quotes need escaping.
     escaped_body = expanded_body.replace("\\", "\\\\").replace('"""', '""\\"')
     lines.append(f'developer_instructions = """\n{escaped_body}\n"""')
+    return _encode_text("\n".join(lines) + "\n")
+
+
+def _build_antigravity(repository: Repository, dialect: Dialect) -> GenerationResult:
+    """Generate skills and agents in the Antigravity personal discovery layout."""
+    artifacts: dict[str, bytes] = {}
+    notes: list[str] = []
+    for pack in packs_of(repository, dialect.harness):
+        for skill in pack.skills:
+            skill_name = dialect.pack_skill_format.format(pack=pack.name, skill=skill.name).removeprefix("/")
+            frontmatter = {**skill.skill_document.fields, "name": skill_name}
+            skill_artifacts = _skill_files(skill, dialect, frontmatter, f"config/skills/{skill_name}")
+            if artifacts.keys() & skill_artifacts.keys():
+                raise RepositoryError(f"antigravity: more than one skill generates {skill_name}")
+
+            artifacts.update(skill_artifacts)
+
+        for role in pack.roles:
+            role_name = dialect.role_format.format(pack=pack.name, role=role.name)
+            role_path = f"config/agents/{role_name}.md"
+            if role_path in artifacts:
+                raise RepositoryError(f"antigravity: more than one role generates {role_name}")
+
+            artifacts[role_path] = _antigravity_role(role, role_name, dialect)
+            if "max-turns" in role.role_document.fields:
+                notes.append(f"antigravity: role {role_name}: max-turns has no counterpart")
+
+        pack_documents = {**_reference_files(pack, dialect), **_rule_files(repository, pack, dialect)}
+        for relative_path, content in pack_documents.items():
+            artifacts[f"marketplace/plugins/{pack.name}/{relative_path}"] = content
+
+        left_out_note = _left_out_hooks_note(dialect.harness, pack)
+        if left_out_note is not None:
+            notes.append(left_out_note)
+
+    for skill in repository.standalone_skills:
+        frontmatter = dict(skill.skill_document.fields)
+        skill_artifacts = _skill_files(skill, dialect, frontmatter, f"config/skills/{skill.name}")
+        if artifacts.keys() & skill_artifacts.keys():
+            raise RepositoryError(f"antigravity: standalone skill {skill.name} conflicts with a pack skill")
+
+        artifacts.update(skill_artifacts)
+
+    return GenerationResult(artifacts=artifacts, notes=tuple(notes))
+
+
+def _antigravity_role(role: Role, role_name: str, dialect: Dialect) -> bytes:
+    """Render an Antigravity markdown agent with native read-only tool limits."""
+    role_fields = role.role_document.fields
+    lines = [
+        "---",
+        f"name: {role_name}",
+        f"description: {json.dumps(role_fields.get('description', ''), ensure_ascii=False)}",
+        "mainAgent: false",
+        "subagent: true",
+    ]
+    model_tiers = {"high": "pro", "standard": "inherit", "fast": "flash"}
+    lines.append(f"model: {model_tiers.get(str(role_fields.get('model-tier')), 'inherit')}")
+    if role_fields.get("access") == "read-only":
+        lines.extend(("commandExecutionPolicy: off", "tools: [read_file, search_web, send_message]"))
+
+    lines.extend(("---", "", expand_document(role.role_document.body, dialect).strip("\n")))
     return _encode_text("\n".join(lines) + "\n")

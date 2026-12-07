@@ -31,6 +31,7 @@ from generators import (
     USAGE_ANALYTICS_PACK,
     hook_group_of,
     hooks_of,
+    hook_matcher,
 )
 from imports import PluginImport, missing_local_imports
 from knowledge_files import KnowledgeFile
@@ -41,6 +42,7 @@ from locations import (
     LAUNCHER_PATH,
     PASEO_PLUGINS_DIRECTORY,
     ROOT_ADF,
+    ROOT_ANTIGRAVITY,
     ROOT_CLAUDE,
     ROOT_CODEX,
     ROOT_COPILOT,
@@ -60,7 +62,7 @@ from packs import (
     Repository,
     packs_of,
 )
-from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS
+from placeholders import ANTIGRAVITY_DIALECT, CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS
 from vscode_sources import VscodeProfile, vscode_extension_files
 
 # Name of the GitHub Copilot CLI as a harness.
@@ -112,6 +114,7 @@ _MARKETPLACE_PREFIX: Final = _MARKETPLACE_DIRECTORY + "/"
 _HARNESS_ROOTS: Final = {
     CLAUDE_DIALECT.harness: ROOT_CLAUDE,
     CODEX_DIALECT.harness: ROOT_CODEX,
+    ANTIGRAVITY_DIALECT.harness: ROOT_ANTIGRAVITY,
     COPILOT_HARNESS: ROOT_COPILOT,
 }
 
@@ -124,6 +127,10 @@ _CLAUDE_ENABLED_PLUGINS_KEY: Final = "enabledPlugins"
 # Codex user-level hook definitions, relative to its home directory.
 _CODEX_HOOKS_FILE: Final = "hooks.json"
 
+# The adapter translates the native hook protocol before invoking the shared pack script.
+_ANTIGRAVITY_HOOK_ADAPTER: Final = "bin/adf_antigravity_hook.py"
+_ANTIGRAVITY_HOOKS_FILE: Final = "config/hooks.json"
+
 # Seconds Codex waits for a hook. The value is part of what Codex asks the user to trust, so it is fixed.
 _CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
 _CODEX_SESSION_END_TIMEOUT_SECONDS: Final = 3
@@ -135,6 +142,7 @@ LAUNCHER_INTERPRETER: Final = "python"
 _INSTRUCTION_FILES: Final = {
     CLAUDE_DIALECT.harness: "CLAUDE.md",
     CODEX_DIALECT.harness: "AGENTS.md",
+    ANTIGRAVITY_DIALECT.harness: "AGENTS.md",
     COPILOT_HARNESS: "copilot-instructions.md",
 }
 
@@ -475,6 +483,11 @@ def _harness_state(
                 json_list_items.extend(
                     _codex_hook_item(pack, hook, locations) for hook in hooks_of(harness, pack)
                 )
+        elif harness == ANTIGRAVITY_DIALECT.harness:
+            adapter_source = Path(__file__).with_name("launchers") / "adf_antigravity_hook.py"
+            files[(ROOT_ADF, _ANTIGRAVITY_HOOK_ADAPTER)] = adapter_source.read_bytes()
+            for pack in packs_of(repository, harness):
+                json_keys.extend(_antigravity_hook_key(pack, hook, locations) for hook in hooks_of(harness, pack))
 
     return DesiredState(
         files=files,
@@ -695,4 +708,26 @@ def _codex_hook_item(pack: Pack, hook: HookDefinition, locations: Locations) -> 
         file_path=_CODEX_HOOKS_FILE,
         list_path=("hooks", HOOK_EVENTS[hook.event]),
         item=hook_group_of(CODEX_DIALECT.harness, hook, handler),
+    )
+
+
+def _antigravity_hook_key(pack: Pack, hook: HookDefinition, locations: Locations) -> JsonKey:
+    """Own one Antigravity hook group so independent user groups can coexist."""
+    adapter_path = locations.adf_path(_ANTIGRAVITY_HOOK_ADAPTER).as_posix()
+    command = f'{LAUNCHER_INTERPRETER} "{adapter_path}" {pack.name} {hook.script}'
+    if hook.server:
+        command += f" {hook.server}"
+
+    event = HOOK_EVENTS[hook.event]
+    handler = {"type": "command", "command": command, "timeout": 30}
+    handlers = (
+        [{"matcher": hook_matcher(ANTIGRAVITY_DIALECT.harness, hook), "hooks": [handler]}]
+        if hook.event in ("before-tool", "after-tool")
+        else [handler]
+    )
+    return JsonKey(
+        root_key=ROOT_ANTIGRAVITY,
+        file_path=_ANTIGRAVITY_HOOKS_FILE,
+        key_path=(f"adf-{pack.name}-{hook.name}",),
+        value={"enabled": True, event: handlers},
     )

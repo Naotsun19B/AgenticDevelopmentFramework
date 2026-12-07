@@ -93,7 +93,11 @@ HOOK_TOOL_MCP: Final = "mcp"
 # Harnesses that have each neutral hook event only some harnesses have. An event that is not listed
 # exists in every harness. A hook on an event a harness lacks is left out for it. Codex runs no hook
 # when a turn dies on an API error.
-HOOK_EVENT_HARNESSES: Final = {"turn-failure": ("claude",)}
+HOOK_EVENT_HARNESSES: Final = {
+    "turn-failure": ("claude",),
+    "session-end": ("claude", "codex"),
+    "prompt-submit": ("claude", "codex"),
+}
 
 # Directory of the files only one harness can use, below the harness directory, one folder per pack.
 HARNESS_EXTENSIONS_DIRECTORY: Final = "extensions"
@@ -177,6 +181,9 @@ class HookDefinition:
 
     # Path of the script relative to the pack root.
     script: str
+
+    # Harnesses that use this hook. Empty means every harness with the event.
+    harnesses: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -331,9 +338,22 @@ def _load_hooks(hooks_path: Path) -> tuple[HookDefinition, ...]:
             server=_text_field(hook_entry, "server"),
             runtime=_text_field(hook_entry, "runtime"),
             script=_text_field(hook_entry, "script"),
+            harnesses=_hook_harnesses(hook_entry, hooks_path),
         )
         for hook_entry in hook_entries
     )
+
+
+def _hook_harnesses(entry: object, hooks_path: Path) -> tuple[str, ...]:
+    """Read an optional explicit list of harnesses without treating invalid input as unrestricted."""
+    if not isinstance(entry, dict) or "harnesses" not in entry:
+        return ()
+
+    harnesses = entry["harnesses"]
+    if not isinstance(harnesses, list) or not harnesses or not all(isinstance(name, str) for name in harnesses):
+        raise RepositoryError(f"{hooks_path}: hook 'harnesses' must be a nonempty list of names")
+
+    return tuple(harnesses)
 
 
 def _text_field(entry: object, field_name: str) -> str:
@@ -399,7 +419,10 @@ def _load_extensions(harnesses_root: Path) -> dict[str, dict[str, Path]]:
 
 def has_hook_event(harness: str, hook: HookDefinition) -> bool:
     """Return whether a harness has the event a hook runs on."""
-    return harness in HOOK_EVENT_HARNESSES.get(hook.event, (harness,))
+    return (
+        (not hook.harnesses or harness in hook.harnesses) and
+        harness in HOOK_EVENT_HARNESSES.get(hook.event, (harness,))
+    )
 
 
 def packs_of(repository: Repository, harness: str) -> tuple[Pack, ...]:

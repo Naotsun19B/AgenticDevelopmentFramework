@@ -1,0 +1,6 @@
+{
+  "session": {
+    "processNames": ["agy.exe", "agy"],
+    "shellSessionIdVariable": "ANTIGRAVITY_CONVERSATION_ID"
+  }
+}

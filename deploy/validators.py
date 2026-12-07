@@ -54,6 +54,7 @@ from packs import (
 )
 from placeholders import (
     CLAUDE_DIALECT,
+    DIALECTS,
     KIND_ARGUMENTS,
     KIND_ASK,
     KIND_HARNESS,
@@ -445,6 +446,9 @@ def _validate_hooks(repository: Repository, pack: Pack) -> list[Finding]:
         if hook.tool != HOOK_TOOL_MCP and hook.server:
             message = f"hook '{hook_label}': 'server' is only for the tool '{HOOK_TOOL_MCP}'"
             findings.append(_error(location, message))
+
+        if any(harness not in DIALECTS for harness in hook.harnesses):
+            findings.append(_error(location, f"hook '{hook.name}' names an unsupported harness"))
 
         if hook.runtime not in HOOK_RUNTIMES:
             findings.append(_error(location, f"hook '{hook_label}': 'runtime' must be one of {list(HOOK_RUNTIMES)}"))

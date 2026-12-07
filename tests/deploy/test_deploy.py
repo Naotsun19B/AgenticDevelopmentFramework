@@ -172,6 +172,26 @@ class PlaceholderTests(unittest.TestCase):
         )
 
 
+class AntigravityGenerationTests(unittest.TestCase):
+    """Verify that Antigravity's skill and custom agent names match expanded references."""
+
+    def test_native_skill_and_role_names(self) -> None:
+        """Generate an invocable skill and a custom agent with a read-only tool list."""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repository_root = Path(temporary_directory)
+            _write_repository(repository_root)
+            result = build_artifacts(load_repository(repository_root), "antigravity")
+
+        skill = parse_document(result.artifacts["config/skills/sample-inspect/SKILL.md"].decode("utf-8"))
+        self.assertEqual(skill.fields["name"], "sample-inspect")
+        self.assertIn("`/sample-inspect`", skill.body)
+        self.assertIn("`sample-checker`", skill.body)
+        role_text = result.artifacts["config/agents/sample-checker.md"].decode("utf-8")
+        self.assertIn("model: pro\n", role_text)
+        self.assertIn("commandExecutionPolicy: off\n", role_text)
+        self.assertIn("sample-checker: max-turns has no counterpart", result.notes[0])
+
+
 class ValidationTests(unittest.TestCase):
     """Checks that block generation."""
 

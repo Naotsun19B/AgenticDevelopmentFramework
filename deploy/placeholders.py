@@ -136,10 +136,25 @@ CODEX_DIALECT: Final = Dialect(
     ),
 )
 
+ANTIGRAVITY_DIALECT: Final = Dialect(
+    harness="antigravity",
+    arguments_text="スキル起動時に渡された引数",
+    pack_skill_format="/{pack}-{skill}",
+    standalone_skill_format="/{skill}",
+    role_format="{pack}-{role}",
+    ask_text="ask_question",
+    ask_note=(
+        "## ユーザーへの質問について\n\n"
+        "`ask_question` が使える場合は選択肢を提示する。使えない場合は応答本文に選択肢を示し、"
+        "ユーザーの回答を待つ。\n"
+    ),
+)
+
 # Dialects by harness name.
 DIALECTS: Final = {
     CLAUDE_DIALECT.harness: CLAUDE_DIALECT,
     CODEX_DIALECT.harness: CODEX_DIALECT,
+    ANTIGRAVITY_DIALECT.harness: ANTIGRAVITY_DIALECT,
 }
 
 

@@ -30,6 +30,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 sys.path.insert(0, str(REPOSITORY_ROOT / "deploy" / "launchers"))
 
 import adf_deploy  # noqa: E402
+import adf_antigravity_hook  # noqa: E402
 import adf_launch  # noqa: E402
 import appliers  # noqa: E402
 from appliers import ApplyError, apply_plan, previous_state  # noqa: E402
@@ -232,6 +233,46 @@ class InstallationTestCase(unittest.TestCase):
             managed_content[file_path] = (json.loads(content) if file_path.endswith(".json") else content)
 
         return managed_content
+
+
+class AntigravityTests(InstallationTestCase):
+    """Deploy Antigravity alongside user hooks and verify the native protocol bridge."""
+
+    def test_deploy_and_remove_preserve_user_hook(self) -> None:
+        """Antigravity artifacts and named hook groups use the normal install record."""
+        locations = resolve_locations({"ADF_ANTIGRAVITY_HOME": str(self.sandbox / "gemini")}, self.sandbox / "home")
+        self.locations = locations
+        hooks_path = locations.path_of("antigravity", "config/hooks.json")
+        hooks_path.parent.mkdir(parents=True)
+        hooks_path.write_text('{"mine":{"enabled":false}}', encoding="utf-8")
+        desired_state = build_desired_state(self.repository, ("antigravity",), locations, _LAUNCHER_SOURCE)
+
+        self.deploy(desired_state)
+        hooks = json.loads(hooks_path.read_bytes())
+        self.assertEqual(hooks["mine"], {"enabled": False})
+        adf_groups = [group for key, group in hooks.items() if key.startswith("adf-")]
+        self.assertTrue(adf_groups)
+        self.assertEqual(adf_groups[0]["PreToolUse"][0]["matcher"], "^run_command$")
+        self.assertEqual(self.plan(desired_state).change_count, 0)
+
+        self.deploy(EMPTY_STATE)
+        self.assertEqual(json.loads(hooks_path.read_bytes()), {"mine": {"enabled": False}})
+
+    def test_translate_shell_denial(self) -> None:
+        """A shared shell guard sees the native command and can deny it."""
+        payload = {
+            "hookEventName": "PreToolUse",
+            "conversationId": "conversation",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}},
+        }
+        hook_input = adf_antigravity_hook.neutral_input(payload)
+        assert hook_input is not None
+        self.assertEqual(hook_input["tool_input"]["command"], "git status")
+        self.assertEqual(hook_input["session_id"], "conversation")
+        output = {"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "blocked"}}
+        self.assertEqual(adf_antigravity_hook.native_output("PreToolUse", output), {
+            "decision": "deny", "reason": "blocked",
+        })
 
 
 class DeployTests(InstallationTestCase):
