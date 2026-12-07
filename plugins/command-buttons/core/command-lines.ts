@@ -19,6 +19,9 @@
 
 /** One slash command, as a press of a button runs it. */
 export interface CommandStep {
+  /** Skill notation for Codex. Slash commands use the default. */
+  sigil?: '$';
+
   /** The command's name without the slash, a plugin's prefix included. */
   name: string;
 
@@ -97,11 +100,11 @@ const ALTERNATIVES_HEADING_WORDS = 'ほかの候補';
 const COMMAND_NAME = '[A-Za-z0-9][A-Za-z0-9_-]*(?::[A-Za-z0-9][A-Za-z0-9_-]*)?';
 
 // A line holding nothing but a command, as in a fenced block or a "next command" section.
-const WHOLE_LINE_PATTERN = new RegExp(`^\\s*/(${COMMAND_NAME})(?:\\s+(.*?))?\\s*$`);
+const WHOLE_LINE_PATTERN = new RegExp(`^\\s*[/\\$](${COMMAND_NAME})(?:\\s+(.*?))?\\s*$`);
 
 // A command quoted inside a sentence. Prose without backticks is left alone, because a bare
 // `/word` in a sentence is far more often a path than a recommendation.
-const INLINE_CODE_PATTERN = new RegExp(`\`/(${COMMAND_NAME})(?:\\s+([^\`\\n]*?))?\\s*\``, 'g');
+const INLINE_CODE_PATTERN = new RegExp(`\`[/\\$](${COMMAND_NAME})(?:\\s+([^\`\\n]*?))?\\s*\``, 'g');
 
 // The line opening or closing a fenced block.
 const FENCE_PATTERN = /^\s*(?:```|~~~)/;
@@ -266,7 +269,8 @@ export function checkRecommendation(
 
 /** Writes a step back as the person would type it. */
 export function formatCommandLine(step: CommandStep): string {
-  return (step.commandArguments === '' ? `/${step.name}` : `/${step.name} ${step.commandArguments}`);
+  const invocation = `${step.sigil ?? '/'}${step.name}`;
+  return (step.commandArguments === '' ? invocation : `${invocation} ${step.commandArguments}`);
 }
 
 /** Words on a candidate's button, saying in full what a press will run. */
@@ -535,12 +539,14 @@ function readRecommendationBlock(
 
 // Answers whether a whole-line match is `/clear` with no arguments.
 function isBareClear(commandMatch: RegExpExecArray): boolean {
-  return commandMatch[1] === CLEAR_COMMAND_NAME && commandMatch[2] === undefined;
+  return commandMatch[0].trimStart().startsWith('/') &&
+    commandMatch[1] === CLEAR_COMMAND_NAME && commandMatch[2] === undefined;
 }
 
 // Turns a pattern's match into a step; both patterns capture the name, then the arguments.
 function toCommandStep(commandMatch: RegExpExecArray | RegExpMatchArray): CommandStep {
-  return { name: commandMatch[1] ?? '', commandArguments: commandMatch[2] ?? '' };
+  const step = { name: commandMatch[1] ?? '', commandArguments: commandMatch[2] ?? '' };
+  return (commandMatch[0].trimStart().replace(/^`/, '').startsWith('$') ? { ...step, sigil: '$' } : step);
 }
 
 // Keeps the first of identical buttons, so a reply that repeats a command draws one.

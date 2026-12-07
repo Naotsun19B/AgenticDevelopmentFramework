@@ -183,6 +183,24 @@ export async function startChatWithCommand(
   host.workspaceLayout.open({ panelId: 'paseo/agent', params: { agentId: agent.id } });
 
   const composer = await waitForComposer(host, agent.id);
-  composer.setPrompt(command);
-  await composer.focus({ selection: { start: command.length, end: command.length } });
+  const provider = template?.provider ?? DEFAULT_PROVIDER;
+  const providerCommand = commandForProvider(command, provider);
+  composer.setPrompt(providerCommand);
+  await composer.focus({ selection: { start: providerCommand.length, end: providerCommand.length } });
+}
+
+/** Translate the panel's workflow invocation into the selected provider's notation. */
+export function commandForProvider(command: string, provider: string): string {
+  if (!command.startsWith('/workflow:')) {
+    return command;
+  }
+
+  switch (provider) {
+    case 'codex':
+      return '$' + command.slice(1);
+    case 'antigravity':
+      return command.replace('/workflow:', '/workflow-');
+    default:
+      return command;
+  }
 }

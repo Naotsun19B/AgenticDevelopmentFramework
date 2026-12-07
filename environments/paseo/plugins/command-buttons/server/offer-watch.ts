@@ -117,15 +117,32 @@ interface CommandList {
  * `/clear`, dropped where the session has none. A sequence with any other
  * unknown step is refused whole, so a press never runs half of it.
  */
-function narrowToRunnableSteps(candidate: CommandCandidate, names: ReadonlySet<string>): CommandCandidate | null {
+function narrowToRunnableSteps(
+  candidate: CommandCandidate,
+  names: ReadonlySet<string>,
+  provider: string,
+): CommandCandidate | null {
   const commandSteps = candidate.steps.filter((step) => step.name !== CLEAR_COMMAND_NAME);
-  const isEveryStepRunnable = commandSteps.every((step) => step.name.includes(':') && names.has(step.name));
+  const isEveryStepRunnable = commandSteps.every((step) => {
+    if (!names.has(step.name)) {
+      return false;
+    }
+
+    switch (provider) {
+      case 'codex':
+        return step.sigil === '$' && step.name.includes(':');
+      case 'antigravity':
+        return step.sigil === undefined && /^(workflow|authoring|code-review|code-style|git-workflow|lore-workflow|mcp-supervisor|peer|session-coordination|unreal-plugin-release|unreal-toolbox|video-edit|vscode-toolbox)-[a-z0-9-]+$/.test(step.name);
+      default:
+        return step.sigil === undefined && step.name.includes(':');
+    }
+  });
 
   if (commandSteps.length === 0 || !isEveryStepRunnable) {
     return null;
   }
 
-  return { ...candidate, steps: (names.has(CLEAR_COMMAND_NAME) ? candidate.steps : commandSteps) };
+  return { ...candidate, steps: (provider === 'claude' && names.has(CLEAR_COMMAND_NAME) ? candidate.steps : commandSteps) };
 }
 
 /** The offer a pill shows for a runnable candidate. */
@@ -246,6 +263,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     paseo: PaseoClient,
     agentId: string,
     workspaceId: string,
+    provider: string,
     previousOffers: AgentCommandOffers | null,
   ): Promise<AgentCommandOffers | null> => {
     const offerChange = await readOfferChange(paseo, agentId);
@@ -270,7 +288,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
 
     const offers: CommandOffer[] = [];
     for (const candidate of offerChange.recommendation.candidates) {
-      const runnable = narrowToRunnableSteps(candidate, names);
+      const runnable = narrowToRunnableSteps(candidate, names, provider);
       if (runnable === null) {
         continue;
       }
@@ -292,7 +310,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     for (const { agent } of listing.entries) {
       listed.add(agent.id);
       const isCandidate = (
-        agent.provider === 'claude' &&
+        ['claude', 'codex', 'antigravity'].includes(agent.provider) &&
         agent.workspaceId !== undefined &&
         agent.background !== true &&
         !agent.archivedAt &&
@@ -323,12 +341,14 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
 
       // Only an idle agent gets the clear pill: sent into a running turn, `/clear`
       // would cut it short, and a closed agent would be resumed just to clear it.
-      clearableAgents.push({ agentId: agent.id, workspaceId: agent.workspaceId });
+      if (agent.provider === 'claude') {
+        clearableAgents.push({ agentId: agent.id, workspaceId: agent.workspaceId });
+      }
 
       const offers = (
         held?.updatedAt === agent.updatedAt ?
         held.offers :
-        await readOffers(paseo, agent.id, agent.workspaceId, held?.offers ?? null)
+        await readOffers(paseo, agent.id, agent.workspaceId, agent.provider, held?.offers ?? null)
       );
       heldOffers.set(agent.id, { updatedAt: agent.updatedAt, offers });
       if (offers !== null) {

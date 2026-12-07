@@ -1,6 +1,6 @@
 // Recognises a workflow skill at the head of a message and asks the workflow
-// pack's work_item_title.py for the title its arguments give. The two harnesses
-// write the invocation differently (`/workflow:decide` and `$workflow:decide`);
+// pack's work_item_title.py for the title its arguments give. The harnesses write
+// the invocation differently (`/workflow:decide`, `$workflow:decide`, `/workflow-decide`);
 // that notation is stripped here, so the script sees only the skill name and
 // the text after it.
 
@@ -9,8 +9,8 @@ import os from 'node:os';
 
 import { LAUNCHER, TITLE_SCRIPT, WORKFLOW_PACK } from './pack-scripts';
 
-/** A workflow skill at the head of a message, in either harness's notation, and the text after it. */
-const COMMAND_PATTERN = /^\s*[/$]workflow:(?<skill>[a-z-]+)(?:\s+(?<arguments>[\s\S]*))?$/;
+/** A workflow invocation in Claude, Codex or Antigravity notation. */
+const COMMAND_PATTERN = /^\s*(?:[/$]workflow:|\/workflow-)(?<skill>[a-z-]+)(?:\s+(?<arguments>[\s\S]*))?$/;
 
 /** How long the script gets; it reads a few directory entries at most. */
 const SCRIPT_TIMEOUT_MS = 15000;
