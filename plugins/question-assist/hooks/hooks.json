@@ -1,0 +1,12 @@
+{
+  "hooks": [
+    {
+      "name": "native-question-check",
+      "event": "before-tool",
+      "tool": "question",
+      "runtime": "node",
+      "script": "scripts/native-question-check.ts",
+      "harnesses": ["antigravity"]
+    }
+  ]
+}

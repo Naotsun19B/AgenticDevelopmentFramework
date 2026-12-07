@@ -5,6 +5,7 @@
 
 パックの共通部分（`core/`）は、質問の検査、参照の抽出、解説のプロンプト、Q&A ログの形、回答の読み取りを持つ。
 質問を受け取って検査し、ペインを描き、ログを書く部分は、ハーネスごとの拡張が持つ（今あるのは Claude Code の拡張だけ）。
+Antigravity では、質問ツールの実行前のフック（`scripts/native-question-check.ts`）が同じ検査を行う（下の「Antigravity の質問の検査」）。Codex は通常のモードで質問ツールを使えないので、検査は無い。
 開発環境の表示のうち、Paseo の質問の背景と、チャットで答え終わった質問の行の描き直しは、同じ `core/` を取り込んで使う。VS Code の Features パネルの Q&A タブは `core/` を取り込まず、`workflow` パックの `ai_work_parser.js` で Q&A ログを読む。
 
 ## 構成
@@ -19,6 +20,7 @@
 | `core/model-setting.ts` | 解説と追加の質問に使うモデルの設定（ファイルの場所、読み方と検証、既定値、ほかのキーを残した書き込み） |
 | `core/text-layout.ts` / `core/types.d.ts` | 表示用の整形と、共通の型 |
 | `harnesses/claude/extensions/question-assist/` | Claude Code の拡張モジュール（検査、ペイン、ログの書き込み、コマンド） |
+| `scripts/native-question-check.ts` / `hooks/hooks.json` | Antigravity の質問ツールの実行前のフック（検査と 1 回の差し戻し） |
 | `environments/paseo/plugins/question-assist/` | Paseo のプラグイン（待っている質問の背景のピル、答え終わった質問の行の描き直し、モデルを選ぶ設定のタブ） |
 
 ## Paseo のチャットでの回答の表示
@@ -47,6 +49,19 @@ Paseo は答え終わった質問の行に、入力と結果をそのまま出�
   - 質問文が短すぎて対象が分からない（12 文字未満）
   - 選択肢の説明が短すぎるか、ラベルと同じ（10 文字未満）
 - `(推奨)` が 2 つ以上ある
+- 選択肢に説明の欄が無い質問ツール（Antigravity）では、説明の代わりに、選択肢の文そのものが短すぎないか（10 文字未満）を見る。選ぶと何が起きるかを選択肢の文に書かせる
+
+## Antigravity の質問の検査
+
+Antigravity の質問ツール（`ask_question`）の実行前のフックが、上の検査を行う。足りなければ理由を返して 1 回拒否し、同じセッションの次の質問は検査せずに通す。
+質問は JSON の文字列で届くので、ADF の Antigravity のアダプターが、検査が読む形（質問・複数選択・選択肢）に直して渡す。
+
+| 置き場所 | 中身 |
+|---|---|
+| `config/question-assist.json` の `checkQuestions` | `false` にすると検査しない。無ければ検査する（ファイルは解説のモデルの設定と同じ） |
+| `state/question-assist/refused/<セッション ID>.json` | 直前の質問を拒否したことの印。次の質問で消える |
+
+どちらもユーザーデータ領域（環境変数 `ADF_HOME`、無ければ `~/.adf`）の下。ペインとログは、Paseo のプラグインが質問のイベントを受け取ったときに使う。
 
 ## ペインに出る参照
 

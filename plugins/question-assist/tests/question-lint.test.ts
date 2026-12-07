@@ -91,6 +91,17 @@ describe('checks', () => {
     assert.deepEqual(lintQuestions([approval], 'approval'), []);
   });
 
+  test('options without descriptions must say in their own text what they lead to', () => {
+    const plain = question('Features パネルの Q&A 履歴をどこに保存しますか？', [
+      ['.ai-work/QaLog に置き、パネルが置くだけで再描画する (推奨)', ''],
+      ['B 案', ''],
+    ]);
+    const messages = lintQuestions([plain], 'decision', { hasOptionDescriptions: false }).map((issue) => issue.message);
+    assert.equal(messages.length, 1);
+    assert.ok(messages[0].includes('「B 案」'));
+    assert.ok(messages[0].includes('選択肢の文'));
+  });
+
   test('the deny text lists every issue under the retry promise', () => {
     const reason = denyReason([{ questionIndex: 0, message: 'one' }, { questionIndex: 1, message: 'two' }]);
     assert.ok(reason.includes('出し直した 1 回目は検査せずに通します'));

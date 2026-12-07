@@ -4,6 +4,9 @@
   "version": "0.12.0",
   "description": "エージェントがユーザーへ出す質問の分析（承認だけか選択か、判断材料がそろっているか）と、背景説明のプロンプト生成",
   "license": "MIT",
+  "extensions": {
+    "io.github.naotsun19b.adf": { "hooks": "hooks/hooks.json" }
+  },
   "keywords": [
     "questions"
   ]

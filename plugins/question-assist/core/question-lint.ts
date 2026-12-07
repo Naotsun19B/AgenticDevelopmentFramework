@@ -104,8 +104,25 @@ export function classifyQuestions(questions: readonly QaQuestion[]): QaKind {
   return (isApproval ? 'approval' : 'decision');
 }
 
+/** How the asking tool shapes its options. */
+export interface LintOptions {
+  /**
+   * Whether an option carries a description apart from its label. A tool whose
+   * options are plain text has to say in that text what the option leads to,
+   * so the text itself is held to the length a description would be.
+   */
+  hasOptionDescriptions: boolean;
+}
+
+/** The shape of the options of a tool that gives each option a label and a description. */
+const DESCRIBED_OPTIONS: LintOptions = { hasOptionDescriptions: true };
+
 /** Checks the questions; an approval is held only to the recommended-first rule. */
-export function lintQuestions(questions: readonly QaQuestion[], kind: QaKind): LintIssue[] {
+export function lintQuestions(
+  questions: readonly QaQuestion[],
+  kind: QaKind,
+  lintOptions: Readonly<LintOptions> = DESCRIBED_OPTIONS,
+): LintIssue[] {
   const issues: LintIssue[] = [];
 
   questions.forEach((question, questionIndex) => {
@@ -132,6 +149,17 @@ export function lintQuestions(questions: readonly QaQuestion[], kind: QaKind): L
     }
 
     for (const option of question.options) {
+      if (!lintOptions.hasOptionDescriptions) {
+        if (bareLabel(option.label).length < MIN_DESCRIPTION_LENGTH) {
+          issues.push({
+            questionIndex,
+            message: `Q${questionNumber} の「${bareLabel(option.label)}」: 選択肢が短すぎます。選ぶと何が起きるか（影響・トレードオフ）も選択肢の文に書いてください`,
+          });
+        }
+
+        continue;
+      }
+
       const description = option.description.trim();
       const isTooShort = (
         description.length < MIN_DESCRIPTION_LENGTH ||
