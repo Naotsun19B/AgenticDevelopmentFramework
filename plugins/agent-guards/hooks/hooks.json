@@ -32,6 +32,20 @@
       "event": "session-start",
       "runtime": "python",
       "script": "scripts/reply_language_reminder.py"
+    },
+    {
+      "name": "person-language-record",
+      "event": "prompt-submit",
+      "runtime": "python",
+      "script": "scripts/subagent_language_request.py",
+      "harnesses": ["codex"]
+    },
+    {
+      "name": "subagent-language-request",
+      "event": "subagent-start",
+      "runtime": "python",
+      "script": "scripts/subagent_language_request.py",
+      "harnesses": ["codex"]
     }
   ]
 }
