@@ -72,6 +72,13 @@ def report_of(payload: dict[str, Any], now_seconds: float) -> dict[str, Any] | N
     """Return the report for a hook payload, or None when the payload names no session or no failure."""
     session_id = payload.get("session_id")
     error = payload.get("error")
+    if payload.get("hook_event_name") == "Stop":
+        native_error = payload.get("native_stop_error")
+        if isinstance(native_error, str):
+            # Only a known upstream error code is retained, never free-form service text.
+            error_match = re.search(r"\b(UNAVAILABLE|RESOURCE_EXHAUSTED|ECONNRESET|ECONNREFUSED)\b", native_error)
+            error = (error_match.group(1) if error_match is not None else None)
+
     if not isinstance(session_id, str) or not _SESSION_ID_PATTERN.match(session_id):
         return None
 

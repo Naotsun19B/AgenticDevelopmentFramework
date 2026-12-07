@@ -13,6 +13,10 @@
       "from": "harness:codex/core/auto-resume/provider-profile.ts"
     },
     {
+      "to": "server/vendored-modules/auto-resume-providers/antigravity/provider-profile.ts",
+      "from": "harness:antigravity/core/auto-resume/provider-profile.ts"
+    },
+    {
       "to": "server/vendored-modules/replaced-usage-sources/replaced-sources.ts",
       "from": "shared:replaced-usage-sources/replaced-sources.ts"
     }

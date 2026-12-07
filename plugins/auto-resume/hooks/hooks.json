@@ -5,6 +5,13 @@
       "event": "turn-failure",
       "runtime": "python",
       "script": "scripts/report_failure.py"
+    },
+    {
+      "name": "antigravity-failure-report",
+      "event": "stop",
+      "runtime": "python",
+      "script": "scripts/report_failure.py",
+      "harnesses": ["antigravity"]
     }
   ]
 }

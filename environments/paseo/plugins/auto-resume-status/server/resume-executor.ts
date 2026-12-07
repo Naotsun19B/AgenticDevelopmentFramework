@@ -30,6 +30,7 @@ import {
 } from './scheduled-post-files';
 import { PROVIDER_PROFILE as CLAUDE_PROFILE } from './vendored-modules/auto-resume-providers/claude/provider-profile';
 import { PROVIDER_PROFILE as CODEX_PROFILE } from './vendored-modules/auto-resume-providers/codex/provider-profile';
+import { PROVIDER_PROFILE as ANTIGRAVITY_PROFILE } from './vendored-modules/auto-resume-providers/antigravity/provider-profile';
 import { FAILURE_REPORT_DIRECTORY } from './vendored-modules/auto-resume/failure-report';
 import { RESUME_SETTINGS_FILE } from './vendored-modules/auto-resume/resume-settings';
 import {
@@ -424,7 +425,7 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
     log,
   };
 
-  const supervisor: ResumeSupervisor = createResumeSupervisor(ports, [CLAUDE_PROFILE, CODEX_PROFILE]);
+  const supervisor: ResumeSupervisor = createResumeSupervisor(ports, [CLAUDE_PROFILE, CODEX_PROFILE, ANTIGRAVITY_PROFILE]);
 
   const turnFailed = async (agentId: string, turnId: string | null): Promise<void> => {
     const sessionId = await snapshotOf(agentId).then((agent) => agent?.persistence?.sessionId, () => undefined);
