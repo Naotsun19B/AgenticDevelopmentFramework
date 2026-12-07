@@ -23,6 +23,11 @@ reason, and an entry that no longer matches any file stops the run, so nothing d
 A target passes only when it exits with 0 and reports at least one test case: a target that ran nothing
 is a failure, not a pass.
 
+Every target gets the Python this runner runs on in ADF_TEST_PYTHON, unless the caller already set it. A
+test that is not itself Python (a Node test, a check script, a shell test) starts Python with that
+variable, and with "python" when it is not set. Started as "python3 tests/run_all.py", the whole run then
+works on a machine that has no "python" command.
+
 Exit code: 0 when every selected target passed, 1 when any failed or the plan is broken, 2 for a usage
 error.
 """
@@ -97,6 +102,9 @@ _NODE_RESOLVERS: Final = (
     ("harnesses/claude/extensions/", "./harnesses/claude/tests/support/resolve-ts.mjs"),
     ("", "./tests/support/resolve-ts.mjs"),
 )
+
+# Variable that tells a test which command starts Python. The runner sets it to the Python it runs on.
+TEST_PYTHON_VARIABLE: Final = "ADF_TEST_PYTHON"
 
 # Longest time one target may run, in seconds, before it counts as failed.
 _TARGET_TIMEOUT_SECONDS: Final = 900
@@ -411,6 +419,10 @@ def main(arguments: list[str]) -> int:
 
     targets = [target for target in plan.targets if is_selected(target, selected_paths)]
     print_plan(plan, targets)
+
+    # The targets inherit this environment. A value the caller set wins, so that a run can pin another Python.
+    os.environ.setdefault(TEST_PYTHON_VARIABLE, sys.executable)
+    print(f"Python for the tests ({TEST_PYTHON_VARIABLE}): {os.environ[TEST_PYTHON_VARIABLE]}")
     if not targets:
         print("error: no target matches the given paths")
         return 1

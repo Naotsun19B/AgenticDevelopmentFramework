@@ -29,6 +29,9 @@ const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 /** The tool that writes the plugins as the deploy generates them. */
 const LAY_OUT_TOOL = path.join(REPOSITORY_ROOT, 'environments', 'paseo', 'tools', 'lay_out_plugins.py');
 
+/** The command that starts Python: the one tests/run_all.py runs on, else `python`. */
+const PYTHON = process.env.ADF_TEST_PYTHON || 'python';
+
 /** What readProjectBuild returns, as far as these tests look at it. */
 type ProjectBuildRead = { kind: 'none' } | { kind: 'unreadable' } | { kind: 'build'; build: { phase: string; elapsedMs: number } };
 
@@ -77,7 +80,7 @@ function writeProject(name: string, files: MaterializedCase): string {
 before(async () => {
   scratchRoot = mkdtempSync(path.join(tmpdir(), 'adf-paseo-unreal-build-'));
   const pluginsRoot = path.join(scratchRoot, 'plugins');
-  execFileSync('python', [LAY_OUT_TOOL, pluginsRoot], { stdio: 'inherit' });
+  execFileSync(PYTHON, [LAY_OUT_TOOL, pluginsRoot], { stdio: 'inherit' });
 
   const modulePath = path.join(pluginsRoot, 'unreal-build', 'server', 'build-files.ts');
   buildFiles = await import(pathToFileURL(modulePath).href) as BuildFilesModule;

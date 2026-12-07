@@ -32,6 +32,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The command that starts Python: the one tests/run_all.py runs on, else python.
+PY="${ADF_TEST_PYTHON:-python}"
+
+# fake_lore.py stands in for the lore executable, which the scripts start directly, so its first line
+# names "python". Where no "python" command exists, one that runs $PY is put first on PATH for it.
+if [ "$PY" != "python" ] && ! command -v python >/dev/null 2>&1; then
+  PYTHON_SHIM_DIR="$(mktemp -d)"
+  DIRS+=("$PYTHON_SHIM_DIR")
+  if command -v cygpath >/dev/null 2>&1; then
+    PY_PROGRAM="$(cygpath -u "$PY")"
+  else
+    PY_PROGRAM="$(command -v "$PY")"
+  fi
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$PY_PROGRAM" > "$PYTHON_SHIM_DIR/python"
+  chmod +x "$PYTHON_SHIM_DIR/python"
+  export PATH="$PYTHON_SHIM_DIR:$PATH"
+fi
+
 # new_repo -- a fake Lore working copy in $REPO with its state in $FAKE_LORE_STATE.
 new_repo() {
   REPO="$(mktemp -d)"
@@ -281,37 +299,37 @@ HOOK_INPUT="{\"cwd\": \"$REPO_FOR_JSON\", \"hook_event_name\": \"SessionStart\"}
 # a copy of this pack alone has no checker to run, and only the cases that need none are run.
 REPOSITORY_CHECKER="$TESTS_DIR/../../code-style/scripts/check_style.py"
 unset ADF_LAUNCHER CODE_STYLE_CHECKER
-OUT="$(printf '%s' "$HOOK_INPUT" | python "$VERSE_HOOK")"
+OUT="$(printf '%s' "$HOOK_INPUT" | "$PY" "$VERSE_HOOK")"
 check "silent without code-style" "$OUT" ""
 mkdir -p "$REPO/.agents/code-style"
 printf 'resolved-profiles:\n  - id: example/common\n  - id: example/verse\n' > "$REPO/.agents/code-style/cache-manifest.md"
 printf 'bad_class := class():\n    X:int = 1\n' > "$REPO/Content/bad.verse"
 printf 'good := class:\n    X:int = 1\n' > "$REPO/Content/good.verse"
-OUT="$(printf '%s' "$HOOK_INPUT" | python "$VERSE_HOOK")"
+OUT="$(printf '%s' "$HOOK_INPUT" | "$PY" "$VERSE_HOOK")"
 check "hook exit code without a way to the checker" "$?" "0"
 check "no launcher and no checker is said out loud" "$(printf '%s' "$OUT" | grep -c 'systemMessage')" "1"
-OUT="$(printf '%s' "$HOOK_INPUT" | CODE_STYLE_CHECKER=/missing/check_style.py python "$VERSE_HOOK")"
+OUT="$(printf '%s' "$HOOK_INPUT" | CODE_STYLE_CHECKER=/missing/check_style.py "$PY" "$VERSE_HOOK")"
 check "missing checker is said out loud" "$(printf '%s' "$OUT" | grep -c 'systemMessage')" "1"
 if [ -f "$REPOSITORY_CHECKER" ]; then
   export CODE_STYLE_CHECKER="$REPOSITORY_CHECKER"
-  OUT="$(printf '%s' "$HOOK_INPUT" | python "$VERSE_HOOK")"
+  OUT="$(printf '%s' "$HOOK_INPUT" | "$PY" "$VERSE_HOOK")"
   check "hook exit code" "$?" "0"
-  check "errors reported to the agent" "$(printf '%s' "$OUT" | python -c "import json,sys;print(json.load(sys.stdin)['hookSpecificOutput']['additionalContext'].count('VERSE-'))")" "2"
-  check "the event name of the input is returned" "$(printf '%s' "$OUT" | python -c "import json,sys;print(json.load(sys.stdin)['hookSpecificOutput']['hookEventName'])")" "SessionStart"
-  OUT="$(printf '%s' "$HOOK_INPUT" | python "$VERSE_HOOK")"
-  check "unfixed file reported again" "$(printf '%s' "$OUT" | python -c "import json,sys;print('bad.verse' in json.load(sys.stdin)['hookSpecificOutput']['additionalContext'])")" "True"
+  check "errors reported to the agent" "$(printf '%s' "$OUT" | "$PY" -c "import json,sys;print(json.load(sys.stdin)['hookSpecificOutput']['additionalContext'].count('VERSE-'))")" "2"
+  check "the event name of the input is returned" "$(printf '%s' "$OUT" | "$PY" -c "import json,sys;print(json.load(sys.stdin)['hookSpecificOutput']['hookEventName'])")" "SessionStart"
+  OUT="$(printf '%s' "$HOOK_INPUT" | "$PY" "$VERSE_HOOK")"
+  check "unfixed file reported again" "$(printf '%s' "$OUT" | "$PY" -c "import json,sys;print('bad.verse' in json.load(sys.stdin)['hookSpecificOutput']['additionalContext'])")" "True"
   printf 'fixed := class:\n    X:int = 1\n' > "$REPO/Content/bad.verse"
-  OUT="$(printf '%s' "$HOOK_INPUT" | python "$VERSE_HOOK")"
+  OUT="$(printf '%s' "$HOOK_INPUT" | "$PY" "$VERSE_HOOK")"
   check "silent once fixed" "$OUT" ""
-  python "$VERSE_CHECK" "$REPO" >/dev/null
+  "$PY" "$VERSE_CHECK" "$REPO" >/dev/null
   check "manual run exit code when clean" "$?" "0"
   printf 'resolved-profiles:\n  - id: example/common\n' > "$REPO/.agents/code-style/cache-manifest.md"
-  python "$VERSE_CHECK" "$REPO" >/dev/null 2>&1
+  "$PY" "$VERSE_CHECK" "$REPO" >/dev/null 2>&1
   check "a project without a Verse profile is not checked" "$?" "2"
   rm -r "$REPO/.agents"
   mkdir -p "$REPO/.claude/code-style"
   printf 'resolved-profiles:\n  - id: example/common\n  - id: example/verse\n' > "$REPO/.claude/code-style/cache-manifest.md"
-  python "$VERSE_CHECK" "$REPO" >/dev/null 2>&1
+  "$PY" "$VERSE_CHECK" "$REPO" >/dev/null 2>&1
   check "a manifest still in the legacy folder is read" "$?" "0"
   unset CODE_STYLE_CHECKER
 else

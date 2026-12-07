@@ -8,6 +8,7 @@ VS Code の拡張と、生成されるプロジェクトファイルのうち、
 拡張は、ソースのままでは完結していない。パックから取り込むファイルは、デプロイが生成するときに複製される。
 そのため、拡張を読み込むチェックは、ソースのフォルダではなく、生成後の配置に対して走る。
 配置は、チェックの実行ごとに `tools/lay_out_extensions.py` が一時フォルダへ作る（`generated_extensions.js` が呼ぶ）。
+配置を作るのと `check_style.py` を走らせるのに、環境変数 `ADF_TEST_PYTHON` の Python を使い、無ければ `python` を使う。`tests/run_all.py` から走らせると、`run_all.py` を動かしている Python が入る。単体で走らせるとき、`python` の無い PC では `ADF_TEST_PYTHON=python3 node verify_taskbar.js` のように渡す。
 ユーザーの手元にだけ置く資産（`local:` の取り込み）は、この配置には入らない。
 
 ## 準備

@@ -16,7 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { REPOSITORY_ROOT, extensionDir } = require('./generated_extensions');
+const { PYTHON, REPOSITORY_ROOT, extensionDir } = require('./generated_extensions');
 const diagnosticsDir = extensionDir('code-style-diagnostics');
 const lib = require(path.join(diagnosticsDir, 'lib.js'));
 
@@ -66,7 +66,7 @@ fs.writeFileSync(goodFile, 'thing := class:\n    X:int = 1\n');
 
 function runChecker(filePath, checker) {
 	const result = childProcess.spawnSync(
-		'python', [...lib.resolveChecker(checker || SOURCE_CHECKER), '--json', path.relative(project, filePath)],
+		PYTHON, [...lib.resolveChecker(checker || SOURCE_CHECKER), '--json', path.relative(project, filePath)],
 		{ cwd: project, encoding: 'utf8' },
 	);
 	return lib.interpretRun(result.status, result.stdout);

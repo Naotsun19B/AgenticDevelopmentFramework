@@ -24,6 +24,9 @@ const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 /** The tool that writes the plugins as the deploy generates them. */
 const LAY_OUT_TOOL = path.join(REPOSITORY_ROOT, 'environments', 'paseo', 'tools', 'lay_out_plugins.py');
 
+/** The command that starts Python: the one tests/run_all.py runs on, else `python`. */
+const PYTHON = process.env.ADF_TEST_PYTHON || 'python';
+
 /** A routing with one skill on another Claude model and one on Codex. */
 const ROUTING: WorkflowRouting = {
   steps: {
@@ -41,7 +44,7 @@ let composerRoutingOf: typeof ComposerRoutingOf;
 
 before(async () => {
   scratchRoot = mkdtempSync(path.join(tmpdir(), 'adf-workflow-routing-decisions-'));
-  execFileSync('python', [LAY_OUT_TOOL, scratchRoot], { stdio: 'inherit' });
+  execFileSync(PYTHON, [LAY_OUT_TOOL, scratchRoot], { stdio: 'inherit' });
   const pressRoutingPath = path.join(scratchRoot, 'command-buttons', 'client', 'press-routing.ts');
   const composerRoutingPath = path.join(scratchRoot, 'workflow-routing', 'client', 'composer-routing.ts');
   ({ pressRoutingOf } = await import(pathToFileURL(pressRoutingPath).href));

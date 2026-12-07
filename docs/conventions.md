@@ -431,6 +431,7 @@ Antigravity のツールの後のフックは、文脈に文章を足せない�
 - `core/`（§2.5）のモジュールは、表示側に埋め込まれる前に、ここで単体として確かめる。表示側のテストは、それに加えて、埋め込んだあとの結び付きを確かめる。
 - `core/` の TypeScript が、拡張子なしの相対パスでほかのモジュールを import している場合（バンドラーが受け付ける書き方）は、`tests/support/resolve-ts.mjs` を読み込ませて走らせる。拡張子なしの指定は、同じ名前の `.ts`、無ければ `.js` に解決する。
 - 開発環境のプラグインのコードを読み込むテストは、ソースではなく、デプロイが生成する配置に対して走らせる（取り込んだ `vendored-modules` はソースに無い）。配置は、Paseo なら `environments/paseo/tools/lay_out_plugins.py`、VS Code なら `environments/vscode/tools/lay_out_extensions.py` が一時フォルダへ作る。
+- Python ではないテスト（Node のテスト、`verify_*.js`、シェルのテスト）から Python を起動するときは、環境変数 `ADF_TEST_PYTHON` のコマンドを使い、無ければ `python` を使う（`process.env.ADF_TEST_PYTHON || 'python'`、`"${ADF_TEST_PYTHON:-python}"`）。`python` と決め打ちしない（素の Ubuntu や macOS には `python3` しかない）。`tests/run_all.py` は、自分を動かしている Python をこの変数に入れて走らせる（§7.1）。Python のテストの中から起動するときは `sys.executable` を使う。製品のスクリプトが使う `ADF_PYTHON`（§2.2）は、テストの土台には使わない（変数の有無で動きが変わることを確かめるテストがあるため）。
 
 ```bash
 python -m unittest discover -s tests/deploy
@@ -468,6 +469,7 @@ python tests/run_all.py plugins/<pack>     # 指定したパスの下だけ
 - ハーネスのログイン、UE、ハーネス自身のテスト機構など、リポジトリの外のものが要るテストは、`tests/run_all.py` の `EXCLUDED_TESTS` に理由つきで書いて外す。外したファイルは実行のたびに理由つきで出る。どのファイルにも当たらなくなった項目があると、何も走らせずに失敗する。
 - 終了コードが 0 でも、テストを 1 件も報告しなかった対象は失敗として扱う。
 - まだコミットしていないパックのテストも、作業ツリーにあれば走査で拾われる。
+- 走らせる対象には、`tests/run_all.py` を動かしている Python（`sys.executable`）を `ADF_TEST_PYTHON` で渡す。呼び出し元が設定していれば上書きしない。使う Python は計画の表示に出る。`python` の無い PC でも、`python3 tests/run_all.py` で全体が走る。
 
 GitHub Actions（`.github/workflows/ci.yml`）は、push と pull request のたびに、Windows の上で `validate` とこのスクリプトを走らせ、別のジョブで gitleaks が履歴全体の秘密情報を走査する。新しいテストは、外さずに走る形（ハーネスも開発環境も起動しない形）で書く。`EXCLUDED_TESTS` に足すのは、リポジトリの外のものがどうしても要るときだけにする。
 

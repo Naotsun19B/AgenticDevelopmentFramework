@@ -17,16 +17,19 @@ const path = require('path');
 const REPOSITORY_ROOT = path.join(__dirname, '..', '..', '..');
 const LAY_OUT_TOOL = path.join(__dirname, '..', 'tools', 'lay_out_extensions.py');
 
+// The command that starts Python: the one tests/run_all.py runs on, else python.
+const PYTHON = process.env.ADF_TEST_PYTHON || 'python';
+
 let generatedRoot;
 
 /** Folder of one generated extension. */
 function extensionDir(name) {
 	if (generatedRoot === undefined) {
 		generatedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-vscode-extensions-'));
-		childProcess.execFileSync('python', [LAY_OUT_TOOL, generatedRoot], { stdio: 'inherit' });
+		childProcess.execFileSync(PYTHON, [LAY_OUT_TOOL, generatedRoot], { stdio: 'inherit' });
 		process.on('exit', () => fs.rmSync(generatedRoot, { recursive: true, force: true }));
 	}
 	return path.join(generatedRoot, name);
 }
 
-module.exports = { REPOSITORY_ROOT, extensionDir };
+module.exports = { PYTHON, REPOSITORY_ROOT, extensionDir };

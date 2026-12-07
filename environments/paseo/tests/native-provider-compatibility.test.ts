@@ -20,6 +20,9 @@ const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 /** The tool that writes the plugins as the deploy generates them. */
 const LAY_OUT_TOOL = path.join(REPOSITORY_ROOT, 'environments', 'paseo', 'tools', 'lay_out_plugins.py');
 
+/** The command that starts Python: the one tests/run_all.py runs on, else `python`. */
+const PYTHON = process.env.ADF_TEST_PYTHON || 'python';
+
 // The scratch folder holding the generated plugins.
 let scratchRoot = '';
 
@@ -29,7 +32,7 @@ let parseWorkflowCommand: (text: string) => WorkflowCommand | null;
 
 before(async () => {
   scratchRoot = mkdtempSync(path.join(tmpdir(), 'adf-paseo-compatibility-'));
-  execFileSync('python', [LAY_OUT_TOOL, scratchRoot], { stdio: 'inherit' });
+  execFileSync(PYTHON, [LAY_OUT_TOOL, scratchRoot], { stdio: 'inherit' });
   const titleScriptPath = path.join(scratchRoot, 'work-item-title', 'server', 'title-script.ts');
   ({ parseWorkflowCommand } = await import(pathToFileURL(titleScriptPath).href));
 });
