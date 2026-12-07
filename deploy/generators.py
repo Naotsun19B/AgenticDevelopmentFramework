@@ -63,6 +63,28 @@ USAGE_ANALYTICS_PACK: Final = "usage-analytics"
 # Description of the generated marketplace.
 _MARKETPLACE_DESCRIPTION: Final = "Feature packs generated from the Agentic Development Framework sources."
 
+# Shared modules, relative to the packs folder, that a pack's script hooks import from "../core/". A plugin
+# carries only a pack's scripts, so the runtime copy of the pack puts these files in its "core" folder. A
+# module of another pack is copied too, so that the pack works when it is installed alone.
+_RUNTIME_CORE_MODULES: Final = {
+    "code-style": (
+        "code-style/core/path-globs.ts",
+        "code-style/core/rule-files.ts",
+        "code-style/core/style-findings.ts",
+        "code-style/core/patch-files.ts",
+    ),
+    "lightweight-router": (
+        "lightweight-router/core/turn-ending.ts",
+        "lightweight-router/core/session-status.ts",
+        "lightweight-router/core/guard-settings.ts",
+        "lightweight-router/core/closing-classifier.ts",
+        "lightweight-router/core/closing-prompt.ts",
+        "lightweight-router/core/local-classifier.ts",
+        "command-buttons/core/command-lines.ts",
+    ),
+    "question-assist": ("question-assist/core/question-lint.ts",),
+}
+
 # Harnesses the tool can generate for.
 SUPPORTED_HARNESSES: Final = tuple(DIALECTS)
 
@@ -81,6 +103,7 @@ HOOK_EVENTS: Final = {
     "prompt-submit": "UserPromptSubmit",
     "stop": "Stop",
     "turn-failure": "StopFailure",
+    "subagent-start": "SubagentStart",
 }
 
 # Tool matcher of each harness for each neutral kind of tool that names fixed tools. A harness that
@@ -216,16 +239,10 @@ def build_runtime_artifacts(
         for relative_path, content in _support_files(pack, bundled_hooks_dialect=None).items():
             runtime_artifacts[f"{pack.name}/{relative_path}"] = content
 
-        if pack.name == "lightweight-router":
-            for module_path in (
-                "lightweight-router/core/turn-ending.ts",
-                "lightweight-router/core/session-status.ts",
-                "lightweight-router/core/guard-settings.ts",
-                "command-buttons/core/command-lines.ts",
-            ):
-                source = repository.root / "plugins" / module_path
-                if source.is_file():
-                    runtime_artifacts[f"{pack.name}/core/{source.name}"] = source.read_bytes()
+        for module_path in _RUNTIME_CORE_MODULES.get(pack.name, ()):
+            source = repository.root / "plugins" / module_path
+            if source.is_file():
+                runtime_artifacts[f"{pack.name}/core/{source.name}"] = source.read_bytes()
 
         if pack.name == USAGE_ANALYTICS_PACK:
             for harness in SUPPORTED_HARNESSES:
@@ -422,7 +439,12 @@ def _has_matcher(harness: str, hook: HookDefinition) -> bool:
 
 def _left_out_hooks_note(harness: str, pack: Pack) -> str | None:
     """Return the note about the hooks of a pack that a harness cannot run, or None when it runs them all."""
-    without_event = [hook.name for hook in pack.hooks if not has_hook_event(harness, hook)]
+    # A hook written for other harnesses only is left out on purpose, so it is not worth a note.
+    without_event = [
+        hook.name
+        for hook in pack.hooks
+        if (not hook.harnesses or harness in hook.harnesses) and not has_hook_event(harness, hook)
+    ]
     without_matcher = [
         hook.name for hook in pack.hooks if has_hook_event(harness, hook) and not _has_matcher(harness, hook)
     ]

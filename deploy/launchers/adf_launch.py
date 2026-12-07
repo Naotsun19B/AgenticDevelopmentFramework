@@ -29,6 +29,7 @@ import runpy
 import shutil
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import Any, Final
 
@@ -86,6 +87,29 @@ SHELL_VARIABLE: Final = "ADF_BASH"
 
 # Program that runs each kind of script that is neither Python nor a shell script.
 _INTERPRETERS: Final = {".js": "node", ".mjs": "node", ".cjs": "node", ".ts": "node"}
+
+# Module Node loads before a TypeScript script. The packs' shared modules import each other the way a
+# bundler accepts, by a relative path without a file extension, and Node alone resolves no such path.
+# The hook tries the TypeScript file of that name, then the JavaScript one, as the packs' tests do.
+_TYPESCRIPT_RESOLVER: Final = (
+    "import { existsSync } from 'node:fs';"
+    "import * as nodeModule from 'node:module';"
+    "import { fileURLToPath, pathToFileURL } from 'node:url';"
+    "if (nodeModule.registerHooks) {"
+    " nodeModule.registerHooks({ resolve(specifier, context, nextResolve) {"
+    "  if (specifier.startsWith('.') && context.parentURL && !/\\.[cm]?[jt]s$/.test(specifier)) {"
+    "   for (const extension of ['.ts', '.js']) {"
+    "    const candidatePath = fileURLToPath(new URL(specifier + extension, context.parentURL));"
+    "    if (existsSync(candidatePath)) { return { url: pathToFileURL(candidatePath).href, shortCircuit: true }; }"
+    "   }"
+    "  }"
+    "  return nextResolve(specifier, context);"
+    " } });"
+    "}"
+)
+
+# Options Node gets before a script, by the script's suffix.
+_INTERPRETER_OPTIONS: Final = {".ts": ("--import", "data:text/javascript," + urllib.parse.quote(_TYPESCRIPT_RESOLVER))}
 
 # Suffix of the scripts that a POSIX shell runs.
 _SHELL_SUFFIX: Final = ".sh"
@@ -260,7 +284,11 @@ def main(arguments: list[str]) -> int:
     )
     if interpreter is not None:
         try:
-            completed_process = subprocess.run([interpreter, str(resolved_script), *script_arguments], check=False)
+            interpreter_options = _INTERPRETER_OPTIONS.get(resolved_script.suffix, ())
+            completed_process = subprocess.run(
+                [interpreter, *interpreter_options, str(resolved_script), *script_arguments],
+                check=False,
+            )
         except OSError as error:
             print(f"adf_launch: cannot start {interpreter}: {error}", file=sys.stderr)
             return EXIT_LAUNCH_FAILURE

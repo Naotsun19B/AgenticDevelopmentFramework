@@ -100,7 +100,7 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 |---|---|---|
 | Claude Code | `dist/claude/marketplace/` | マーケットプレイスの登録（Claude Code のコマンド）と、`settings.json` の `enabledPlugins` のキー。Claude Code はこのフォルダをその場で読むので、プラグインのインストールはしない。フックはプラグインに同梱し、コマンドはランチャーを呼ぶ |
 | Codex | `dist/codex/marketplace/`、`~/.codex/agents/<pack>-<role>.toml` | マーケットプレイスの登録とプラグインのインストール（Codex のコマンド。Codex は自分のキャッシュへ複製するので、版が変わるたびに入れ直す）。フックは `~/.codex/hooks.json` の末尾へ 1 件ずつ足す |
-| Antigravity | `~/.gemini/config/skills/`、`~/.gemini/config/agents/`、`dist/antigravity/marketplace/` の参照資料 | Antigravity が設定フォルダを読み込む。フックは `~/.gemini/config/hooks.json` に ADF の名前付きグループとして登録する |
+| Antigravity | `~/.gemini/config/skills/`、`~/.gemini/config/agents/`、`dist/antigravity/marketplace/` の参照資料 | Antigravity が設定フォルダを読み込む。フックは `~/.gemini/config/hooks.json` に ADF の名前付きグループとして登録する。ツールの前後のフックが 1 つでもあれば、それらが足した文脈を次のモデル呼び出しの前に渡すグループ `adf-context-bridge` も登録する（`features.md` §6.5） |
 | 単体スキル | 各ハーネスの `skills/<skill>/` | なし |
 | Paseo | `dist/paseo/plugins/<id>/`（プラグインの正本に、`imports.json` で宣言した取り込みを複製したもの） | `paseo plugin install` / `reload`（§4.5） |
 | VS Code | `dist/vscode/extensions/<name>/`（拡張の正本に取り込みを複製したもの）。利用者が自分のレイヤーを置いていれば、プロファイルの `settings.json` のキーと `keybindings.json` の規則 | 拡張のパッケージと `code --install-extension`（§4.6） |

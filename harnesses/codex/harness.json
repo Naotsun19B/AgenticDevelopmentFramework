@@ -3,7 +3,8 @@
     "processNames": [
       "codex.exe",
       "codex"
-    ]
+    ],
+    "shellSessionIdVariable": "CODEX_SESSION_ID"
   },
   "memory": {
     "directories": [

@@ -103,7 +103,15 @@ ROLE_MODEL_TIERS: Final = ("high", "standard", "fast")
 HOOK_TOOL_EVENTS: Final = ("before-tool", "after-tool")
 
 # Neutral hook events the tool can generate for.
-HOOK_EVENTS: Final = (*HOOK_TOOL_EVENTS, "session-start", "session-end", "prompt-submit", "stop", "turn-failure")
+HOOK_EVENTS: Final = (
+    *HOOK_TOOL_EVENTS,
+    "session-start",
+    "session-end",
+    "prompt-submit",
+    "stop",
+    "turn-failure",
+    "subagent-start",
+)
 
 # Neutral kinds of tool a hook can be limited to. The empty string means every tool.
 HOOK_TOOLS: Final = ("", "shell", "edit", "question", HOOK_TOOL_MCP)

@@ -82,6 +82,8 @@ plugins/<pack>/
 
 `scripts/` に置けるのは、Python（`.py`）、Node.js（`.js` / `.mjs` / `.cjs` / `.ts`）、POSIX シェル（`.sh`）のスクリプトと、それらが読むデータ。スクリプトが使うテンプレートなどのデータは `scripts/` の下に置く（ランチャーが実行する複製には `scripts/` しか含まれない）。
 
+例外として、`.ts` のスクリプトが `../core/` のモジュールを import するときは、そのモジュールを `deploy/generators.py` の `_RUNTIME_CORE_MODULES` に書く。複製の `core/` にはそこに書いたものだけが置かれる（別のパックの `core/` のモジュールも、書けば自分の `core/` に複製される）。`core/` のモジュールは拡張子を書かずに import してよい。ランチャーは `.ts` を実行するときに、拡張子の無い相対の指定を `.ts`、無ければ `.js` に解決する仕組みを Node に渡す。
+
 スクリプトの起動は、どこからでも**インタープリタを明示する**（`bash "$SCRIPT_DIR/check-lfs.sh"`、`"${ADF_PYTHON:-python}" "$ADF_LAUNCHER" ...`、`awk -f "$SCRIPT_DIR/parse-history.awk"`）。スクリプトが隣のスクリプトを呼ぶとき、テスト、文書で案内する使い方も同じ。
 デプロイは生成物をファイルの中身だけで書き（実行ビットを付けない）、ハーネスがプラグインを自分の場所へ写すときにモードを保つかも分からないので、生成物の実行ビットに依る起動（`"$SCRIPT_DIR/x.sh"`、`./x.sh`）は POSIX で `Permission denied` になりうる。
 シェルのライブラリを `.` で読み込むのは起動ではないので、この決まりの外。検証は、`.sh` の中で隣のスクリプトを直接実行している行を拒否する。
@@ -287,11 +289,12 @@ harnesses/<harness>/overlays/<pack>.json # マニフェストと frontmatter へ
 
 | キー | 値 |
 |---|---|
-| `event` | `before-tool`（ツール実行の前）/ `after-tool`（ツール実行の後）/ `session-start`（セッションの開始）/ `session-end`（セッションの終了）/ `prompt-submit`（ユーザーがプロンプトを送ったとき）/ `stop`（エージェントがターンを終えようとしたとき）/ `turn-failure`（API のエラーでターンが止まったとき） |
+| `event` | `before-tool`（ツール実行の前）/ `after-tool`（ツール実行の後）/ `session-start`（セッションの開始）/ `session-end`（セッションの終了）/ `prompt-submit`（ユーザーがプロンプトを送ったとき）/ `subagent-start`（サブエージェントが始まるとき）/ `stop`（エージェントがターンを終えようとしたとき）/ `turn-failure`（API のエラーでターンが止まったとき） |
 | `tool` | `shell`（シェルコマンド）/ `edit`（ファイルの編集）/ `question`（ユーザーへ選択式で尋ねる質問ツール）/ `mcp`（MCP サーバーのツール）。空にするとすべてのツール。`before-tool` と `after-tool` でだけ書ける |
 | `server` | `tool` が `mcp` のときだけ書く。対象にする MCP サーバーの名前の先頭部分 |
 | `runtime` | `python` / `node` |
 | `script` | `scripts/` 配下のスクリプト |
+| `harnesses` | 任意。このフックを生成するハーネスの名前の一覧（例: `["codex", "antigravity"]`）。省くとすべてのハーネス。同じことを拡張モジュールが行うハーネスで、フックが二重に働かないようにするときに書く |
 
 どのハーネスでも、フックはランチャー経由でスクリプトを実行する（§6 の環境変数が渡る）。スクリプトから同じパックの別のスクリプトを呼ぶときは、自分のファイルの隣を見ればよい。
 
@@ -299,7 +302,7 @@ harnesses/<harness>/overlays/<pack>.json # マニフェストと frontmatter へ
 
 `tool` の種類に当たるツールを、フックから見える形で持たないハーネスがある（例: 質問ツールが特定のモードでしか使えないハーネス）。その場合、そのフックはそのハーネスには生成されず、生成の結果に、外したフックの名前が出る。ほかのハーネスでは通常どおり動く。
 
-イベントそのものを持たないハーネスもある（`turn-failure` は、今は Claude Code にだけある）。扱いは同じで、そのハーネスには生成されず、名前が出る。
+イベントそのものを持たないハーネスもある（`turn-failure` は、今は Claude Code にだけある。`subagent-start` は Claude Code と Codex にある）。扱いは同じで、そのハーネスには生成されず、名前が出る。
 フックが 1 つも生成されず、ほかにエージェントが使うものも無いパックは、そのハーネスのプラグインにならない（§3.6）。
 
 ### 5.1 スクリプトの契約（シェルコマンドの実行前）
@@ -323,7 +326,9 @@ harnesses/<harness>/overlays/<pack>.json # マニフェストと frontmatter へ
 
 ### 5.2 スクリプトの契約（文脈を足すフック）
 
-`session-start`、`prompt-submit`、`after-tool` のフックは、エージェントの文脈に文章を足せる。
+`session-start`、`prompt-submit`、`subagent-start`、`after-tool` のフックは、エージェントの文脈に文章を足せる（`subagent-start` で足した文章は、そのサブエージェントの文脈に入る）。
+
+Antigravity のツールの後のフックは、文脈に文章を足せない。Antigravity では、アダプターが足す文章を会話ごとに預かり、次のモデル呼び出しの前に渡す（`features.md` §6.5）。そのため、モデルに届くのは次の呼び出しで、同じツールの結果の直後ではない。`before-tool` のフックが出した `additionalContext` も、同じ経路で渡る。
 
 - 入力は標準入力の JSON。セッションの識別子は `session_id` に、作業ディレクトリは `cwd` にある。`prompt-submit` では、送られた文章が `prompt` にある。`session-start` では、始まり方が `source` にある（文脈の圧縮の直後は `compact`。ほかの値はハーネスによる）。
 - 足すものが無いときは、何も出力せず終了コード 0 で終わる。

@@ -133,6 +133,12 @@ _CODEX_HOOKS_FILE: Final = "hooks.json"
 _ANTIGRAVITY_HOOK_ADAPTER: Final = "bin/adf_antigravity_hook.py"
 _ANTIGRAVITY_HOOKS_FILE: Final = "config/hooks.json"
 
+# Name of the Antigravity hook that hands the model, before each call, the context tool hooks added.
+_ANTIGRAVITY_CONTEXT_HOOK: Final = "adf-context-bridge"
+
+# Antigravity events of the hooks that run before or after a tool.
+_TOOL_EVENTS: Final = (HOOK_EVENTS["before-tool"], HOOK_EVENTS["after-tool"])
+
 # Seconds Codex waits for a hook. The value is part of what Codex asks the user to trust, so it is fixed.
 _CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
 _CODEX_SESSION_END_TIMEOUT_SECONDS: Final = 3
@@ -498,10 +504,14 @@ def _harness_state(
         elif harness == ANTIGRAVITY_DIALECT.harness:
             adapter_source = Path(__file__).with_name("launchers") / "adf_antigravity_hook.py"
             files[(ROOT_ADF, _ANTIGRAVITY_HOOK_ADAPTER)] = adapter_source.read_bytes()
-            for pack in packs_of(repository, harness):
-                json_keys.extend(
-                    _antigravity_hook_key(pack, hook, locations, python_command) for hook in hooks_of(harness, pack)
-                )
+            antigravity_hook_keys = [
+                _antigravity_hook_key(pack, hook, locations, python_command)
+                for pack in packs_of(repository, harness)
+                for hook in hooks_of(harness, pack)
+            ]
+            json_keys.extend(antigravity_hook_keys)
+            if any(hook_key.value.get(event) for hook_key in antigravity_hook_keys for event in _TOOL_EVENTS):
+                json_keys.append(_antigravity_context_key(locations, python_command))
 
     return DesiredState(
         files=files,
@@ -754,4 +764,20 @@ def _antigravity_hook_key(pack: Pack, hook: HookDefinition, locations: Locations
         file_path=_ANTIGRAVITY_HOOKS_FILE,
         key_path=(f"adf-{pack.name}-{hook.name}",),
         value={"enabled": True, event: handlers},
+    )
+
+
+def _antigravity_context_key(locations: Locations, python_command: str) -> JsonKey:
+    """Own the Antigravity hook that delivers what tool hooks added before the next model call.
+
+    Antigravity's tool hooks cannot add text the model reads, so the adapter keeps
+    their added context and this hook hands it over before each model call.
+    """
+    adapter_path = locations.adf_path(_ANTIGRAVITY_HOOK_ADAPTER).as_posix()
+    handler = {"type": "command", "command": f'{python_command} "{adapter_path}" --deliver-context', "timeout": 30}
+    return JsonKey(
+        root_key=ROOT_ANTIGRAVITY,
+        file_path=_ANTIGRAVITY_HOOKS_FILE,
+        key_path=(_ANTIGRAVITY_CONTEXT_HOOK,),
+        value={"enabled": True, "PreInvocation": [handler]},
     )

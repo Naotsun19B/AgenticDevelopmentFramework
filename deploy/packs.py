@@ -92,11 +92,12 @@ HOOK_TOOL_MCP: Final = "mcp"
 
 # Harnesses that have each neutral hook event only some harnesses have. An event that is not listed
 # exists in every harness. A hook on an event a harness lacks is left out for it. Codex runs no hook
-# when a turn dies on an API error.
+# when a turn dies on an API error, and Antigravity runs none when a subagent starts.
 HOOK_EVENT_HARNESSES: Final = {
     "turn-failure": ("claude",),
     "session-end": ("claude", "codex"),
     "prompt-submit": ("claude", "codex"),
+    "subagent-start": ("claude", "codex"),
 }
 
 # Directory of the files only one harness can use, below the harness directory, one folder per pack.
