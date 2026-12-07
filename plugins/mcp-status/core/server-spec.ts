@@ -26,6 +26,9 @@ export interface McpServerSpec {
   /** The environment variables added for that program. */
   env: Record<string, string>;
 
+  /** The stdio server's working directory, when different from the session's. */
+  cwd?: string;
+
   /** The URL an HTTP or SSE server answers at; empty for a stdio server. */
   url: string;
 
@@ -37,6 +40,9 @@ export interface McpServerSpec {
 
   /** Set for a server the check must not start or call itself, with what to show instead. */
   fixedDetail: string | null;
+
+  /** Why a connection must be checked by the harness itself. */
+  unavailableDetail?: string;
 }
 
 /** The servers of one session and the remarks about what is not in the list. */

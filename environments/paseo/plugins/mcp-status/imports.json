@@ -11,6 +11,10 @@
     {
       "to": "server/vendored-modules/mcp-status",
       "from": "harness:codex/core/mcp-status"
+    },
+    {
+      "to": "server/vendored-modules/mcp-status",
+      "from": "harness:antigravity/core/mcp-status"
     }
   ]
 }

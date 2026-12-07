@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
+import { readAntigravityServers } from './vendored-modules/mcp-status/antigravity-servers';
 import { readClaudeServers } from './vendored-modules/mcp-status/claude-servers';
 import { readCodexServers } from './vendored-modules/mcp-status/codex-servers';
 import type { SessionServers } from './vendored-modules/mcp-status/server-spec';
@@ -33,6 +34,8 @@ export async function readSessionServers(provider: string, cwd: string): Promise
     servers = await readClaudeServers(cwd);
   } else if (provider === 'codex') {
     servers = await readCodexServers();
+  } else if (provider === 'antigravity') {
+    servers = await readAntigravityServers(cwd);
   } else {
     servers = { specs: [], notes: [`The MCP settings of ${provider} agents are not read yet.`] };
   }

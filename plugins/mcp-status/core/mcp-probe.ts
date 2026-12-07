@@ -254,5 +254,13 @@ export async function probeServer(spec: McpServerSpec, options: ProbeOptions): P
     return { state: 'connected', detail: spec.fixedDetail };
   }
 
-  return (spec.transport === 'stdio' ? probeStdio(spec, options) : probeHttp(spec, options));
+  if (spec.unavailableDetail !== undefined) {
+    return { state: 'needs-auth', detail: spec.unavailableDetail };
+  }
+
+  return (
+    spec.transport === 'stdio' ?
+    probeStdio(spec, { ...options, cwd: spec.cwd ?? options.cwd }) :
+    probeHttp(spec, options)
+  );
 }
