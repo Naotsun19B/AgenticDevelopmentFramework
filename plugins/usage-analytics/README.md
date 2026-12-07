@@ -6,7 +6,9 @@ Claude Code と Codex のローカル履歴から、利用量と活動を集計�
 
 ADF の導入設定の `packs` に `usage-analytics` を追加します。Paseo で使う場合は `environments.paseo.plugins` にも `usage-analytics` を追加します。Paseo の対応バージョンは 0.19.0 以降です。導入設定と適用方法は [デプロイ手順](../../docs/deploy.md) を参照してください。
 
-Paseo の表示言語に合わせて画面を日本語または英語で表示します。料金の表示通貨は画面で個別に選択でき、選んだ通貨と **Analytics** の表示期間（期間のボタン、または適用した開始日・終了日）は端末ごとに次回も保持します。モデルとプロジェクトの絞り込み、Wrapped の年は取り込み済みのデータから一覧で選び、日付はカレンダーから選びます。公開用レポートにするかは、**Generate report** の横の **Public report** のチェックボックスで選びます。
+Paseo の表示言語に合わせて画面を日本語または英語で表示します。料金の表示通貨は画面で個別に選択でき、選んだ通貨と **Analytics** の期間のボタンは端末ごとに次回も保持します。適用した開始日・終了日は画面を閉じるまでの一時的な絞り込みで、次回には残さず、期間のボタンの選択に戻ります。モデルとプロジェクトの絞り込み、Wrapped の年は取り込み済みのデータから一覧で選び、日付はカレンダーから選びます。公開用レポートにするかは、**Generate Report** の横の **Public report** のチェックボックスで選びます。
+
+画面上部の **Import Logs** はすべてのログファイルを確かめて取り込み、**Import New Logs** は取り込み済みの最終日以降に更新されたログファイルだけを取り込みます（下の差分の取り込みを参照）。どちらも取り込み中は押せません。
 
 書き出すファイルの名前には内容を表す語を入れるので、条件を変えて書き出しても前のファイルと名前が重なりません。
 
@@ -17,6 +19,7 @@ PowerShell からは次のように実行できます。`ADF_HOME` を変更し�
 
 ```powershell
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py import --progress
+python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py import --since-last-day --progress
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py status
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py summary --period last-4-weeks --group-by model --pricing
 python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py export --period this-year --group-by month --format csv
@@ -28,12 +31,22 @@ python "$HOME/.adf/bin/adf_launch.py" usage-analytics scripts/usage.py compare -
 
 - `--start` は集計に含む最初の日、`--end` は集計に含まない日です。既定のタイムゾーンは日本時間で、週は月曜に始まります。
 - `import --source ADAPTER=PATH` は対象を明示的に限定します。複数指定できます。現行ログのほか、保全先や個別の JSONL ファイルも指定できます。
-- Paseo の取り込み画面と CLI の `--progress` は、ソースごとの確認済みファイル数を処理が進む間は約2秒おきに更新します。
+- `import --since-last-day` は差分の取り込みです。詳しくは下の「差分の取り込み」を参照してください。
+- Paseo の取り込み画面と CLI の `--progress` は、ソースごとの確認済みファイル数を処理が進む間は約2秒おきに更新します。差分の取り込みでは、対象に選んだファイルの数で数えます。
 - 出力先を指定するコマンドは、新規ファイルを作成します。PNG には `--format png --output ファイル名.png` と、サイズ指定付きの既定フォントを使える Pillow が必要です。
 - `backup --output ファイル名.sqlite3` は、SQLite の整合したスナップショットを作成します。確認・復元時は CLI 共通オプションの `--database` で複製したバックアップを指定できます。
 - `wrapped --save` の保存済みレポートは `reports` で一覧にし、`report --id` で再表示・再出力できます。`delete-report --id` で削除できます（取り消せません）。Paseo の **Saved reports** の各行のごみ箱ボタンからも、確認のうえで削除できます。
 - `--format html` は、ネットワークを使わずに開ける 1 ファイルの HTML を作ります。`--language en|ja`（既定は `en`）で文書の言語を選びます。Paseo の **Export HTML** は画面の表示言語で出力します。章ごとのアニメーションは、OS のアニメーションを減らす設定（`prefers-reduced-motion`）に従い、画面右上のボタンで止められます。スクリプトは Content-Security-Policy のハッシュで許可した 1 本だけを実行します。個人用レポートのプロジェクトの章では、`share_projects` で公開を許可したプロジェクトだけ名前を出し、それ以外は「非公開」と表示します。プロジェクトを特定できなかった利用（未分類）は順位に含めず、上位 10 プロジェクトの後に別枠で示します。名前の判定は書き出す時点の設定で行うので、保存済みレポートを書き出し直したときも今の設定が効きます。
 - `filter-options` は、絞り込みで選べるモデルと、利用のあった年（`--timezone` の暦で数えます）を返します。`exclude_projects` のプロジェクトだけで使ったモデルは含めません。
+
+### 差分の取り込み
+
+`import` は、どのファイルも前回読んだ位置から続きを読みますが、変わったかを確かめるために毎回すべてのログファイルを開きます。ログが多いと時間がかかるので、最近のログだけを読む `import --since-last-day` を用意しています。Paseo では **Import New Logs** がこれに当たります。
+
+- ソース（Claude Code、Codex など）ごとに、取り込み済みの記録の最新の時刻を `--timezone`（既定は日本時間。Paseo からは既定のまま）の日付に直し、その日の 0 時以降に更新されたログファイルだけを開きます。最終日は途中までしか記録されていないことがあるので、最終日も対象に含めます。最終日の各ファイルは、前回の続きの位置から読みます。
+- 記録がまだ 1 件も無いソースは、すべてのファイルを読みます。
+- 出力の JSON の `since_last_day` に、使ったタイムゾーンとソースごとの基準の日（`dates`。すべてを読んだソースは `null`）を返します。`sources` の各ソースの `scanned_files` は開いたファイルの数、`skipped_files` は更新日時が基準より前で開かなかったファイルの数です。
+- 判定はファイルの更新日時だけで行います。更新日時を保ったまま古いログを保全先へ写した場合や、記録のあるソースに `--source` や `sources` で探索先を足した場合のように、基準より前の日時のファイルを初めて読ませたいときは、通常の `import` を使ってください。
 
 ## ローカル設定
 
@@ -55,10 +68,10 @@ ADF のデータ領域の `config/usage-analytics.json` を使います。デー
 ```
 
 - `projects` は作業ディレクトリと統合先 ID の明示的な対応です。自動識別では Git のリモートまたは共通ディレクトリをハッシュ化します。特定できない活動は未分類として残します。
-- 明示したディレクトリの配下も同じプロジェクトに集計します。Lore の `.lore/`、P4 の `.p4config` や `P4CONFIG` 指定ファイル、Unreal / UEFN のプロジェクトファイルからもルートを識別します。既存の未分類レコードは **Import logs** で元ログが読める範囲を再分類できます。
+- 明示したディレクトリの配下も同じプロジェクトに集計します。Lore の `.lore/`、P4 の `.p4config` や `P4CONFIG` 指定ファイル、Unreal / UEFN のプロジェクトファイルからもルートを識別します。既存の未分類レコードは **Import Logs** で元ログが読める範囲を再分類できます。
 - `exclude_directories` は次回以降の取り込み時に該当ディレクトリと配下を除外します。取り込み済みのデータを集計から外すには、対応する ID を `exclude_projects` に指定します。
 - `share_projects` は公開用レポートに含める許可リストです。初期状態では空です。リストの適用は合計・ピーク・ランキングを計算する前に行います。公開レポートにはプロジェクト ID、セッション ID、ローカルパス、料金を出力しません。
-- Paseo の **Analytics → Projects & sharing** から、この許可リストをプロジェクトごとに変更できます。保存済みのレポートには生成時の集計が残ります。表示名は Git から取得し、必要に応じて `project_labels` に ID と表示名を登録できます。
+- Paseo の **Analytics → Projects & Sharing** から、この許可リストをプロジェクトごとに変更できます。保存済みのレポートには生成時の集計が残ります。表示名は Git から取得し、必要に応じて `project_labels` に ID と表示名を登録できます。
 - `sources` に `{"claude-code":["D:/Backup/Claude"],"codex":["D:/Backup/Codex"]}` のように書くと、既定の探索先を置き換えられます。
 - `rates` を指定すると利用日ごとの API 換算に使われます。各行は `provider`、`model`、適用開始日 `from`、任意の終了日 `until` と、100万トークンあたりの米ドル単価 `input`、`output`、`cache_read`、`cache_write` を持ちます。`--pricing-date` で別の日付の単価を適用できます。
 - `milestones` に `date` と `title` の組を登録すると、その日付が入る個人用 Wrapped のタイムラインに表示します。

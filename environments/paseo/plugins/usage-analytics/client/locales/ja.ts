@@ -9,6 +9,8 @@ export const JA_MESSAGES = {
   wrapped: '開発の振り返り',
   importing: '取り込み中…',
   importLogs: 'ログを取り込む',
+  importNewLogs: '新しいログを取り込む',
+  importNewLogsHint: '「新しいログを取り込む」では、最後に取り込んだ日以降に変更されたログファイルだけを読み込みます。',
   costCurrency: '料金の表示通貨',
   sharing: 'プロジェクトと共有',
   sharingHelp: '選択したプロジェクトを今後生成する公開レポートに含めます。保存済みレポートには生成時のデータが残ります。',

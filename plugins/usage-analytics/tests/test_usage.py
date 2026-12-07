@@ -12,11 +12,15 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Final
 from unittest import mock
 
 _SCRIPT: Final = Path(__file__).resolve().parents[1] / "scripts" / "usage.py"
+
+# Fixed offset of the CLI's default Asia/Tokyo calendar, which has no daylight saving time.
+_TOKYO: Final = timezone(timedelta(hours=9))
 
 
 def _cli(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
@@ -48,6 +52,19 @@ def _response(identity: str, output: int, directory: str = "/public") -> dict[st
             },
         },
     }
+
+
+def _dated_response(identity: str, timestamp: str) -> dict[str, Any]:
+    """Return one usage-bearing assistant record observed at the given UTC time."""
+    record = _response(identity, 5)
+    record["timestamp"] = timestamp
+    return record
+
+
+def _touch(path: Path, local_time: str) -> None:
+    """Set a file's modification time to a wall-clock time in Tokyo."""
+    moment = datetime.fromisoformat(local_time).replace(tzinfo=_TOKYO).timestamp()
+    os.utime(path, (moment, moment))
 
 
 def _snapshot(timestamp: str, total: int, last: int) -> dict[str, Any]:
@@ -454,6 +471,64 @@ class UsageCliTests(unittest.TestCase):
         finally:
             database.close()
         self.assertEqual(updates, [(adapter.ADAPTER_ID, current, 5) for current in (0, 2, 4, 5)])
+
+    def test_since_last_day_reads_only_files_changed_from_the_last_local_day(self) -> None:
+        """Skip files untouched before the last day's Tokyo midnight and read every file changed on that day."""
+        logs = self._root / "logs"
+        logs.mkdir()
+        older = logs / "older.jsonl"
+        current = logs / "current.jsonl"
+        _write(older, _dated_response("older", "2026-01-02T03:00:00Z"))
+        _touch(older, "2026-01-02T12:00:00")
+        # 16:03 UTC on January 4 is already January 5 in Tokyo, which makes January 5 the last day.
+        _write(current, _dated_response("current", "2026-01-04T16:03:00Z"))
+        _touch(current, "2026-01-05T01:05:00")
+        source = ("--source", f"claude-code={logs}")
+        first = json.loads(_cli(self._root, "import", *source).stdout)
+        self.assertEqual(first["sources"]["claude-code"]["observed_records"], 2)
+        self.assertNotIn("since_last_day", first)
+
+        # A record added to the older file while its time stays before the last day must not be read.
+        _write(older, _dated_response("late-older", "2026-01-02T04:00:00Z"))
+        _touch(older, "2026-01-02T12:00:00")
+        # A new file changed early on the last day, before its latest stored record, must be read.
+        same_day = logs / "same-day.jsonl"
+        _write(same_day, _dated_response("same-day", "2026-01-04T15:10:00Z"))
+        _touch(same_day, "2026-01-05T00:30:00")
+        _write(current, _dated_response("continued", "2026-01-05T02:00:00Z"))
+        _touch(current, "2026-01-05T11:00:00")
+
+        incremental = _cli(self._root, "import", *source, "--since-last-day", "--progress")
+        payload = json.loads(incremental.stdout)
+        self.assertEqual(payload["since_last_day"], {"timezone": "Asia/Tokyo", "dates": {"claude-code": "2026-01-05"}})
+        result = payload["sources"]["claude-code"]
+        self.assertEqual(
+            (result["scanned_files"], result["skipped_files"], result["observed_records"]),
+            (2, 1, 2),
+        )
+        self.assertEqual(incremental.stderr.splitlines()[-1], "claude-code: file 2 of 2")
+        summary = json.loads(_cli(self._root, "summary").stdout)
+        self.assertEqual(summary["records"], 4)
+
+        # The full import still opens every file, so it picks up the record left in the older file.
+        full = json.loads(_cli(self._root, "import", *source).stdout)
+        self.assertEqual(full["sources"]["claude-code"]["scanned_files"], 3)
+        self.assertEqual(full["sources"]["claude-code"]["observed_records"], 1)
+
+    def test_since_last_day_reads_every_file_without_imported_records(self) -> None:
+        """Fall back to reading all files, however old, when the store has no records yet."""
+        transcript = self._root / "transcript.jsonl"
+        _write(transcript, _response("first", 5))
+        _touch(transcript, "2020-01-01T00:00:00")
+        payload = json.loads(_cli(
+            self._root, "import", "--source", f"claude-code={transcript}", "--since-last-day", "--timezone", "UTC",
+        ).stdout)
+        self.assertEqual(payload["since_last_day"], {"timezone": "UTC", "dates": {"claude-code": None}})
+        result = payload["sources"]["claude-code"]
+        self.assertEqual(
+            (result["scanned_files"], result["skipped_files"], result["observed_records"]),
+            (1, 0, 1),
+        )
 
 
 if __name__ == "__main__":

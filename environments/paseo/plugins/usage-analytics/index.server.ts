@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 
 import {
   deleteSavedReport, savedReports, setProjectSharing, usageExport, usageFilterOptions, usageImport,
-  usageProjects, usageSummary, usageWrapped, wrappedExport, type ReportQuery, type UsageQuery,
+  usageProjects, usageSummary, usageWrapped, wrappedExport, type ImportKind, type ReportQuery, type UsageQuery,
 } from './shared/contracts';
 import { pythonCommand } from './server/vendored-modules/python-command/python-command';
 
@@ -58,6 +58,7 @@ function summaryArguments(input: UsageQuery): string[] {
 /** Wire the plugin to the existing ADF process on this host. */
 export default function contribute(server: PluginServerContext): () => void {
   let importState: 'idle' | 'running' | 'complete' | 'error' = 'idle';
+  let importKind: ImportKind | undefined;
   let importer: ChildProcess | undefined;
   let progress: string | undefined;
   let reportState: ({ key: string } & RpcOutput<typeof usageWrapped>) | undefined;
@@ -94,12 +95,15 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(wrappedExport, (input) => run([
     ...reportArguments(input), '--format', input.format, ...option('--language', input.language),
   ]));
-  server.handle(usageImport, async ({ start }) => {
+  server.handle(usageImport, async ({ start, kind }) => {
     if (start && importState !== 'running') {
       importState = 'running';
+      importKind = kind ?? 'full';
       progress = undefined;
+      // The last day is counted in the CLI's default timezone, the same calendar the other commands use.
+      const importArguments = ['import', '--progress', ...(importKind === 'since-last-day' ? ['--since-last-day'] : [])];
       importer = execFile(
-        pythonCommand(), [launcher(), 'usage-analytics', 'scripts/usage.py', 'import', '--progress'],
+        pythonCommand(), [launcher(), 'usage-analytics', 'scripts/usage.py', ...importArguments],
         { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 45 * 60_000, windowsHide: true },
         (error) => {
           importState = (error === null ? 'complete' : 'error');
@@ -116,7 +120,7 @@ export default function contribute(server: PluginServerContext): () => void {
         });
       }
     }
-    return { state: importState, progress };
+    return { state: importState, progress, kind: importKind };
   });
   return () => {
     importer?.kill();

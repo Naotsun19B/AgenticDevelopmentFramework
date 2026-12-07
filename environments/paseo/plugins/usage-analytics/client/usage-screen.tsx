@@ -7,7 +7,7 @@ import { Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 import {
   CURRENCIES, GROUPS, PERIODS, deleteSavedReport, displayPreferences, savedReports, setProjectSharing, usageExport,
   usageFilterOptions, usageImport, usageProjects, usageSummary, usageWrapped, wrappedExport,
-  type DisplayPreferences, type ReportQuery, type UsageQuery,
+  type DisplayPreferences, type ImportKind, type ReportQuery, type UsageQuery,
 } from '../shared/contracts';
 import { Checkbox, DateField, Dropdown, shiftDate } from './pickers';
 import { messages, type Translate } from './translations';
@@ -256,19 +256,15 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
       return;
     }
 
+    // A custom date range applies to one visit only, so each visit starts from the stored period.
     if (preferences.status === 'ready') {
       const stored = preferences.values;
-      const hasRange = stored.start !== undefined && stored.end !== undefined;
       setQuery((current) => ({
         ...current,
         period: stored.period,
-        start: (hasRange ? stored.start : undefined),
-        end: (hasRange ? stored.end : undefined),
         // A currency chosen before the stored one arrived is kept.
         currency: current.currency ?? stored.currency,
       }));
-      setStart((hasRange ? stored.start ?? '' : ''));
-      setEnd((hasRange ? stored.end ?? '' : ''));
     }
     setHasRestored(true);
   }, [hasRestored, preferences]);
@@ -348,7 +344,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
     refetchInterval: (current) => current.state.data?.state === 'running' ? 2_000 : false,
   });
   const importAction = useMutation({
-    mutationFn: () => importRpc({ start: true }),
+    mutationFn: (kind: ImportKind) => importRpc({ start: true, kind }),
     onSuccess: (value) => queryClient.setQueryData(['adf-usage-import', hostKey], value),
   });
   const wrappedStatus = useQuery({
@@ -413,9 +409,13 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
     const current: DisplayPreferences = (
       preferences.status === 'ready' ?
       preferences.values :
-      { currency, period: query.period, start: query.start, end: query.end }
+      { currency, period: query.period }
     );
-    void preferences.save({ ...current, ...changes }, preferences.revision);
+    // Only the known fields are written, so keys left by earlier versions, such as a date range, are dropped.
+    void preferences.save(
+      { currency: changes.currency ?? current.currency, period: changes.period ?? current.period },
+      preferences.revision,
+    );
   }
 
   function chooseCurrency(next: Currency): void {
@@ -431,6 +431,8 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
   const isDateRangeValid = !hasDateRange ||
     (/^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && start < end);
   const isImporting = importAction.isPending || importStatus.data?.state === 'running';
+  // The host reports which kind is running, including one started before this screen opened.
+  const runningImportKind = (importAction.isPending ? importAction.variables : importStatus.data?.kind);
   const tokenLabel = t(metric === 'total' ? 'observedTokens' : 'withoutCache');
   const usage = summary.data;
   const topError = (error ? t(error) : '') || (summary.error && mode === 'analytics' ? errorText(summary.error, t) : '')
@@ -482,9 +484,14 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         <Action theme={theme} label={t('analytics')} isSelected={mode === 'analytics'} onPress={showAnalytics} />
         <Action theme={theme} label={t('wrapped')} isSelected={mode === 'wrapped'} onPress={showWrapped} />
-        <Action theme={theme} label={t(isImporting ? 'importing' : 'importLogs')}
-          isDisabled={isImporting} onPress={() => importAction.mutate()} />
+        <Action theme={theme}
+          label={t((isImporting && runningImportKind !== 'since-last-day' ? 'importing' : 'importLogs'))}
+          isDisabled={isImporting} onPress={() => importAction.mutate('full')} />
+        <Action theme={theme}
+          label={t((isImporting && runningImportKind === 'since-last-day' ? 'importing' : 'importNewLogs'))}
+          isDisabled={isImporting} onPress={() => importAction.mutate('since-last-day')} />
       </View>
+      {isImporting ? null : <Text style={{ color: theme.colors.foregroundMuted }}>{t('importNewLogsHint')}</Text>}
       {isImporting && progress ? <Text style={{ color: theme.colors.foregroundMuted }}>
         {t('importProgress', {
           provider: (progress[1] === 'claude-code' ? 'Claude Code' : (progress[1] === 'codex' ? 'Codex' : 'Antigravity')),
@@ -570,7 +577,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
                   setStart('');
                   setEnd('');
                   setQuery({ ...query, period, start: undefined, end: undefined });
-                  remember({ period, start: undefined, end: undefined });
+                  remember({ period });
                 }} />
             ))}
           </View>
@@ -582,8 +589,8 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
             <View style={{ justifyContent: 'flex-end' }}>
               <Action theme={theme} label={t('applyFilters')} isDisabled={!isDateRangeValid}
                 onPress={() => {
+                  // The date range is not remembered; it lasts until the screen closes.
                   setQuery({ ...query, ...dateRange, model: model || undefined, project: project || undefined });
-                  remember(dateRange);
                 }} />
             </View>
           </View>

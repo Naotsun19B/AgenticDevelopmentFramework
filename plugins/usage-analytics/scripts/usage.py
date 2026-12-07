@@ -10,7 +10,7 @@ import os
 import sqlite3
 import sys
 from contextlib import closing
-from datetime import date, datetime, tzinfo
+from datetime import date, datetime, time, tzinfo
 from decimal import Decimal
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -19,7 +19,14 @@ from typing import Any
 from usage_events import digest, object_value
 from usage_git import git_activity
 from usage_reports import GROUPS, PERIODS, bounds, markdown, report_zone, summarize, wrapped
-from usage_store import ProjectResolver, backup_store, import_logs, load_adapters, open_store
+from usage_store import (
+    ProjectResolver,
+    backup_store,
+    import_logs,
+    latest_event_timestamps,
+    load_adapters,
+    open_store,
+)
 from usage_wrapped_html import LANGUAGES, wrapped_html
 
 
@@ -60,6 +67,12 @@ def _arguments() -> argparse.Namespace:
     import_command = commands.add_parser("import")
     import_command.add_argument("--source", action="append", default=[], metavar="ADAPTER=PATH")
     import_command.add_argument("--progress", action="store_true")
+    import_command.add_argument(
+        "--since-last-day",
+        action="store_true",
+        help="Read only log files modified since the start of each source's last imported local day",
+    )
+    import_command.add_argument("--timezone", default="Asia/Tokyo", help="Calendar that defines the last day")
     commands.add_parser("status")
     commands.add_parser("projects")
     sharing_command = commands.add_parser("set-project-sharing")
@@ -163,6 +176,48 @@ def _status(database: sqlite3.Connection) -> dict[str, Any]:
     """):
         sources.setdefault(row["adapter"], {}).update(dict(row))
     return {"sources": sources}
+
+
+def _last_imported_days(database: sqlite3.Connection, zone: tzinfo) -> dict[str, date]:
+    """Find each source's last local day that already has imported records.
+
+    The last day is only partly recorded, so an import that continues from it starts at its
+    midnight. A day after today, from a clock that ran ahead, is replaced by today so that
+    the files written since then are still read.
+    """
+    today = datetime.now(zone).date()
+    return {
+        adapter: min(datetime.fromisoformat(timestamp).astimezone(zone).date(), today)
+        for adapter, timestamp in latest_event_timestamps(database).items()
+    }
+
+
+def _import(database: sqlite3.Connection, options: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
+    """Import every configured log file, or only the files changed since each source's last day."""
+    adapters = load_adapters(Path(__file__).resolve().parent)
+    if not adapters:
+        raise ValueError("No usage adapters are installed")
+
+    roots = _source_roots(options.source, config, tuple(adapter.ADAPTER_ID for adapter in adapters))
+    progress = (_progress if options.progress else None)
+    if not options.since_last_day:
+        return {"sources": import_logs(database, adapters, roots, config, progress), "status": _status(database)}
+
+    zone = report_zone(options.timezone)
+    last_days = _last_imported_days(database, zone)
+    # A source without imported records has no last day, so every one of its files is read.
+    modified_since = {
+        adapter: datetime.combine(day, time.min, tzinfo=zone).timestamp() for adapter, day in last_days.items()
+    }
+    sources = import_logs(database, adapters, roots, config, progress, modified_since)
+    since_dates = {
+        adapter: (last_days[adapter].isoformat() if adapter in last_days else None) for adapter in sources
+    }
+    return {
+        "sources": sources,
+        "status": _status(database),
+        "since_last_day": {"timezone": options.timezone, "dates": since_dates},
+    }
 
 
 def _progress(adapter: str, current: int, total: int) -> None:
@@ -469,12 +524,7 @@ def _run(options: argparse.Namespace, data_root: Path) -> str:
             return ""
 
         if options.command == "import":
-            adapters = load_adapters(Path(__file__).resolve().parent)
-            if not adapters:
-                raise ValueError("No usage adapters are installed")
-            roots = _source_roots(options.source, config, tuple(adapter.ADAPTER_ID for adapter in adapters))
-            progress = _progress if options.progress else None
-            report = {"sources": import_logs(database, adapters, roots, config, progress), "status": _status(database)}
+            report = _import(database, options, config)
         elif options.command == "status":
             report = _status(database)
         else:

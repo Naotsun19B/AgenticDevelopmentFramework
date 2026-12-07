@@ -15,20 +15,26 @@ export const CURRENCIES = ['USD', 'JPY', 'EUR', 'GBP'] as const;
 /** Languages the exported Wrapped HTML document is written in. */
 export const REPORT_LANGUAGES = ['en', 'ja'] as const;
 
+/** Kinds of log import: every log file, or only the files changed since the last imported day. */
+export const IMPORT_KINDS = ['full', 'since-last-day'] as const;
+
+/** One kind of log import. */
+export type ImportKind = (typeof IMPORT_KINDS)[number];
+
 /**
  * Display choices that this device keeps between visits to the dashboard.
  * Device settings belong to the client, so the server must not register this definition.
+ * A custom date range is not among them: every visit starts from the remembered period.
  */
 export const displayPreferences = defineSettings({
   id: 'display',
   scope: 'device',
   version: 1,
   // Fields added later have defaults, so documents saved by earlier versions still parse.
+  // Earlier versions also stored a start and end date; parsing drops those unknown keys.
   schema: z.object({
     currency: z.enum(CURRENCIES).default('USD'),
     period: z.enum(PERIODS).default('this-month'),
-    start: z.iso.date().optional(),
-    end: z.iso.date().optional(),
   }),
 });
 
@@ -131,13 +137,20 @@ export const usageExport = defineRpc({
   output: z.string(),
 });
 
-/** Run one incremental import, or inspect the currently running import. */
+/**
+ * Start one import, or inspect the currently running import.
+ * Every import resumes each file from its checkpoint; a full import opens every log file,
+ * while a since-last-day import opens only the files changed since the last imported day.
+ */
 export const usageImport = defineRpc({
   name: 'usage.import',
-  input: z.object({ start: z.boolean() }),
+  // The kind applies only when starting; an import without one is full.
+  input: z.object({ start: z.boolean(), kind: z.enum(IMPORT_KINDS).optional() }),
   output: z.object({
     state: z.enum(['idle', 'running', 'complete', 'error']),
     progress: z.string().optional(),
+    // Kind of the import that is running or last ran on this host.
+    kind: z.enum(IMPORT_KINDS).optional(),
   }),
 });
 

@@ -360,14 +360,39 @@ def _import_file(
         return seen, issues, tail
 
 
+def latest_event_timestamps(database: sqlite3.Connection) -> dict[str, str]:
+    """Return the newest stored UTC timestamp of each adapter that has imported records."""
+    return {
+        row["adapter"]: row["latest"]
+        for row in database.execute("SELECT adapter, MAX(timestamp) AS latest FROM events GROUP BY adapter")
+    }
+
+
+def _is_modified_since(path: Path, threshold: float) -> bool:
+    """Tell whether a log file changed at or after the threshold, without opening the file.
+
+    A file whose metadata cannot be read stays among the targets, so the import reports it
+    as unreadable instead of silently leaving it out.
+    """
+    try:
+        return path.stat().st_mtime >= threshold
+    except OSError:
+        return True
+
+
 def import_logs(
     database: sqlite3.Connection,
     adapters: tuple[ModuleType, ...],
     configured_roots: dict[str, list[Path]],
     config: dict[str, Any],
     progress: Callable[[str, int, int], None] | None = None,
+    modified_since: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Scan configured roots and import only new or changed file prefixes."""
+    """Scan configured roots and import only new or changed file prefixes.
+
+    When modified_since is given, each adapter whose ID it maps to an epoch time reads only
+    the files modified at or after that time; adapters missing from it read every file.
+    """
     resolver = ProjectResolver(config)
     # Publication and display settings never invalidate import checkpoints.
     import_config = {key: value for key, value in config.items() if key not in ("share_projects", "project_labels")}
@@ -394,6 +419,12 @@ def import_logs(
                 )
             else:
                 missing_roots += 1
+
+        found_files = len(paths)
+        threshold = (modified_since or {}).get(adapter.ADAPTER_ID)
+        if threshold is not None:
+            # Files untouched since the threshold hold no records newer than those already stored.
+            paths = {path for path in paths if _is_modified_since(path, threshold)}
 
         imported = 0
         issues = 0
@@ -425,5 +456,7 @@ def import_logs(
                 "scanned_files": len(paths), "missing_roots": missing_roots, "observed_records": imported,
                 "issues": issues, "partial_files": partial_files, "unreadable_files": unreadable_files,
             }
+            if modified_since is not None:
+                results[adapter.ADAPTER_ID]["skipped_files"] = found_files - len(paths)
 
     return results
