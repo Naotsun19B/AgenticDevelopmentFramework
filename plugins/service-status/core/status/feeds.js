@@ -7,7 +7,7 @@
  * it keeps its incidents needs a parser here and nothing else.
  */
 
-const { parseSummary, parseIncidentList } = require('./statusParser');
+const { parseSummary, parseIncidentList, parseGoogleCloudIncidents } = require('./statusParser');
 
 /** Feed kind -> the parser of its decoded document. */
 const FEED_PARSERS = {
@@ -15,6 +15,8 @@ const FEED_PARSERS = {
     'statuspage-summary': parseSummary,
     // A Statuspage incidents.json: incidents alone, for a page whose summary is not kept current.
     'statuspage-incidents': parseIncidentList,
+    // Google Cloud Service Health incidents.json: a top-level array of incidents with affected_products.
+    'google-cloud-incidents': parseGoogleCloudIncidents,
 };
 
 /**

@@ -21,7 +21,13 @@ const CORE = path.join(__dirname, '..', 'core');
 const { parseSummary } = require(path.join(CORE, 'status/statusParser.js'));
 const { parseFeed } = require(path.join(CORE, 'status/feeds.js'));
 const officialState = require(path.join(CORE, 'status/officialState.js'));
-const { CLAUDE_PROVIDER, CODEX_PROVIDER, COPILOT_PROVIDER, providerOf } = require(path.join(CORE, 'providers/index.js'));
+const {
+    CLAUDE_PROVIDER,
+    CODEX_PROVIDER,
+    COPILOT_PROVIDER,
+    GEMINI_PROVIDER,
+    providerOf,
+} = require(path.join(CORE, 'providers/index.js'));
 const { buildTooltipMarkdown } = require(path.join(CORE, 'ui/tooltipBuilder.js'));
 const { formatElapsed } = require(path.join(CORE, 'ui/elapsedFormatter.js'));
 const { classifyFailure } = require(path.join(CORE, 'local/localTypes.js'));
@@ -301,6 +307,157 @@ if (componentlessGithub.incidents.length !== 1 || componentlessGithub.incidents[
     fail('component-less GitHub incidents were not told apart by name: ' + componentlessGithub.incidents.length);
 } else {
     ok('a component-less GitHub incident counts for Copilot only when its name says Copilot');
+}
+
+if (providerOf('gemini') !== GEMINI_PROVIDER) {
+    fail('providerOf does not find the Gemini definition');
+} else {
+    ok('providerOf finds the Gemini definition');
+}
+
+if (!GEMINI_PROVIDER.isRelevantComponent('Gemini on Agent Platform')
+    || !GEMINI_PROVIDER.isRelevantComponent('Vertex Gemini API')
+    || !GEMINI_PROVIDER.isRelevantComponent('Google Antigravity for enterprises')
+    || !GEMINI_PROVIDER.isRelevantComponent('Gemini Code Assist')
+    || GEMINI_PROVIDER.isRelevantComponent('Gemini in BigQuery')
+    || GEMINI_PROVIDER.isRelevantComponent('Cloud SQL')) {
+    fail('Gemini relevant-component matching is wrong');
+} else {
+    ok('Gemini matches model API, Antigravity and Code Assist products, ignoring unrelated ones');
+}
+
+// The shape status.cloud.google.com's incidents.json has: a top-level array of
+// incidents carrying affected_products, severity and status_impact.
+const googleCloudFixture = [
+    {
+        id: 'gc-gemini-outage',
+        begin: '2026-08-24T14:00:00+00:00',
+        created: '2026-08-24T14:05:00+00:00',
+        modified: '2026-08-24T14:20:00+00:00',
+        external_desc: 'Elevated error rates on Gemini API global endpoint.',
+        status_impact: 'SERVICE_OUTAGE',
+        severity: 'medium',
+        service_name: 'Multiple Products',
+        affected_products: [
+            { id: 'Z0FZJAMvEB4j3NbCJs6B', title: 'Vertex Gemini API', current_title: 'Gemini on Agent Platform' },
+        ],
+        most_recent_update: {
+            when: '2026-08-24T14:20:00+00:00',
+            text: 'Engineers are mitigating the issue.',
+            status: 'SERVICE_OUTAGE',
+        },
+        updates: [
+            {
+                when: '2026-08-24T14:05:00+00:00',
+                text: 'Investigating elevated errors.',
+                status: 'SERVICE_DISRUPTION',
+            },
+            {
+                when: '2026-08-24T14:20:00+00:00',
+                text: 'Engineers are mitigating the issue.',
+                status: 'SERVICE_OUTAGE',
+            },
+        ],
+    },
+    {
+        id: 'gc-bigquery',
+        begin: '2026-08-24T12:00:00+00:00',
+        created: '2026-08-24T12:00:00+00:00',
+        external_desc: 'Gemini in BigQuery query failures.',
+        status_impact: 'SERVICE_OUTAGE',
+        severity: 'high',
+        affected_products: [
+            { id: 'B6UVSigfvNU4EiMDrhP6', title: 'Gemini in BigQuery', current_title: 'Gemini in BigQuery' },
+        ],
+        most_recent_update: {
+            when: '2026-08-24T12:10:00+00:00',
+            text: 'BigQuery issue ongoing.',
+            status: 'SERVICE_OUTAGE',
+        },
+        updates: [],
+    },
+    {
+        id: 'gc-resolved',
+        begin: '2026-08-23T10:00:00+00:00',
+        created: '2026-08-23T10:05:00+00:00',
+        end: '2026-08-23T11:30:00+00:00',
+        external_desc: 'Past Antigravity outage.',
+        status_impact: 'SERVICE_OUTAGE',
+        severity: 'high',
+        affected_products: [
+            { id: 'hZpxrZf6wIdajCN6y30V', title: 'Google Antigravity for enterprises', current_title: 'Google Antigravity for enterprises' },
+        ],
+        most_recent_update: {
+            when: '2026-08-23T11:30:00+00:00',
+            text: 'Resolved.',
+            status: 'AVAILABLE',
+        },
+        updates: [],
+    },
+];
+
+const geminiSummary = parseFeed(GEMINI_PROVIDER.feed.kind, googleCloudFixture);
+const geminiOfficial = officialState.evaluate(geminiSummary, GEMINI_PROVIDER);
+if (geminiOfficial.state !== 'partial_outage') {
+    fail('a medium SERVICE_OUTAGE on Gemini did not read as Partial Outage: ' + geminiOfficial.state);
+} else {
+    ok('Google Cloud SERVICE_OUTAGE (medium) reads as Partial Outage');
+}
+if (!geminiOfficial.primaryIncident || geminiOfficial.primaryIncident.id !== 'gc-gemini-outage') {
+    fail('the Gemini primary incident is wrong: ' + (geminiOfficial.primaryIncident && geminiOfficial.primaryIncident.id));
+} else {
+    ok('the active Gemini incident is chosen as primary');
+}
+if (geminiOfficial.incidents.length !== 1 || geminiOfficial.unrelatedIncidents.length !== 1) {
+    fail('Gemini relevant / unrelated split is wrong: ' + geminiOfficial.incidents.length + ' / ' + geminiOfficial.unrelatedIncidents.length);
+} else {
+    ok('resolved Google Cloud incidents are dropped and unrelated products stay separate');
+}
+if (geminiOfficial.startedAt !== Date.parse('2026-08-24T14:00:00+00:00')) {
+    fail('Gemini elapsed time is not measured from begin');
+} else {
+    ok('Google Cloud elapsed time is measured from begin');
+}
+if (geminiOfficial.primaryIncident.updates[0].body !== 'Engineers are mitigating the issue.') {
+    fail('Google Cloud updates are not sorted newest first');
+} else {
+    ok('Google Cloud updates are sorted newest first');
+}
+
+// High-severity SERVICE_OUTAGE maps to major_outage; componentless fallback matches by name.
+const geminiMajor = officialState.evaluate(parseFeed(GEMINI_PROVIDER.feed.kind, [
+    {
+        id: 'gc-major',
+        begin: '2026-08-24T14:30:00+00:00',
+        external_desc: 'Major Antigravity service outage.',
+        status_impact: 'SERVICE_OUTAGE',
+        severity: 'high',
+        affected_products: [],
+        most_recent_update: { when: '2026-08-24T14:35:00+00:00', text: 'Outage.', status: 'SERVICE_OUTAGE' },
+    },
+]), GEMINI_PROVIDER);
+if (geminiMajor.state !== 'major_outage') {
+    fail('a high SERVICE_OUTAGE without affected_products did not read as Major Outage: ' + geminiMajor.state);
+} else {
+    ok('a high SERVICE_OUTAGE without affected_products matches by name and reads as Major Outage');
+}
+
+// An incident marked AVAILABLE without an end timestamp is treated as resolved.
+const geminiAvailableOnly = officialState.evaluate(parseFeed(GEMINI_PROVIDER.feed.kind, [
+    {
+        id: 'gc-recovered',
+        begin: '2026-08-24T13:00:00+00:00',
+        external_desc: 'Recovered Gemini disruption.',
+        status_impact: 'SERVICE_DISRUPTION',
+        severity: 'low',
+        affected_products: [{ id: 'Z0FZJAMvEB4j3NbCJs6B', title: 'Vertex Gemini API', current_title: 'Gemini on Agent Platform' }],
+        most_recent_update: { when: '2026-08-24T13:30:00+00:00', text: 'Recovered.', status: 'AVAILABLE' },
+    },
+]), GEMINI_PROVIDER);
+if (geminiAvailableOnly.state !== 'operational') {
+    fail('an AVAILABLE incident without end did not read as Operational: ' + geminiAvailableOnly.state);
+} else {
+    ok('an AVAILABLE incident without end reads as Operational');
 }
 
 section('elapsed formatting');

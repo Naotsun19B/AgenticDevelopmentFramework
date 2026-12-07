@@ -10,7 +10,7 @@
 
 | ファイル | 役割 |
 |---|---|
-| `core/providers/` | 提供元ごとの定義（確認先の URL と読み方、どの部分が関係するか、人が開くページ、手元の検出の有無）。いまは Claude と Codex |
+| `core/providers/` | 提供元ごとの定義（確認先の URL と読み方、どの部分が関係するか、人が開くページ、手元の検出の有無）。いまは Claude、Codex、GitHub Copilot、Gemini |
 | `core/status/statusClient.js` | ステータスページの文書を読む。続けて失敗した回数と、最後に読めた内容を持つ |
 | `core/status/feeds.js`、`statusParser.js` | 文書の形ごとの読み取り。欠けた値・型の違う値は例外にせず既定の値にする |
 | `core/status/officialState.js` | 読み取った内容を、関係する部分だけで 1 つの状態に集約し、代表の障害を選ぶ |
@@ -44,6 +44,7 @@
 | Claude | `status.claude.com` の `summary.json`（コンポーネント、障害、メンテナンスをまとめて読む） | コンポーネント `Claude Code` と、名前に `Claude API` を含むもの。claude.ai などの障害は関係しないものとして扱う | あり |
 | Codex | `status.openai.com` の `incidents.json`（障害の一覧だけを読む） | 一覧の障害はコンポーネントを持たないので、障害の名前に `codex`、`responses`、`api` の語を含むもの | 無い（失敗を知らせるフックが無い） |
 | GitHub Copilot | `www.githubstatus.com` の `summary.json`（GitHub 全体のページ） | コンポーネント `Copilot` と、`Copilot ` で始まるもの（モデルごとの障害が載る `Copilot AI Model Providers`）。コンポーネントを持たない障害は、名前に `copilot` の語を含むもの。Actions などの障害は関係しないものとして扱う | 無い（Copilot CLI には失敗を知らせるフックが無い） |
+| Gemini | `status.cloud.google.com` の `incidents.json`（Google Cloud Service Health の障害一覧） | 製品 `Gemini on Agent Platform`（旧 `Vertex Gemini API`）、`Google Antigravity for enterprises`、`Gemini Code Assist`。製品を持たない障害は、名前に `gemini`・`antigravity` の語を含むもの。BigQuery などの障害は関係しないものとして扱う | 無い（失敗を知らせるフックが無い） |
 
 提供元を足すときは `core/providers/` に定義を足す。どの読み方にも当たらない形のページなら、`core/status/feeds.js` に読み取りも足す。
 
