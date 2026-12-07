@@ -9,13 +9,6 @@ export const JA_MESSAGES = {
   sidebar: {
     itemTitle: '{{source}} の状態',
   },
-  settings: {
-    title: 'プロバイダーの状態',
-    sidebarRowSection: 'サイドバーの行',
-    showFableWeekly: 'Fable の週間ゲージを表示',
-    showFableWeeklyHint: 'サイドバーのセッション・週間ゲージの隣に、Claude の Fable モデルの週間ゲージを追加します。',
-    saveFailed: '保存できませんでした：{{reason}}',
-  },
   details: {
     providerFallback: 'プロバイダー',
     refresh: '更新',

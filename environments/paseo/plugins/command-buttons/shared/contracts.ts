@@ -1,18 +1,17 @@
 import { defineRpc, defineSettings, defineSubscription } from '@getpaseo/plugin';
 import { z } from 'zod';
 
-/** The fewest seconds the clear pill waits for its second press. */
-export const MIN_CLEAR_CONFIRM_SECONDS = 1;
-
-/** The most seconds the clear pill waits for its second press. */
-export const MAX_CLEAR_CONFIRM_SECONDS = 10;
-
-/** The seconds the clear pill waits for its second press until the person picks another. */
-export const DEFAULT_CLEAR_CONFIRM_SECONDS = 3;
+import {
+  DEFAULT_CLEAR_CONFIRM_SECONDS,
+  MAX_CLEAR_CONFIRM_SECONDS,
+  MIN_CLEAR_CONFIRM_SECONDS,
+} from './vendored-modules/command-buttons-settings/settings';
+import type { WorkflowRouting } from './vendored-modules/workflow-routing/routing';
 
 /**
- * The clear pill's settings, kept on the host so every app connected to it waits
- * the same time. The daemon reads them and sends the time with the offers.
+ * Where the clear pill's settings were kept before they moved to the framework's
+ * `config/command-buttons.json`, which ADF Settings edits. The daemon reads them
+ * only to bring the person's choice over once, when that file does not exist yet.
  */
 export const clearPillSettings = defineSettings({
   id: 'clear-pill',
@@ -65,6 +64,9 @@ export interface AgentCommandOffers {
   /** The agent's workspace; the pills are registered there. */
   workspaceId: string;
 
+  /** The agent's Paseo provider, such as `claude`; a skill routed to another provider runs in a new chat. */
+  provider: string;
+
   /** The reply the offers were read from, so a press of an outdated pill is refused. */
   messageId: string;
 
@@ -82,6 +84,9 @@ export interface CommandOffersEvent {
 
   /** How many seconds the clear pill waits for its second press. */
   clearConfirmSeconds: number;
+
+  /** The model each workflow skill runs on, which a press switches to before it sends the skill. */
+  workflowRouting: WorkflowRouting;
 }
 
 /**
@@ -104,6 +109,24 @@ export const commandOffersWatch = defineSubscription({
  */
 export const commandOfferRun = defineRpc({
   name: 'command-buttons.run',
+  input: z.object({
+    agentId: z.string().min(1),
+    messageId: z.string().min(1),
+    label: z.string().min(1),
+  }),
+  output: z.object({
+    isStarted: z.boolean(),
+    reason: z.string().nullable(),
+  }),
+});
+
+/**
+ * Uses up one offer without sending it, as `commandOfferRun` would, after the
+ * client has handed its workflow skill to a new chat of another provider. Refused
+ * for the same reasons as `commandOfferRun`.
+ */
+export const commandOfferHandOff = defineRpc({
+  name: 'command-buttons.hand-off',
   input: z.object({
     agentId: z.string().min(1),
     messageId: z.string().min(1),

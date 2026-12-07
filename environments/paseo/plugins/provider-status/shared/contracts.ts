@@ -1,6 +1,10 @@
 import { defineRpc, defineSubscription } from '@getpaseo/plugin';
 import { z } from 'zod';
 
+import type { ProviderStatusSettings } from './vendored-modules/provider-status-settings/settings';
+
+export { DEFAULT_SETTINGS, type ProviderStatusSettings } from './vendored-modules/provider-status-settings/settings';
+
 /** How a source rates a window or balance; `default` leaves the rating to the share used. */
 export type UsageTone = 'default' | 'ok' | 'warning' | 'danger';
 
@@ -139,14 +143,6 @@ export interface ProviderStatusView {
   statusPageUrl: string;
 }
 
-/** The choices the user makes in Settings > Plugins > Provider status. */
-export interface ProviderStatusSettings {
-  /** Whether Claude's Fable weekly window joins the row's summary. */
-  showClaudeFableWeekly: boolean;
-}
-
-/** The settings used when the user has made no choice. */
-export const DEFAULT_SETTINGS: ProviderStatusSettings = { showClaudeFableWeekly: false };
 
 /** What the row, its popover and the settings screen show. */
 export interface ProviderStatusSnapshot {
@@ -167,9 +163,6 @@ export interface ProviderStatusSnapshot {
 }
 
 /** The settings as they cross the wire. */
-const SETTINGS_SCHEMA = z.object({
-  showClaudeFableWeekly: z.boolean(),
-});
 
 /**
  * Streams the providers' usage and status: the latest snapshot when the client
@@ -188,16 +181,5 @@ export const providerStatusRefresh = defineRpc({
   output: z.object({
     isRefreshed: z.boolean(),
     reason: z.string().nullable(),
-  }),
-});
-
-/** Saves the user's choices; answers the settings as saved. */
-export const providerStatusSaveSettings = defineRpc({
-  name: 'provider-status.save-settings',
-  input: SETTINGS_SCHEMA,
-  output: z.object({
-    isSaved: z.boolean(),
-    reason: z.string().nullable(),
-    settings: SETTINGS_SCHEMA,
   }),
 });

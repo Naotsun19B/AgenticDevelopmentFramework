@@ -11,6 +11,10 @@
     {
       "to": "server/vendored-modules/replaced-usage-sources/replaced-sources.ts",
       "from": "shared:replaced-usage-sources/replaced-sources.ts"
+    },
+    {
+      "to": "shared/vendored-modules/provider-status-settings",
+      "from": "shared:provider-status-settings"
     }
   ]
 }

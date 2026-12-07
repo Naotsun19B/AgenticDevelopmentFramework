@@ -18,6 +18,13 @@
 //
 // The clear pill sends Claude's native `/clear`. For Codex and Antigravity it
 // opens a fresh chat in the same workspace and keeps the existing thread.
+//
+// The clear pill's wait and the model of each workflow skill are the person's
+// choices in the framework's `config/command-buttons.json` and
+// `config/workflow-routing.json`, which ADF Settings edits. Both files are polled,
+// and a change reaches the clients with the agents as last read. The model can
+// only be switched in the app, so the daemon sends the routing and the app
+// switches before it asks for a press.
 
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
@@ -26,12 +33,21 @@ import {
   type ClearableAgent,
   type CommandOffer,
   type CommandOffersEvent,
-  DEFAULT_CLEAR_CONFIRM_SECONDS,
   clearPillSettings,
   commandClearRun,
+  commandOfferHandOff,
   commandOfferRun,
   commandOffersWatch,
 } from '../shared/contracts';
+import { DEFAULT_CLEAR_CONFIRM_SECONDS } from '../shared/vendored-modules/command-buttons-settings/settings';
+import {
+  hasCommandButtonsSettingsFile,
+  readCommandButtonsSettings,
+  watchCommandButtonsSettings,
+  writeCommandButtonsSettings,
+} from '../shared/vendored-modules/command-buttons-settings/store';
+import { EMPTY_ROUTING, type WorkflowRouting } from '../shared/vendored-modules/workflow-routing/routing';
+import { readRouting, watchRouting } from '../shared/vendored-modules/workflow-routing/store';
 import { readAntigravitySkillNames } from './antigravity-skills';
 import {
   CLEAR_COMMAND_NAME,
@@ -58,6 +74,11 @@ const RECENT_ROW_LIMIT = 40;
 
 /** The longest label a pill shows before it is cut in the middle. */
 const MAX_SHORT_LABEL_LENGTH = 48;
+
+/** The words of a thrown value. */
+function messageOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error));
+}
 
 /** The Paseo client handed to subscription and RPC handlers. */
 type PaseoClient = PluginSubscriptionContext['paseo'];
@@ -209,11 +230,14 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
   // The push function of each subscribed client.
   const subscribers = new Set<(event: CommandOffersEvent) => Promise<void>>();
 
-  // The clear pill's wait for its second press, as the host's settings last said.
+  // The clear pill's wait for its second press, as the settings file last said.
   let clearConfirmSeconds = DEFAULT_CLEAR_CONFIRM_SECONDS;
 
+  // The model of each workflow skill, as the routing file last said.
+  let workflowRouting: WorkflowRouting = EMPTY_ROUTING;
+
   // The last list sent, to send again only on a change.
-  let lastEvent: CommandOffersEvent = { agents: [], clearableAgents: [], clearConfirmSeconds };
+  let lastEvent: CommandOffersEvent = { agents: [], clearableAgents: [], clearConfirmSeconds, workflowRouting };
   let lastKey = '';
 
   // What each agent holds, and the snapshot it was read at, so an unchanged agent
@@ -309,7 +333,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       }
     }
 
-    return (offers.length > 0 ? { agentId, workspaceId, messageId: offerChange.messageId, offers } : null);
+    return (offers.length > 0 ? { agentId, workspaceId, provider, messageId: offerChange.messageId, offers } : null);
   };
 
   const readAgents = async (paseo: PaseoClient): Promise<AgentsReading> => {
@@ -401,7 +425,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     isPolling = true;
     try {
       const reading = await readAgents(latestPaseo);
-      publish({ ...reading, clearConfirmSeconds });
+      publish({ ...reading, clearConfirmSeconds, workflowRouting });
     } catch (error: unknown) {
       console.error('[command-buttons] could not read the agents:', error);
     } finally {
@@ -429,29 +453,71 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     clearInterval(pollTimer);
     pollTimer = undefined;
     heldOffers.clear();
-    lastEvent = { agents: [], clearableAgents: [], clearConfirmSeconds };
+    lastEvent = { agents: [], clearableAgents: [], clearConfirmSeconds, workflowRouting };
     lastKey = '';
   };
 
-  // A change in the settings reaches the clients at once, with the agents as last read.
-  const clearSettings = server.registerSettings(clearPillSettings);
-  const applyClearSettings = (state: Awaited<ReturnType<typeof clearSettings.read>>): void => {
-    if (state.status !== 'ready') {
-      console.error(`[command-buttons] the clear pill's settings are invalid: ${state.error}`);
+  // A change in the person's choices reaches the clients at once, with the agents as last read.
+  const publishChoices = (): void => {
+    if (subscribers.size > 0) {
+      publish({ ...lastEvent, clearConfirmSeconds, workflowRouting });
+    } else {
+      lastEvent = { ...lastEvent, clearConfirmSeconds, workflowRouting };
+    }
+  };
+
+  // A file that cannot be read keeps the value last read, so a half-edited file changes nothing.
+  const applySettingsFile = (): void => {
+    try {
+      clearConfirmSeconds = readCommandButtonsSettings().confirmSeconds;
+    } catch (error: unknown) {
+      console.error(`[command-buttons] could not read the settings file: ${messageOf(error)}`);
       return;
     }
 
-    clearConfirmSeconds = state.values.confirmSeconds;
-    if (subscribers.size > 0) {
-      publish({ ...lastEvent, clearConfirmSeconds });
-    } else {
-      lastEvent = { ...lastEvent, clearConfirmSeconds };
+    publishChoices();
+  };
+
+  const applyRoutingFile = (): void => {
+    try {
+      workflowRouting = readRouting();
+    } catch (error: unknown) {
+      console.error(`[command-buttons] could not read the workflow routing file: ${messageOf(error)}`);
+      return;
+    }
+
+    publishChoices();
+  };
+
+  // The wait was kept in Paseo's host settings before it moved to the settings
+  // file. Until the file exists, the value chosen there is written to it once, so
+  // the move does not lose it; the file is checked again after the read, since
+  // ADF Settings may have created it meanwhile.
+  const legacySettings = server.registerSettings(clearPillSettings);
+  const bringOverLegacySettings = async (): Promise<void> => {
+    if (hasCommandButtonsSettingsFile()) {
+      return;
+    }
+
+    const legacyState = await legacySettings.read();
+    if (legacyState.status !== 'ready') {
+      console.warn(`[command-buttons] the earlier clear pill settings were not brought over: ${legacyState.error}`);
+      return;
+    }
+
+    if (!hasCommandButtonsSettingsFile()) {
+      writeCommandButtonsSettings({ confirmSeconds: legacyState.values.confirmSeconds });
     }
   };
-  const stopSettingsWatch = clearSettings.subscribe(applyClearSettings);
-  void clearSettings.read()
-    .then(applyClearSettings)
-    .catch((error: unknown) => console.error('[command-buttons] could not read the clear pill\'s settings:', error));
+
+  const stopSettingsWatch = watchCommandButtonsSettings(applySettingsFile);
+  const stopRoutingWatch = watchRouting(applyRoutingFile);
+  applyRoutingFile();
+  void bringOverLegacySettings()
+    .catch((error: unknown) => {
+      console.error(`[command-buttons] could not bring over the earlier clear pill settings: ${messageOf(error)}`);
+    })
+    .finally(applySettingsFile);
 
   // Not async: Paseo closes a subscription once its handler's promise settles, so
   // an async handler would end the stream right after the first list.
@@ -473,19 +539,20 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     void poll();
   });
 
-  server.handle(commandOfferRun, ({ agentId, messageId, label }, { paseo }) => {
+  // Finds the pressed offer and uses it up, or answers why the press is refused.
+  const claimOffer = (agentId: string, messageId: string, label: string): CommandOffer | string => {
     const current = lastEvent.agents.find((agent) => agent.agentId === agentId);
     if (current === undefined || current.messageId !== messageId) {
-      return { isStarted: false, reason: 'The recommendation has changed since the button was shown.' };
+      return 'The recommendation has changed since the button was shown.';
     }
 
     const offer = current.offers.find((candidate) => candidate.label === label);
     if (offer === undefined) {
-      return { isStarted: false, reason: 'The recommendation no longer offers this command.' };
+      return 'The recommendation no longer offers this command.';
     }
 
     if (pressedAgents.has(agentId)) {
-      return { isStarted: false, reason: 'Commands are already being sent to this agent.' };
+      return 'Commands are already being sent to this agent.';
     }
 
     // A press on the recommended block uses up the whole recommendation: the
@@ -504,6 +571,27 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       heldOffers.delete(agentId);
     } else {
       heldOffers.set(agentId, { updatedAt: '', offers: { ...current, offers: remainingOffers } });
+    }
+
+    return offer;
+  };
+
+  // The client ran the offer's skill in a new chat of another provider; the offer
+  // is used up here as a press would use it, and nothing is sent to this agent.
+  server.handle(commandOfferHandOff, ({ agentId, messageId, label }) => {
+    const claimed = claimOffer(agentId, messageId, label);
+    if (typeof claimed === 'string') {
+      return { isStarted: false, reason: claimed };
+    }
+
+    void poll();
+    return { isStarted: true, reason: null };
+  });
+
+  server.handle(commandOfferRun, ({ agentId, messageId, label }, { paseo }) => {
+    const offer = claimOffer(agentId, messageId, label);
+    if (typeof offer === 'string') {
+      return { isStarted: false, reason: offer };
     }
 
     pressedAgents.add(agentId);
@@ -589,6 +677,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
   });
 
   return () => {
-    void stopSettingsWatch();
+    stopSettingsWatch();
+    stopRoutingWatch();
   };
 }

@@ -1,0 +1,8 @@
+{
+  "id": "adf-settings",
+  "name": "ADF Settings",
+  "description": "One screen, opened from a row at the top of the sidebar, for the settings of every feature ADF adds to Paseo, like an editor's preferences: a column of categories on the left and the chosen one on the right. Peer Routing (where each harness asks for a second opinion, by field), Delegation (who takes work requests), Workflow (the model each workflow skill runs on, and who takes the work the skills hand over), Session Leases (the leases session-coordination holds, with a release by hand behind a confirmation), Question Assist, Command Buttons and Provider Status. The settings stay where the packs keep them: peer.py and coord.py are run for the peer and lease panels, and the rest are files in the framework's user data area that the plugins acting on them read.",
+  "requirements": {
+    "paseo": ">=0.19.0"
+  }
+}

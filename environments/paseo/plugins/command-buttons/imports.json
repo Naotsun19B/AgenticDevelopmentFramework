@@ -3,6 +3,14 @@
     {
       "to": "server/vendored-modules/command-buttons/command-lines.ts",
       "from": "pack:command-buttons/core/command-lines.ts"
+    },
+    {
+      "to": "shared/vendored-modules/command-buttons-settings",
+      "from": "shared:command-buttons-settings"
+    },
+    {
+      "to": "shared/vendored-modules/workflow-routing",
+      "from": "shared:workflow-routing"
     }
   ]
 }

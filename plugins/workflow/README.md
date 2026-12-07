@@ -57,7 +57,7 @@
 - 依頼は `delegation.py run <分野> ... --scope <パス>` で、実行パケット（Goal / Scope / Constraints / Steps（任意）/ Output Required）を標準入力で渡す。答えは、外部の作業者の最後の応答、依頼の前後で変わったファイルの要約（`--scope` の外の変更とコミットの有無を含む）、実行の記録の場所の 3 つ。手順と読み方は `references/delegation.md`。
 - 外部の作業者は、peer パックの設定にある書き込みの引数で起動される。プロジェクトのフォルダの外へ書く作業は渡さない。外部の作業者が失敗したら、その作業を自分の側でやり直す。
 - 起動するコマンドと引数（相手の定義）は peer パックの設定に書く。書き方は peer パックの README。
-- レビューの第二意見（`discuss-draft` と `finalize-draft`）は、この設定ではなく code-review パックの設定（実体は peer パックの用途 `opinion`）に従う。
+- レビューの第二意見（`discuss-draft` と `finalize-draft`）は、この設定ではなく code-review パックの設定（実体は peer パックの用途 `opinion-code-review`。設定に無い値は `opinion` を継ぐ）に従う。
 
 ## 4. メモリの昇格
 

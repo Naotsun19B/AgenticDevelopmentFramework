@@ -151,7 +151,7 @@ python "$HOME/.adf/bin/adf_launch.py" session-coordination scripts/coord.py acqu
 
 ### 7.1 人が見る・外す（`overview` / `evict`）
 
-セッションの外から（人が、または人の画面が）リースを見て外すためのコマンド。Paseo の画面（`environments/paseo/plugins/session-leases/`）がこの 2 つを呼ぶ。
+セッションの外から（人が、または人の画面が）リースを見て外すためのコマンド。Paseo の ADF Settings の「Session Leases」（`environments/paseo/plugins/adf-settings/`）がこの 2 つを呼ぶ。
 
 ```bash
 python "$HOME/.adf/bin/adf_launch.py" session-coordination scripts/coord.py overview

@@ -1,0 +1,32 @@
+{
+  "imports": [
+    {
+      "to": "server/vendored-modules/python-command/python-command.ts",
+      "from": "shared:python-command/python-command.ts"
+    },
+    {
+      "to": "server/vendored-modules/question-background/model-setting-file.ts",
+      "from": "shared:question-background/server/model-setting-file.ts"
+    },
+    {
+      "to": "server/vendored-modules/question-assist",
+      "from": "pack:question-assist/core"
+    },
+    {
+      "to": "client/vendored-modules/question-assist",
+      "from": "pack:question-assist/core"
+    },
+    {
+      "to": "shared/vendored-modules/provider-status-settings",
+      "from": "shared:provider-status-settings"
+    },
+    {
+      "to": "shared/vendored-modules/workflow-routing",
+      "from": "shared:workflow-routing"
+    },
+    {
+      "to": "shared/vendored-modules/command-buttons-settings",
+      "from": "shared:command-buttons-settings"
+    }
+  ]
+}

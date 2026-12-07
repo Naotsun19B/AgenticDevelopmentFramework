@@ -1,0 +1,11 @@
+// The choices a person makes for the provider status row, shared by the
+// provider-status plugin, which draws the row, and ADF Settings, which edits them.
+
+/** The choices made in ADF Settings > Provider Status. */
+export interface ProviderStatusSettings {
+  /** Whether Claude's Fable weekly window joins the row's summary. */
+  showClaudeFableWeekly: boolean;
+}
+
+/** The settings used when the user has made no choice. */
+export const DEFAULT_SETTINGS: ProviderStatusSettings = { showClaudeFableWeekly: false };

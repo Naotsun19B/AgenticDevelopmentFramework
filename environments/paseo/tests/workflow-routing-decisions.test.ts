@@ -1,0 +1,145 @@
+// What the workflow-routing composer item and a command-buttons press decide to
+// do for a workflow skill: switch the model, hand the skill to a new chat, or
+// leave the chat alone. Both modules import what the deploy copies into
+// vendored-modules, so they are loaded from the generated plugins rather than
+// from the sources. Run from the repository root:
+//
+//   node --import ./tests/support/resolve-ts.mjs --test environments/paseo/tests/workflow-routing-decisions.test.ts
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import type { pressRoutingOf as PressRoutingOf } from '../plugins/command-buttons/client/press-routing';
+import type { composerRoutingOf as ComposerRoutingOf } from '../plugins/workflow-routing/client/composer-routing';
+import type { WorkflowRouting } from '../shared/workflow-routing/routing';
+
+/** The repository root, three levels above this file's folder. */
+const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/** The tool that writes the plugins as the deploy generates them. */
+const LAY_OUT_TOOL = path.join(REPOSITORY_ROOT, 'environments', 'paseo', 'tools', 'lay_out_plugins.py');
+
+/** A routing with one skill on another Claude model and one on Codex. */
+const ROUTING: WorkflowRouting = {
+  steps: {
+    implement: { provider: 'claude', model: 'claude-opus-5-5' },
+    test: { provider: 'codex', model: 'gpt-5.5' },
+  },
+};
+
+// The scratch folder holding the generated plugins.
+let scratchRoot = '';
+
+// The decisions under test, loaded from the generated plugins.
+let pressRoutingOf: typeof PressRoutingOf;
+let composerRoutingOf: typeof ComposerRoutingOf;
+
+before(async () => {
+  scratchRoot = mkdtempSync(path.join(tmpdir(), 'adf-workflow-routing-decisions-'));
+  execFileSync('python', [LAY_OUT_TOOL, scratchRoot], { stdio: 'inherit' });
+  const pressRoutingPath = path.join(scratchRoot, 'command-buttons', 'client', 'press-routing.ts');
+  const composerRoutingPath = path.join(scratchRoot, 'workflow-routing', 'client', 'composer-routing.ts');
+  ({ pressRoutingOf } = await import(pathToFileURL(pressRoutingPath).href));
+  ({ composerRoutingOf } = await import(pathToFileURL(composerRoutingPath).href));
+});
+
+after(() => {
+  rmSync(scratchRoot, { recursive: true, force: true });
+});
+
+describe('a command-buttons press', () => {
+  test('lines without a routed skill are sent as they are', () => {
+    assert.deepEqual(pressRoutingOf(['/git-workflow:commit'], ROUTING, 'claude', 'claude-sonnet-5'), { kind: 'send' });
+    assert.deepEqual(pressRoutingOf(['/workflow:decide'], ROUTING, 'claude', 'claude-sonnet-5'), { kind: 'send' });
+  });
+
+  test('a skill set to another model of the provider switches the model first', () => {
+    assert.deepEqual(
+      pressRoutingOf(['/clear', '/workflow:implement B-001'], ROUTING, 'claude', 'claude-sonnet-5'),
+      { kind: 'switch-model', target: ROUTING.steps.implement },
+    );
+  });
+
+  test('a skill already on its model is sent as it is', () => {
+    assert.deepEqual(
+      pressRoutingOf(['/workflow:implement B-001'], ROUTING, 'claude', 'claude-opus-5-5'),
+      { kind: 'send' },
+    );
+  });
+
+  test('a skill set to another provider is handed to a new chat, the clear left out', () => {
+    assert.deepEqual(
+      pressRoutingOf(['/clear', '/workflow:test B-001'], ROUTING, 'claude', 'claude-opus-5-5'),
+      { kind: 'new-chat', target: ROUTING.steps.test, invocation: { skill: 'test', arguments: 'B-001' } },
+    );
+  });
+
+  test('a Codex offer set to Claude is handed over too', () => {
+    assert.deepEqual(
+      pressRoutingOf(['$workflow:implement B-001'], ROUTING, 'codex', 'gpt-5.5'),
+      { kind: 'new-chat', target: ROUTING.steps.implement, invocation: { skill: 'implement', arguments: 'B-001' } },
+    );
+  });
+
+  test('an offer with other commands stays in this chat', () => {
+    const pressRouting = pressRoutingOf(
+      ['/git-workflow:commit', '/workflow:test B-001'],
+      ROUTING,
+      'claude',
+      'claude-opus-5-5',
+    );
+    assert.equal(pressRouting.kind, 'send-unrouted');
+  });
+});
+
+describe('the composer item', () => {
+  test('text without a routed skill does nothing', () => {
+    assert.deepEqual(composerRoutingOf('agent', 'hello', ROUTING, 'claude', 'claude-sonnet-5'), { kind: 'none' });
+    assert.deepEqual(composerRoutingOf('agent', '/workflow:decide', ROUTING, 'claude', 'm'), { kind: 'none' });
+  });
+
+  test('a running chat on another model of the provider switches', () => {
+    assert.deepEqual(
+      composerRoutingOf('agent', '/workflow:implement B-001', ROUTING, 'claude', 'claude-sonnet-5'),
+      { kind: 'switch', skill: 'implement', target: ROUTING.steps.implement, shouldSetProvider: false },
+    );
+  });
+
+  test('a running chat on the target says so', () => {
+    assert.deepEqual(
+      composerRoutingOf('agent', '/workflow:implement', ROUTING, 'claude', 'claude-opus-5-5'),
+      { kind: 'on-target', skill: 'implement', target: ROUTING.steps.implement },
+    );
+  });
+
+  test('a running chat of another provider offers a new chat', () => {
+    assert.deepEqual(
+      composerRoutingOf('agent', '/workflow:test B-001', ROUTING, 'claude', 'claude-opus-5-5'),
+      {
+        kind: 'new-chat',
+        skill: 'test',
+        target: ROUTING.steps.test,
+        invocation: { skill: 'test', arguments: 'B-001' },
+      },
+    );
+  });
+
+  test('a new chat of another provider switches its provider as well', () => {
+    for (const place of ['draft', 'new-workspace'] as const) {
+      assert.deepEqual(
+        composerRoutingOf(place, '/workflow:test', ROUTING, 'claude', 'claude-opus-5-5'),
+        { kind: 'switch', skill: 'test', target: ROUTING.steps.test, shouldSetProvider: true },
+      );
+    }
+  });
+
+  test('a new chat waits until its provider and model are loaded', () => {
+    assert.deepEqual(composerRoutingOf('draft', '/workflow:test', ROUTING, null, null), { kind: 'none' });
+    assert.deepEqual(composerRoutingOf('draft', '/workflow:test', ROUTING, 'claude', null), { kind: 'none' });
+  });
+});

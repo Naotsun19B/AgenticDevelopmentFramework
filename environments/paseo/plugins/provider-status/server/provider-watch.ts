@@ -4,15 +4,15 @@
 // page is read only while its usage source has a report and a client watches.
 
 import type { PluginServerContext } from '@getpaseo/plugin/server';
+import { unwatchFile, watchFile } from 'node:fs';
 
 import {
   type ProviderStatusSnapshot,
   type UsageReportView,
   providerStatusRefresh,
-  providerStatusSaveSettings,
   providerStatusWatch,
 } from '../shared/contracts';
-import { readSettings, writeSettings } from './settings-store';
+import { readSettings, settingsPath } from '../shared/vendored-modules/provider-status-settings/settings-store';
 import { createStatusMonitors } from './status-monitors';
 import { createUsageReader } from './usage-reader';
 import { withoutReplacedSources } from './vendored-modules/replaced-usage-sources/replaced-sources';
@@ -26,6 +26,9 @@ const USAGE_POLL_INTERVAL_MS = 60 * 1000;
 
 /** How often the snapshot is rebuilt, so the elapsed times move. */
 const RENDER_INTERVAL_MS = 30 * 1000;
+
+/** How often the settings file is checked for a change made in ADF Settings or by hand. */
+const SETTINGS_CHECK_INTERVAL_MS = 2 * 1000;
 
 /** The words of a thrown value. */
 function messageOf(error: unknown): string {
@@ -158,20 +161,15 @@ export function startProviderWatch(server: PluginServerContext): () => void {
     return { isRefreshed: lastSnapshot.error === null, reason: lastSnapshot.error };
   });
 
-  server.handle(providerStatusSaveSettings, async (settings) => {
-    try {
-      writeSettings(settings);
-    } catch (error) {
-      console.error(`[provider-status] saving the settings failed: ${messageOf(error)}`);
-      return { isSaved: false, reason: messageOf(error), settings: readSettings() };
-    }
-
-    const saved = readSettings();
-    publish({ ...lastSnapshot, settings: saved });
-    return { isSaved: true, reason: null, settings: saved };
-  });
+  // ADF Settings writes the file from another plugin, so the row follows the file itself.
+  const watchedSettingsPath = settingsPath();
+  const onSettingsFileChange = (): void => {
+    publish({ ...lastSnapshot, settings: readSettings() });
+  };
+  watchFile(watchedSettingsPath, { interval: SETTINGS_CHECK_INTERVAL_MS, persistent: false }, onSettingsFileChange);
 
   return () => {
+    unwatchFile(watchedSettingsPath, onSettingsFileChange);
     subscribers.clear();
     stopPolling();
     monitors.dispose();

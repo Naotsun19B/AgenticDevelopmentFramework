@@ -10,25 +10,19 @@ import { type ReactElement, useMemo, useSyncExternalStore } from 'react';
 
 import { arrangeReports, resolvePinnedUsage } from './client/pinned';
 import { providerDetailsOf } from './client/provider-details';
-import { type SaveOutcome, settingsScreenOf } from './client/settings-screen';
 import { messages } from './client/translations';
 import { UsageLine, UsageLineContext } from './client/usage-line';
 import {
   DEFAULT_SETTINGS,
-  type ProviderStatusSettings,
   type ProviderStatusSnapshot,
   providerStatusRefresh,
-  providerStatusSaveSettings,
   providerStatusWatch,
 } from './shared/contracts';
 
 /** The start of each provider row's ID; the usage source's ID follows. */
 const ITEM_ID_PREFIX = 'provider-status-';
 
-/** The settings tab's icon under Settings > Plugins. */
-const SETTINGS_ICON = 'Gauge';
-
-/** The latest snapshot and the components drawing it, shared by the row, its popover and the settings tab. */
+/** The latest snapshot and the components drawing it, shared by the row and its popover. */
 interface SnapshotStore {
   // The latest snapshot, or the empty one shown until the daemon answers.
   current: ProviderStatusSnapshot;
@@ -115,7 +109,8 @@ function providerItem(
 
 /**
  * Adds a sidebar footer row per connected provider with its usage and service
- * status on one line, and a settings tab for the windows the rows show. A row
+ * status on one line. The windows the rows show are chosen in ADF Settings,
+ * which writes the settings file the daemon side follows. A row
  * is registered when its provider first appears in the usage reports, so each
  * one is listed under its own title in Settings > Sidebar, where the user shows
  * or hides it on each device. The daemon side reads the usage reports and the
@@ -152,23 +147,6 @@ export default function contribute(client: PluginClientContext): () => void {
     registerNewProviders(snapshot);
   });
 
-  const save = async (settings: ProviderStatusSettings): Promise<SaveOutcome> => {
-    try {
-      const result = await client.rpc(providerStatusSaveSettings, settings);
-      publish(store, { ...store.current, settings: result.settings });
-      return { settings: result.settings, reason: result.reason };
-    } catch (error) {
-      return { settings: store.current.settings, reason: (error instanceof Error ? error.message : String(error)) };
-    }
-  };
-
-  const removeSettings = client.addSettingsScreen({
-    id: 'provider-status',
-    title: messages.message('settings.title'),
-    icon: SETTINGS_ICON,
-    Component: settingsScreenOf(() => useSnapshot(store).settings, save),
-  });
-
   return () => {
     subscription();
     for (const removeItem of removeItems.values()) {
@@ -176,6 +154,5 @@ export default function contribute(client: PluginClientContext): () => void {
     }
 
     removeItems.clear();
-    void removeSettings();
   };
 }

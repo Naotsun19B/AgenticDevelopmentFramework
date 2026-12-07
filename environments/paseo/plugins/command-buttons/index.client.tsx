@@ -10,9 +10,10 @@ import { View } from 'react-native';
 
 import { createClearPills } from './client/clear-pill';
 import { OfferList } from './client/offer-list';
-import { CommandButtonsSettingsScreen } from './client/settings-screen';
 import { messages } from './client/translations';
+import { applyPressRouting } from './client/workflow-switch';
 import { type AgentCommandOffers, type CommandOffer, commandOfferRun, commandOffersWatch } from './shared/contracts';
+import { EMPTY_ROUTING, type WorkflowRouting } from './shared/vendored-modules/workflow-routing/routing';
 
 /** The Lucide icon of a pill that sends one offer. */
 const SEND_ICON = 'Play';
@@ -22,9 +23,6 @@ const CLEAR_FIRST_ICON = 'RotateCcw';
 
 /** The Lucide icon of a pill that opens the list of offers. */
 const LIST_ICON = 'ListChecks';
-
-/** The Lucide icon of the plugin's settings tab. */
-const SETTINGS_ICON = 'Eraser';
 
 /** The popover's size on a wide window; on a phone the host shows it as a sheet. */
 const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
@@ -51,30 +49,35 @@ function pillIdOf(agentId: string): string {
  * that one. The daemon sends the whole list on every change, and hides an agent's
  * pill while it runs, so each event adds and removes pills to match.
  *
+ * A press on an offer that runs a workflow skill first switches the agent to the
+ * model set for that skill in ADF Settings, or hands the skill to a new chat when
+ * it is set to another provider (see `client/workflow-switch.ts`).
+ *
  * Also keeps a clear pill above each idle Claude agent's composer, which clears
- * the conversation and keeps the chat, and a tab under Settings > Plugins that
- * sets how long that pill waits for its second press.
+ * the conversation and keeps the chat. How long that pill waits for its second
+ * press is set in ADF Settings, and the daemon sends it with the offers.
  */
 export default function contribute(client: PluginClientContext): () => void {
-  const removeSettings = client.addSettingsScreen({
-    id: 'command-buttons',
-    title: messages.message('settings.title'),
-    icon: SETTINGS_ICON,
-    Component: CommandButtonsSettingsScreen,
-  });
-
   const clearPills = createClearPills(client);
 
   // The pill of each agent, by agent ID.
   const pills = new Map<string, ShownPill>();
+
+  // The model of each workflow skill, as the latest event said.
+  let workflowRouting: WorkflowRouting = EMPTY_ROUTING;
 
   const removePill = (agentId: string): void => {
     pills.get(agentId)?.registration.remove();
     pills.delete(agentId);
   };
 
-  // Asks the daemon to send one offer to its agent.
+  // Switches the model the offer's workflow skill is set to, or hands the skill
+  // to a new chat, then asks the daemon to send the offer to its agent.
   const send = async (agent: AgentCommandOffers, offer: CommandOffer): Promise<void> => {
+    if (await applyPressRouting(client, agent, offer, workflowRouting) === 'handed-off') {
+      return;
+    }
+
     const result = await client.rpc(commandOfferRun, {
       agentId: agent.agentId,
       messageId: agent.messageId,
@@ -89,7 +92,9 @@ export default function contribute(client: PluginClientContext): () => void {
     return function CommandOfferPopover({ theme, layout, close }: PluginButtonContentProps): ReactElement {
       const sendAndClose = (offer: CommandOffer): void => {
         close();
-        void send(agent, offer);
+        void send(agent, offer).catch((error: unknown) => {
+          console.error(`command-buttons: ${offer.label} was not sent:`, error);
+        });
       };
 
       return (
@@ -133,6 +138,7 @@ export default function contribute(client: PluginClientContext): () => void {
   };
 
   const subscription = client.subscribe(commandOffersWatch, {}, (event) => {
+    workflowRouting = event.workflowRouting ?? EMPTY_ROUTING;
     const listed = new Set<string>();
     for (const agent of event.agents) {
       listed.add(agent.agentId);
@@ -153,7 +159,6 @@ export default function contribute(client: PluginClientContext): () => void {
   });
 
   return () => {
-    void removeSettings();
     subscription();
     for (const agentId of [...pills.keys()]) {
       removePill(agentId);

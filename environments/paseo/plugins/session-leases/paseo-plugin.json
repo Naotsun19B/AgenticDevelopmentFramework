@@ -1,8 +1,0 @@
-{
-  "id": "session-leases",
-  "name": "Session leases",
-  "description": "Shows the leases session-coordination holds for agent sessions on this machine - the build, the git index, the editor and the engine, per repository and per shared resource - with each holder, purpose and remaining time, and the live sessions. A sidebar row opens the screen; it refreshes every few seconds while open. A person can release any lease from there after a confirmation that warns when its holder is still working; the pack removes it only if it is still the lease that was shown, and records the release in its event log.",
-  "requirements": {
-    "paseo": ">=0.19.0"
-  }
-}

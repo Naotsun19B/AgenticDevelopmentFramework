@@ -5,13 +5,6 @@ export const EN_MESSAGES = {
   sidebar: {
     itemTitle: '{{source}} status',
   },
-  settings: {
-    title: 'Provider status',
-    sidebarRowSection: 'Sidebar row',
-    showFableWeekly: 'Show the Fable weekly gauge',
-    showFableWeeklyHint: 'Adds Claude\'s weekly window for the Fable model to the row, next to the session and weekly windows.',
-    saveFailed: 'Could not save: {{reason}}',
-  },
   details: {
     providerFallback: 'Provider',
     refresh: 'Refresh',
