@@ -14,8 +14,9 @@ type ThemeColors = PluginHostProps['theme']['colors'];
 
 /** The message that says what each guard block means, in the words the person sees. */
 const GUARD_BLOCK_KEYS = {
-  ask: 'guard.blockedAsk',
-  declare: 'guard.blockedDeclare',
+  'ask': 'guard.blockedAsk',
+  'declare': 'guard.blockedDeclare',
+  'next-command': 'guard.blockedNextCommand',
 } as const;
 
 /** The message that says what each recommended route means. */
@@ -41,9 +42,12 @@ export function pillLabelOf(status: LrAgentStatus): string {
     parts.push(status.route.route);
   }
 
-  if (status.guard !== undefined) {
-    const blockedLabel = (status.provider === 'claude' ? `blocked:${status.guard.block}` : 'blocked');
-    parts.push((status.guard.block === null ? 'pass' : blockedLabel));
+  // A block the view does not know, such as a reason an older stop hook wrote, is too long for the pill.
+  const block = status.guard?.block;
+  if (block === null) {
+    parts.push('pass');
+  } else if (block !== undefined) {
+    parts.push((isKeyOf(GUARD_BLOCK_KEYS, block) ? `blocked:${block}` : 'blocked'));
   }
 
   return (parts.length === 0 ? 'LR idle' : `LR ${parts.join(' · ')}`);
@@ -89,9 +93,14 @@ function routeMeaning(route: LrRouteStatus, t: Translate): string {
 
 /** What a turn-ending verdict means. */
 function guardMeaning(guard: LrGuardStatus, provider: LrAgentStatus['provider'], t: Translate): string {
-  const decidedBy = (provider !== 'claude' ?
-    t('guard.decidedByNative') :
-    guard.source === 'model' ? t('guard.decidedByModel') : t('guard.decidedByRegex'));
+  // The stop hook of the other harnesses asks the local model when the settings select it, never Haiku.
+  let decidedBy: string;
+  if (provider !== 'claude') {
+    decidedBy = (guard.source === 'model' ? t('guard.decidedByLocalModel') : t('guard.decidedByNative'));
+  } else {
+    decidedBy = (guard.source === 'model' ? t('guard.decidedByModel') : t('guard.decidedByRegex'));
+  }
+
   let verdict: string;
   if (guard.block === null) {
     verdict = t('guard.allowed');

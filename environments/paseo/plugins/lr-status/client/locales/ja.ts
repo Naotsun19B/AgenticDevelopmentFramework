@@ -31,13 +31,15 @@ export const JA_MESSAGES = {
     meaning: '{{route}}（{{confidence}}）。shadow モードでは判定だけを記録し、メインモデルの動作には反映しません。',
   },
   guard: {
-    blockedAsk: '応答本文の質問で終えようとしたため、ターンの終了を差し戻しました（AskUserQuestion で聞き直しました）',
+    blockedAsk: '応答本文の質問で終えようとしたため、ターンの終了を差し戻しました（質問ツールで聞き直しました）',
     blockedDeclare: '実行の宣言で終えようとしたため、ターンの終了を差し戻しました（終了前に実行させました）',
+    blockedNextCommand: '推奨コマンドのブロックの書式が崩れていたため、ターンの終了を差し戻しました（書き直させました）',
     blockedOther: 'ターンの終了を差し戻しました（{{block}}）',
     allowed: '最後の文に問題がなかったため、ターンの終了を許可しました',
     decidedByModel: 'Haiku で判定しました。',
     decidedByRegex: '確信度が低いため、正規表現で判定しました。',
     decidedByNative: '停止フックが書式と文末を検査しました。',
+    decidedByLocalModel: '停止フックがローカルモデルで文末を判定しました。',
     meaning: '{{verdict}}。{{decidedBy}}',
   },
 } as const satisfies Translation<typeof EN_MESSAGES>;

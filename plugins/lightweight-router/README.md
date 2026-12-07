@@ -12,6 +12,7 @@
 
 ハーネスの拡張が持つのは、イベントの配線、実際の送信（モデルの呼び出し、HTTP、タイマー）、停止の差し戻しとその文面、記録、コマンド。
 ルーティング判定は、今は Claude Code の拡張がすべて持つ。
+Codex と Antigravity では、停止フック（`scripts/native-stop-guard.ts`）がターン終了ガードと次の手の書式の検査を行う（下の「Codex と Antigravity の停止フック」）。
 
 ## 構成
 
@@ -24,6 +25,8 @@
 | `core/guard-settings.ts` | 調整できる値の読み取りと、設定ファイルへの書き戻し |
 | `core/session-status.ts` | 状態ファイルの置き場所・形・読み書き |
 | `scripts/prune_sessions.py` | 長く書かれていないセッションの状態ファイルを消す |
+| `scripts/native-stop-guard.ts` | Codex と Antigravity の停止フック。`core/` の判定と command-buttons の書式の検査を呼び、差し戻しと状態ファイルの書き込みを行う |
+| `hooks/hooks.json` | 停止フックの定義。Claude Code では拡張モジュールが同じことをするので、Codex と Antigravity にだけ生成する |
 | `harnesses/claude/extensions/lightweight-router/hooks/register.ts` | Claude Code の拡張モジュール。エンジンに触れる唯一のファイル（イベントの配線、判定係への送信、記録の読み書き、コマンド） |
 | `harnesses/claude/extensions/lightweight-router/lib/` | ルーティングの入力の組み立て・判定係ごとの変換・結果の検証・集計と、差し戻しの文面。副作用のない関数だけ |
 
@@ -65,6 +68,23 @@
 - ターン終了ガードの差し戻しの文面は、ブロックがあったなら書き直した応答の最後にそのまま残し、勧めたコマンドを自分で実行しないよう求める
 - 動かし方は `guardOptions.nextCommands` で選ぶ（下の表）。ターン終了ガードのオン・オフとは独立している
 - 記録は検査の結果（種類・差し戻したか・スキルのターンか）と時刻だけで、応答の本文は残さない。`/lr-guard` が集計を出し、`/lr-guard reset` が消す
+
+## Codex と Antigravity の停止フック
+
+Claude Code の拡張と同じ `core/` の判定を、停止フックから呼ぶ。設定ファイル（`config/lightweight-router.json`）の `guard`・`provider`・`guardOptions` も同じものを読む。
+
+| 検査 | Codex | Antigravity |
+|---|---|---|
+| 次の手の書式の崩れ | 差し戻す（`guardOptions.nextCommands`） | 同じ |
+| 宣言で終わった応答 | 差し戻す。停止フックの入力に背景の処理の情報が無いので、背景の処理を待つ宣言も 1 回差し戻されうる | 差し戻す。背景の処理が動いている（`fullyIdle` が偽）ときは差し戻さない |
+| 質問で終わった応答 | 差し戻さない（通常のモードで質問ツールを使えないので、本文で聞くしかない） | 質問ツールで聞き直すよう差し戻す |
+| 文だけの勧め | 検査しない（スキルを実行したターンかを、停止フックからは知れない） | 同じ |
+
+- 書式どおりのブロックで終わる応答は、ブロックの前の文で判定し、宣言では差し戻さない
+- 判定係が `local` なら、文末の判定にローカルの判定係を使い、使えなければ正規表現で判定する。`haiku` と `jev` は Claude Code の拡張の中にしか無いので、正規表現で判定する
+- 差し戻したあとのやり直し（`stop_hook_active`）は検査しない
+- 結果は状態ファイルの `guard` に書き、Paseo の `lr-status` のピルに出る。判定の記録（`/lr-guard` の集計）とルーティング判定は無い
+- Codex では、利用者が Codex の画面でフックの信頼を承認するまで動かない
 
 ## コマンド（Claude Code の拡張）
 
@@ -138,6 +158,9 @@ node --import ./tests/support/resolve-ts.mjs --test plugins/lightweight-router/t
 
 # 状態ファイルの片付け
 python -m unittest discover -s plugins/lightweight-router/tests
+
+# Codex と Antigravity の停止フック（配布物の実行用ファイルを組み立てて動かす）
+python -m unittest tests.deploy.test_native_hooks
 
 # Claude Code の拡張（生成したプラグインのフォルダで）
 claude plugin test .

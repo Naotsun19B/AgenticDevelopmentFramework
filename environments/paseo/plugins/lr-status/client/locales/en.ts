@@ -27,13 +27,15 @@ export const EN_MESSAGES = {
     meaning: '{{route}} ({{confidence}}). Recorded only; the main model is not steered (shadow)',
   },
   guard: {
-    blockedAsk: 'Blocked: the turn was about to end on a question in prose (asked again through AskUserQuestion)',
+    blockedAsk: 'Blocked: the turn was about to end on a question in prose (asked again with the question tool)',
     blockedDeclare: 'Blocked: the turn was about to end on an announcement (made to act before ending)',
+    blockedNextCommand: 'Blocked: the recommended commands broke the agreed form (asked to rewrite them)',
     blockedOther: 'Blocked ({{block}})',
     allowed: 'The last sentence is fine; the turn was allowed to end',
     decidedByModel: 'Decided by Haiku',
     decidedByRegex: 'Low confidence, so decided by regex',
     decidedByNative: 'Checked by the stop hook',
+    decidedByLocalModel: 'Checked by the stop hook with the local model',
     meaning: '{{verdict}}. {{decidedBy}}',
   },
 } as const;
