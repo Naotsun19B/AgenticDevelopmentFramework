@@ -13,6 +13,8 @@ import re
 from dataclasses import dataclass
 from typing import Final
 
+from python_commands import DEFAULT_PYTHON_COMMAND
+
 # Placeholder kind: the arguments the user passed when starting the skill.
 KIND_ARGUMENTS: Final = "arguments"
 
@@ -104,6 +106,9 @@ class Dialect:
 
     # Start of the command line that runs a pack script: the interpreter and the launcher.
     launcher_command: str = DEFAULT_LAUNCHER_COMMAND
+
+    # Command that starts Python on the machine the artifacts are generated for.
+    python_command: str = DEFAULT_PYTHON_COMMAND
 
     # Directory the generated plugins of every harness are installed below.
     distribution_root: str = DEFAULT_DISTRIBUTION_ROOT

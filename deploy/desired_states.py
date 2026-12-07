@@ -41,6 +41,7 @@ from locations import (
     HARNESS_FACTS_PATH,
     LAUNCHER_PATH,
     PASEO_PLUGINS_DIRECTORY,
+    RUNTIME_FACTS_PATH,
     ROOT_ADF,
     ROOT_ANTIGRAVITY,
     ROOT_CLAUDE,
@@ -63,6 +64,7 @@ from packs import (
     packs_of,
 )
 from placeholders import ANTIGRAVITY_DIALECT, CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS
+from python_commands import DEFAULT_PYTHON_COMMAND
 from vscode_sources import VscodeProfile, vscode_extension_files
 
 # Name of the GitHub Copilot CLI as a harness.
@@ -135,8 +137,8 @@ _ANTIGRAVITY_HOOKS_FILE: Final = "config/hooks.json"
 _CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
 _CODEX_SESSION_END_TIMEOUT_SECONDS: Final = 3
 
-# Program that runs the launcher. Hooks and development environments find it on PATH by this name.
-LAUNCHER_INTERPRETER: Final = "python"
+# Key of the runtime facts file that names the command that starts Python on this machine.
+RUNTIME_PYTHON_KEY: Final = "python"
 
 # Instruction file every session of a harness reads, relative to the harness's own directory.
 _INSTRUCTION_FILES: Final = {
@@ -295,6 +297,7 @@ def build_desired_state(
     paseo_plugins: tuple[PaseoPlugin, ...] = (),
     vscode_target: VscodeTarget | None = None,
     knowledge_files: tuple[KnowledgeFile, ...] = (),
+    python_command: str = DEFAULT_PYTHON_COMMAND,
 ) -> DesiredState:
     """Build the desired state for the given packs and skills on the given harnesses.
 
@@ -303,6 +306,9 @@ def build_desired_state(
     independently. The user's knowledge goes to the harnesses that get
     packs or skills, and to every selected harness that gets only the
     knowledge.
+
+    The Python command is what every generated command starts Python with,
+    and it is recorded for the code that starts Python later on its own.
     """
     pack_harnesses = tuple(harness for harness in harnesses if harness in DIALECTS)
     has_harness_content = bool(pack_harnesses) and bool(repository.packs or repository.standalone_skills)
@@ -318,7 +324,7 @@ def build_desired_state(
         return EMPTY_STATE
 
     pack_harness_state = (
-        _harness_state(repository, pack_harnesses, locations, launcher_source, knowledge_files)
+        _harness_state(repository, pack_harnesses, locations, launcher_source, knowledge_files, python_command)
         if has_harness_content
         else EMPTY_STATE
     )
@@ -328,6 +334,10 @@ def build_desired_state(
     )
     assets_directory = locations.adf_path(ASSETS_DIRECTORY)
     files = dict(harness_state.files)
+
+    # Knowledge alone starts no Python; anything else may.
+    if has_harness_content or has_usage_runtime or paseo_plugins or vscode_target is not None:
+        files[(ROOT_ADF, RUNTIME_FACTS_PATH)] = _runtime_facts_file(python_command)
     if has_usage_runtime and not has_harness_content:
         files[(ROOT_ADF, LAUNCHER_PATH)] = launcher_source
         for relative_path, content in build_runtime_artifacts(repository, USAGE_ANALYTICS_PACK).items():
@@ -426,6 +436,7 @@ def _harness_state(
     locations: Locations,
     launcher_source: bytes,
     knowledge_files: tuple[KnowledgeFile, ...],
+    python_command: str,
 ) -> DesiredState:
     """Build what the packs, the standalone skills and the user's knowledge leave for the given harnesses."""
     files: dict[tuple[str, str], bytes] = {(ROOT_ADF, LAUNCHER_PATH): launcher_source}
@@ -443,8 +454,9 @@ def _harness_state(
         generation_result = build_artifacts(
             repository,
             harness,
-            launcher_prefix(locations),
+            launcher_prefix(locations, python_command),
             distribution_root(locations),
+            python_command,
         )
         notes.extend(generation_result.notes)
         root_key = _HARNESS_ROOTS[harness]
@@ -481,13 +493,15 @@ def _harness_state(
                 version = json.loads(generation_result.artifacts[manifest_path])["version"]
                 registrations.append(Registration(REGISTRATION_CODEX_PLUGIN, plugin_selector(pack.name), version))
                 json_list_items.extend(
-                    _codex_hook_item(pack, hook, locations) for hook in hooks_of(harness, pack)
+                    _codex_hook_item(pack, hook, locations, python_command) for hook in hooks_of(harness, pack)
                 )
         elif harness == ANTIGRAVITY_DIALECT.harness:
             adapter_source = Path(__file__).with_name("launchers") / "adf_antigravity_hook.py"
             files[(ROOT_ADF, _ANTIGRAVITY_HOOK_ADAPTER)] = adapter_source.read_bytes()
             for pack in packs_of(repository, harness):
-                json_keys.extend(_antigravity_hook_key(pack, hook, locations) for hook in hooks_of(harness, pack))
+                json_keys.extend(
+                    _antigravity_hook_key(pack, hook, locations, python_command) for hook in hooks_of(harness, pack)
+                )
 
     return DesiredState(
         files=files,
@@ -641,7 +655,12 @@ def plugin_selector(pack_name: str) -> str:
     return f"{pack_name}@{MARKETPLACE_NAME}"
 
 
-def launcher_command(locations: Locations, pack_name: str, script_path: str) -> str:
+def launcher_command(
+    locations: Locations,
+    pack_name: str,
+    script_path: str,
+    python_command: str = DEFAULT_PYTHON_COMMAND,
+) -> str:
     """Return the command line that runs a pack script through the launcher.
 
     The launcher is addressed through the home variable when it lies below
@@ -650,12 +669,17 @@ def launcher_command(locations: Locations, pack_name: str, script_path: str) -> 
     expand that variable; neither expands a tilde or the Windows-style
     percent variables reliably.
     """
-    return f"{launcher_prefix(locations)} {pack_name} {script_path}"
+    return f"{launcher_prefix(locations, python_command)} {pack_name} {script_path}"
 
 
-def launcher_prefix(locations: Locations) -> str:
+def launcher_prefix(locations: Locations, python_command: str = DEFAULT_PYTHON_COMMAND) -> str:
     """Return the start of every launcher command line: the interpreter and the launcher."""
-    return f'{LAUNCHER_INTERPRETER} "{_portable_path(locations, locations.adf_path(LAUNCHER_PATH))}"'
+    return f'{python_command} "{_portable_path(locations, locations.adf_path(LAUNCHER_PATH))}"'
+
+
+def _runtime_facts_file(python_command: str) -> bytes:
+    """Return the file that tells code outside the launcher how to start Python on this machine."""
+    return (json.dumps({RUNTIME_PYTHON_KEY: python_command}, indent=2) + "\n").encode("utf-8")
 
 
 def distribution_root(locations: Locations) -> str:
@@ -684,7 +708,7 @@ def _claude_plugin_key(pack: Pack) -> JsonKey:
     )
 
 
-def _codex_hook_item(pack: Pack, hook: HookDefinition, locations: Locations) -> JsonListItem:
+def _codex_hook_item(pack: Pack, hook: HookDefinition, locations: Locations, python_command: str) -> JsonListItem:
     """Return the user-level Codex hook group for one neutral hook.
 
     Codex ties its trust of a hook to the command text, the timeout, the
@@ -700,7 +724,7 @@ def _codex_hook_item(pack: Pack, hook: HookDefinition, locations: Locations) -> 
     )
     handler = {
         "type": "command",
-        "command": launcher_command(locations, pack.name, hook.script),
+        "command": launcher_command(locations, pack.name, hook.script, python_command),
         "timeout": timeout_seconds,
     }
     return JsonListItem(
@@ -711,10 +735,10 @@ def _codex_hook_item(pack: Pack, hook: HookDefinition, locations: Locations) -> 
     )
 
 
-def _antigravity_hook_key(pack: Pack, hook: HookDefinition, locations: Locations) -> JsonKey:
+def _antigravity_hook_key(pack: Pack, hook: HookDefinition, locations: Locations, python_command: str) -> JsonKey:
     """Own one Antigravity hook group so independent user groups can coexist."""
     adapter_path = locations.adf_path(_ANTIGRAVITY_HOOK_ADAPTER).as_posix()
-    command = f'{LAUNCHER_INTERPRETER} "{adapter_path}" {pack.name} {hook.script}'
+    command = f'{python_command} "{adapter_path}" {pack.name} {hook.script}'
     if hook.server:
         command += f" {hook.server}"
 

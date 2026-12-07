@@ -67,6 +67,19 @@ MEMORY_DIRECTORIES_VARIABLE: Final = "ADF_MEMORY_DIRECTORIES"
 # Variable that tells a script where this launcher is, so that it can run a script of another pack.
 LAUNCHER_VARIABLE: Final = "ADF_LAUNCHER"
 
+# Variable that tells a script the command that starts Python on this machine ("python" or "python3"),
+# so that a shell script can run the launcher, and a script can write a command others will run.
+PYTHON_VARIABLE: Final = "ADF_PYTHON"
+
+# Facts about this machine the deploy recorded, relative to the user data area that holds this file's directory.
+_RUNTIME_FACTS_PATH: Final = ("dist", "runtime.json")
+
+# Key of the runtime facts that names the command that starts Python.
+_RUNTIME_PYTHON_KEY: Final = "python"
+
+# Command that starts Python when the deploy recorded none, as every earlier deploy wrote it.
+_DEFAULT_PYTHON_COMMAND: Final = "python"
+
 # Variable that names the POSIX shell to run shell scripts with, for a machine where the default
 # lookup finds the wrong one.
 SHELL_VARIABLE: Final = "ADF_BASH"
@@ -143,6 +156,21 @@ def harness_environment(facts_path: Path) -> dict[str, str]:
         SESSION_RECORD_DIRECTORIES_VARIABLE: os.pathsep.join(record_directories),
         MEMORY_DIRECTORIES_VARIABLE: os.pathsep.join(memory_directories),
     }
+
+
+def python_command(facts_path: Path) -> str:
+    """Return the command that starts Python on this machine, as the deploy recorded it.
+
+    A missing or unreadable record yields "python", the command every deploy wrote before it
+    recorded one.
+    """
+    try:
+        facts_document: Any = json.loads(facts_path.read_text(encoding="utf-8"))
+        recorded_command = facts_document[_RUNTIME_PYTHON_KEY]
+    except (OSError, ValueError, KeyError, TypeError):
+        return _DEFAULT_PYTHON_COMMAND
+
+    return (recorded_command if isinstance(recorded_command, str) and recorded_command else _DEFAULT_PYTHON_COMMAND)
 
 
 def resolve_script(root: Path, pack_name: str, script_path: str) -> Path | None:
@@ -222,6 +250,8 @@ def main(arguments: list[str]) -> int:
     # A value the caller has already set wins, so that a test or a user can pin the facts.
     for variable_name, value in harness_environment(user_data_root().joinpath(*_HARNESS_FACTS_PATH)).items():
         os.environ.setdefault(variable_name, value)
+
+    os.environ.setdefault(PYTHON_VARIABLE, python_command(user_data_root().joinpath(*_RUNTIME_FACTS_PATH)))
 
     interpreter = (
         shell_command()

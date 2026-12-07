@@ -931,6 +931,34 @@ class HarnessExtensionTests(unittest.TestCase):
         self.assertEqual(hooks_file["modules"], ["./module.ts"])
         self.assertEqual(hooks_file["hooks"]["PreToolUse"][0]["matcher"], "Bash")
 
+    def test_extension_python_hooks_start_with_the_machine_python(self) -> None:
+        """An extension's own "python <script>" hook is started by the Python command of the machine."""
+        extension_hooks = {
+            "hooks": {
+                "UserPromptSubmit": [
+                    {
+                        "hooks": [
+                            {"type": "command", "command": 'python "${CLAUDE_PLUGIN_ROOT}/hooks/title.py"'},
+                            {"type": "command", "command": 'node "${CLAUDE_PLUGIN_ROOT}/hooks/title.js"'},
+                        ],
+                    },
+                ],
+            },
+        }
+        (self._extension_directory / "hooks" / "hooks.json").write_text(json.dumps(extension_hooks), encoding="utf-8")
+        self.assertEqual(self._messages(), [])
+
+        hooks_path = "marketplace/plugins/sample/hooks/hooks.json"
+        python3_artifacts = build_artifacts(load_repository(self._root), "claude", python_command="python3").artifacts
+        handlers = json.loads(python3_artifacts[hooks_path])["hooks"]["UserPromptSubmit"][0]["hooks"]
+        self.assertEqual(
+            [handler["command"] for handler in handlers],
+            ['python3 "${CLAUDE_PLUGIN_ROOT}/hooks/title.py"', 'node "${CLAUDE_PLUGIN_ROOT}/hooks/title.js"'],
+        )
+
+        default_artifacts = build_artifacts(load_repository(self._root), "claude").artifacts
+        self.assertEqual(json.loads(default_artifacts[hooks_path]), extension_hooks)
+
     def test_extension_cannot_define_hooks_beside_neutral_ones(self) -> None:
         """An extension's hook file may not define hooks when the pack defines them in the neutral form."""
         self._define_neutral_hook()

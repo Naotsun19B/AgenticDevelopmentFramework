@@ -55,7 +55,7 @@ flowchart LR
 | 要るもの | 条件 |
 |---|---|
 | OS | **Windows で確かめた**（PC 1 台）。macOS と Linux は、どの機能も確かめていない |
-| Python | 3.12 以降（標準ライブラリだけで動く）。**`python` という名前で起動できること**（フックなどがその名前でランチャーを起動する。`python3` しか無い環境では、Debian / Ubuntu なら `python-is-python3` を入れる） |
+| Python | 3.12 以降（標準ライブラリだけで動く）。`python` と `python3` のどちらの名前でもよい（デプロイが、動く方を探して使う） |
 | Git | 必須（Windows では、パックのシェルスクリプトを Git 付属のシェルで実行する） |
 | Node.js | パックの `.js` / `.ts` のスクリプト、Paseo のプラグイン、VS Code の拡張に必要 |
 | ハーネス | Claude Code、Codex CLI、Google Antigravity CLI のうち、導入するもの |

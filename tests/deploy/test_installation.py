@@ -36,7 +36,6 @@ import appliers  # noqa: E402
 from appliers import ApplyError, apply_plan, previous_state  # noqa: E402
 from desired_states import (  # noqa: E402
     EMPTY_STATE,
-    LAUNCHER_INTERPRETER,
     DesiredState,
     Registration,
     build_desired_state,
@@ -54,11 +53,13 @@ from locations import (  # noqa: E402
     PENDING_RECORD_PATH,
     PREVIOUS_DIRECTORY,
     RECORD_PATH,
+    RUNTIME_FACTS_PATH,
     Locations,
     resolve_locations,
 )
 from packs import load_repository  # noqa: E402
 from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan  # noqa: E402
+from python_commands import PYTHON_CANDIDATES, find_python_command  # noqa: E402
 from records import (  # noqa: E402
     EMPTY_RECORD,
     RecordError,
@@ -1626,24 +1627,110 @@ class HarnessRuleBlockTests(InstallationTestCase):
         self.assertNotIn("# Sandbox", codex_text)
 
 
-class LauncherInterpreterTests(unittest.TestCase):
-    """The check that the hooks will find the program they start the launcher with."""
+class PythonCommandTests(InstallationTestCase):
+    """The command that starts Python on the machine: found by the deploy, written into commands, recorded."""
 
-    def test_interpreter_on_path_passes(self) -> None:
-        """Wherever PATH finds the interpreter, apply goes ahead."""
-        self.assertIsNone(adf_deploy.launcher_interpreter_problem("/usr/bin/python"))
+    # Programs the stand-in search path knows, by command name.
+    _PROGRAMS: Final = {"python": "/bin/python", "python3": "/bin/python3"}
 
-    def test_missing_interpreter_stops_apply_with_the_way_out(self) -> None:
-        """Without it, apply stops, naming the program and how to provide it."""
-        interpreter_problem = str(adf_deploy.launcher_interpreter_problem(None))
-        self.assertIn(f"'{LAUNCHER_INTERPRETER}' is not on PATH", interpreter_problem)
-        self.assertIn("python-is-python3", interpreter_problem)
+    def test_first_command_that_runs_a_new_enough_python_is_chosen(self) -> None:
+        """"python" is kept where it works; otherwise "python3"; a missing or too old program is passed over."""
+        self.assertEqual(find_python_command(self._PROGRAMS.get, lambda _program_path: True), "python")
 
-    def test_launcher_command_uses_the_checked_name(self) -> None:
-        """The command written into the hooks starts the launcher by the very name the check looks for."""
-        locations = resolve_locations({}, Path("/profiles/someone"))
-        command = launcher_command(locations, "guard", "scripts/echo.py")
-        self.assertTrue(command.startswith(LAUNCHER_INTERPRETER + " "))
+        python3_only = {"python3": "/bin/python3"}
+        self.assertEqual(find_python_command(python3_only.get, lambda _program_path: True), "python3")
+
+        # On Windows "python3" may exist only as the stub that opens the store, and run no Python.
+        self.assertEqual(
+            find_python_command(self._PROGRAMS.get, lambda program_path: program_path == "/bin/python3"),
+            "python3",
+        )
+        self.assertIsNone(find_python_command(self._PROGRAMS.get, lambda _program_path: False))
+        self.assertIsNone(find_python_command({}.get, lambda _program_path: True))
+
+    def test_this_python_is_new_enough(self) -> None:
+        """The probe accepts the interpreter that runs these tests, which the packs also need."""
+        self.assertEqual(find_python_command(lambda _name: sys.executable), PYTHON_CANDIDATES[0])
+
+    def test_message_without_python_names_what_was_tried(self) -> None:
+        """When nothing starts Python, the message names every command that was tried."""
+        message = adf_deploy.missing_python_message()
+        for candidate in PYTHON_CANDIDATES:
+            self.assertIn(f"'{candidate}'", message)
+
+        self.assertIn("Nothing was written", message)
+
+    def test_found_command_starts_every_hook_and_is_recorded(self) -> None:
+        """Hooks of both harnesses start the launcher with the found command, and the record names it."""
+        selection = Selection(harnesses=_BOTH_HARNESSES, pack_names=("guard",), skill_names=(), commands={})
+        self.deploy(
+            build_desired_state(
+                selected_repository(self.repository, selection),
+                selection.harnesses,
+                self.locations,
+                _LAUNCHER_SOURCE,
+                python_command="python3",
+            )
+        )
+
+        expected_command = 'python3 "$HOME/.adf/bin/adf_launch.py" guard scripts/echo.py'
+        codex_hooks = json.loads((self.sandbox / "home/.codex/hooks.json").read_text(encoding="utf-8"))
+        self.assertEqual(codex_hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"], expected_command)
+
+        claude_hooks_path = self.locations.adf_path("dist/claude/marketplace/plugins/guard/hooks/hooks.json")
+        claude_hooks = json.loads(claude_hooks_path.read_text(encoding="utf-8"))
+        self.assertEqual(claude_hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"], expected_command)
+
+        runtime_facts = json.loads(self.locations.adf_path(RUNTIME_FACTS_PATH).read_text(encoding="utf-8"))
+        self.assertEqual(runtime_facts, {"python": "python3"})
+
+    def test_default_command_keeps_the_commands_of_earlier_deploys(self) -> None:
+        """Where "python" works, every command reads as before, so no harness asks to trust a hook again."""
+        self.deploy(self.desired())
+        codex_hooks = json.loads((self.sandbox / "home/.codex/hooks.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            codex_hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+            'python "$HOME/.adf/bin/adf_launch.py" guard scripts/echo.py',
+        )
+        self.assertEqual(
+            launcher_command(self.locations, "guard", "scripts/echo.py", "python3"),
+            'python3 "$HOME/.adf/bin/adf_launch.py" guard scripts/echo.py',
+        )
+
+    def test_launcher_hands_the_recorded_command_to_its_scripts(self) -> None:
+        """A script run by the launcher learns the recorded command; without a record it is "python"."""
+        script_path = self.sandbox / "repository/plugins/guard/scripts/python_of.py"
+        script_path.write_text("import os\n\nprint(os.environ['ADF_PYTHON'])\n", encoding="utf-8")
+        self.repository = load_repository(self.sandbox / "repository")
+        selection = Selection(harnesses=("codex",), pack_names=("guard",), skill_names=(), commands={})
+        self.deploy(
+            build_desired_state(
+                selected_repository(self.repository, selection),
+                selection.harnesses,
+                self.locations,
+                (REPOSITORY_ROOT / "deploy/launchers/adf_launch.py").read_bytes(),
+                python_command="python3",
+            )
+        )
+
+        launcher_environment = {
+            variable_name: value
+            for variable_name, value in os.environ.items()
+            if variable_name != adf_launch.PYTHON_VARIABLE
+        }
+        completed_process = subprocess.run(
+            [sys.executable, str(self.locations.adf_path(LAUNCHER_PATH)), "guard", "scripts/python_of.py"],
+            capture_output=True,
+            text=True,
+            env=launcher_environment,
+            check=False,
+        )
+        self.assertEqual((completed_process.returncode, completed_process.stdout.strip()), (0, "python3"))
+
+        broken_path = self.sandbox / "broken.json"
+        broken_path.write_text('{"python": ""}', encoding="utf-8")
+        self.assertEqual(adf_launch.python_command(self.sandbox / "absent.json"), "python")
+        self.assertEqual(adf_launch.python_command(broken_path), "python")
 
 
 if __name__ == "__main__":

@@ -69,6 +69,10 @@ RUNTIME_PACKS_DIRECTORY: Final = "dist/packs"
 # Facts about the installed harnesses that the launcher hands to the scripts, relative to the framework root.
 HARNESS_FACTS_PATH: Final = "dist/harnesses.json"
 
+# Facts about this machine that code outside the launcher reads, relative to the framework root: the command
+# that starts Python ({"python": "python3"}), for a Paseo plugin or a VS Code extension that runs a pack script.
+RUNTIME_FACTS_PATH: Final = "dist/runtime.json"
+
 # Generated Paseo plugins, one folder each, relative to the framework root. Paseo runs them from here.
 PASEO_PLUGINS_DIRECTORY: Final = "dist/paseo/plugins"
 

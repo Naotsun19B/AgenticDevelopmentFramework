@@ -52,6 +52,7 @@ from placeholders import (
     expand_document,
     expand_placeholders,
 )
+from python_commands import DEFAULT_PYTHON_COMMAND
 
 # Name of the generated marketplace, in every harness.
 MARKETPLACE_NAME: Final = "adf"
@@ -168,12 +169,15 @@ def build_artifacts(
     harness: str,
     launcher_command: str = DEFAULT_LAUNCHER_COMMAND,
     distribution_root: str = DEFAULT_DISTRIBUTION_ROOT,
+    python_command: str = DEFAULT_PYTHON_COMMAND,
 ) -> GenerationResult:
     """Generate every artifact for one harness in memory.
 
     The launcher command is what texts use to run a pack script, and the
     distribution root is where they find a reference document. Both only
     differ from the default when the user data area is not at its usual place.
+    The Python command starts the scripts a harness extension's own hooks name;
+    it differs from the default on a machine where Python is not "python".
     """
     if harness not in DIALECTS:
         raise ValueError(f"unsupported harness: {harness}")
@@ -182,6 +186,7 @@ def build_artifacts(
         DIALECTS[harness],
         launcher_command=launcher_command,
         distribution_root=distribution_root,
+        python_command=python_command,
     )
     if harness == CLAUDE_DIALECT.harness:
         return _build_claude(repository, dialect)
@@ -489,6 +494,33 @@ def _harness_files(repository: Repository, harness: str, pack_name: str) -> dict
     return harness_files
 
 
+def _with_python_command(hooks_content: bytes, python_command: str) -> bytes:
+    """Return a harness extension's hook file with its Python hooks started by this machine's Python command.
+
+    An extension writes such a hook as "python <script>", the way the packs' sources name Python
+    everywhere. A machine that only has "python3" would fail to start it, so the first word is
+    replaced. Any other hook, and a file without hooks, is left exactly as it is.
+    """
+    if python_command == DEFAULT_PYTHON_COMMAND:
+        return hooks_content
+
+    hooks_document: dict[str, Any] = json.loads(hooks_content)
+    hook_groups_by_event = hooks_document.get("hooks")
+    if not isinstance(hook_groups_by_event, dict):
+        return hooks_content
+
+    python_prefix = DEFAULT_PYTHON_COMMAND + " "
+    for hook_groups in hook_groups_by_event.values():
+        for hook_group in (hook_groups if isinstance(hook_groups, list) else []):
+            handlers = (hook_group.get("hooks") if isinstance(hook_group, dict) else None)
+            for handler in (handlers if isinstance(handlers, list) else []):
+                command = (handler.get("command") if isinstance(handler, dict) else None)
+                if isinstance(command, str) and command.startswith(python_prefix):
+                    handler["command"] = python_command + " " + command[len(python_prefix):]
+
+    return _encode_json(hooks_document)
+
+
 def _merged_hooks_file(generated_content: bytes, extension_content: bytes) -> bytes:
     """Return the bundled hook file with what a harness extension adds beside the hook definitions.
 
@@ -543,6 +575,12 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
 
         pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=dialect))
         harness_files = _harness_files(repository, harness, pack.name)
+        if HOOKS_FILE_PATH in harness_files:
+            harness_files[HOOKS_FILE_PATH] = _with_python_command(
+                harness_files[HOOKS_FILE_PATH],
+                dialect.python_command,
+            )
+
         if HOOKS_FILE_PATH in pack_artifacts and HOOKS_FILE_PATH in harness_files:
             harness_files[HOOKS_FILE_PATH] = _merged_hooks_file(
                 pack_artifacts[HOOKS_FILE_PATH],

@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import os
-import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,7 +32,6 @@ from typing import Final
 from appliers import ApplyError, apply_plan, previous_state
 from desired_states import (
     EMPTY_STATE,
-    LAUNCHER_INTERPRETER,
     REGISTRATION_PASEO_PLUGIN,
     REGISTRATION_VSCODE_EXTENSION,
     REGISTRATION_VSCODE_MARKETPLACE_EXTENSION,
@@ -50,6 +48,7 @@ from locations import PENDING_RECORD_PATH, RECORD_PATH, ROOT_KEYS, SELECTION_PAT
 from packs import Repository, RepositoryError, load_repository
 from paseo_registrars import PaseoRegistrar
 from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan
+from python_commands import MINIMUM_PYTHON_VERSION, PYTHON_CANDIDATES, find_python_command
 from records import RecordError, load_record, merged_record
 from registrars import Registrar, RegistrationError, RoutedRegistrar
 from selections import (
@@ -267,7 +266,12 @@ def _run_status(sources: _Sources, locations: Locations) -> int:
         _print_lines("error", selection_problems)
         return EXIT_INVALID
 
-    desired_state = _desired_state_of(sources, selection, locations)
+    python_command = find_python_command()
+    if python_command is None:
+        _print_lines("error", [missing_python_message()])
+        return EXIT_INVALID
+
+    desired_state = _desired_state_of(sources, selection, locations, python_command)
     plan = _plan(desired_state, locations, _registrars_of(selection, locations).routed_registrar)
     if plan.change_count == 0 and not plan.conflicts:
         print("up to date")
@@ -296,12 +300,12 @@ def _run_planned_command(sources: _Sources, locations: Locations, command: str, 
             _print_lines("error", selection_problems)
             return EXIT_INVALID
 
-        interpreter_problem = launcher_interpreter_problem(shutil.which(LAUNCHER_INTERPRETER))
-        if interpreter_problem is not None:
-            _print_lines("error", [interpreter_problem])
+        python_command = find_python_command()
+        if python_command is None:
+            _print_lines("error", [missing_python_message()])
             return EXIT_INVALID
 
-        desired_state = _desired_state_of(sources, selection, locations)
+        desired_state = _desired_state_of(sources, selection, locations, python_command)
     elif command == "rollback":
         desired_state = previous_state(locations)
 
@@ -342,20 +346,17 @@ def _run_planned_command(sources: _Sources, locations: Locations, command: str, 
     return EXIT_SUCCESS
 
 
-def launcher_interpreter_problem(interpreter_path: str | None) -> str | None:
-    """Return why the installed hooks could not start, given where PATH finds the launcher's interpreter.
+def missing_python_message() -> str:
+    """Return why nothing can be deployed when no command on PATH starts a new enough Python.
 
     Every hook, and every development environment that runs a pack script, starts the launcher
-    as `python`. Where only `python3` exists (a fresh Ubuntu, macOS), all of them would fail at
-    their first run, so apply stops before writing anything.
+    with such a command, so all of them would fail at their first run.
     """
-    if interpreter_path is not None:
-        return None
-
+    candidates = " nor ".join(f"'{candidate}'" for candidate in PYTHON_CANDIDATES)
+    minimum_version = ".".join(str(version_part) for version_part in MINIMUM_PYTHON_VERSION)
     return (
-        f"'{LAUNCHER_INTERPRETER}' is not on PATH. Hooks and development environments start the launcher "
-        f"by that name, so make it run Python 3.12 or later (on Debian and Ubuntu, install python-is-python3) "
-        f"and apply again. Nothing was written."
+        f"neither {candidates} on PATH starts Python {minimum_version} or later. Hooks and development "
+        f"environments start the launcher with one of them, so install Python and run this again. Nothing was written."
     )
 
 
@@ -382,8 +383,13 @@ def _registrars_of(selection: Selection, locations: Locations) -> _Registrars:
     )
 
 
-def _desired_state_of(sources: _Sources, selection: Selection, locations: Locations) -> DesiredState:
-    """Build the desired state for a selection."""
+def _desired_state_of(
+    sources: _Sources,
+    selection: Selection,
+    locations: Locations,
+    python_command: str,
+) -> DesiredState:
+    """Build the desired state for a selection, with every command starting Python as this machine does."""
     launcher_source = (Path(__file__).resolve().parent / _LAUNCHER_SOURCE).read_bytes().replace(b"\r\n", b"\n")
     return build_desired_state(
         selected_repository(sources.repository, selection),
@@ -393,6 +399,7 @@ def _desired_state_of(sources: _Sources, selection: Selection, locations: Locati
         selected_paseo_plugins(sources.paseo_plugins, selection),
         selected_vscode_target(sources.vscode_sources, selection, locations),
         load_knowledge_files(locations),
+        python_command,
     )
 
 

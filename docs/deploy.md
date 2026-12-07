@@ -52,7 +52,8 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 │   ├── packs/<pack>/scripts/          # ランチャーが実行するスクリプト
 │   ├── paseo/plugins/<id>/            # Paseo プラグイン（Paseo はこのフォルダをその場で実行する）
 │   ├── vscode/extensions/<name>/      # VS Code 拡張（ここからパッケージして導入する）
-│   └── harnesses.json                 # 導入したハーネスの事実（ランチャーが読む）
+│   ├── harnesses.json                 # 導入したハーネスの事実（ランチャーが読む）
+│   └── runtime.json                   # この PC で Python を起動するコマンド（§5.2）
 └── state/deploy/
     ├── install-record.json            # インストール記録
     ├── paseo-plugins.json             # Paseo に最後に読み込ませた内容（プラグインごとのハッシュ）
@@ -280,7 +281,8 @@ python "$HOME/.adf/bin/adf_launch.py" <pack> <パック内のスクリプトの�
 - スクリプトが見つからないときは、標準エラーに理由を出して終了コード 1 で終わる。どのハーネスも 1 を「拒否」とは扱わないので、導入が壊れていても作業は止まらない。
 
 - `.py` はランチャーと同じプロセスで、`.js` などは `node` で、`.sh` は POSIX シェルで実行する。Windows では `bash` という名前が別のもの（WSL の起動役）を指すことがあるので、`git` コマンドの隣にある Git 付属のシェルを使う。別のシェルを使いたいときは環境変数 `ADF_BASH` に指定する。
-- 実行するスクリプトには、環境変数 `ADF_LAUNCHER` でランチャー自身のパスを渡す。
+- 実行するスクリプトには、環境変数 `ADF_LAUNCHER` でランチャー自身のパスを、`ADF_PYTHON` で Python を起動するコマンドを渡す（§5.2）。
+- 上の `python` は、`python3` しか無い PC では `python3` になる（§5.2）。
 - 先頭の引数を `--locate` にすると、何も実行せずにスクリプトの所在だけを答える（`python "$HOME/.adf/bin/adf_launch.py" --locate <pack> <パック内のスクリプトのパス>`）。あれば所在を出して終了コード 0、無ければ何も出さず終了コード 1。導入されていないかもしれないパックを使う前に、スクリプトが確かめるためのもの。
 
 ### 5.1 スクリプトへ渡す「ハーネスの事実」
@@ -299,6 +301,15 @@ python "$HOME/.adf/bin/adf_launch.py" <pack> <パック内のスクリプトの�
 - `dist/harnesses.json` が無い・読めないときは、変数を設定せずにスクリプトを実行する。
 
 MCP サーバーの設定からパックのスクリプトを起動する場合も、ランチャー経由にする（`<ユーザーデータ領域>/bin/adf_launch.py` を引数の先頭に置く）。
+
+### 5.2 Python を起動するコマンド
+
+Python を起動するコマンドの名前は PC によって違う。Windows は `python`、素の Ubuntu や macOS には `python3` しかない。利用者に名前をそろえてもらわずに済むよう、`apply`（と `status`）は `python` → `python3` の順に実際に起動し、3.12 以降の Python が動いた最初のものを使う。Windows の `python3` は、Microsoft Store を開くだけの偽物のことがあるので、名前があるだけでは選ばない。どちらも動かなければ、何も書かずに止まる。
+
+- 見つけたコマンドは、生成するすべてのコマンドの先頭に書く（Codex・Antigravity のフック、Claude Code のプラグインに入れるフック、`{{adf:run}}` の置き換え）。ハーネスの拡張のフックが `python <スクリプト>` と書いたものも、先頭の語を置き換える。`python` が動く PC では、コマンドの文字列は前と変わらない（Codex の再承認は起きない）。
+- 同じコマンドを `dist/runtime.json`（`{"python": "python3"}`）に残す。デプロイの後で自分で Python を起動するもの（Paseo のプラグイン、VS Code の拡張、Claude Code の拡張の TypeScript のフック）は、ここを読む。
+- ランチャーは、実行するスクリプトに、環境変数 `ADF_PYTHON` でこのコマンドを渡す。シェルスクリプトが別のパックのスクリプトを呼ぶときは `"${ADF_PYTHON:-python}" "$ADF_LAUNCHER" ...` と書く。
+- `dist/runtime.json` が無い・読めないときは、どれも `python` を使う（このファイルが無かった頃の動き）。
 
 ## 6. Codex のフックについて
 
