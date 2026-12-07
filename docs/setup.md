@@ -95,7 +95,7 @@ Paseo と VS Code まで選ぶ例:
 | 構成 | 向いている使い方 | `packs` | Paseo のプラグイン（使う場合） |
 |---|---|---|---|
 | 最小 | 1 つのハーネスで、設計からテストまでの作業フローと規約をそろえたい | `workflow`、`code-style`、`git-workflow`、`agent-guards` | `features-panel` |
-| 複数のエージェント | Claude Code と Codex を併用する。同じリポジトリで複数のセッションを並べる。別のエージェントに第二意見や作業を頼む | 最小に加えて `code-review`、`peer`、`session-coordination` | 最小に加えて `adf-settings` |
+| 複数のエージェント | Claude Code と Codex を併用する。同じリポジトリで複数のセッションを並べる。別のエージェントに第二意見や作業を頼む | 最小に加えて `code-review`、`peer`、`session-coordination` | 最小に加えて `plugin-settings` |
 | Paseo | ADF の表示を Paseo で使う | 使うプラグインが取り込むパック（`features.md` §5.1 の「取り込むもの」） | `features-panel`、`question-assist`、`command-buttons`、`lr-status`、`mcp-status`、`provider-status`、`multi-root`、`workspace-bootstrap` から選ぶ |
 | Unreal Engine | UE のプロジェクトやプラグインを開発・配布する | 最小に加えて `unreal-toolbox`、`session-coordination`。配布するなら `unreal-plugin-release` | `unreal-build` |
 

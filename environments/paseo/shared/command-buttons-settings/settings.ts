@@ -1,5 +1,5 @@
 // The person's choices for the command-buttons plugin, shared by the plugin,
-// whose daemon reads them and sends them to its pills, and ADF Settings, which
+// whose daemon reads them and sends them to its pills, and Plugin Settings, which
 // edits them. They live in `config/command-buttons.json` in the framework's user
 // data area; `store.ts` reads and writes that file on the daemon. This module only
 // holds the limits and checks the document's shape, so the app can use it too.
@@ -13,7 +13,7 @@ export const MAX_CLEAR_CONFIRM_SECONDS = 10;
 /** The seconds the clear pill waits for its second press until the person picks another. */
 export const DEFAULT_CLEAR_CONFIRM_SECONDS = 3;
 
-/** The choices made in ADF Settings > Command Buttons. */
+/** The choices made in Plugin Settings > Command Buttons. */
 export interface CommandButtonsSettings {
   /** How many whole seconds the clear pill waits for its second press. */
   confirmSeconds: number;

@@ -1,7 +1,7 @@
 // Reads and writes `config/command-buttons.json` in the framework's user data
 // area, on the daemon. The settings live there rather than in Paseo's own plugin
 // settings so they sit with the person's other choices, survive a reinstall of
-// the plugin, and can be edited from ADF Settings while command-buttons reads
+// the plugin, and can be edited from Plugin Settings while command-buttons reads
 // them. The file is the person's: keys this module does not know are kept as
 // they are when it rewrites the settings.
 
@@ -18,7 +18,7 @@ import {
 /** The settings file within the user data area. */
 const SETTINGS_RELATIVE_PATH = join('config', 'command-buttons.json');
 
-/** How often `watchCommandButtonsSettings` checks the file for a change made in ADF Settings or by hand. */
+/** How often `watchCommandButtonsSettings` checks the file for a change made in Plugin Settings or by hand. */
 const SETTINGS_CHECK_INTERVAL_MS = 2 * 1000;
 
 /** The framework's user data area: `ADF_HOME`, else `.adf` in the home folder. */

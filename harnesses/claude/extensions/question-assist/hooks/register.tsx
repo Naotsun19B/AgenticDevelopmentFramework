@@ -10,7 +10,8 @@
 //   the person presses the explain button or types a question in the pane,
 //   which a model answers from the same data, keeping the conversation. The
 //   model is the one the user data area's config/question-assist.json names
-//   (Haiku when it names none), read again for every call.
+//   (Haiku when it names none, or names another provider than Claude), read
+//   again for every call.
 // - Closes the pane a question opened once that question is answered.
 // - Writes each question and its answer as JSON lines to the project's
 //   `.agents/question-assist/log/`, which the VS Code Features panel lists in
@@ -27,7 +28,12 @@ import {
   FOLLOW_UP_SYSTEM,
   MAX_FOLLOW_UP_LENGTH,
 } from './vendored-modules/question-assist/explain-prompt';
-import { DEFAULT_MODEL, modelLabel, modelOf, modelSettingPath } from './vendored-modules/question-assist/model-setting';
+import {
+  claudeModelOf,
+  DEFAULT_MODEL,
+  modelLabel,
+  modelSettingPath,
+} from './vendored-modules/question-assist/model-setting';
 import { logFileName, toLogRecord, upsertRecord } from './vendored-modules/question-assist/qa-log';
 import {
   bareLabel,
@@ -138,7 +144,9 @@ function readConfig(options: PluginOptions): AssistConfig {
 /**
  * The model the explanation and follow-up questions go to, read from the
  * setting file on every call so a change applies at once. Any failure to find
- * or read the file gives the default, as a missing file does.
+ * or read the file gives the default, as a missing file does. Only Claude's
+ * models can be called here, so a setting that names another provider (which
+ * Paseo runs through its own agents) gives the default too.
  */
 async function configuredModel($: EngineInterface): Promise<string> {
   try {
@@ -148,7 +156,7 @@ async function configuredModel($: EngineInterface): Promise<string> {
       return DEFAULT_MODEL;
     }
 
-    return modelOf(await $.fs.read(path));
+    return claudeModelOf(await $.fs.read(path));
   } catch {
     return DEFAULT_MODEL;
   }

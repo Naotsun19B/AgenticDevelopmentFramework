@@ -1,7 +1,7 @@
 {
   "id": "provider-status",
   "name": "Provider status",
-  "description": "A sidebar footer row with each connected provider's usage and service status on one line: a status lamp per provider, the state and how long it has lasted while something is wrong, and the usage meters coloured green, yellow and red. Reads the daemon's usage reports, so every usage source shows up; the status is read from each provider's status page where one is defined (Claude and Codex). ADF Settings > Provider Status can add Claude's Fable weekly window to the row.",
+  "description": "A sidebar footer row with each connected provider's usage and service status on one line: a status lamp per provider, the state and how long it has lasted while something is wrong, and the usage meters coloured green, yellow and red. Reads the daemon's usage reports, so every usage source shows up; the status is read from each provider's status page where one is defined (Claude and Codex). Plugin Settings > Provider Status can add Claude's Fable weekly window to the row.",
   "requirements": {
     "paseo": ">=0.19.0"
   }

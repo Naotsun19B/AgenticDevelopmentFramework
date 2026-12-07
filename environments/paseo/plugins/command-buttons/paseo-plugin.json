@@ -1,7 +1,7 @@
 {
   "id": "command-buttons",
   "name": "Command buttons",
-  "description": "Shows the slash commands a Claude agent's latest reply recommends as pills above its composer; a press sends them to that agent in order. A press on a workflow skill first switches the agent to the model set for it in ADF Settings, or runs the skill in a new chat when it is set to another provider. A clear pill clears the conversation after a second press within the time set in ADF Settings (saved in the framework's config/command-buttons.json). The Paseo counterpart of the command-buttons Mod, whose buttons Paseo does not draw.",
+  "description": "Shows the slash commands a Claude agent's latest reply recommends as pills above its composer; a press sends them to that agent in order. A press on a workflow skill first switches the agent to the model set for it in Plugin Settings, or runs the skill in a new chat when it is set to another provider. A clear pill clears the conversation after a second press within the time set in Plugin Settings (saved in the framework's config/command-buttons.json). The Paseo counterpart of the command-buttons Mod, whose buttons Paseo does not draw.",
   "requirements": {
     "paseo": ">=0.19.0"
   }

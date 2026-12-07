@@ -519,6 +519,41 @@ describe('the model setting', () => {
     world.answer?.({ 'T-101 は D-140 を決める前に進めますか？': 'T-101 を先に進める' });
     await pending;
   });
+
+  test('a model of another provider, which only Paseo can call, falls back to Haiku here', async ($, on) => {
+    mock.clock(on, { now: Date.parse('2026-10-05T10:00:00+09:00') });
+    const world = installWorld(on, { [MODEL_SETTING_PATH]: '{ "provider": "codex", "model": "gpt-6.2-sol" }' });
+    await $.session.start(SESSION);
+
+    const shown = world.nextShown();
+    const pending = $.tool.call(GOOD as never);
+    await shown;
+    const pane = await $.ui.mount<'terminal', 'Pane'>({ plugin: 'question-assist', ...PANE } as never);
+    expect((await pane.find({ key: 'explain' }))?.props.label).toBe('AI で解説（Haiku）');
+    await pane.press({ key: 'explain' });
+    await pane.unmount();
+    expect(world.modelRequests.map((request) => request.model)).toEqual(['haiku']);
+
+    world.answer?.({ 'T-101 は D-140 を決める前に進めますか？': 'T-101 を先に進める' });
+    await pending;
+  });
+
+  test('a Claude model named with its provider is used as it is', async ($, on) => {
+    mock.clock(on, { now: Date.parse('2026-10-05T10:00:00+09:00') });
+    const world = installWorld(on, { [MODEL_SETTING_PATH]: '{ "provider": "claude", "model": "claude-opus-5-5" }' });
+    await $.session.start(SESSION);
+
+    const shown = world.nextShown();
+    const pending = $.tool.call(GOOD as never);
+    await shown;
+    const pane = await $.ui.mount<'terminal', 'Pane'>({ plugin: 'question-assist', ...PANE } as never);
+    await pane.press({ key: 'explain' });
+    await pane.unmount();
+    expect(world.modelRequests.map((request) => request.model)).toEqual(['claude-opus-5-5']);
+
+    world.answer?.({ 'T-101 は D-140 を決める前に進めますか？': 'T-101 を先に進める' });
+    await pending;
+  });
 });
 
 /** Asks GOOD once and answers it, returning how many times the pane was opened meanwhile. */

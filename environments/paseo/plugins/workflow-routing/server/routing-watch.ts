@@ -1,5 +1,5 @@
 // Serves the person's workflow routing to the app. The routing lives in the
-// framework's `config/workflow-routing.json`, which ADF Settings writes from
+// framework's `config/workflow-routing.json`, which Plugin Settings writes from
 // another plugin, so the file itself is polled (every two seconds, see
 // `watchRouting`) and every change is pushed to the subscribed clients.
 

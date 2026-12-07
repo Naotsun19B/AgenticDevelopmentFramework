@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "client/vendored-modules/new-chat-modes",
+      "from": "shared:new-chat-modes"
+    }
+  ]
+}

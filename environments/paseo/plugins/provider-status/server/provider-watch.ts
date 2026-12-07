@@ -27,7 +27,7 @@ const USAGE_POLL_INTERVAL_MS = 60 * 1000;
 /** How often the snapshot is rebuilt, so the elapsed times move. */
 const RENDER_INTERVAL_MS = 30 * 1000;
 
-/** How often the settings file is checked for a change made in ADF Settings or by hand. */
+/** How often the settings file is checked for a change made in Plugin Settings or by hand. */
 const SETTINGS_CHECK_INTERVAL_MS = 2 * 1000;
 
 /** The words of a thrown value. */
@@ -161,7 +161,7 @@ export function startProviderWatch(server: PluginServerContext): () => void {
     return { isRefreshed: lastSnapshot.error === null, reason: lastSnapshot.error };
   });
 
-  // ADF Settings writes the file from another plugin, so the row follows the file itself.
+  // Plugin Settings writes the file from another plugin, so the row follows the file itself.
   const watchedSettingsPath = settingsPath();
   const onSettingsFileChange = (): void => {
     publish({ ...lastSnapshot, settings: readSettings() });

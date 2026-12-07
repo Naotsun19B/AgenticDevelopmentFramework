@@ -1,4 +1,5 @@
-// Applies each provider's permission mode and High effort to a draft composer.
+// Applies each provider's new-chat permission mode (shared with the plugins that
+// open chats themselves) and High effort to a draft composer.
 // A marker in the draft's metadata
 // records that the defaults were applied, so a remount (the overflow sheet mounts
 // a second instance) never overrides what the person picked by hand afterwards.
@@ -8,12 +9,7 @@
 import { useComposer } from '@getpaseo/plugin/client';
 import { type ReactElement, useEffect, useRef } from 'react';
 
-/** Permission modes selected on a fresh draft, using each provider's own IDs. */
-const DEFAULT_MODES: ReadonlyMap<string, string> = new Map([
-  ['claude', 'auto'],
-  ['codex', 'auto-review'],
-  ['antigravity', 'default'],
-]);
+import { newChatModeIdOf } from './vendored-modules/new-chat-modes/modes';
 
 /** The effort a new chat starts with. */
 const DEFAULT_THINKING_ID = 'high';
@@ -32,7 +28,7 @@ export function ApplyNewChatDefaults(): ReactElement | null {
   const marker = composer.agent.metadata[APPLIED_METADATA_KEY];
   const appliedProviders = (Array.isArray(marker) ? marker : (marker === true ? ['claude'] : []));
   const isApplied = appliedProviders.includes(provider);
-  const defaultMode = (provider === null ? undefined : DEFAULT_MODES.get(provider));
+  const defaultMode = newChatModeIdOf(provider);
 
   // The model and mode are null until the draft has loaded its provider's choices; waiting for them
   // keeps the defaults from being overwritten by the device's remembered values arriving later.

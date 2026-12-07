@@ -492,7 +492,7 @@ environments/paseo/
 - プラグインは `paseo plugin init` が作る形のまま書く。ADF 独自の記法は無い。
 - 依存を固定するファイル（`package-lock.json`）は置かない。
 - `node_modules/` と `vendored-modules/` は生成物で、Git の管理に入れない。
-- プラグインの `shared/` は、Paseo が画面側とデーモン側で共用する 1 つの束にまとめるので、`node:` のモジュール（`node:fs` など）を import するファイルを置けない（置くと `plugin source install` がビルドで失敗する）。`shared/` の部品を daemon 側のファイル操作と一緒に配るときは、純粋な部分だけを `shared/vendored-modules/` へ 1 ファイルずつ、ファイル操作を含むフォルダは `server/vendored-modules/` へ取り込む（例: `adf-settings` の `imports.json`）。
+- プラグインの `shared/` は、Paseo が画面側とデーモン側で共用する 1 つの束にまとめるので、`node:` のモジュール（`node:fs` など）を import するファイルを置けない（置くと `plugin source install` がビルドで失敗する）。`shared/` の部品を daemon 側のファイル操作と一緒に配るときは、純粋な部分だけを `shared/vendored-modules/` へ 1 ファイルずつ、ファイル操作を含むフォルダは `server/vendored-modules/` へ取り込む（例: `plugin-settings` の `imports.json`）。
 - 画面の文言（ボタン、ラベル、プレースホルダー、エラーや状態のメッセージ、見出し、通知、コマンドの項目名）は、指定が無ければ英語で書く。Paseo 本体の画面が英語なので、ほかの言語の文言が混ざると浮く。生成した本文や、プロジェクトの文書から引いた内容は文言ではないので、対象にしない。
 
 ### 8.2 VS Code

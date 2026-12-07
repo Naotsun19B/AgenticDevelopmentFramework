@@ -122,7 +122,7 @@ peer.py use opinion B --host <A のハーネス>   # A のハーネスからの�
 
 ### 2.4 JSON の入出力（設定の画面向け）
 
-設定の画面（Paseo の `adf-settings` プラグインなど）は、ファイルを直接書かず、次の 2 つを通す。検査と書き込みを `peer.py` の 1 箇所に保つため。
+設定の画面（Paseo の `plugin-settings` プラグインなど）は、ファイルを直接書かず、次の 2 つを通す。検査と書き込みを `peer.py` の 1 箇所に保つため。
 
 `peer.py routing` は、次の JSON を標準出力に出す（終了コード 0。設定が無い・読めないときも出し、`canBeWritten` が `false` になる）。
 
@@ -233,7 +233,7 @@ HEAD moved: <前> -> <後> (a commit by the peer, or by other work in the same w
 
 ## 4. Paseo との使い分け
 
-振り分け（用途の既定と、依頼元のハーネスごとの上書き）は、Paseo のサイドバーの上の `ADF Settings` の行から開く画面（Paseo のプラグイン `adf-settings`）からも変えられる。第二意見の分野（`opinion` / `opinion-*`）は Peer Routing、作業依頼（`work`）は Delegation、workflow の移譲（`workflow-*`）は Workflow のカテゴリにある。画面は 2.4 の JSON の入出力を呼ぶだけで、相手の定義は表示だけ。
+振り分け（用途の既定と、依頼元のハーネスごとの上書き）は、Paseo のサイドバーの上の `Plugin Settings` の行から開く画面（Paseo のプラグイン `plugin-settings`）からも変えられる。第二意見の分野（`opinion` / `opinion-*`）は Peer Routing、作業依頼（`work`）は Delegation、workflow の移譲（`workflow-*`）は Workflow のカテゴリにある。画面は 2.4 の JSON の入出力を呼ぶだけで、相手の定義は表示だけ。
 
 Paseo の上では、Paseo のスキル（相談役のエージェントを立てる、作業を引き継ぐ）でも同じことができ、相手が画面に出て続けて話せる。このパックは開発環境に依存せず、単体の CLI と、どのハーネスのセッションからも同じ入口で使える。相手との対話を続けたいときは Paseo のスキル、1 回の依頼で答えか成果物を受け取りたいときはこのパック、が目安。
 

@@ -1,0 +1,42 @@
+// The settings screen's own UI text in English, the language every other one falls back to.
+
+/** Every UI message of the settings screen itself, in English. */
+export const EN_MESSAGES = {
+  title: 'Plugin Settings',
+  backToCategories: 'All settings',
+  groups: {
+    agents: 'Agents',
+    coordination: 'Coordination',
+    paseo: 'Paseo',
+  },
+  categories: {
+    peerRouting: {
+      title: 'Peer Routing',
+      description: 'Where each harness asks for a second opinion, by field: code review, writing review, and general questions (/peer:ask). A field with no values of its own follows the general one.',
+    },
+    delegation: {
+      title: 'Delegation',
+      description: 'Which peer takes the work requests of /peer:delegate, which may write to the project.',
+    },
+    workflow: {
+      title: 'Workflow',
+      description: 'The model each workflow skill runs on, and the peers that take the work the skills hand over.',
+    },
+    sessionLeases: {
+      title: 'Session Leases',
+      description: 'The leases session-coordination holds for the agent sessions on this machine, and their release by hand.',
+    },
+    questionAssist: {
+      title: 'Question Assist',
+      description: 'The model of the AI explanation and the follow-up questions about an AskUserQuestion.',
+    },
+    commandButtons: {
+      title: 'Command Buttons',
+      description: 'The buttons above the composer that run the commands a reply recommends.',
+    },
+    providerStatus: {
+      title: 'Provider Status',
+      description: 'The usage and service status row of each provider in the sidebar.',
+    },
+  },
+} as const;

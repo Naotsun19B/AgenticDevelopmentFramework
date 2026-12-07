@@ -1,7 +1,7 @@
 {
   "id": "workflow-routing",
   "name": "Workflow routing",
-  "description": "Runs each workflow skill on the model set for it in ADF Settings > Workflow (saved in the framework's config/workflow-routing.json). When a composer's message opens with /workflow:<skill> ($workflow: or /workflow- too) and the skill is set to another model of the chat's provider, switches the composer to that model before the message is sent, and says so under the composer. A new chat's composer switches its provider too. A running chat cannot change its provider, so when the skill is set to another provider, the composer offers a button that runs the skill in a new chat of that provider and model in the same workspace. Turn the plugin off to keep the model each chat has.",
+  "description": "Runs each workflow skill on the model set for it in Plugin Settings > Workflow (saved in the framework's config/workflow-routing.json). When a composer's message opens with /workflow:<skill> ($workflow: or /workflow- too) and the skill is set to another model of the chat's provider, switches the composer to that model before the message is sent, and says so under the composer. A new chat's composer switches its provider too. A running chat cannot change its provider, so when the skill is set to another provider, the composer offers a button that runs the skill in a new chat of that provider and model in the same workspace. Turn the plugin off to keep the model each chat has.",
   "requirements": {
     "paseo": ">=0.19.0"
   }

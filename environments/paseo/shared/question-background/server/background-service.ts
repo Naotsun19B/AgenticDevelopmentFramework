@@ -1,11 +1,12 @@
 // The daemon side of the question background view: reads a call with its
-// references, and runs the explanation and follow-up questions on the model the
-// question-assist setting names, with the same prompts the question-assist Mod's
+// references, and runs the explanation and follow-up questions on the model and
+// provider the question-assist setting names (a provider other than Claude
+// through a background agent the RPC's Paseo API starts), with the same prompts the question-assist Mod's
 // pane uses (its helpers are vendored beside this folder), storing each result
 // on the log line so the Mod's pane, the Features panel and this view all show
 // it afterwards. The setting is read again for every call.
 
-import type { PluginServerContext } from '@getpaseo/plugin/server';
+import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin/server';
 
 import type { QaEntry } from '../question-assist/types';
 import { buildExplainPrompt, buildFollowUpPrompt, FOLLOW_UP_SYSTEM } from '../question-assist/explain-prompt';
@@ -19,7 +20,7 @@ import {
 } from '../../../shared/vendored-modules/question-background/contracts';
 import { annotateLoggedCall, findLoggedCall, type LoggedCall } from './logged-questions';
 import { askModel } from './model-runner';
-import { configuredModel } from './model-setting-file';
+import { readStoredModelSetting } from './model-setting-file';
 import { readSectionExcerpt } from './section-excerpt';
 
 /** The system prompt of the explanation; its instructions travel in the prompt itself, as in the Mod. */
@@ -116,7 +117,7 @@ function toPromptEntry(call: LoggedCall, references: readonly BackgroundReferenc
 
 /** Reads one call with its references for the view, and the model a new call would go to. */
 export function readBackground(selector: CallSelector): { background: QuestionBackground | null; model: string } {
-  const model = configuredModel();
+  const model = readStoredModelSetting().model;
   const call = findLoggedCall(selector.directory, selector.recordId, selector.questionTexts);
   if (call === undefined) {
     return { background: null, model };
@@ -141,24 +142,37 @@ export function readBackground(selector: CallSelector): { background: QuestionBa
   };
 }
 
-/** Writes the explanation of one call and stores it on its log line. */
-export async function explainCall(selector: CallSelector): Promise<{ explanation: string }> {
+/**
+ * Writes the explanation of one call and stores it on its log line. `paseo`
+ * starts the background agent a provider other than Claude runs on.
+ */
+export async function explainCall(
+  selector: CallSelector,
+  paseo: PluginHandlerContext['paseo'],
+): Promise<{ explanation: string }> {
   const call = requireCall(selector);
   const entry = toPromptEntry(call, referencesWithExcerpts(selector.directory, call));
-  const explanation = await askModel(configuredModel(), EXPLAIN_SYSTEM, buildExplainPrompt(entry));
+  const explanation = await askModel(paseo, readStoredModelSetting(), EXPLAIN_SYSTEM, buildExplainPrompt(entry));
   annotateLoggedCall(selector.directory, call, { explanation });
   return { explanation };
 }
 
-/** Answers one follow-up question about a call and appends the exchange to its log line. */
-export async function askAboutCall(selector: CallSelector & { question: string }): Promise<{ followUp: BackgroundFollowUp }> {
+/**
+ * Answers one follow-up question about a call and appends the exchange to its
+ * log line. `paseo` starts the background agent a provider other than Claude
+ * runs on.
+ */
+export async function askAboutCall(
+  selector: CallSelector & { question: string },
+  paseo: PluginHandlerContext['paseo'],
+): Promise<{ followUp: BackgroundFollowUp }> {
   const call = requireCall(selector);
   const entry = toPromptEntry(call, referencesWithExcerpts(selector.directory, call));
   const askedAt = new Date().toISOString();
   const prompt = buildFollowUpPrompt(entry, selector.question);
-  const model = configuredModel();
-  const reply = await askModel(model, FOLLOW_UP_SYSTEM, `${prompt.context}\n\n${prompt.conversation}`);
-  const followUp: BackgroundFollowUp = { question: selector.question, reply, askedAt, model };
+  const setting = readStoredModelSetting();
+  const reply = await askModel(paseo, setting, FOLLOW_UP_SYSTEM, `${prompt.context}\n\n${prompt.conversation}`);
+  const followUp: BackgroundFollowUp = { question: selector.question, reply, askedAt, model: setting.model };
   annotateLoggedCall(selector.directory, call, { followUp });
   return { followUp };
 }
@@ -166,6 +180,6 @@ export async function askAboutCall(selector: CallSelector & { question: string }
 /** Serves the view's three RPCs from the plugin that hosts it. */
 export function registerQuestionBackground(server: PluginServerContext): void {
   server.handle(backgroundRead, readBackground);
-  server.handle(backgroundExplain, explainCall);
-  server.handle(backgroundAsk, askAboutCall);
+  server.handle(backgroundExplain, (selector, context) => explainCall(selector, context.paseo));
+  server.handle(backgroundAsk, (selector, context) => askAboutCall(selector, context.paseo));
 }

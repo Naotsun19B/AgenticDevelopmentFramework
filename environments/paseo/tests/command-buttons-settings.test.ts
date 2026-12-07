@@ -1,4 +1,4 @@
-// The command-buttons settings shared by the plugin and ADF Settings: the clear
+// The command-buttons settings shared by the plugin and Plugin Settings: the clear
 // pill's wait, its checks, and the file in the user data area. Run from the
 // repository root:
 //

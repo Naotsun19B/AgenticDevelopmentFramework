@@ -4,7 +4,8 @@
 // the composer to the skill's model, so the message goes to that model when it is
 // sent. A running chat cannot change its provider; when the skill is set to
 // another provider, the item offers a button that runs the skill in a new chat
-// of that provider and model in the same workspace, and empties this composer.
+// of that provider and model in the same workspace, started in that provider's
+// new-chat mode rather than Paseo's own default, and empties this composer.
 //
 // Each target is switched to once per composer while the text names the skill:
 // a model the person picks by hand afterwards is kept, and a switch the provider
@@ -37,6 +38,7 @@ import {
 import { composerRoutingOf, providerLabelOf, targetKeyOf } from './composer-routing';
 import type { RoutingStore } from './routing-store';
 import { messages } from './translations';
+import { newChatModeIdOf } from './vendored-modules/new-chat-modes/modes';
 
 /** The agents a composer can belong to: the ones a person works with, not hidden helpers. */
 const AGENT_QUERY = { where: (agent: { background: boolean }) => !agent.background } as const;
@@ -162,7 +164,7 @@ export function routingItemOf(
 
       const request = newChatRequestFor(target, invocation);
       const newAgent = await client.paseo.workspaces.ref(workspaceId).agents.create({
-        config: { provider: request.provider },
+        config: { provider: request.provider, modeId: newChatModeIdOf(target.provider) },
         prompt: request.prompt,
       });
       client.workspaceLayout(workspaceId).open({ panelId: 'paseo/agent', params: { agentId: newAgent.id } });

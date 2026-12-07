@@ -1,7 +1,7 @@
 {
   "id": "new-chat-defaults",
   "name": "New chat defaults",
-  "description": "Starts each new Claude chat in Auto mode with High effort. The defaults are applied once when the draft opens; anything changed by hand afterwards is kept.",
+  "description": "Starts each new chat in Auto mode (Auto-review for Codex) with High effort. The defaults are applied once when the draft opens; anything changed by hand afterwards is kept.",
   "requirements": {
     "paseo": ">=0.18.1"
   }

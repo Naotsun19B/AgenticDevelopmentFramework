@@ -1,4 +1,4 @@
-// The model each workflow skill runs on, as the person set it in ADF Settings.
+// The model each workflow skill runs on, as the person set it in Plugin Settings.
 // The settings live in the framework's user data area (`config/workflow-routing.json`);
 // this module only reads, checks and rewrites the document's shape, so it runs
 // in the daemon and in the app alike. The file itself is read and written by

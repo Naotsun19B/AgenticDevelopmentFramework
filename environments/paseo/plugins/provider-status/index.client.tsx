@@ -109,7 +109,7 @@ function providerItem(
 
 /**
  * Adds a sidebar footer row per connected provider with its usage and service
- * status on one line. The windows the rows show are chosen in ADF Settings,
+ * status on one line. The windows the rows show are chosen in Plugin Settings,
  * which writes the settings file the daemon side follows. A row
  * is registered when its provider first appears in the usage reports, so each
  * one is listed under its own title in Settings > Sidebar, where the user shows

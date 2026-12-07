@@ -10,7 +10,7 @@ import type { WorkflowRouting } from './vendored-modules/workflow-routing/routin
 
 /**
  * Where the clear pill's settings were kept before they moved to the framework's
- * `config/command-buttons.json`, which ADF Settings edits. The daemon reads them
+ * `config/command-buttons.json`, which Plugin Settings edits. The daemon reads them
  * only to bring the person's choice over once, when that file does not exist yet.
  */
 export const clearPillSettings = defineSettings({

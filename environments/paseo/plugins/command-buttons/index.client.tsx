@@ -50,12 +50,12 @@ function pillIdOf(agentId: string): string {
  * pill while it runs, so each event adds and removes pills to match.
  *
  * A press on an offer that runs a workflow skill first switches the agent to the
- * model set for that skill in ADF Settings, or hands the skill to a new chat when
+ * model set for that skill in Plugin Settings, or hands the skill to a new chat when
  * it is set to another provider (see `client/workflow-switch.ts`).
  *
  * Also keeps a clear pill above each idle Claude agent's composer, which clears
  * the conversation and keeps the chat. How long that pill waits for its second
- * press is set in ADF Settings, and the daemon sends it with the offers.
+ * press is set in Plugin Settings, and the daemon sends it with the offers.
  */
 export default function contribute(client: PluginClientContext): () => void {
   const clearPills = createClearPills(client);

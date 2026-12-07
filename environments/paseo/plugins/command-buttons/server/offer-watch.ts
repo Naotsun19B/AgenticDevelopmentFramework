@@ -21,7 +21,7 @@
 //
 // The clear pill's wait and the model of each workflow skill are the person's
 // choices in the framework's `config/command-buttons.json` and
-// `config/workflow-routing.json`, which ADF Settings edits. Both files are polled,
+// `config/workflow-routing.json`, which Plugin Settings edits. Both files are polled,
 // and a change reaches the clients with the agents as last read. The model can
 // only be switched in the app, so the daemon sends the routing and the app
 // switches before it asks for a press.
@@ -492,7 +492,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
   // The wait was kept in Paseo's host settings before it moved to the settings
   // file. Until the file exists, the value chosen there is written to it once, so
   // the move does not lose it; the file is checked again after the read, since
-  // ADF Settings may have created it meanwhile.
+  // Plugin Settings may have created it meanwhile.
   const legacySettings = server.registerSettings(clearPillSettings);
   const bringOverLegacySettings = async (): Promise<void> => {
     if (hasCommandButtonsSettingsFile()) {

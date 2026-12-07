@@ -43,20 +43,16 @@ export function readStoredModelSetting(): StoredModelSetting {
   }
 }
 
-/** The model the next explanation or follow-up question goes to. */
-export function configuredModel(): string {
-  return readStoredModelSetting().model;
-}
-
 /**
- * Chooses `model`, keeping the file's other keys, through a temporary file
- * renamed into place so a reader never sees half a file. Throws when the name
- * is not usable, when the file holds something other than a JSON object, or
- * when the write fails; the file is then left as it was.
+ * Chooses `model` of `provider`, keeping the file's other keys, through a
+ * temporary file renamed into place so a reader never sees half a file. Throws
+ * when the provider or the model is not usable, when the file holds something
+ * other than a JSON object, or when the write fails; the file is then left as
+ * it was.
  */
-export function writeStoredModelSetting(model: string): StoredModelSetting {
+export function writeStoredModelSetting(provider: string, model: string): StoredModelSetting {
   const file = modelSettingFile();
-  const text = withModelSetting(readFileText(file), model);
+  const text = withModelSetting(readFileText(file), provider, model);
   const temporaryFile = `${file}.${process.pid}.tmp`;
 
   mkdirSync(dirname(file), { recursive: true });

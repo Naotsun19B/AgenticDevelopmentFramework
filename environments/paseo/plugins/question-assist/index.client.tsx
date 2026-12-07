@@ -72,7 +72,7 @@ function backgroundPopover(pending: PendingQuestion): ComponentType<PluginButton
  * Only the drawing changes: the agent's transcript is untouched.
  *
  * The model of the AI explanation and the follow-up questions is picked in
- * ADF Settings > Question Assist.
+ * Plugin Settings > Question Assist.
  */
 export default function contribute(client: PluginClientContext): () => void {
   const removeRenderer = client.addTimelineRenderer({

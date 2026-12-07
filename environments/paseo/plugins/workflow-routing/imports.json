@@ -7,6 +7,10 @@
     {
       "to": "server/vendored-modules/workflow-routing",
       "from": "shared:workflow-routing"
+    },
+    {
+      "to": "client/vendored-modules/new-chat-modes",
+      "from": "shared:new-chat-modes"
     }
   ]
 }

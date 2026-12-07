@@ -1,7 +1,7 @@
 // The user's choices for the provider status row, kept in the framework's user
 // data area rather than in Paseo's own plugin settings, so they live with the
 // user's other choices, survive a reinstall of the plugin, and can be edited from
-// ADF Settings while the provider-status plugin reads them. The file is the
+// Plugin Settings while the provider-status plugin reads them. The file is the
 // user's: keys this module does not know are kept as they are.
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';

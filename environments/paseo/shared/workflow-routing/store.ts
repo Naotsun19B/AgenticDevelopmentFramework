@@ -11,7 +11,7 @@ import { routingOf, routingProblem, type WorkflowRouting } from './routing';
 /** The settings file within the user data area. */
 const ROUTING_RELATIVE_PATH = join('config', 'workflow-routing.json');
 
-/** How often `watchRouting` checks the file for a change made in ADF Settings or by hand. */
+/** How often `watchRouting` checks the file for a change made in Plugin Settings or by hand. */
 const ROUTING_CHECK_INTERVAL_MS = 2 * 1000;
 
 /** The framework's user data area: `ADF_HOME`, else `.adf` in the home folder. */

@@ -48,7 +48,7 @@ peer パックの設定（相手の定義と、用途ごとの既定の相手）
 
 変更後の状態が表示されるので、そのまま報告する。終了コード 2 は変更できなかったことを表す（設定ファイルがまだ無い、読めない（壊れた設定は上書きしない）、定義に無い相手の名前、分野でない用途への `--host` の無い `default` など）。エラー文をそのまま伝える。設定ファイルがまだ無いときは、先に `init` を実行する。
 
-画面から変えたい利用者には、Paseo のサイドバーの上の `ADF Settings` の行から開く画面（`adf-settings` プラグイン）がある、と伝えてよい（第二意見の分野は Peer Routing、作業依頼は Delegation、workflow の移譲は Workflow のカテゴリ）。画面は `peer.py routing` / `set-routing`（JSON の入出力。書き方は README）を通して同じ設定を読み書きする。
+画面から変えたい利用者には、Paseo のサイドバーの上の `Plugin Settings` の行から開く画面（`plugin-settings` プラグイン）がある、と伝えてよい（第二意見の分野は Peer Routing、作業依頼は Delegation、workflow の移譲は Workflow のカテゴリ）。画面は `peer.py routing` / `set-routing`（JSON の入出力。書き方は README）を通して同じ設定を読み書きする。
 
 ## 相手の定義の追加・変更
 

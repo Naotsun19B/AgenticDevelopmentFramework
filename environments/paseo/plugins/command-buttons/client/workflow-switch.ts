@@ -1,5 +1,5 @@
 // Runs a pressed offer's workflow skill on the model the person set for it in
-// ADF Settings. Paseo lets a plugin change a chat's model only from the app
+// Plugin Settings. Paseo lets a plugin change a chat's model only from the app
 // (through the agent's composer), so the switch is made here, before the daemon
 // is asked to send the lines, and the lines then run on the switched agent.
 //
@@ -12,7 +12,8 @@
 //
 // A running chat cannot change its provider. When the skill is set to another
 // provider, it is handed to a new chat of that provider and model in the same
-// workspace instead, written in that provider's notation. Only an offer whose
+// workspace instead, written in that provider's notation and started in that
+// provider's new-chat mode rather than Paseo's own default. Only an offer whose
 // lines are the skill alone, after an optional `/clear` that the new chat makes
 // unnecessary, is handed over: other commands were recommended for this chat and
 // cannot be carried over faithfully, so such an offer runs here as recommended.
@@ -22,6 +23,7 @@ import type { PluginClientContext } from '@getpaseo/plugin/client';
 import { type AgentCommandOffers, type CommandOffer, commandOfferHandOff } from '../shared/contracts';
 import { type WorkflowRouting, newChatRequestFor } from '../shared/vendored-modules/workflow-routing/routing';
 import { pressRoutingOf } from './press-routing';
+import { newChatModeIdOf } from './vendored-modules/new-chat-modes/modes';
 
 /** What the press goes on to do once the routing is applied. */
 export type RoutedPress = 'send' | 'handed-off';
@@ -77,7 +79,7 @@ export async function applyPressRouting(
 
       const request = newChatRequestFor(pressRouting.target, pressRouting.invocation);
       const newAgent = await client.paseo.workspaces.ref(agent.workspaceId).agents.create({
-        config: { provider: request.provider },
+        config: { provider: request.provider, modeId: newChatModeIdOf(pressRouting.target.provider) },
         prompt: request.prompt,
       });
       client.workspaceLayout(agent.workspaceId).open({ panelId: 'paseo/agent', params: { agentId: newAgent.id } });
