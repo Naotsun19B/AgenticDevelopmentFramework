@@ -113,12 +113,23 @@ def _antigravity_entry_of(step: dict[str, Any]) -> RecordEntry | None:
         return None
 
     if step.get("source") == "USER_EXPLICIT" and step.get("type") == "USER_INPUT":
-        return RecordEntry(author=AUTHOR_PERSON, text=content)
+        return RecordEntry(author=AUTHOR_PERSON, text=_antigravity_request_of(content))
 
     if step.get("source") == "MODEL" and step.get("type") == "PLANNER_RESPONSE" and not step.get("tool_calls"):
         return RecordEntry(author=AUTHOR_AGENT, text=content)
 
     return None
+
+
+def _antigravity_request_of(content: str) -> str:
+    """Extract the user request from an Antigravity prompt wrapped with session metadata."""
+    request_tag = "<USER_REQUEST>"
+    stripped = content.lstrip()
+    if not stripped.startswith(request_tag):
+        return content
+
+    request, closing_tag, _ = stripped[len(request_tag):].partition("</USER_REQUEST>")
+    return request.strip() if closing_tag else content
 
 
 def entries_from_the_end(record_path: object) -> Iterator[RecordEntry] | None:
@@ -142,9 +153,10 @@ def person_language_of(record_path: object, last_user_input: object = None) -> P
     holds no message of the person that can be judged.
     """
     if isinstance(last_user_input, str):
-        language = detect_person_language(last_user_input)
+        request = _antigravity_request_of(last_user_input)
+        language = detect_person_language(request)
         if language is not None:
-            return PersonLanguage(language=language, excerpt=excerpt_of(last_user_input))
+            return PersonLanguage(language=language, excerpt=excerpt_of(request))
 
     entries = entries_from_the_end(record_path)
     if entries is None:

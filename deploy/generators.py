@@ -189,7 +189,10 @@ def build_artifacts(
     if harness == CODEX_DIALECT.harness:
         return _build_codex(repository, dialect)
 
-    return _build_antigravity(repository, dialect)
+    if harness == ANTIGRAVITY_DIALECT.harness:
+        return _build_antigravity(repository, dialect)
+
+    raise ValueError(f"unsupported harness: {harness}")
 
 
 def build_runtime_artifacts(

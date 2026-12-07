@@ -46,15 +46,15 @@ def neutral_input(payload: dict[str, Any], server: str = "") -> dict[str, Any] |
     }
 
 
-def native_output(event: str, output: dict[str, Any]) -> dict[str, Any]:
+def native_output(event: str, output: dict[str, Any]) -> dict[str, Any] | None:
     """Translate the result without granting permissions beyond Antigravity policy."""
     specific = output.get("hookSpecificOutput") or {}
     if event == "PreToolUse":
         if specific.get("permissionDecision") == "deny":
             return {"decision": "deny", "reason": specific.get("permissionDecisionReason", "")}
 
-        # PreToolUse has no separate context field. Keep any advisory text in the decision reason.
-        return {"decision": "allow", "reason": specific.get("additionalContext", "")}
+        # No decision leaves the tool call subject to Antigravity's own permission policy.
+        return None
 
     if event == "Stop" and output.get("decision") == "block":
         return {"decision": "continue", "reason": output.get("reason", "")}
@@ -67,13 +67,12 @@ def native_output(event: str, output: dict[str, Any]) -> dict[str, Any]:
 
 
 def main(pack: str, script: str, server: str = "") -> int:
-    """Dispatch a hook through the shared launcher and emit one JSON response."""
+    """Dispatch a hook through the shared launcher and emit a decision when needed."""
     try:
         payload = json.load(sys.stdin.buffer)
         hook_input = neutral_input(payload, server)
         event = payload.get("hookEventName", "")
         if hook_input is None:
-            print(json.dumps(native_output(event, {})))
             return 0
 
         launcher = Path(__file__).resolve().with_name("adf_launch.py")
@@ -88,7 +87,9 @@ def main(pack: str, script: str, server: str = "") -> int:
             check=True,
         )
         output = json.loads(process.stdout or b"{}")
-        print(json.dumps(native_output(event, output)))
+        response = native_output(event, output)
+        if response is not None:
+            print(json.dumps(response))
     except (OSError, ValueError, AttributeError, TypeError, subprocess.SubprocessError) as error:
         print(f"ADF Antigravity hook {pack}/{script}: {error}", file=sys.stderr)
         return 1

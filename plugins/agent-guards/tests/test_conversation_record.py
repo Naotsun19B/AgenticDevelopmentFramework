@@ -194,6 +194,28 @@ class PersonLanguageTests(RecordTestCase):
                 self.assertEqual(person_language.language, "ja")
                 self.assertIn("defaulting to Japanese", person_language.excerpt)
 
+    def test_antigravity_wrapped_slash_command_keeps_the_default_language(self) -> None:
+        """English metadata is not part of the slash command the person typed."""
+        content = (
+            "<USER_REQUEST>\n/workflow-status\n</USER_REQUEST>\n"
+            "<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-07.\n</ADDITIONAL_METADATA>\n"
+            "<USER_SETTINGS_CHANGE>Current mode: default</USER_SETTINGS_CHANGE>"
+        )
+        step = {
+            "step_index": 0,
+            "type": "USER_INPUT",
+            "source": "USER_EXPLICIT",
+            "status": "DONE",
+            "content": content,
+        }
+        record_path = self.write_record([step])
+        self.assertEqual(conversation_record.entry_of(step).text, "/workflow-status")
+        for last_user_input in (None, "/workflow-status", content):
+            with self.subTest(last_user_input=last_user_input):
+                language = conversation_record.person_language_of(record_path, last_user_input)
+                self.assertEqual(language.language, "ja")
+                self.assertIn("defaulting to Japanese", language.excerpt)
+
     def test_broken_lines_are_skipped(self) -> None:
         """A line that is not JSON, or not an object, does not stop the reading."""
         record_path = self.write_record(["{broken", "[1, 2]", person_message("Please fix the build"), "not json"])

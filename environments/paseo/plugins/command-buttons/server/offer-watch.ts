@@ -35,6 +35,7 @@ import {
   commandOfferRun,
   commandOffersWatch,
 } from '../shared/contracts';
+import { readAntigravitySkillNames } from './antigravity-skills';
 import {
   CLEAR_COMMAND_NAME,
   type CommandCandidate,
@@ -110,10 +111,9 @@ interface CommandList {
 }
 
 /**
- * Answers the candidate as the session can run it, or null when it cannot. Only a
- * plugin's command (`/plugin:name`) the session loaded may run. Paseo's command
- * list does not tell built-in commands from skills, and a built-in acts on the
- * session itself, so a bare name is refused. The one exception is a leading
+ * Answers the candidate as the session can run it, or null when it cannot. Only
+ * a loaded plugin command or a deployed Antigravity skill may run. Paseo's
+ * command list does not distinguish built-ins from skills. The one exception is a leading
  * `/clear`, dropped where the session has none. A sequence with any other
  * unknown step is refused whole, so a press never runs half of it.
  */
@@ -132,7 +132,7 @@ function narrowToRunnableSteps(
       case 'codex':
         return step.sigil === '$' && step.name.includes(':');
       case 'antigravity':
-        return step.sigil === undefined && /^(workflow|authoring|code-review|code-style|git-workflow|lore-workflow|mcp-supervisor|peer|session-coordination|unreal-plugin-release|unreal-toolbox|video-edit|vscode-toolbox)-[a-z0-9-]+$/.test(step.name);
+        return step.sigil === undefined;
       default:
         return step.sigil === undefined && step.name.includes(':');
     }
@@ -241,7 +241,11 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let isPolling = false;
 
-  const readCommandNames = async (paseo: PaseoClient, agentId: string): Promise<ReadonlySet<string> | null> => {
+  const readCommandNames = async (
+    paseo: PaseoClient,
+    agentId: string,
+    provider: string,
+  ): Promise<ReadonlySet<string> | null> => {
     const cached = commandLists.get(agentId);
     if (cached !== undefined && Date.now() - cached.readAt < COMMAND_LIST_TTL_MS) {
       return cached.names;
@@ -254,6 +258,15 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     }
 
     const names = new Set(listing.commands.map((command) => command.name));
+    if (provider === 'antigravity') {
+      const skills = await readAntigravitySkillNames();
+      for (const name of names) {
+        if (!skills.has(name)) {
+          names.delete(name);
+        }
+      }
+    }
+
     commandLists.set(agentId, { names, readAt: Date.now() });
     return names;
   };
@@ -281,7 +294,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       return null;
     }
 
-    const names = await readCommandNames(paseo, agentId);
+    const names = await readCommandNames(paseo, agentId, provider);
     if (names === null) {
       return previousOffers;
     }
