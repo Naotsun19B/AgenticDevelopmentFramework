@@ -50,8 +50,9 @@ _QUOTE_LINE: Final = re.compile(r"^\s*>.*$", re.MULTILINE)
 # A mention of a file.
 _FILE_MENTION: Final = re.compile(r'@"[^"]*"|@\S+')
 
-# A slash command at the very start of a message, with the rest of its line (its arguments).
-_LEADING_COMMAND_LINE: Final = re.compile(r"^\s*/[\w:-]+([^\n]*)")
+# A command at the very start of a message, with the rest of its line (its arguments). Claude Code and
+# Antigravity start a command with a slash; Codex starts a skill with a dollar sign ("$workflow:status").
+_LEADING_COMMAND_LINE: Final = re.compile(r"^\s*[/$][\w:-]+([^\n]*)")
 
 # An argument word that is a path, a quoted value or an identifier rather than prose: it holds a
 # digit or a symbol, or a capital inside the word. Command buttons pass paths and feature names such
@@ -76,7 +77,7 @@ def person_prose_of(text: str) -> str:
     """Return a person's message without the parts that do not show which language they write in.
 
     Removed are what a harness added, pasted blocks, code, quotes, file mentions
-    and a leading slash command.
+    and a leading command.
     """
     prose = text
     for pattern in (_HARNESS_BLOCK, _HARNESS_LINE, _FENCED_CODE, _INLINE_CODE, _QUOTE_LINE, _FILE_MENTION):

@@ -46,7 +46,7 @@ const JAPANESE_REPORT_REQUEST = /日本語で(?:報告|返|書|回答|答|出力
 /**
  * Removes the parts of a message that do not show which language its author
  * writes in: what a harness added, pasted blocks, code, quotes, file mentions
- * and a leading slash command.
+ * and a leading command.
  */
 export function proseOf(text: string): string {
   return text
@@ -60,8 +60,11 @@ export function proseOf(text: string): string {
     .trim();
 }
 
-/** A slash command at the very start of a message, with the rest of its line (its arguments). */
-const LEADING_COMMAND_LINE = /^\s*\/[\w:-]+([^\n]*)/;
+/**
+ * A command at the very start of a message, with the rest of its line (its arguments). Claude Code
+ * and Antigravity start a command with a slash; Codex starts a skill with a dollar sign (`$workflow:status`).
+ */
+const LEADING_COMMAND_LINE = /^\s*[/$][\w:-]+([^\n]*)/;
 
 /**
  * An argument word that is a path, a quoted value or an identifier rather than
