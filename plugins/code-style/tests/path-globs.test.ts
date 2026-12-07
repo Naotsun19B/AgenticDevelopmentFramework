@@ -25,7 +25,7 @@ describe('paths', () => {
       'C:/Projects',
       'C:/',
     ]);
-    assert.deepEqual(ancestorDirectories('/home/user/a.py'), ['/home/user', '/home', '/']);
+    assert.deepEqual(ancestorDirectories('/srv/project/a.py'), ['/srv/project', '/srv', '/']);
   });
 
   test('relative paths ignore case and separators', () => {
