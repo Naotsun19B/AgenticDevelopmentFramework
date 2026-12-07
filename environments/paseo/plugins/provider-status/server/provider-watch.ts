@@ -12,7 +12,7 @@ import {
   providerStatusRefresh,
   providerStatusWatch,
 } from '../shared/contracts';
-import { readSettings, settingsPath } from '../shared/vendored-modules/provider-status-settings/settings-store';
+import { readSettings, settingsPath } from './vendored-modules/provider-status-settings/settings-store';
 import { createStatusMonitors } from './status-monitors';
 import { createUsageReader } from './usage-reader';
 import { withoutReplacedSources } from './vendored-modules/replaced-usage-sources/replaced-sources';

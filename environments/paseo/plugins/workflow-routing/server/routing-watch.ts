@@ -7,7 +7,7 @@ import type { PluginServerContext } from '@getpaseo/plugin/server';
 
 import { type WorkflowRoutingState, workflowRoutingRead, workflowRoutingWatch } from '../shared/contracts';
 import { EMPTY_ROUTING } from '../shared/vendored-modules/workflow-routing/routing';
-import { readRouting, watchRouting } from '../shared/vendored-modules/workflow-routing/store';
+import { readRouting, watchRouting } from './vendored-modules/workflow-routing/store';
 
 /** The words of a thrown value. */
 function messageOf(error: unknown): string {

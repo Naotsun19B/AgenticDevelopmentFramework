@@ -21,13 +21,13 @@ import {
   commandButtonsSettingsPath,
   readCommandButtonsSettings,
   writeCommandButtonsSettings,
-} from '../shared/vendored-modules/command-buttons-settings/store';
+} from './vendored-modules/command-buttons-settings/store';
 import {
   readSettings,
   settingsPath,
   writeSettings,
-} from '../shared/vendored-modules/provider-status-settings/settings-store';
-import { readRouting, routingPath, writeRouting } from '../shared/vendored-modules/workflow-routing/store';
+} from './vendored-modules/provider-status-settings/settings-store';
+import { readRouting, routingPath, writeRouting } from './vendored-modules/workflow-routing/store';
 
 /** The words of a thrown value. */
 function messageOf(error: unknown): string {

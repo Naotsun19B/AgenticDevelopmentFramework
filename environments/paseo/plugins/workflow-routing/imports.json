@@ -1,7 +1,11 @@
 {
   "imports": [
     {
-      "to": "shared/vendored-modules/workflow-routing",
+      "to": "shared/vendored-modules/workflow-routing/routing.ts",
+      "from": "shared:workflow-routing/routing.ts"
+    },
+    {
+      "to": "server/vendored-modules/workflow-routing",
       "from": "shared:workflow-routing"
     }
   ]
