@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
 
 import { type Translate, messages } from './translations';
-import { resultTextOf, summarizeAnswers } from './vendored-modules/question-assist/answer-summary';
+import { resultTextOf, summarizeAnswers, summarizeNativeAnswers } from './vendored-modules/question-assist/answer-summary';
 import type { QaAnsweredQuestion, QaCallEnd, QaOption } from './vendored-modules/question-assist/types';
 
 /** The tool whose finished rows this plugin redraws. */
@@ -102,6 +102,16 @@ export function buildAnswerRow(
   );
   const resultText = resultTextOf(output) || resultTextOf(error);
   const summary = summarizeAnswers(rawQuestions, resultText, callEnd);
+  return answerRowOf(summary);
+}
+
+/** Builds a row from the typed question metadata of a Codex call. */
+export function buildNativeAnswerRow(metadata: unknown, callEnd: QaCallEnd): AnswerRow | undefined {
+  const data = metadata as { questions?: unknown; answers?: unknown } | null | undefined;
+  return answerRowOf(summarizeNativeAnswers(data?.questions, data?.answers, callEnd));
+}
+
+function answerRowOf(summary: ReturnType<typeof summarizeAnswers>): AnswerRow | undefined {
   if (summary.questions.length === 0) {
     return undefined;
   }

@@ -14,6 +14,7 @@ import {
   QUESTION_TOOL,
   answerRowSchema,
   buildAnswerRow,
+  buildNativeAnswerRow,
 } from './client/answer-row';
 import { modelSettingsScreenOf } from './client/model-settings-screen';
 import { messages } from './client/translations';
@@ -96,16 +97,17 @@ export default function contribute(client: PluginClientContext): () => void {
     id: 'question-answer',
     query: { itemType: 'tool_call' },
     transform({ item, phase }) {
-      if (item.name !== QUESTION_TOOL || phase !== 'complete' || item.status === 'running') {
+      if (phase !== 'complete' || item.status === 'running') {
         return undefined;
       }
 
       const detail = item.detail;
-      if (detail.type !== 'unknown') {
-        return undefined;
-      }
-
-      const row = buildAnswerRow(detail.input, detail.output, item.error, item.status);
+      const row = (
+        item.name === 'request_user_input' ?
+        buildNativeAnswerRow(item.metadata, item.status) :
+        (item.name === QUESTION_TOOL && detail.type === 'unknown' ?
+          buildAnswerRow(detail.input, detail.output, item.error, item.status) : undefined)
+      );
       if (row === undefined) {
         return undefined;
       }

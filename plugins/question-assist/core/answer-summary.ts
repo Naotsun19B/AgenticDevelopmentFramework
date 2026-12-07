@@ -148,6 +148,26 @@ export function summarizeAnswers(rawQuestions: unknown, resultText: string, call
   };
 }
 
+/** Read the structured question and answer metadata published by Paseo's Codex provider. */
+export function summarizeNativeAnswers(rawQuestions: unknown, rawAnswers: unknown, callEnd: QaCallEnd): QaAnswerSummary {
+  const answers = (rawAnswers as Record<string, unknown> | null | undefined);
+  const questions = toQuestions(rawQuestions);
+  const responses = questions.map((question, index) => {
+    const field = (Array.isArray(rawQuestions) ? rawQuestions[index] as { id?: unknown } : undefined);
+    const key = (typeof field?.id === 'string' ? field.id : question.header);
+    const answer = answers?.[key];
+    const text = (Array.isArray(answer) ? answer.filter((part) => typeof part === 'string').join(LIST_SEPARATOR) : '');
+    return (text === '' ? unansweredQuestion(question) : answeredQuestion(question, {
+      answer: text, preview: '', notes: '',
+    }));
+  });
+  const wasAnswered = responses.some((response) => response.isAnswered);
+  const outcome = (callEnd === 'canceled' ? 'cancelled' : (callEnd === 'failed' ? 'refused' : (
+    wasAnswered ? 'answered' : 'unanswered'
+  )));
+  return { outcome, questions: responses, response: '', resultText: '' };
+}
+
 /** The text of the text blocks among content blocks, joined by line breaks. */
 function textOfBlocks(blocks: readonly unknown[]): string {
   return blocks
