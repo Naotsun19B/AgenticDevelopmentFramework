@@ -78,6 +78,12 @@ const DURATION_TOKEN_PATTERN = /^\d+[smhd]$/i;
 /** The usage source whose Fable weekly window the settings can add. */
 const CLAUDE_SOURCE_ID = 'claude';
 
+/** The shared Gemini pool's windows, in the order shown on the Antigravity row. */
+const GEMINI_WINDOWS = [
+  { id: 'gemini-5h', label: '5h' },
+  { id: 'gemini-weekly', label: 'Weekly' },
+] as const;
+
 /** The start of the ID Claude's source gives a weekly window scoped to one model. */
 const MODEL_WEEKLY_ID_PREFIX = 'weekly_model_';
 
@@ -332,7 +338,8 @@ function pinnedStatusOf(status: ProviderStatusView, t: Translate): PinnedStatus 
 
 /**
  * The row's summary: one group per account in card order, each with its
- * provider's status and its pinned windows in its report's order. Accounts with
+ * provider's status and its pinned windows. The Antigravity row shows the
+ * short and weekly windows of the shared Gemini pool. Accounts with
  * neither a window nor a status to show are left out.
  */
 export function resolvePinnedUsage(
@@ -345,8 +352,16 @@ export function resolvePinnedUsage(
   const pins = pinsOf(reports, settings);
   return arrangeReports(reports).flatMap((report) => {
     const isPinned = (usageWindow: UsageWindowReading): boolean => pins.has(`${report.sourceId}/${usageWindow.id}`);
-    const windows = report.windows
-      .filter((usageWindow) => usedPercentOf(usageWindow) !== null && isPinned(usageWindow))
+    const rowWindows = (
+      report.sourceId === 'antigravity' ?
+      GEMINI_WINDOWS.flatMap(({ id, label }) => {
+        const reading = report.windows.find((usageWindow) => usageWindow.id === id);
+        return (reading === undefined ? [] : [{ ...reading, label, shortLabel: label }]);
+      }) :
+      report.windows.filter(isPinned)
+    );
+    const windows = rowWindows
+      .filter((usageWindow) => usedPercentOf(usageWindow) !== null)
       .map((usageWindow): PinnedUsageWindow => {
         const percent = usedPercentOf(usageWindow) ?? 0;
         const shortLabel = usageWindow.shortLabel ?? usageWindow.label;
