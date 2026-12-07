@@ -15,6 +15,7 @@ export const JA_MESSAGES = {
   },
   clearPill: {
     title: 'チャットを残したまま会話をクリア（2 回押す）',
+    newChatTitle: 'このチャットを履歴に残し、空のチャットを開く（2 回押す）',
     label: 'クリア',
     confirmLabel: 'もう一度押してクリア',
   },

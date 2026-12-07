@@ -27,13 +27,16 @@ export const clearPillSettings = defineSettings({
   }),
 });
 
-/** An idle Claude agent the clear pill may send `/clear` to. */
+/** An idle agent the clear pill serves. */
 export interface ClearableAgent {
   /** The Paseo agent. */
   agentId: string;
 
   /** The agent's workspace; the pill is registered there. */
   workspaceId: string;
+
+  /** Whether clearing opens a new chat and keeps the existing one in history. */
+  opensNewChat: boolean;
 }
 
 /** One button: the commands a press sends, in order. */
@@ -74,7 +77,7 @@ export interface CommandOffersEvent {
   /** The agents, one entry each. */
   agents: readonly AgentCommandOffers[];
 
-  /** Every idle Claude agent with no permission pending, each given a clear pill. */
+  /** Idle supported agents with no permission pending, each given a clear pill. */
   clearableAgents: readonly ClearableAgent[];
 
   /** How many seconds the clear pill waits for its second press. */
@@ -113,13 +116,8 @@ export const commandOfferRun = defineRpc({
 });
 
 /**
- * Sends `/clear` to an agent the clear pill serves, the way a pressed offer sends
- * it, so the agent keeps its chat and only the conversation starts over. A typed
- * `/clear` is Paseo's own command instead, which archives the agent and opens a
- * new draft. Answers at once; refused when the agent is no longer idle.
- *
- * A stopgap until Paseo can clear a provider session inside the same chat
- * (getpaseo/paseo discussion 11406); remove the clear pill once it can.
+ * Clears an idle Claude agent in its existing chat, or creates an empty chat for
+ * Codex or Antigravity and returns its ID so the client can open it.
  */
 export const commandClearRun = defineRpc({
   name: 'command-buttons.clear',
@@ -129,5 +127,6 @@ export const commandClearRun = defineRpc({
   output: z.object({
     isStarted: z.boolean(),
     reason: z.string().nullable(),
+    newAgentId: z.string().optional(),
   }),
 });

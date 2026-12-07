@@ -11,6 +11,8 @@ export const JA_MESSAGES = {
   },
   status: {
     intro: 'lightweight-router（LR）は、低コストの Haiku で Claude の各ターンを判定する Mod です。Claude Desktop のステータスラインと同じ情報を表示します。',
+    nativeIntro: 'ターン終了時に lightweight-router（LR）の停止フックが行った判定を表示します。',
+    awaitingVerdict: '停止フックの判定が届くと、ここに表示されます。',
     settingsHeading: '設定',
     settingsMeaning: '動作モード、ターン終了ガードのオン・オフ、判定モデルを表示します。',
     routingHeading: 'ルーティング',
@@ -35,6 +37,7 @@ export const JA_MESSAGES = {
     allowed: '最後の文に問題がなかったため、ターンの終了を許可しました',
     decidedByModel: 'Haiku で判定しました。',
     decidedByRegex: '確信度が低いため、正規表現で判定しました。',
+    decidedByNative: '停止フックが書式と文末を検査しました。',
     meaning: '{{verdict}}。{{decidedBy}}',
   },
 } as const satisfies Translation<typeof EN_MESSAGES>;

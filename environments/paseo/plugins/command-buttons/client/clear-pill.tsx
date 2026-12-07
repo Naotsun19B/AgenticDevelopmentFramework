@@ -1,9 +1,7 @@
-// The clear pill: one above each idle Claude agent's composer, which sends `/clear`
-// the way a pressed offer does, so the agent keeps its chat and only the
-// conversation starts over. A `/clear` typed in Paseo's composer archives the
-// agent and opens a new draft instead.
+// The clear pill sends `/clear` in Claude's chat or opens a fresh chat for
+// Codex and Antigravity, leaving the previous chat available in history.
 //
-// A press arms the pill and a second press within the set time sends `/clear`, so
+// A press arms the pill and a second press within the set time clears the chat, so
 // a stray press clears nothing. While armed, the pill's icon is a box whose fill
 // drains over that time; Paseo draws the pill itself, so the icon slot is the only
 // place a plugin can draw the countdown.
@@ -37,6 +35,9 @@ const DRAIN_BOX_BORDER_WIDTH = 1.5;
 interface ShownClearPill {
   // The handle that updates or removes it.
   registration: PluginButtonRegistration<PluginText>;
+
+  // The workspace and behavior reported by the daemon for this pill.
+  agent: ClearableAgent;
 
   // The timer that disarms the pill when no second press came in time, while armed.
   disarmTimer: ReturnType<typeof setTimeout> | undefined;
@@ -99,7 +100,7 @@ function drainIconOf(armedAt: number, durationMs: number): ComponentType<PluginB
   };
 }
 
-/** Keeps one clear pill above each idle Claude agent's composer, as the daemon's events list them. */
+/** Keeps one clear pill above each eligible agent's composer. */
 export function createClearPills(client: PluginClientContext): ClearPills {
   // The pill of each agent, by agent ID.
   const pills = new Map<string, ShownClearPill>();
@@ -112,11 +113,11 @@ export function createClearPills(client: PluginClientContext): ClearPills {
     shown.disarmTimer = undefined;
   };
 
-  const idleButtonOf = (agentId: string): PluginButton<PluginText> => ({
-    title: messages.message('clearPill.title'),
+  const idleButtonOf = (agent: ClearableAgent): PluginButton<PluginText> => ({
+    title: messages.message(agent.opensNewChat ? 'clearPill.newChatTitle' : 'clearPill.title'),
     label: messages.message('clearPill.label'),
     icon: IDLE_ICON,
-    behavior: { kind: 'action', onPress: () => arm(agentId) },
+    behavior: { kind: 'action', onPress: () => arm(agent.agentId) },
   });
 
   const disarm = (agentId: string): void => {
@@ -126,14 +127,21 @@ export function createClearPills(client: PluginClientContext): ClearPills {
     }
 
     stopTimer(shown);
-    shown.registration.update(idleButtonOf(agentId));
+    shown.registration.update(idleButtonOf(shown.agent));
   };
 
-  const send = async (agentId: string): Promise<void> => {
-    disarm(agentId);
-    const result = await client.rpc(commandClearRun, { agentId });
+  const send = async (agent: ClearableAgent): Promise<void> => {
+    disarm(agent.agentId);
+    const result = await client.rpc(commandClearRun, { agentId: agent.agentId });
     if (!result.isStarted) {
-      console.warn(`command-buttons: /clear was not sent: ${result.reason ?? ''}`);
+      throw new Error(result.reason ?? 'Could not clear the chat.');
+    }
+
+    if (result.newAgentId !== undefined) {
+      client.workspaceLayout(agent.workspaceId).open({
+        panelId: 'paseo/agent',
+        params: { agentId: result.newAgentId },
+      });
     }
   };
 
@@ -149,7 +157,7 @@ export function createClearPills(client: PluginClientContext): ClearPills {
     shown.registration.update({
       label: messages.message('clearPill.confirmLabel'),
       icon: drainIconOf(Date.now(), armedMs),
-      behavior: { kind: 'action', onPress: () => send(agentId) },
+      behavior: { kind: 'action', onPress: () => send(shown.agent) },
     });
     shown.disarmTimer = setTimeout(() => disarm(agentId), armedMs);
   }
@@ -159,9 +167,9 @@ export function createClearPills(client: PluginClientContext): ClearPills {
       id: clearPillIdOf(agent.agentId),
       workspaceId: agent.workspaceId,
       agentId: agent.agentId,
-      button: idleButtonOf(agent.agentId),
+      button: idleButtonOf(agent),
     });
-    pills.set(agent.agentId, { registration, disarmTimer: undefined });
+    pills.set(agent.agentId, { registration, agent, disarmTimer: undefined });
   };
 
   const removePill = (agentId: string): void => {

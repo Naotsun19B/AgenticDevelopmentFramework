@@ -60,9 +60,7 @@ function buttonOf(status: LrAgentStatus): {
 }
 
 /**
- * Keeps one pill above the composer of each Claude agent whose session the
- * lightweight-router Mod has published a status for. The daemon sends the whole
- * list on every change, so each event adds, updates and removes pills to match.
+ * Keeps the LR pill above the composer of each agent listed by the daemon.
  */
 export default function contribute(client: PluginClientContext): () => void {
   // The pill of each agent, by agent ID.

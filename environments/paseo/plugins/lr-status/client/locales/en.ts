@@ -7,6 +7,8 @@ export const EN_MESSAGES = {
   },
   status: {
     intro: 'lightweight-router (LR) is a Mod that judges each Claude turn with a cheap model (Haiku). This shows what Claude Desktop shows in its status line.',
+    nativeIntro: 'Shows the verdict of the Lightweight Router (LR) stop hook at the end of a turn.',
+    awaitingVerdict: 'The verdict will appear here when the stop hook reports it.',
     settingsHeading: 'Settings',
     settingsMeaning: 'The mode, whether the turn-end guard is on, and the model that judges',
     routingHeading: 'Routing',
@@ -31,6 +33,7 @@ export const EN_MESSAGES = {
     allowed: 'The last sentence is fine; the turn was allowed to end',
     decidedByModel: 'Decided by Haiku',
     decidedByRegex: 'Low confidence, so decided by regex',
+    decidedByNative: 'Checked by the stop hook',
     meaning: '{{verdict}}. {{decidedBy}}',
   },
 } as const;

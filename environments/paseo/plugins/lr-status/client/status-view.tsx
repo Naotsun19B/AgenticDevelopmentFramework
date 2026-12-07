@@ -42,7 +42,8 @@ export function pillLabelOf(status: LrAgentStatus): string {
   }
 
   if (status.guard !== undefined) {
-    parts.push((status.guard.block === null ? 'pass' : `blocked:${status.guard.block}`));
+    const blockedLabel = (status.provider === 'claude' ? `blocked:${status.guard.block}` : 'blocked');
+    parts.push((status.guard.block === null ? 'pass' : blockedLabel));
   }
 
   return (parts.length === 0 ? 'LR idle' : `LR ${parts.join(' · ')}`);
@@ -87,8 +88,10 @@ function routeMeaning(route: LrRouteStatus, t: Translate): string {
 }
 
 /** What a turn-ending verdict means. */
-function guardMeaning(guard: LrGuardStatus, t: Translate): string {
-  const decidedBy = (guard.source === 'model' ? t('guard.decidedByModel') : t('guard.decidedByRegex'));
+function guardMeaning(guard: LrGuardStatus, provider: LrAgentStatus['provider'], t: Translate): string {
+  const decidedBy = (provider !== 'claude' ?
+    t('guard.decidedByNative') :
+    guard.source === 'model' ? t('guard.decidedByModel') : t('guard.decidedByRegex'));
   let verdict: string;
   if (guard.block === null) {
     verdict = t('guard.allowed');
@@ -106,7 +109,12 @@ export function StatusView({ status, colors }: { status: LrAgentStatus; colors: 
   const { t } = useTranslation(messages);
   return (
     <View style={{ gap: 14 }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{t('status.intro')}</Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+        {t(status.provider === 'claude' ? 'status.intro' : 'status.nativeIntro')}
+      </Text>
+      {status.provider !== 'claude' && status.guard === undefined && (
+        <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{t('status.awaitingVerdict')}</Text>
+      )}
       {(status.idle !== undefined ?
         (
           <VerdictBlock
@@ -137,7 +145,7 @@ export function StatusView({ status, colors }: { status: LrAgentStatus; colors: 
             heading={t('status.turnEndGuardHeading')}
             line={status.guard.line}
             at={status.guard.at}
-            meaning={guardMeaning(status.guard, t)}
+            meaning={guardMeaning(status.guard, status.provider, t)}
             colors={colors}
           />
         ) :

@@ -1,11 +1,5 @@
-// Reads the lightweight-router pack's per-session status files and streams, for
-// each Claude agent the daemon knows, its session's latest status. Paseo keeps a
-// Claude agent's Claude Code session ID as its persistence session ID, which is
-// the file's name. The files are polled: the Mod rewrites a file a few times per
-// turn, and a short poll is simpler and sturdier than a watcher on Windows.
-//
-// The files belong to the Mod that judges the turns: this plugin only reads
-// them, and the pack removes the ones of sessions long gone.
+// Streams the latest LR status for each supported agent. The Claude extension
+// and the native Stop hooks write the status files keyed by provider session ID.
 
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -14,6 +8,7 @@ import path from 'node:path';
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
 import { type LrAgentStatus, type LrStatusEvent, lrStatusWatch } from '../shared/contracts';
+import { lrSessionId } from './session-id';
 import {
   parseSessionStatus,
   SESSION_STATUS_DIRECTORY,
@@ -37,10 +32,6 @@ type PublishedStatus = Partial<SessionStatus>;
 
 /** A session's published status, or undefined when it has none or it cannot be read. */
 async function readPublished(sessionId: string): Promise<PublishedStatus | undefined> {
-  if (!/^[A-Za-z0-9-]+$/.test(sessionId)) {
-    return undefined;
-  }
-
   try {
     return parseSessionStatus(await readFile(path.join(STATUS_DIRECTORY, `${sessionId}.json`), 'utf8'));
   } catch {
@@ -48,28 +39,33 @@ async function readPublished(sessionId: string): Promise<PublishedStatus | undef
   }
 }
 
-/** Every agent with a workspace and a published status. */
+/** Every supported agent with an LR verdict or waiting for its first native verdict. */
 async function readAgentStatuses(paseo: PaseoClient): Promise<LrAgentStatus[]> {
   const listing = await paseo.agents.list();
   const statuses: LrAgentStatus[] = [];
   for (const { agent } of listing.entries) {
-    const sessionId = agent.persistence?.sessionId;
-    if (!agent.workspaceId || agent.background || !sessionId) {
+    const provider = agent.provider;
+    if (
+      !agent.workspaceId || agent.background || agent.archivedAt ||
+      (provider !== 'claude' && provider !== 'codex' && provider !== 'antigravity')
+    ) {
       continue;
     }
 
-    const published = await readPublished(sessionId);
-    if (published === undefined) {
+    const sessionId = lrSessionId(provider, agent.persistence?.sessionId ?? undefined);
+    const published = (sessionId === undefined ? undefined : await readPublished(sessionId));
+    if (provider === 'claude' && published === undefined) {
       continue;
     }
 
     statuses.push({
       agentId: agent.id,
       workspaceId: agent.workspaceId,
-      updatedAt: published.updated_at ?? '',
-      idle: published.idle,
-      route: published.route,
-      guard: published.guard,
+      provider,
+      updatedAt: published?.updated_at ?? '',
+      idle: published?.idle,
+      route: published?.route,
+      guard: published?.guard,
     });
   }
 

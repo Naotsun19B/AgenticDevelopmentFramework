@@ -11,6 +11,7 @@ export const EN_MESSAGES = {
   },
   clearPill: {
     title: 'Clear the conversation, keeping this chat (press twice)',
+    newChatTitle: 'Start a fresh chat and keep this one in history (press twice)',
     label: 'Clear',
     confirmLabel: 'Press again to clear',
   },

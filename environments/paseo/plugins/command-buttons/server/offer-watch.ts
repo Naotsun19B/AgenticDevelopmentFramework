@@ -1,4 +1,4 @@
-// Holds what each idle Claude agent was last recommended to run and streams it as
+// Holds what each idle agent was last recommended to run and streams it as
 // offers, and runs a pressed offer's commands. Agents are polled while a client is
 // subscribed: an agent's recent timeline is read again only when its snapshot has
 // changed, and the session's command list is kept for a while, so an idle poll
@@ -16,11 +16,8 @@
 // next skill), so the block has to still be offered once the alternative's turn
 // ends.
 //
-// The same stream lists every idle Claude agent for the clear pill, and the press
-// of that pill sends `/clear` the way an offer does. A `/clear` typed in Paseo's
-// composer archives the agent and opens a new draft; sent this way, Claude Code
-// clears its own conversation and the chat goes on. A stopgap until Paseo can
-// clear a provider session inside the same chat (getpaseo/paseo discussion 11406).
+// The clear pill sends Claude's native `/clear`. For Codex and Antigravity it
+// opens a fresh chat in the same workspace and keeps the existing thread.
 
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
@@ -334,6 +331,14 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       }
 
       const held = heldOffers.get(agent.id);
+      const opensNewChat = agent.provider !== 'claude';
+      // A fresh chat can be created for a closed native session without resuming it.
+      if (
+        agent.pendingPermissions.length === 0 &&
+        (agent.status === 'idle' || (opensNewChat && agent.status === 'closed'))
+      ) {
+        clearableAgents.push({ agentId: agent.id, workspaceId: agent.workspaceId, opensNewChat });
+      }
 
       // Paseo closes an agent after an idle hour, and reading a closed agent's
       // timeline or commands would resume it. Its timeline has not changed since
@@ -350,12 +355,6 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       // for its next idle read to start from.
       if (agent.status !== 'idle' || agent.pendingPermissions.length > 0) {
         continue;
-      }
-
-      // Only an idle agent gets the clear pill: sent into a running turn, `/clear`
-      // would cut it short, and a closed agent would be resumed just to clear it.
-      if (agent.provider === 'claude') {
-        clearableAgents.push({ agentId: agent.id, workspaceId: agent.workspaceId });
       }
 
       const offers = (
@@ -518,8 +517,9 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     return { isStarted: true, reason: null };
   });
 
-  server.handle(commandClearRun, ({ agentId }, { paseo }) => {
-    if (!lastEvent.clearableAgents.some((agent) => agent.agentId === agentId)) {
+  server.handle(commandClearRun, async ({ agentId }, { paseo }) => {
+    const clearableAgent = lastEvent.clearableAgents.find((agent) => agent.agentId === agentId);
+    if (clearableAgent === undefined) {
       return { isStarted: false, reason: 'The agent is no longer idle.' };
     }
 
@@ -527,19 +527,65 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       return { isStarted: false, reason: 'Commands are already being sent to this agent.' };
     }
 
-    // The conversation the offers came from ends here; the `/clear` row the turn
-    // leaves in the timeline also takes them away on the next read.
-    heldOffers.delete(agentId);
-    usedOffers.delete(agentId);
     pressedAgents.add(agentId);
-    void sendLines(paseo, agentId, [`/${CLEAR_COMMAND_NAME}`])
-      .catch((error: unknown) => console.error('[command-buttons] could not send /clear:', error))
-      .finally(() => {
-        pressedAgents.delete(agentId);
-        void poll();
-      });
     void poll();
-    return { isStarted: true, reason: null };
+
+    try {
+      const latest = await paseo.agents.ref(agentId).refresh();
+      const agent = latest?.agent;
+      if (
+        agent === undefined ||
+        (agent.status !== 'idle' && !(clearableAgent.opensNewChat && agent.status === 'closed')) ||
+        agent.pendingPermissions.length > 0 ||
+        agent.background ||
+        agent.archivedAt ||
+        agent.workspaceId !== clearableAgent.workspaceId
+      ) {
+        return { isStarted: false, reason: 'The agent is no longer idle.' };
+      }
+
+      if (agent.provider === 'claude') {
+        const result = await paseo.agents.ref(agentId).run(`/${CLEAR_COMMAND_NAME}`);
+        if (result.status !== 'idle') {
+          return { isStarted: false, reason: result.error ?? `Clear stopped with status ${result.status}.` };
+        }
+
+        heldOffers.delete(agentId);
+        usedOffers.delete(agentId);
+        return { isStarted: true, reason: null };
+      }
+
+      if (agent.provider !== 'codex' && agent.provider !== 'antigravity') {
+        return { isStarted: false, reason: 'The provider does not support this clear action.' };
+      }
+
+      // Create without a prompt or persistence so the old conversation cannot carry over.
+      let model = agent.model;
+      if (!model) {
+        const listing = await paseo.providers.listModels(agent.provider, { cwd: agent.cwd });
+        const selectable = (listing.models ?? []).filter((candidate) => candidate.isSelectable !== false);
+        model = (selectable.find((candidate) => candidate.isDefault) ?? selectable[0])?.id;
+        if (!model) {
+          return { isStarted: false, reason: listing.error ?? 'The provider offers no model for a new chat.' };
+        }
+      }
+
+      const newAgent = await paseo.workspaces.ref(clearableAgent.workspaceId).agents.create({
+        config: {
+          provider: `${agent.provider}/${model}`,
+          modeId: agent.currentModeId ?? undefined,
+          thinkingOptionId: agent.thinkingOptionId ?? undefined,
+          options: agent.options ?? undefined,
+        },
+      });
+      return { isStarted: true, reason: null, newAgentId: newAgent.id };
+    } catch (error: unknown) {
+      const reason = (error instanceof Error ? error.message : String(error));
+      return { isStarted: false, reason };
+    } finally {
+      pressedAgents.delete(agentId);
+      void poll();
+    }
   });
 
   return () => {

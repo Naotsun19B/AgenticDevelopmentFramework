@@ -28,7 +28,7 @@ export interface LrGuardStatus extends LrStatusLine {
   source: string;
 }
 
-/** One Claude agent and its session's latest status, as the Mod published it. */
+/** One agent and the latest status published by its LR guard. */
 export interface LrAgentStatus {
   /** The Paseo agent. */
   agentId: string;
@@ -36,7 +36,10 @@ export interface LrAgentStatus {
   /** The agent's workspace; the pill is registered there. */
   workspaceId: string;
 
-  /** When the Mod last wrote the session's file, as an ISO time. */
+  /** The harness that provides the status. */
+  provider: 'claude' | 'codex' | 'antigravity';
+
+  /** When the guard last wrote the status file, or empty before its first verdict. */
   updatedAt: string;
 
   /** The idle line: the mode, whether the guard is on, and the provider. */
@@ -49,7 +52,7 @@ export interface LrAgentStatus {
   guard?: LrGuardStatus;
 }
 
-/** Every Claude agent with a published status. */
+/** Every agent eligible for the LR pill. */
 export interface LrStatusEvent {
   /** The agents, one entry each. */
   agents: readonly LrAgentStatus[];
