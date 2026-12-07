@@ -84,6 +84,13 @@ LEGACY_PLUGIN_CACHE: Final = '.claude/ue-plugin-cache.json'
 # Environment variable through which the launcher hands its own path to the scripts it runs.
 LAUNCHER_VARIABLE: Final = 'ADF_LAUNCHER'
 
+# Environment variable through which the launcher hands the Python command the deploy chose
+# (python3 where the system has no python) to the scripts it runs.
+PYTHON_VARIABLE: Final = 'ADF_PYTHON'
+
+# The Python command of the generated tasks when the launcher names none.
+DEFAULT_PYTHON_COMMAND: Final = 'python'
+
 # Outside git, projects below a workspace root are found by walking the tree.
 # UE output and content folders are large and never hold a .uproject of their
 # own, so they are not descended into.
@@ -257,6 +264,21 @@ def existing_test_prefix(project_root):
     return match.group(1) if match else None
 
 
+def python_command() -> str:
+    """The program the generated tasks run Python with.
+
+    The launcher passes the command the deploy recorded in ADF_PYTHON; without it,
+    as when this script is run directly, the tasks use python as before.
+    """
+    launcher_command = os.environ.get(PYTHON_VARIABLE, '').strip()
+    return (launcher_command if launcher_command else DEFAULT_PYTHON_COMMAND)
+
+
+def powershell_literal(text: str) -> str:
+    """A string as a single-quoted PowerShell literal (no double quotes; see build_tasks)."""
+    return "'{}'".format(text.replace("'", "''"))
+
+
 def build_tasks(
     project_name: str,
     engine_versions: list[str],
@@ -269,6 +291,7 @@ def build_tasks(
     is_workspace builds the variant for a folder above its UE projects: every
     task runs in the project the unreal-task-bar extension has selected.
     """
+    python_program = python_command()
     inputs = []
     if is_workspace:
         # Engine versions and the test prefix differ per project, so a fixed
@@ -316,7 +339,7 @@ def build_tasks(
             'detail': 'Build the editor target via the unreal-toolbox pack\'s build.py '
                       '(engine comes from ' + PROJECT_CACHE + ').',
             'type': 'process',
-            'command': 'python',
+            'command': python_program,
             "args": [LAUNCHER, TOOLBOX_PACK, "scripts/build.py", "--notify"],
             'problemMatcher': ['$msCompile'],
             'group': {'kind': 'build', 'isDefault': True},
@@ -330,7 +353,7 @@ def build_tasks(
             'detail': "Same as 'UE: Build Editor' but targets a chosen engine version. "
                       'UHT generated code is cleaned automatically when the engine changes.',
             'type': 'process',
-            'command': 'python',
+            'command': python_program,
             "args": [
                 LAUNCHER,
                 TOOLBOX_PACK,
@@ -365,7 +388,7 @@ def build_tasks(
     )
     # Built on its own: str.format on the whole command line would read the braces
     # of the PowerShell blocks around it as replacement fields.
-    setup_command = 'python {} {} {}'.format(LAUNCHER_EXPRESSION, *OWN_ADDRESS)
+    setup_command = '& {} {} {} {}'.format(powershell_literal(python_program), LAUNCHER_EXPRESSION, *OWN_ADDRESS)
     if is_workspace:
         # No UnrealBuildTool workspace exists at this root, so regeneration is
         # done inside the project, where the project's own setup also restores
@@ -418,7 +441,7 @@ def build_tasks(
             'detail': 'Run automation tests matching a name pattern and write a report '
                       'under Saved/Automation.',
             'type': 'process',
-            'command': 'python',
+            'command': python_program,
             'args': [LAUNCHER, TOOLBOX_PACK, 'scripts/automation_test.py', '--test', '${input:testPattern}'],
             'problemMatcher': [],
             'group': {'kind': 'test', 'isDefault': True},

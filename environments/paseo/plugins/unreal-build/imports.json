@@ -3,6 +3,10 @@
     {
       "to": "server/vendored-modules/unreal-toolbox/build-status.js",
       "from": "pack:unreal-toolbox/core/build-status.js"
+    },
+    {
+      "to": "server/vendored-modules/python-command/python-command.ts",
+      "from": "shared:python-command/python-command.ts"
     }
   ]
 }

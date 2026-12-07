@@ -17,6 +17,7 @@ const path = require('path');
 const vscode = require('vscode');
 
 const { findStyleRoot, hasCheckedSuffix, interpretRun, resolveChecker } = require('./lib');
+const { pythonCommand } = require('./vendored-modules/python-command/python-command');
 
 // Upper bound for one checker run, in milliseconds.
 const CHECK_TIMEOUT_MS = 30000;
@@ -51,7 +52,8 @@ function activate(context) {
 		generations.set(filePath, generation);
 
 		const checker = resolveChecker(configuration().get('checkerPath', ''));
-		const python = configuration().get('pythonPath', 'python');
+		// A Python the user set wins; empty (the default) takes the one the deploy recorded.
+		const python = (configuration().get('pythonPath', '') || '').trim() || pythonCommand();
 		const relative = path.relative(root, filePath);
 		childProcess.execFile(
 			python,

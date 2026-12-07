@@ -6,6 +6,8 @@ const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 
+const { pythonCommand } = require('./vendored-modules/python-command/python-command');
+
 // Command id -> the task label in .vscode/tasks.json.
 // These labels are produced by vscode-toolbox setup_vscode.py; if that script
 // renames a task, update it here too.
@@ -411,7 +413,7 @@ function stopOutcomeOf(scriptOutput) {
 function runStopScript(build, isForced) {
     return new Promise((resolve) => {
         execFile(
-            'python',
+            pythonCommand(),
             stopScriptArguments(build.record.started_at, isForced),
             { cwd: build.root, timeout: STOP_SCRIPT_TIMEOUT_MILLISECONDS, windowsHide: true },
             (error, stdout, stderr) => {

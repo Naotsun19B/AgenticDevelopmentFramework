@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import os from 'node:os';
 
 import { LAUNCHER, TITLE_SCRIPT, WORKFLOW_PACK } from './pack-scripts';
+import { pythonCommand } from './vendored-modules/python-command/python-command';
 
 /** A workflow invocation in Claude, Codex or Antigravity notation. */
 const COMMAND_PATTERN = /^\s*(?:[/$]workflow:|\/workflow-)(?<skill>[a-z-]+)(?:\s+(?<arguments>[\s\S]*))?$/;
@@ -52,7 +53,7 @@ export function readTitle(command: WorkflowCommand, cwd: string): Promise<string
 
   return new Promise((resolve, reject) => {
     execFile(
-      'python',
+      pythonCommand(),
       scriptArguments,
       { cwd: os.homedir(), timeout: SCRIPT_TIMEOUT_MS, windowsHide: true, encoding: 'utf8' },
       (error, stdout, stderr) => {

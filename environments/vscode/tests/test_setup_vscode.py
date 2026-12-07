@@ -13,6 +13,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -57,6 +58,12 @@ LEGACY_PROJECT_CACHE: Final = ".claude/ue-project-cache.json"
 PLUGIN_CACHE: Final = ".agents/unreal-plugin-release/ue-plugin-cache.json"
 LEGACY_PLUGIN_CACHE: Final = ".claude/ue-plugin-cache.json"
 
+# Environment variable through which the launcher hands the Python command the deploy chose.
+PYTHON_VARIABLE: Final = "ADF_PYTHON"
+
+# Labels of the tasks that start Python directly, as a process.
+PYTHON_PROCESS_LABELS: Final = ("UE: Build Editor", "UE: Build Editor (Select Engine)", "UE: Run Automation Tests")
+
 
 def _write_project(project_root: Path, engine_association: str) -> None:
     """Create a folder that holds nothing but a project file."""
@@ -83,16 +90,28 @@ class SetupVscodeTests(unittest.TestCase):
         # Directory that holds everything a test creates.
         self.sandbox = Path(temporary_directory.name).resolve()
 
-    def set_up(self, folder: Path, is_started_inside: bool = False) -> dict[str, Any]:
+    def set_up(
+        self,
+        folder: Path,
+        is_started_inside: bool = False,
+        python_command: str | None = None,
+    ) -> dict[str, Any]:
         """Run the script on a folder, expect it to succeed and return the tasks file it wrote.
 
         The folder is named on the command line, from wherever the tests run, or is the
         directory the script is started in, which is how the skill and the tasks start it.
+        python_command is what the launcher would pass in ADF_PYTHON; None runs the script
+        without it, as when it is started directly.
         """
         folder_arguments = ([] if is_started_inside else [str(folder)])
+        script_environment = {name: value for name, value in os.environ.items() if name != PYTHON_VARIABLE}
+        if python_command is not None:
+            script_environment[PYTHON_VARIABLE] = python_command
+
         setup_result = subprocess.run(
             [sys.executable, str(SETUP_SCRIPT), *folder_arguments, "--no-restore"],
             cwd=(folder if is_started_inside else None),
+            env=script_environment,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -173,6 +192,32 @@ class SetupVscodeTests(unittest.TestCase):
         new_settings.parent.mkdir(parents=True)
         new_settings.write_text(json.dumps({"engine_versions": ["5.5"]}), encoding="utf-8")
         self.assertEqual(self._engine_options(self.set_up(project_root)), ["5.5"])
+
+    def test_tasks_use_the_python_command_the_launcher_passes(self) -> None:
+        """With ADF_PYTHON set, every task that starts Python starts that command."""
+        project_root = self.sandbox / "Sample"
+        _write_project(project_root, "5.6")
+        tasks = {task["label"]: task for task in self.set_up(project_root, python_command="python3")["tasks"]}
+        for label in PYTHON_PROCESS_LABELS:
+            self.assertEqual(tasks[label]["command"], "python3", label)
+
+        self.assertTrue(tasks[REGENERATE_LABEL]["command"].endswith(f"& 'python3' ($env:USERPROFILE + "
+                                                                    f"'/.adf/bin/adf_launch.py') {OWN_ADDRESS}"))
+
+    def test_tasks_use_python_without_the_launcher(self) -> None:
+        """Without ADF_PYTHON, or with an empty one, the tasks start python as before."""
+        for case_index, python_command in enumerate((None, "", "  ")):
+            with self.subTest(python_command=python_command):
+                project_root = self.sandbox / f"Sample{case_index}"
+                _write_project(project_root, "5.6")
+                tasks = {
+                    task["label"]: task
+                    for task in self.set_up(project_root, python_command=python_command)["tasks"]
+                }
+                for label in PYTHON_PROCESS_LABELS:
+                    self.assertEqual(tasks[label]["command"], "python", label)
+
+                self.assertIn("& 'python' ", tasks[REGENERATE_LABEL]["command"])
 
     def _engine_options(self, tasks_file: dict[str, Any]) -> list[str]:
         """Return the versions the engine picker offers, or none without a picker."""

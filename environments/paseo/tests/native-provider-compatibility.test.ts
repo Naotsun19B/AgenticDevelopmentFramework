@@ -1,15 +1,42 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { readAntigravityServers } from '../../../harnesses/antigravity/core/mcp-status/antigravity-servers';
 import { findRecommendation, formatCommandLine } from '../../../plugins/command-buttons/core/command-lines';
 import { endsWithQuestionMark } from '../../../plugins/lightweight-router/core/turn-ending';
 import { summarizeNativeAnswers } from '../../../plugins/question-assist/core/answer-summary';
 import { commandForProvider } from '../plugins/features-panel/client/chat-starter';
-import { parseWorkflowCommand } from '../plugins/work-item-title/server/title-script';
+import type { WorkflowCommand } from '../plugins/work-item-title/server/title-script';
+
+/** The repository root, three levels above this file's folder. */
+const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/** The tool that writes the plugins as the deploy generates them. */
+const LAY_OUT_TOOL = path.join(REPOSITORY_ROOT, 'environments', 'paseo', 'tools', 'lay_out_plugins.py');
+
+// The scratch folder holding the generated plugins.
+let scratchRoot = '';
+
+// The work-item-title plugin's parser of a workflow invocation. Its module imports what the deploy copies
+// into vendored-modules, so it is loaded from the generated plugin rather than from the sources.
+let parseWorkflowCommand: (text: string) => WorkflowCommand | null;
+
+before(async () => {
+  scratchRoot = mkdtempSync(path.join(tmpdir(), 'adf-paseo-compatibility-'));
+  execFileSync('python', [LAY_OUT_TOOL, scratchRoot], { stdio: 'inherit' });
+  const titleScriptPath = path.join(scratchRoot, 'work-item-title', 'server', 'title-script.ts');
+  ({ parseWorkflowCommand } = await import(pathToFileURL(titleScriptPath).href));
+});
+
+after(() => {
+  rmSync(scratchRoot, { recursive: true, force: true });
+});
 
 test('workflow buttons and chat titles understand both native command forms', () => {
   const original = '/workflow:decide D-042';

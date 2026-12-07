@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 
 import type { UnrealStopOutcome } from '../shared/contracts';
 import { LAUNCHER, TOOLBOX_PACK } from './pack-scripts';
+import { pythonCommand } from './vendored-modules/python-command/python-command';
 
 /** The pack's script that stops a build, as the launcher addresses it. */
 const STOP_SCRIPT = 'scripts/stop_build.py';
@@ -59,7 +60,7 @@ export function stopBuild(projectRoot: string, startedAt: string, isForced: bool
 
   return new Promise((resolve, reject) => {
     execFile(
-      'python',
+      pythonCommand(),
       scriptArguments,
       { cwd: projectRoot, timeout: STOP_TIMEOUT_MS, windowsHide: true },
       (error, stdout, stderr) => {

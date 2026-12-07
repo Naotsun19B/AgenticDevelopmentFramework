@@ -9,6 +9,7 @@ import {
   deleteSavedReport, savedReports, setProjectSharing, usageExport, usageFilterOptions, usageImport,
   usageProjects, usageSummary, usageWrapped, wrappedExport, type ReportQuery, type UsageQuery,
 } from './shared/contracts';
+import { pythonCommand } from './vendored-modules/python-command/python-command';
 
 function launcher(): string {
   return join(process.env.ADF_HOME || join(homedir(), '.adf'), 'bin', 'adf_launch.py');
@@ -18,7 +19,7 @@ function launcher(): string {
 function run(argumentsList: readonly string[], timeout = 120_000): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
-      'python',
+      pythonCommand(),
       [launcher(), 'usage-analytics', 'scripts/usage.py', ...argumentsList],
       { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout, windowsHide: true },
       (error, stdout) => {
@@ -98,7 +99,7 @@ export default function contribute(server: PluginServerContext): () => void {
       importState = 'running';
       progress = undefined;
       importer = execFile(
-        'python', [launcher(), 'usage-analytics', 'scripts/usage.py', 'import', '--progress'],
+        pythonCommand(), [launcher(), 'usage-analytics', 'scripts/usage.py', 'import', '--progress'],
         { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 45 * 60_000, windowsHide: true },
         (error) => {
           importState = (error === null ? 'complete' : 'error');

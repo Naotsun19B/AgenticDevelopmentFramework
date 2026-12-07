@@ -22,6 +22,7 @@ import {
   type sessionLeasesRelease,
 } from '../shared/contracts';
 import { COORD_SCRIPT, COORDINATION_PACK, LAUNCHER } from './pack-scripts';
+import { pythonCommand } from './vendored-modules/python-command/python-command';
 
 /** How long one call to the coordinator gets; it reads or removes a handful of small files. */
 const COORD_TIMEOUT_MS = 20000;
@@ -133,7 +134,7 @@ function runCoord(coordArguments: readonly string[]): Promise<JsonObject> {
 
   return new Promise((resolve, reject) => {
     execFile(
-      'python',
+      pythonCommand(),
       scriptArguments,
       { cwd: os.homedir(), timeout: COORD_TIMEOUT_MS, windowsHide: true },
       (error, stdout, stderr) => {

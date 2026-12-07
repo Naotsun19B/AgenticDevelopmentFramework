@@ -15,6 +15,7 @@ import type { PluginHandlerContext } from '@getpaseo/plugin/server';
 
 import type { UnrealTaskAction } from '../shared/contracts';
 import { LAUNCHER, STATE_DIRECTORY, TOOLBOX_PACK } from './pack-scripts';
+import { pythonCommand } from './vendored-modules/python-command/python-command';
 
 /** The Paseo client handlers receive. */
 type PaseoClient = PluginHandlerContext['paseo'];
@@ -107,11 +108,14 @@ function launchLines(): string[] {
 
 /** The PowerShell script of one task, in a terminal titled `title`. */
 function scriptOf(action: UnrealTaskAction, testPattern: string, title: string): string {
+  // The call operator runs the quoted program name; a bare quoted string would only be printed.
+  const launcherCall = `& ${quoted(pythonCommand())} ${quoted(LAUNCHER)} ${TOOLBOX_PACK}`;
+
   // A person started this build from the menu, so its end is announced (--notify).
-  const build = step('Build', `python ${quoted(LAUNCHER)} ${TOOLBOX_PACK} scripts/build.py --notify`);
+  const build = step('Build', `${launcherCall} scripts/build.py --notify`);
   const test = step(
     `Tests (${testPattern})`,
-    `python ${quoted(LAUNCHER)} ${TOOLBOX_PACK} scripts/automation_test.py --test ${quoted(testPattern)}`,
+    `${launcherCall} scripts/automation_test.py --test ${quoted(testPattern)}`,
   );
   const lines = [
     // Without this the tab shows the whole encoded command line as its title.

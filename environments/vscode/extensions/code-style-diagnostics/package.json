@@ -44,8 +44,8 @@
 				},
 				"codeStyleDiagnostics.pythonPath": {
 					"type": "string",
-					"default": "python",
-					"description": "Python used to run check_style.py."
+					"default": "",
+					"description": "Python used to run check_style.py. Empty uses the Python command the ADF deploy recorded in ~/.adf/dist/runtime.json, and python when there is no record."
 				},
 				"codeStyleDiagnostics.checkerPath": {
 					"type": "string",

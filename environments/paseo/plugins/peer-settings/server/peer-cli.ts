@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { PeerRouting, RoutingAnswer, RoutingChange } from '../shared/contracts';
+import { pythonCommand } from './vendored-modules/python-command/python-command';
 
 /** The framework's user data area. */
 const USER_DATA_DIRECTORY = process.env.ADF_HOME || path.join(os.homedir(), '.adf');
@@ -45,7 +46,7 @@ function reasonOf(standardError: string, fallback: string): string {
 function runPeerScript(scriptArguments: readonly string[], standardInput: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(
-      'python',
+      pythonCommand(),
       [LAUNCHER, PEER_PACK, PEER_SCRIPT, ...scriptArguments],
       { timeout: CALL_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true, encoding: 'utf8' },
       (error, stdout, stderr) => {

@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {
+      "to": "vendored-modules/python-command/python-command.js",
+      "from": "shared:python-command/python-command.js"
+    }
+  ]
+}
