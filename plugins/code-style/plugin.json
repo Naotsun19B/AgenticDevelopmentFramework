@@ -10,6 +10,7 @@
   ],
   "extensions": {
     "io.github.naotsun19b.adf": {
+      "hooks": "hooks/hooks.json",
       "roles": [
         "curator",
         "fixer",

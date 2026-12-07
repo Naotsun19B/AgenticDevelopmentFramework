@@ -1,0 +1,27 @@
+{
+  "hooks": [
+    {
+      "name": "rules-before-write",
+      "event": "before-tool",
+      "tool": "edit",
+      "runtime": "node",
+      "script": "scripts/native-write-guard.ts",
+      "harnesses": ["codex", "antigravity"]
+    },
+    {
+      "name": "check-after-write",
+      "event": "after-tool",
+      "tool": "edit",
+      "runtime": "node",
+      "script": "scripts/native-write-guard.ts",
+      "harnesses": ["codex", "antigravity"]
+    },
+    {
+      "name": "rules-after-compaction",
+      "event": "session-start",
+      "runtime": "node",
+      "script": "scripts/native-write-guard.ts",
+      "harnesses": ["codex"]
+    }
+  ]
+}

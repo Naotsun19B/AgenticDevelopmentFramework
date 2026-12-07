@@ -18,19 +18,19 @@
 //   pushed toward a rewrite
 // - a run that measured nothing is reported as such, never as clean
 //
-// Everything that touches `$` lives in this file, apart from the shared reader
-// of the Python command in vendored-modules/, so helpers/ is pure.
+// Everything that touches `$` lives in this file. The pure half (paths, rule files, findings) is the
+// pack's core, shared with the script hooks of other harnesses, and copied into vendored-modules/.
 
 import type { EngineInterface, PluginOptions, Register, ToolCallInput, ToolCallResult } from 'claude-code';
 
-import { ancestorDirectories, isCheckable, matchesAnyGlob, relativePath, toForwardSlashes } from './helpers/path-globs';
+import { ancestorDirectories, isCheckable, matchesAnyGlob, relativePath, toForwardSlashes } from './vendored-modules/code-style/path-globs';
 import {
   GENERATED_RULE_SUFFIX,
   MANIFEST_RELATIVE_PATHS,
   parseManifestOutputs,
   parseRuleFile,
   type RuleFile,
-} from './helpers/rule-files';
+} from './vendored-modules/code-style/rule-files';
 import {
   type CheckOutcome,
   formatFindings,
@@ -41,7 +41,7 @@ import {
   type StyleFinding,
   withinRanges,
   withoutBaseline,
-} from './helpers/style-findings';
+} from './vendored-modules/code-style/style-findings';
 import { readPythonCommand } from './vendored-modules/adf-runtime/python-command';
 
 /** Key of the main loop in the per-loop records; subagents use their agent id. */

@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "hooks/vendored-modules/code-style",
+      "from": "pack:code-style/core"
+    },
+    {
       "to": "hooks/vendored-modules/adf-runtime/python-command.ts",
       "from": "harness:claude/core/adf-runtime/python-command.ts"
     }

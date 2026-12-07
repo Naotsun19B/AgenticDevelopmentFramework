@@ -9,8 +9,8 @@ import {
   isCheckable,
   matchesAnyGlob,
   relativePath,
-} from '../hooks/helpers/path-globs';
-import { parseManifestOutputs, parseRuleFile } from '../hooks/helpers/rule-files';
+} from '../hooks/vendored-modules/code-style/path-globs';
+import { parseManifestOutputs, parseRuleFile } from '../hooks/vendored-modules/code-style/rule-files';
 import {
   formatFindings,
   formatRuleRequest,
@@ -19,7 +19,7 @@ import {
   type StyleFinding,
   withinRanges,
   withoutBaseline,
-} from '../hooks/helpers/style-findings';
+} from '../hooks/vendored-modules/code-style/style-findings';
 
 const finding = (line: number, ruleId: string, excerpt: string, severity = 'error'): StyleFinding => ({
   line,

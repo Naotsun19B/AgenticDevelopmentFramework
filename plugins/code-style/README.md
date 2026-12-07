@@ -108,7 +108,24 @@ python scripts/check_style.py --json              # 機械可読の出力
 
 ## ハーネス固有の拡張
 
-「規約を読んでから書く」ことを強制できるのは、書き込みを横取りできるハーネスだけ。その実装はこのパックではなく `harnesses/<harness>/extensions/code-style/` にある。拡張が無いハーネスでは、エージェントが指示に従って自分で読む。
+「規約を読んでから書く」ことの強制は、ハーネスごとに次の形で行う。判定に使う部品（規約のファイルの選び方、パスの照合、指摘の整形、パッチの読み取り）は、どれも `core/` のものを使う。
+
+| ハーネス | 形 | やること |
+|---|---|---|
+| Claude Code | 拡張モジュール（`harnesses/claude/extensions/code-style/`） | 書き込みを横取りし、ループごとに読んだ規約を持つ。規約を読む前の最初の書き込みを 1 回拒否し、書き込みの後に、書いた行の指摘を返す。圧縮でやり直す |
+| Codex、Antigravity | 編集ツールの前後のフック（`scripts/native-write-guard.ts`、`hooks/hooks.json`） | 規約の対象のファイルへの最初の書き込みを、規約のファイルごとにセッション（サブエージェントは自分の分）で 1 回拒否して、そのファイルを示す。書き込みの後に、`check_style.py` で、書いた行だけの指摘を文脈に足す。Codex は圧縮と `/clear` の後に記録を消す |
+
+フックの形は、拡張モジュールと違い、モデルが規約のファイルを実際に読んだかを見ない（拒否の 1 回で示すだけ）。Antigravity のツールの後のフックは文脈を足せないので、指摘は次のモデル呼び出しの前に届く。
+
+フックの形の設定は、ユーザーデータ領域（環境変数 `ADF_HOME`、無ければ `~/.adf`）の `config/code-style.json` の `onWrite` に書く。書かなかった値は既定のまま。
+
+| キー | 既定 | 意味 |
+|---|---|---|
+| `requireRules` | `true` | 最初の書き込みを拒否して規約のファイルを示す |
+| `check` | `true` | 書き込みの後に機械判定の指摘を足す |
+| `maxFindings` | `20` | 足す指摘の上限 |
+
+状態（どの規約のファイルを示したか、上書きの前の指摘）は `state/code-style/write-guard/<セッション ID>.json` に置く。
 
 ## スクリプト
 
@@ -126,4 +143,8 @@ Python の標準ライブラリだけを使う。
 
 ```bash
 python -m unittest discover -s plugins/code-style/tests
+node --import ./tests/support/resolve-ts.mjs --test plugins/code-style/tests/patch-files.test.ts
+
+# Codex と Antigravity のフック（配布物の実行用ファイルを組み立てて動かす）
+python -m unittest tests.deploy.test_native_hooks
 ```
