@@ -48,13 +48,13 @@ async function readPublished(sessionId: string): Promise<PublishedStatus | undef
   }
 }
 
-/** Every Claude agent with a workspace and a published status. */
+/** Every agent with a workspace and a published status. */
 async function readAgentStatuses(paseo: PaseoClient): Promise<LrAgentStatus[]> {
   const listing = await paseo.agents.list();
   const statuses: LrAgentStatus[] = [];
   for (const { agent } of listing.entries) {
     const sessionId = agent.persistence?.sessionId;
-    if (agent.provider !== 'claude' || !agent.workspaceId || agent.background || !sessionId) {
+    if (!agent.workspaceId || agent.background || !sessionId) {
       continue;
     }
 

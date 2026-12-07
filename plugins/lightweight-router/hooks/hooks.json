@@ -1,0 +1,11 @@
+{
+  "hooks": [
+    {
+      "name": "native-stop-guard",
+      "event": "stop",
+      "runtime": "node",
+      "script": "scripts/native-stop-guard.ts",
+      "harnesses": ["codex", "antigravity"]
+    }
+  ]
+}

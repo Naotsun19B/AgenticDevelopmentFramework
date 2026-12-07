@@ -123,6 +123,12 @@ export function closingInput(text: string): ClosingInput {
   return { closing_sentence: clip(sentences.at(-1)), previous_sentence: clip(sentences.at(-2)) };
 }
 
+/** Whether the final prose ends in a question mark after Markdown formatting. */
+export function endsWithQuestionMark(text: string): boolean {
+  const prose = text.replace(CODE_FENCE, '\n').trimEnd();
+  return /[?？][\s*_'"」』）)]*$/.test(prose);
+}
+
 // ---- classifier output ----
 
 function isRecord(value: unknown): value is Record<string, unknown> {

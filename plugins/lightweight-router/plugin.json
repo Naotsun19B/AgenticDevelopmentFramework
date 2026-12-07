@@ -4,6 +4,9 @@
   "version": "0.6.0",
   "description": "主モデルが担う判断のうち、閉じた軽い判断（ターンを終えてよいか、次の一手の候補）を小さな判定係へ切り出す。判定の状況を表示側へ伝える状態ファイルを持つ",
   "license": "MIT",
+  "extensions": {
+    "io.github.naotsun19b.adf": { "hooks": "hooks/hooks.json" }
+  },
   "keywords": [
     "routing",
     "guards"
