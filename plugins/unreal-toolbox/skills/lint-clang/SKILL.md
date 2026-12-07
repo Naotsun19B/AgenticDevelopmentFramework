@@ -59,12 +59,18 @@ git diff --cached --name-only --diff-filter=ACM -z -- '*.h' '*.hpp' '*.inl' '*.c
 ```bash
 launcher="$HOME/.adf/bin/adf_launch.py"
 lint=(unreal-toolbox scripts/lint_clang_source_issues.py)
-if [ -f "$launcher" ] && python "$launcher" --locate "${lint[@]}" > /dev/null; then
-    python "$launcher" "${lint[@]}" "${staged[@]}" || exit 1
+python_command="${ADF_PYTHON:-}"
+if [ -z "$python_command" ]; then
+    python_command=python
+    command -v python > /dev/null 2>&1 || python_command=python3
+fi
+if [ -f "$launcher" ] && "$python_command" "$launcher" --locate "${lint[@]}" > /dev/null; then
+    "$python_command" "$launcher" "${lint[@]}" "${staged[@]}" || exit 1
 fi
 ```
 
 ランチャーやこのパックが無い環境（未導入のマシン）では、`-f` と `--locate` の確認で安全にスキップされ、フック自体は壊れない。
+このフックは git が起動するので、ランチャーが渡す `ADF_PYTHON` は、ランチャー経由のスクリプト（git-workflow のコミットなど）がコミットしたときにしか無い。無いときは `python` を使い、`python` が無いマシン（素の Ubuntu や macOS）では `python3` を使う。
 ユーザーデータ領域を既定の場所から移している場合は、`launcher` をその場所に合わせる。
 
 ## 注意事項

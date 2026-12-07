@@ -14,8 +14,9 @@
 // - shadow (the default) changes nothing the model sees; advisory adds one
 //   short context block, and only outside workflow:* skills
 //
-// Everything that touches `$` lives in this file: the engine follows `$` only
-// into functions declared here, so lib/ is pure and providers are codecs.
+// Everything that touches `$` lives in this file, apart from the shared reader
+// of the user data area and the Python command in vendored-modules/, so lib/ is
+// pure and providers are codecs.
 
 import type { EngineInterface, Register, ToolCallResult } from 'claude-code'
 
@@ -114,9 +115,7 @@ import {
   STALE_STATUS_AGE_MS,
   withStatusPart,
 } from '../lib/vendored-modules/lightweight-router/session-status';
-
-/** The user data area below the home directory, when ADF_HOME does not move it. */
-const USER_DATA_DIRECTORY = '.adf';
+import { readPythonCommand, resolveUserDataDirectory } from './vendored-modules/adf-runtime/python-command';
 
 /** The launcher that runs a script of an installed pack, relative to the user data area. */
 const LAUNCHER = 'bin/adf_launch.py';
@@ -255,15 +254,7 @@ async function findUserDataDirectory($: EngineInterface): Promise<string | undef
     return userDataDirectory;
   }
 
-  const configured = await $.env.get('ADF_HOME');
-  if (configured !== undefined && configured !== '') {
-    userDataDirectory = configured.replace(/\\/g, '/');
-
-    return userDataDirectory;
-  }
-
-  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'));
-  userDataDirectory = (home === undefined ? undefined : `${home.replace(/\\/g, '/')}/${USER_DATA_DIRECTORY}`);
+  userDataDirectory = await resolveUserDataDirectory($);
 
   return userDataDirectory;
 }
@@ -283,7 +274,8 @@ async function pruneOnce($: EngineInterface, directory: string, statusDirectory:
     const nowMs = await $.clock.now();
     const entries = await $.fs.list(statusDirectory);
     if (entries.some((entry) => entry.kind === 'file' && nowMs - entry.mtimeMs > STALE_STATUS_AGE_MS)) {
-      await $.process.run(['python', `${directory}/${LAUNCHER}`, ...PRUNE_SCRIPT]);
+      const pythonCommand = await readPythonCommand($, directory);
+      await $.process.run([pythonCommand, `${directory}/${LAUNCHER}`, ...PRUNE_SCRIPT]);
     }
   } catch {
     // Old files only take room; a later session tries again.

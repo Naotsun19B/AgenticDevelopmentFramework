@@ -7,6 +7,7 @@ import { expect, mock, test } from 'claude-code/testing';
 const HOME = 'D:/Profiles/Someone';
 const STATUS_DIRECTORY = `${HOME}/.adf/state/lightweight-router/sessions`;
 const STATUS_PATH = `${STATUS_DIRECTORY}/session-1.json`;
+const RUNTIME_RECORD_PATH = `${HOME}/.adf/dist/runtime.json`;
 const NOW_MS = 1_700_000_000_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PRESENTATION = { isFullscreen: false, columns: 120 };
@@ -108,6 +109,26 @@ test('files of sessions long gone are removed by the pack\'s script, once', asyn
 
   await $.command.run({ command: 'lr-mode', args: 'advisory', origin: COMPOSER, presentation: PRESENTATION });
   await world.settle();
+  expect(world.commands).toEqual([
+    ['python', `${HOME}/.adf/bin/adf_launch.py`, 'lightweight-router', 'scripts/prune_sessions.py'],
+  ]);
+});
+
+test('the pack\'s script runs on the Python command the deploy recorded', async ($, on) => {
+  const world = installWorld(on, [{ name: 'old-session.json', ageDays: 15 }]);
+  world.files.set(RUNTIME_RECORD_PATH, '{\n  "python": "python3"\n}\n');
+  await start($, world);
+
+  expect(world.commands).toEqual([
+    ['python3', `${HOME}/.adf/bin/adf_launch.py`, 'lightweight-router', 'scripts/prune_sessions.py'],
+  ]);
+});
+
+test('a record without a usable Python command leaves it at python', async ($, on) => {
+  const world = installWorld(on, [{ name: 'old-session.json', ageDays: 15 }]);
+  world.files.set(RUNTIME_RECORD_PATH, '{"python": ""}');
+  await start($, world);
+
   expect(world.commands).toEqual([
     ['python', `${HOME}/.adf/bin/adf_launch.py`, 'lightweight-router', 'scripts/prune_sessions.py'],
   ]);

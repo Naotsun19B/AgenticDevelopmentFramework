@@ -46,8 +46,13 @@ to_native() {
 mkdir -p "$(dirname "$DEST")"
 DEST_ABS="$(cd "$(dirname "$DEST")" && pwd)/$(basename "$DEST")"
 
-PY="python"
-command -v python >/dev/null 2>&1 || PY="python3"
+# The launcher passes the command the deploy chose to run Python; started without it, python
+# is used where there is one, else python3.
+PY="${ADF_PYTHON:-}"
+if [ -z "$PY" ]; then
+  PY="python"
+  command -v python >/dev/null 2>&1 || PY="python3"
+fi
 exec "$PY" -I "$SCRIPT_DIR/export-git.py" \
   --repo "$(to_native "$REPO_ROOT")" \
   --dest "$(to_native "$DEST_ABS")" \

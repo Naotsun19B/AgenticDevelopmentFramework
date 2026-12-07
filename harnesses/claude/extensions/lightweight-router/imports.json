@@ -7,6 +7,10 @@
     {
       "to": "lib/vendored-modules/command-buttons",
       "from": "pack:command-buttons/core"
+    },
+    {
+      "to": "hooks/vendored-modules/adf-runtime/python-command.ts",
+      "from": "harness:claude/core/adf-runtime/python-command.ts"
     }
   ]
 }

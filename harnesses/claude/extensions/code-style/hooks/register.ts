@@ -18,8 +18,8 @@
 //   pushed toward a rewrite
 // - a run that measured nothing is reported as such, never as clean
 //
-// Everything that touches `$` lives in this file: the engine follows `$` only
-// into functions declared here, so helpers/ is pure.
+// Everything that touches `$` lives in this file, apart from the shared reader
+// of the Python command in vendored-modules/, so helpers/ is pure.
 
 import type { EngineInterface, PluginOptions, Register, ToolCallInput, ToolCallResult } from 'claude-code';
 
@@ -42,6 +42,7 @@ import {
   withinRanges,
   withoutBaseline,
 } from './helpers/style-findings';
+import { readPythonCommand } from './vendored-modules/adf-runtime/python-command';
 
 /** Key of the main loop in the per-loop records; subagents use their agent id. */
 const MAIN_LOOP = 'main';
@@ -221,7 +222,11 @@ async function runCheck($: EngineInterface, root: string, filePath: string): Pro
   const startedAt = await $.clock.now();
 
   try {
-    const run = await $.process.run(['python', script, '--json', filePath], { cwd: root, timeoutMs: CHECK_TIMEOUT_MS });
+    const pythonCommand = await readPythonCommand($);
+    const run = await $.process.run(
+      [pythonCommand, script, '--json', filePath],
+      { cwd: root, timeoutMs: CHECK_TIMEOUT_MS },
+    );
 
     return interpretCheck(run.exitCode, run.stdout);
   } catch {

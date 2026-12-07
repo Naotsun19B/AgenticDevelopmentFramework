@@ -33,6 +33,7 @@ import {
   parsePeerMessage,
   parseWindowNotice,
 } from './helpers/window-notice';
+import { readPythonCommand } from './vendored-modules/adf-runtime/python-command';
 
 /** Prompt origins that carry a message another session sent with SendMessage. */
 const PEER_ORIGINS: readonly string[] = ['peer', 'peer-send-message'];
@@ -43,7 +44,8 @@ const STATE_ROOT_TIMEOUT_MS = 10_000;
 /** The directory coord.py keeps every record under, or an empty string when it does not say. */
 async function stateRoot($: EngineInterface): Promise<string> {
   const script = `${$.plugin.root.replace(/\\/g, '/')}/scripts/coord.py`;
-  const run = await $.process.run(['python', script, 'state-root'], { timeoutMs: STATE_ROOT_TIMEOUT_MS });
+  const pythonCommand = await readPythonCommand($);
+  const run = await $.process.run([pythonCommand, script, 'state-root'], { timeoutMs: STATE_ROOT_TIMEOUT_MS });
 
   return (run.exitCode === 0 ? normalizeStateRoot(run.stdout) : '');
 }

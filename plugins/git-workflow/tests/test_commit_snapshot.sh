@@ -357,6 +357,22 @@ check "it wrote no deletion records" "$(tr '\0' '\n' < "$CURRENT" 2>/dev/null | 
 check "after entering the root it runs" "$?" "0"
 check "and reports exactly what the snapshot holds" "$(cmp -s "$SNAP" "$CURRENT" && echo same || echo different)" "same"
 
+echo "--- the index lease is released with the Python command the launcher passes ---"
+# A stand-in for the Python command records how it was started, so the case needs
+# neither Python nor the session-coordination pack.
+FAKE_DIR="$(mktemp -d)"
+REPOS+=("$FAKE_DIR")
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" > "%s/started.txt"\n' "$FAKE_DIR" > "$FAKE_DIR/fake-python"
+chmod +x "$FAKE_DIR/fake-python"
+new_repo
+echo L > lease.txt && git add lease.txt
+SNAP="$(snapshot)"
+printf 'feat: lease\n' | ADF_LAUNCHER="$FAKE_DIR/adf_launch.py" ADF_PYTHON="$FAKE_DIR/fake-python" \
+  bash "$VC/commit-staged.sh" "$REPO" --paths-from "$SNAP" >/dev/null 2>&1
+check "exit code" "$?" "0"
+EXPECTED_START="$FAKE_DIR/adf_launch.py session-coordination scripts/coord.py release index"
+check "the launcher was started with ADF_PYTHON" "$(cat "$FAKE_DIR/started.txt" 2>/dev/null)" "$EXPECTED_START"
+
 echo ""
 echo "FAILURES: $FAILURES"
 exit $([ "$FAILURES" -eq 0 ] && echo 0 || echo 1)

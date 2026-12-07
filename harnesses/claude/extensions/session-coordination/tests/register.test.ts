@@ -2,10 +2,16 @@
 // by the record it names, gets the note; anything else goes on untouched.
 
 import type { On, PromptOrigin } from 'claude-code';
-import { describe, expect, test } from 'claude-code/testing';
+import { describe, expect, mock, test } from 'claude-code/testing';
 
 /** Where coord.py says it keeps every record. */
 const STATE_ROOT = 'C:/Users/someone/.adf/state/session-coordination';
+
+/** The framework's user data area, as ADF_HOME names it in the tests that set it. */
+const USER_DATA = 'D:/Profiles/Someone/.adf';
+
+/** Where the deploy records the Python command it chose. */
+const RUNTIME_RECORD_PATH = `${USER_DATA}/dist/runtime.json`;
 
 /** Where coord.py would keep this repository's records. */
 const STATE = `${STATE_ROOT}/0123abcd`;
@@ -80,8 +86,12 @@ function installBottom(
   on: On,
   files: Readonly<Record<string, unknown>>,
   printedRoot: string | null = `${STATE_ROOT}\n`,
+  environment: Readonly<Record<string, string>> = {},
 ): Seen {
   const seen: Seen = { promptContexts: [], readPaths: [], started: [] };
+
+  // No user data area unless a test names one, so no runtime record is read and python is started.
+  mock.env(on, { ...environment });
 
   on('prompt.submit', (_$, event) => {
     seen.promptContexts.push(event.context);
@@ -134,6 +144,24 @@ describe('window opening', () => {
     // The state root was asked of the coord.py that ships in this plugin.
     expect(seen.started.length).toBe(1);
     expect(seen.started[0].slice(1).join(' ')).toContain('/scripts/coord.py state-root');
+  });
+
+  test('coord.py is started with the Python command the deploy recorded', async ($, on) => {
+    const files = { [WINDOW_PATH]: GATHERING_WINDOW, [RUNTIME_RECORD_PATH]: { python: 'python3' } };
+    const seen = installBottom(on, files, `${STATE_ROOT}\n`, { ADF_HOME: USER_DATA });
+
+    await $.prompt.submit(submit(fromPeer(BELL, 'local_driver', 'drv')));
+    expect(lastNote(seen)).toContain('/session-coordination:join-window');
+    expect(seen.started.length).toBe(1);
+    expect(seen.started[0]?.[0]).toBe('python3');
+  });
+
+  test('without a usable record coord.py is started with python', async ($, on) => {
+    const files = { [WINDOW_PATH]: GATHERING_WINDOW, [RUNTIME_RECORD_PATH]: { python: 3 } };
+    const seen = installBottom(on, files, `${STATE_ROOT}\n`, { ADF_HOME: USER_DATA });
+
+    await $.prompt.submit(submit(fromPeer(BELL, 'local_driver', 'drv')));
+    expect(seen.started[0]?.[0]).toBe('python');
   });
 
   test('a state root spelled with another case and backslashes still matches', async ($, on) => {

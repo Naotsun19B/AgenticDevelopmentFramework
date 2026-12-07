@@ -112,8 +112,9 @@ fi
 release_index_lease() {
   # The lease belongs to the session-coordination pack, which may not be installed. It is reached
   # through the launcher that started this script, so this pack never needs to know where it is.
+  # The launcher also passes the command that runs Python here (python3 where there is no python).
   if [ -n "${ADF_LAUNCHER:-}" ]; then
-    python "$ADF_LAUNCHER" session-coordination scripts/coord.py release index >/dev/null 2>&1 || true
+    "${ADF_PYTHON:-python}" "$ADF_LAUNCHER" session-coordination scripts/coord.py release index >/dev/null 2>&1 || true
   else
     echo "NOTE: not started through the launcher; index lease not released (it will expire)." >&2
   fi

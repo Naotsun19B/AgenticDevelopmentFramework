@@ -3,9 +3,12 @@
 // write is never held back twice.
 
 import type { On } from 'claude-code';
-import { describe, expect, test } from 'claude-code/testing';
+import { describe, expect, mock, test } from 'claude-code/testing';
 
 const ROOT = 'F:/Projects/Game';
+
+// The framework's user data area, as ADF_HOME names it in the tests that set it.
+const USER_DATA = 'D:/Profiles/Someone/.adf';
 
 const MANIFEST = [
   '---',
@@ -276,6 +279,25 @@ describe('checks', () => {
     const result = await $.tool.call({ tool: 'Write', file_path: `${ROOT}/Source/A.h`, content: 'class A {};\n' });
     expect(contextOf(result)).toContain('1:1 UE-FINAL UE-FINAL message');
     expect(world.started[0]?.slice(-2)).toEqual(['--json', `${ROOT}/Source/A.h`]);
+  });
+
+  test('the check runs on the Python command the deploy recorded', RULES_ALREADY_READ, async ($, on) => {
+    const world = installWorld(on, [{ exitCode: 0, findings: [] }]);
+    mock.env(on, { ADF_HOME: USER_DATA });
+    world.files.set(`${USER_DATA}/dist/runtime.json`, '{"python": "python3"}');
+    await $.session.start(SESSION);
+
+    await $.tool.call({ tool: 'Write', file_path: `${ROOT}/Source/A.h`, content: 'class A {};\n' });
+    expect(world.started[0]?.[0]).toBe('python3');
+  });
+
+  test('the check runs on python while the deploy recorded nothing', RULES_ALREADY_READ, async ($, on) => {
+    const world = installWorld(on, [{ exitCode: 0, findings: [] }]);
+    mock.env(on, { ADF_HOME: USER_DATA });
+    await $.session.start(SESSION);
+
+    await $.tool.call({ tool: 'Write', file_path: `${ROOT}/Source/A.h`, content: 'class A {};\n' });
+    expect(world.started[0]?.[0]).toBe('python');
   });
 
   test('an overwrite drops the errors that were already there', RULES_ALREADY_READ, async ($, on) => {
