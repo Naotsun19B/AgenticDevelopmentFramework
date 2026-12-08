@@ -1,7 +1,7 @@
 // The RPCs of the panels whose settings live in a file of the framework's user
 // data area: Provider Status (config/provider-status.json), Command Buttons
-// (config/command-buttons.json), Folders (config/folders.json) and Workflow
-// (config/workflow-routing.json).
+// (config/command-buttons.json), Features (config/features-panel.json), Folders
+// (config/folders.json) and Workflow (config/workflow-routing.json).
 // The daemon side reads and writes the files; the plugins that act on the
 // settings follow the files themselves.
 
@@ -9,6 +9,10 @@ import { defineRpc } from '@getpaseo/plugin';
 import { z } from 'zod';
 
 import type { CommandButtonsSettings } from './vendored-modules/command-buttons-settings/settings';
+import {
+  DOCUMENT_OPENINGS,
+  type FeaturesPanelSettings,
+} from './vendored-modules/features-panel-settings/settings';
 import type { FoldersSettings } from './vendored-modules/folders-settings/settings';
 import type { ProviderStatusSettings } from './vendored-modules/provider-status-settings/settings';
 import type { WorkflowRouting } from './vendored-modules/workflow-routing/routing';
@@ -87,6 +91,44 @@ export const commandButtonsSettingsSave = defineRpc({
   name: 'plugin-settings.command-buttons.save',
   input: COMMAND_BUTTONS_SETTINGS,
   output: COMMAND_BUTTONS_ANSWER,
+});
+
+/** The Features settings as they cross the wire. */
+const FEATURES_PANEL_SETTINGS = z.object({
+  documentOpening: z.enum(DOCUMENT_OPENINGS),
+});
+
+/** What a read or a save of the Features settings answers. */
+export interface FeaturesPanelSettingsAnswer {
+  /** The settings in effect: as saved, or as the file holds when a save failed. */
+  settings: FeaturesPanelSettings;
+
+  /** Why the read or the save failed; null when it succeeded. */
+  reason: string | null;
+
+  /** The settings file's absolute path. */
+  file: string;
+}
+
+/** The Features answer as it crosses the wire. */
+const FEATURES_PANEL_ANSWER = z.object({
+  settings: FEATURES_PANEL_SETTINGS,
+  reason: z.string().nullable(),
+  file: z.string(),
+});
+
+/** Reads the Features settings. */
+export const featuresPanelSettingsRead = defineRpc({
+  name: 'plugin-settings.features-panel.read',
+  input: z.object({}),
+  output: FEATURES_PANEL_ANSWER,
+});
+
+/** Saves the Features settings, keeping the file's other keys. */
+export const featuresPanelSettingsSave = defineRpc({
+  name: 'plugin-settings.features-panel.save',
+  input: FEATURES_PANEL_SETTINGS,
+  output: FEATURES_PANEL_ANSWER,
 });
 
 /** The Folders settings as they cross the wire; the daemon checks the ranges itself. */

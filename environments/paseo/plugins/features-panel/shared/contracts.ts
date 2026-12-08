@@ -2,6 +2,17 @@ import { defineRpc, defineSubscription } from '@getpaseo/plugin';
 import { z } from 'zod';
 
 import type { FeaturesSnapshot, QaRecord, QaSummary } from './feature-model';
+import type { FeaturesPanelSettings } from './vendored-modules/features-panel-settings/settings';
+
+/**
+ * The person's choices for the panels, from config/features-panel.json, which Plugin Settings
+ * edits: the current ones when a panel subscribes, then again on each change to the file.
+ */
+export const featuresPanelSettingsWatch = defineSubscription({
+  name: 'features.settings-watch',
+  input: z.object({}),
+  event: z.custom<FeaturesPanelSettings>((value) => typeof value === 'object' && value !== null),
+});
 
 /**
  * Streams the workspace directory's Features snapshot: one event when the panel

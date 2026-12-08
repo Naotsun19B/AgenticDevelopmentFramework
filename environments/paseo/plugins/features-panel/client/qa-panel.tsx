@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { qaWatch } from '../shared/contracts';
 import type { QaSummary } from '../shared/feature-model';
 import { Notice } from './common-parts';
-import { openDocumentTab } from './document-reader';
+import { openChosenDocument, useDocumentOpening } from './document-reader';
 import { PanelServicesContext, type PanelServices } from './panel-context';
 import { createPanelStyles } from './panel-styles';
 import { takeQaRequest, usePendingQaRequest } from './qa-request';
@@ -58,6 +58,7 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
   const { t } = useTranslation(messages);
   const [summary, setSummary] = useState<QaSummary | null>(null);
   const workspaceLayout = useWorkspaceLayout(workspaceId);
+  const documentOpening = useDocumentOpening();
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const subscription = useSubscription(qaWatch, { directory }, setSummary);
   const request = usePendingQaRequest(workspaceId);
@@ -105,7 +106,7 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
       },
       openDocument: (file, line) => {
         try {
-          openDocumentTab(workspaceLayout, tab.id, { file, line });
+          openChosenDocument(documentOpening, workspaceLayout, tab.id, { file, line });
         } catch (error: unknown) {
           toast.error(t('reader.openFailed', { error: String(error) }));
         }
@@ -125,6 +126,7 @@ function QaPanelBody({ theme, tab, workspaceId, directory }: QaPanelBodyProps): 
     tabState.expanded,
     updateTabState,
     workspaceLayout,
+    documentOpening,
     tab.id,
     toast,
     t,

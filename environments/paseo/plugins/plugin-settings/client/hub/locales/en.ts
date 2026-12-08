@@ -34,6 +34,10 @@ export const EN_MESSAGES = {
       title: 'Command Buttons',
       description: 'The buttons above the composer that run the commands a reply recommends.',
     },
+    features: {
+      title: 'Features',
+      description: 'The Features and Q&A panels of the .ai-work documents: where a chosen document opens.',
+    },
     folders: {
       title: 'Folders',
       description: 'The Folders panel\'s tree of the workspace\'s folders: the mark of each entry\'s Git state.',

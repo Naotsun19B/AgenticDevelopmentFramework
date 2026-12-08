@@ -3,6 +3,7 @@ import {
   type PluginWorkspaceLayout,
   type PluginWorkspacePanelProps,
   useRpc,
+  useSubscription,
   useTabState,
   useTranslation,
   useWorkspace,
@@ -10,11 +11,16 @@ import {
 } from '@getpaseo/plugin/client';
 import { Loading, Markdown, ScrollView, useToast } from '@getpaseo/plugin/client/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
 
-import { documentRead } from '../shared/contracts';
+import { documentRead, featuresPanelSettingsWatch } from '../shared/contracts';
+import {
+  DEFAULT_FEATURES_PANEL_SETTINGS,
+  type DocumentOpening,
+  type FeaturesPanelSettings,
+} from '../shared/vendored-modules/features-panel-settings/settings';
 import {
   DOCUMENT_PANEL_ID,
   type DocumentTarget,
@@ -81,6 +87,39 @@ export function openDocumentTab(layout: PluginWorkspaceLayout, sourceTabId: stri
     takeDocumentRequest(layout.workspaceId);
     throw error;
   }
+}
+
+/**
+ * Where documents open, as the person chose in Plugin Settings > Features; the default until the
+ * daemon sends the choice.
+ */
+export function useDocumentOpening(): DocumentOpening {
+  const [settings, setSettings] = useState<FeaturesPanelSettings>(DEFAULT_FEATURES_PANEL_SETTINGS);
+  useSubscription(featuresPanelSettingsWatch, {}, setSettings);
+  return settings.documentOpening;
+}
+
+/**
+ * Opens a document chosen in the Features or Q&A panel where the person chose. In Paseo's file
+ * tab, an item's line opens the source view at that line, and a document without one opens in the
+ * file tab's preview; in the document tab, the document shows rendered from its top. `sourceTabId`
+ * is the tab of the panel the document was chosen in. Throws when the workspace's layout cannot
+ * open the tab.
+ */
+export function openChosenDocument(
+  opening: DocumentOpening,
+  layout: PluginWorkspaceLayout,
+  sourceTabId: string,
+  target: DocumentTarget,
+): void {
+  if (opening === 'document-tab') {
+    openDocumentTab(layout, sourceTabId, target);
+    return;
+  }
+
+  // The item's line is zero-based; the file tab's is one-based.
+  const lineStart = (target.line !== undefined && target.line >= 0 ? target.line + 1 : undefined);
+  openFileTab(layout, target.file, lineStart);
 }
 
 /** Last path segment, for the heading before the document arrives. */

@@ -6,14 +6,16 @@ import { aiWorkPresence, documentRead, featuresWatch, qaSearch, qaWatch } from '
 import { readDocument } from './server/document-reader';
 import { watchFeatures, watchQa } from './server/features-watcher';
 import { searchQa } from './server/qa-searcher';
+import { startSettingsService } from './server/settings-watch';
 import { QA_LOG_FOLDERS } from './server/snapshot-reader';
 import { registerQuestionBackground } from './server/vendored-modules/question-background/background-service';
 
 /**
  * Serves the Features panel and the Q&A panel from the daemon: the snapshot and
- * Q&A log streams, the document reader, the Q&A search and the question background
- * view. Each subscription closes its own watchers when the panel releases it, so
- * there is nothing left to clean up here.
+ * Q&A log streams, the document reader, the Q&A search, the question background
+ * view and the person's choices for the panels. Each subscription closes its own
+ * watchers when the panel releases it; what is left to clean up is the watch of
+ * the settings file.
  */
 export default function contribute(server: PluginServerContext): () => void {
   server.handle(featuresWatch, watchFeatures);
@@ -25,5 +27,5 @@ export default function contribute(server: PluginServerContext): () => void {
     withQaLog: directories.filter((directory) => QA_LOG_FOLDERS.some((folder) => existsSync(join(directory, folder)))),
   }));
   registerQuestionBackground(server);
-  return () => {};
+  return startSettingsService(server);
 }

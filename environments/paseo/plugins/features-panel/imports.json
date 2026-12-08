@@ -31,6 +31,14 @@
     {
       "to": "client/vendored-modules/file-tab",
       "from": "shared:file-tab"
+    },
+    {
+      "to": "shared/vendored-modules/features-panel-settings/settings.ts",
+      "from": "shared:features-panel-settings/settings.ts"
+    },
+    {
+      "to": "server/vendored-modules/features-panel-settings",
+      "from": "shared:features-panel-settings"
     }
   ]
 }

@@ -1,18 +1,21 @@
-// The daemon side of the Provider Status, Command Buttons, Folders and Workflow
-// panels: reads and writes their files in the framework's user data area. The
-// provider-status, command-buttons, multi-root and workflow-routing plugins
-// follow the files, so a save here applies there without a message between the
-// plugins.
+// The daemon side of the Provider Status, Command Buttons, Features, Folders and
+// Workflow panels: reads and writes their files in the framework's user data
+// area. The provider-status, command-buttons, features-panel, multi-root and
+// workflow-routing plugins follow the files, so a save here applies there without
+// a message between the plugins.
 
 import type { PluginServerContext } from '@getpaseo/plugin/server';
 
 import {
   type CommandButtonsSettingsAnswer,
+  type FeaturesPanelSettingsAnswer,
   type FoldersSettingsAnswer,
   type ProviderStatusSettingsAnswer,
   type WorkflowRoutingAnswer,
   commandButtonsSettingsRead,
   commandButtonsSettingsSave,
+  featuresPanelSettingsRead,
+  featuresPanelSettingsSave,
   foldersSettingsRead,
   foldersSettingsSave,
   providerStatusSettingsRead,
@@ -21,12 +24,18 @@ import {
   workflowRoutingSave,
 } from '../shared/settings-contracts';
 import { DEFAULT_COMMAND_BUTTONS_SETTINGS } from '../shared/vendored-modules/command-buttons-settings/settings';
+import { DEFAULT_FEATURES_PANEL_SETTINGS } from '../shared/vendored-modules/features-panel-settings/settings';
 import { DEFAULT_FOLDERS_SETTINGS } from '../shared/vendored-modules/folders-settings/settings';
 import {
   commandButtonsSettingsPath,
   readCommandButtonsSettings,
   writeCommandButtonsSettings,
 } from './vendored-modules/command-buttons-settings/store';
+import {
+  featuresPanelSettingsPath,
+  readFeaturesPanelSettings,
+  writeFeaturesPanelSettings,
+} from './vendored-modules/features-panel-settings/store';
 import {
   foldersSettingsPath,
   readFoldersSettings,
@@ -61,6 +70,22 @@ function commandButtonsAnswer(reason: string | null): CommandButtonsSettingsAnsw
       settings: { ...DEFAULT_COMMAND_BUTTONS_SETTINGS },
       reason: reason ?? messageOf(error),
       file: commandButtonsSettingsPath(),
+    };
+  }
+}
+
+/**
+ * The Features settings as the file holds them, with why a save failed. A file
+ * that cannot be read answers the defaults the plugin uses meanwhile, and why.
+ */
+function featuresPanelAnswer(reason: string | null): FeaturesPanelSettingsAnswer {
+  try {
+    return { settings: readFeaturesPanelSettings(), reason, file: featuresPanelSettingsPath() };
+  } catch (error: unknown) {
+    return {
+      settings: { ...DEFAULT_FEATURES_PANEL_SETTINGS },
+      reason: reason ?? messageOf(error),
+      file: featuresPanelSettingsPath(),
     };
   }
 }
@@ -109,6 +134,19 @@ export function registerFileSettings(server: PluginServerContext): void {
       return { settings: writeCommandButtonsSettings(settings), reason: null, file: commandButtonsSettingsPath() };
     } catch (error: unknown) {
       return commandButtonsAnswer(messageOf(error));
+    }
+  });
+
+  server.handle(featuresPanelSettingsRead, () => featuresPanelAnswer(null));
+  server.handle(featuresPanelSettingsSave, (settings) => {
+    try {
+      return {
+        settings: writeFeaturesPanelSettings(settings),
+        reason: null,
+        file: featuresPanelSettingsPath(),
+      };
+    } catch (error: unknown) {
+      return featuresPanelAnswer(messageOf(error));
     }
   });
 

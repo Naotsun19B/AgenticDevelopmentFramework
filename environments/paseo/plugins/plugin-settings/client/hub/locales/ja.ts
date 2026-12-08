@@ -39,6 +39,10 @@ export const JA_MESSAGES = {
       title: 'Command Buttons',
       description: '応答が推奨するコマンドを実行する、入力欄の上のボタンを設定します。',
     },
+    features: {
+      title: 'Features',
+      description: '.ai-work の文書を Features パネルや Q&A パネルで選んだときの開き方を設定します。',
+    },
     folders: {
       title: 'Folders',
       description: 'Folders パネルに表示されるワークスペースのフォルダツリーで、各項目の Git の状態の印を設定します。',

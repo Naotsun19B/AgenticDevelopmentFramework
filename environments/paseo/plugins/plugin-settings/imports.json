@@ -47,6 +47,14 @@
     {
       "to": "server/vendored-modules/folders-settings",
       "from": "shared:folders-settings"
+    },
+    {
+      "to": "shared/vendored-modules/features-panel-settings/settings.ts",
+      "from": "shared:features-panel-settings/settings.ts"
+    },
+    {
+      "to": "server/vendored-modules/features-panel-settings",
+      "from": "shared:features-panel-settings"
     }
   ]
 }
