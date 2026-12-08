@@ -3,6 +3,10 @@
     {
       "to": "client/vendored-modules/open-on-create",
       "from": "shared:open-on-create"
+    },
+    {
+      "to": "client/vendored-modules/file-tab",
+      "from": "shared:file-tab"
     }
   ]
 }

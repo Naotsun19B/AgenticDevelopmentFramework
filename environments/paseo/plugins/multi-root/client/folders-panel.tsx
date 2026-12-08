@@ -1,6 +1,6 @@
 // The Folders panel: the workspace's own folder and its added folders in one
 // tree, as VS Code's Explorer shows a multi-root workspace. Folders expand in
-// place; a file is a link that opens it in Paseo's own file tab.
+// place; pressing a file opens it in Paseo's own file tab.
 
 import {
   type PluginWorkspacePanelProps,
@@ -8,8 +8,9 @@ import {
   useSubscription,
   useTabState,
   useTranslation,
+  useWorkspaceLayout,
 } from '@getpaseo/plugin/client';
-import { Icon, Markdown, ScrollView, TextInput } from '@getpaseo/plugin/client/ui';
+import { Icon, ScrollView, TextInput } from '@getpaseo/plugin/client/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactElement, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -27,6 +28,7 @@ import {
   type RootView,
 } from '../shared/contracts';
 import { type Translate, messages } from './translations';
+import { openFileTab } from './vendored-modules/file-tab/open-file-tab';
 import { canPickFolderNatively, FolderDialogError, pickFolderNatively } from './web';
 
 /** The app's theme, as the host hands it to a panel. */
@@ -64,19 +66,6 @@ function folderQueryKey(workspaceId: string, folder: string): readonly string[] 
   return ['multi-root', workspaceId, folder];
 }
 
-/**
- * A Markdown link that opens the file in Paseo's own file tab. Plugins have no
- * call that opens a file tab, but the host's Markdown opens a link to a local
- * file the way it does in agent replies. A file outside the workspace opens too:
- * the tab reads it from its drive's root. Brackets in the name and the path are
- * escaped so the link survives Markdown.
- */
-function fileLinkOf(name: string, filePath: string): string {
-  const url = `file:///${encodeURI(filePath.replace(/\\/g, '/')).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
-  const label = name.replace(/([\\[\]*_`])/g, '\\$1');
-  return `[${label}](${url})`;
-}
-
 /** The services the rows share, handed down instead of threaded through every row. */
 interface TreeServices {
   // The colours to draw with.
@@ -90,9 +79,12 @@ interface TreeServices {
 
   // Opens or closes a folder inside a root.
   toggleFolder: (folder: string) => void;
+
+  // Opens a file in Paseo's own file tab.
+  openFile: (filePath: string) => void;
 }
 
-/** One file: an icon and a link that opens the file's tab. */
+/** One file: a row that opens the file's tab. */
 function FileRow({ services, entry, depth }: {
   // What the rows share.
   services: TreeServices;
@@ -103,9 +95,12 @@ function FileRow({ services, entry, depth }: {
   // How deep the file sits under its root.
   depth: number;
 }): ReactElement {
-  const { theme } = services;
+  const { theme, openFile } = services;
   return (
-    <View
+    <Pressable
+      accessibilityRole='button'
+      accessibilityLabel={entry.name}
+      onPress={() => openFile(entry.path)}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -116,10 +111,10 @@ function FileRow({ services, entry, depth }: {
       }}
     >
       <Icon name='File' size={ICON_SIZE} color={theme.colors.foregroundMuted} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Markdown>{fileLinkOf(entry.name, entry.path)}</Markdown>
-      </View>
-    </View>
+      <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: ROW_FONT_SIZE }}>
+        {entry.name}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -566,6 +561,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
   const [isAdding, setIsAdding] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
+  const workspaceLayout = useWorkspaceLayout(workspaceId);
   const move = useRpc(rootMove);
   const remove = useRpc(rootRemove);
   useSubscription(rootsWatch, { workspaceId }, setRootsView);
@@ -578,6 +574,13 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
     workspaceId,
     tabState,
     toggleFolder: (folder) => setTabState({ ...tabState, expanded: toggleIn(tabState.expanded, folder) }),
+    openFile: (filePath) => {
+      try {
+        openFileTab(workspaceLayout, filePath);
+      } catch (error: unknown) {
+        console.error('[multi-root] opening the file tab failed:', error);
+      }
+    },
   };
   const roots = rootsView?.roots ?? [];
 

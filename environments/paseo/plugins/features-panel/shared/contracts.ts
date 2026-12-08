@@ -41,8 +41,8 @@ export const aiWorkPresence = defineRpc({
 });
 
 /**
- * Reads one document under the workspace's .ai-work folder so the panel can show
- * it in place: the plugin API of this Paseo version cannot open a file tab.
+ * Reads one document under the workspace's .ai-work folder so the document tab can
+ * show it rendered, with a link that opens the file itself in Paseo's file tab.
  */
 export const documentRead = defineRpc({
   name: 'features.document',

@@ -6,11 +6,12 @@ import {
   useTabState,
   useTranslation,
   useWorkspace,
+  useWorkspaceLayout,
 } from '@getpaseo/plugin/client';
-import { Loading, Markdown, ScrollView } from '@getpaseo/plugin/client/ui';
+import { Loading, Markdown, ScrollView, useToast } from '@getpaseo/plugin/client/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, type ReactElement } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
 
 import { documentRead } from '../shared/contracts';
@@ -23,7 +24,8 @@ import {
   usePendingDocumentRequest,
 } from './document-request';
 import { createPanelStyles } from './panel-styles';
-import { type Translate, messages } from './translations';
+import { messages } from './translations';
+import { openFileTab } from './vendored-modules/file-tab/open-file-tab';
 
 /** What the document tab keeps across reloads: the document it shows. */
 const TAB_STATE_SCHEMA = z.object({
@@ -87,20 +89,6 @@ function fileName(file: string): string {
   return segments[segments.length - 1] ?? file;
 }
 
-/**
- * A Markdown link that opens the file in Paseo's own file tab, at the item's line
- * when there is one. The host's Markdown renders links to local files the way it
- * does in agent replies: pressing `file:///F:/dir/Tasks.md#L42` opens that file's
- * tab at line 42. Spaces and brackets in the path are escaped so the link survives
- * Markdown.
- */
-function fileTabLink(path: string, line: number | null, t: Translate): string {
-  const url = `file:///${encodeURI(path.replace(/\\/g, '/')).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
-  const hasLine = (line !== null && line >= 0);
-  const label = (hasLine ? t('reader.openFileAtLine', { line: line + 1 }) : t('reader.openFile'));
-  return `[${label}](${url}${(hasLine ? `#L${line + 1}` : '')})`;
-}
-
 /** Props of {@link DocumentReaderBody}. */
 interface DocumentReaderBodyProps extends PluginWorkspacePanelProps {
   // The workspace directory, known by now.
@@ -113,6 +101,8 @@ function DocumentReaderBody({ theme, layout, tab, workspaceId, directory }: Docu
   const read = useRpc(documentRead);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const request = usePendingDocumentRequest(workspaceId);
+  const workspaceLayout = useWorkspaceLayout(workspaceId);
+  const toast = useToast();
   const styles = useMemo(() => createPanelStyles(theme.colors, layout.compact), [theme, layout.compact]);
   const file = tabState.file;
 
@@ -142,6 +132,26 @@ function DocumentReaderBody({ theme, layout, tab, workspaceId, directory }: Docu
   }
 
   const title = result.data?.title ?? fileName(file);
+  // The item's zero-based line, which the file tab takes one-based; null when the item has none.
+  const fileLine = (tabState.line !== null && tabState.line >= 0 ? tabState.line + 1 : null);
+  const openFileLabel = (
+    fileLine !== null ?
+    t('reader.openFileAtLine', { line: fileLine }) :
+    t('reader.openFile')
+  );
+
+  // The file shown, which can be the .md beside a requested .html; null until it is read.
+  const shownPath = result.data?.path ?? null;
+
+  // Opens the file shown in Paseo's file tab for editing.
+  const openShownFile = (filePath: string): void => {
+    try {
+      openFileTab(workspaceLayout, filePath, fileLine ?? undefined);
+    } catch (error: unknown) {
+      toast.error(t('reader.openFailed', { error: String(error) }));
+    }
+  };
+
   return (
     <View style={styles.root}>
       {/* Keyed by the file so another document starts at the top. */}
@@ -149,7 +159,19 @@ function DocumentReaderBody({ theme, layout, tab, workspaceId, directory }: Docu
         <Text style={styles.cardTitle}>{title}</Text>
         {(result.isPending ? <Loading /> : null)}
         {(result.isError ? <Text style={styles.notice}>{t('reader.openFailed', { error: String(result.error) })}</Text> : null)}
-        {(result.data !== undefined ? <Markdown>{fileTabLink(result.data.path, tabState.line, t)}</Markdown> : null)}
+        {(shownPath !== null ?
+          (
+            <Pressable
+              accessibilityRole='link'
+              accessibilityLabel={openFileLabel}
+              onPress={() => openShownFile(shownPath)}
+              style={{ alignSelf: 'flex-start' }}
+            >
+              <Text style={styles.link}>{openFileLabel}</Text>
+            </Pressable>
+          ) :
+          null
+        )}
         {(result.data !== undefined ?
           (
             result.data.format === 'markdown' ?
