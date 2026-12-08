@@ -72,6 +72,24 @@ export const documentRead = defineRpc({
 });
 
 /**
+ * The one-based lines to select when one item of a .ai-work document opens in Paseo's file tab:
+ * the item's block, or its line and the next when it fits on one line, since the file tab selects
+ * two lines or more but only places the cursor on one. `line` is the item's zero-based line.
+ */
+export const itemRange = defineRpc({
+  name: 'features.item-range',
+  input: z.object({
+    directory: z.string().min(1),
+    file: z.string().min(1),
+    line: z.number().int().min(0),
+  }),
+  output: z.object({
+    lineStart: z.number().int().positive(),
+    lineEnd: z.number().int().positive(),
+  }),
+});
+
+/**
  * Searches the Q&A log. The log can hold thousands of questions, so the snapshot
  * carries only its counts and the view fetches the page it shows.
  */

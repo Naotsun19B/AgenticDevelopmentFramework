@@ -26,7 +26,7 @@ const HTML_ENTITIES: Readonly<Record<string, string>> = {
  * the path back, so it is checked here rather than trusted: the panel reads its
  * own documents and nothing else on the daemon machine.
  */
-function isInsideAiWork(directory: string, file: string): boolean {
+export function isInsideAiWork(directory: string, file: string): boolean {
   const root = resolve(directory, '.ai-work');
   const fromRoot = relative(root, resolve(file));
   return fromRoot !== '' && !fromRoot.startsWith('..') && !isAbsolute(fromRoot);

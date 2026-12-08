@@ -2,8 +2,9 @@ import type { PluginServerContext } from '@getpaseo/plugin/server';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { aiWorkPresence, documentRead, featuresWatch, qaSearch, qaWatch } from './shared/contracts';
+import { aiWorkPresence, documentRead, featuresWatch, itemRange, qaSearch, qaWatch } from './shared/contracts';
 import { readDocument } from './server/document-reader';
+import { readItemRange } from './server/item-range';
 import { watchFeatures, watchQa } from './server/features-watcher';
 import { searchQa } from './server/qa-searcher';
 import { startSettingsService } from './server/settings-watch';
@@ -21,6 +22,7 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(featuresWatch, watchFeatures);
   server.handle(qaWatch, watchQa);
   server.handle(documentRead, readDocument);
+  server.handle(itemRange, readItemRange);
   server.handle(qaSearch, searchQa);
   server.handle(aiWorkPresence, ({ directories }) => ({
     withAiWork: directories.filter((directory) => existsSync(join(directory, '.ai-work'))),

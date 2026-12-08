@@ -11,11 +11,11 @@ import {
 } from '@getpaseo/plugin/client';
 import { Loading, Markdown, ScrollView, useToast } from '@getpaseo/plugin/client/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
 
-import { documentRead, featuresPanelSettingsWatch } from '../shared/contracts';
+import { documentRead, featuresPanelSettingsWatch, itemRange } from '../shared/contracts';
 import {
   DEFAULT_FEATURES_PANEL_SETTINGS,
   type DocumentOpening,
@@ -89,37 +89,66 @@ export function openDocumentTab(layout: PluginWorkspaceLayout, sourceTabId: stri
   }
 }
 
-/**
- * Where documents open, as the person chose in Plugin Settings > Features; the default until the
- * daemon sends the choice.
- */
-export function useDocumentOpening(): DocumentOpening {
-  const [settings, setSettings] = useState<FeaturesPanelSettings>(DEFAULT_FEATURES_PANEL_SETTINGS);
-  useSubscription(featuresPanelSettingsWatch, {}, setSettings);
-  return settings.documentOpening;
-}
+/** Asks the daemon for the one-based lines of the item at a zero-based line, as `useRpc(itemRange)` returns it. */
+type ItemRangeReader = (input: { directory: string; file: string; line: number }) => Promise<{
+  lineStart: number;
+  lineEnd: number;
+}>;
+
+/** Opens a document chosen in a panel, as {@link useDocumentOpener} returns it; rejects when the tab cannot open. */
+export type DocumentOpener = (layout: PluginWorkspaceLayout, sourceTabId: string, target: DocumentTarget) => Promise<void>;
 
 /**
- * Opens a document chosen in the Features or Q&A panel where the person chose. In Paseo's file
- * tab, an item's line opens the source view at that line, and a document without one opens in the
- * file tab's preview; in the document tab, the document shows rendered from its top. `sourceTabId`
- * is the tab of the panel the document was chosen in. Throws when the workspace's layout cannot
- * open the tab.
+ * Opens a .ai-work document in Paseo's file tab. With an item's zero-based line, the source view
+ * opens there with the item's lines selected; when the daemon cannot tell them, at the line
+ * without a selection. Without a line, the file tab opens in its preview. Rejects when the
+ * workspace's layout cannot open the tab.
  */
-export function openChosenDocument(
-  opening: DocumentOpening,
+async function openFileAtItem(
+  readRange: ItemRangeReader,
   layout: PluginWorkspaceLayout,
-  sourceTabId: string,
-  target: DocumentTarget,
-): void {
-  if (opening === 'document-tab') {
-    openDocumentTab(layout, sourceTabId, target);
+  directory: string,
+  file: string,
+  line: number | null | undefined,
+): Promise<void> {
+  if (line === null || line === undefined || line < 0) {
+    openFileTab(layout, file);
     return;
   }
 
-  // The item's line is zero-based; the file tab's is one-based.
-  const lineStart = (target.line !== undefined && target.line >= 0 ? target.line + 1 : undefined);
-  openFileTab(layout, target.file, lineStart);
+  let range = { lineStart: line + 1, lineEnd: line + 1 };
+  try {
+    range = await readRange({ directory, file, line });
+  } catch (error: unknown) {
+    console.error('Features: could not read the item\'s lines', error);
+  }
+
+  openFileTab(layout, file, range.lineStart, range.lineEnd);
+}
+
+/**
+ * Opens documents chosen in the Features or Q&A panel where the person chose in Plugin Settings >
+ * Features, the default until the daemon sends the choice. In Paseo's file tab, an item opens in
+ * the source view with its lines selected, and a document without an item in the file tab's
+ * preview; in the document tab, the document shows rendered from its top. The opener takes the
+ * tab of the panel the document was chosen in.
+ */
+export function useDocumentOpener(directory: string): DocumentOpener {
+  const [settings, setSettings] = useState<FeaturesPanelSettings>(DEFAULT_FEATURES_PANEL_SETTINGS);
+  useSubscription(featuresPanelSettingsWatch, {}, setSettings);
+  const readRange = useRpc(itemRange);
+  const opening: DocumentOpening = settings.documentOpening;
+  return useCallback(
+    async (layout: PluginWorkspaceLayout, sourceTabId: string, target: DocumentTarget): Promise<void> => {
+      if (opening === 'document-tab') {
+        openDocumentTab(layout, sourceTabId, target);
+        return;
+      }
+
+      await openFileAtItem(readRange, layout, directory, target.file, target.line);
+    },
+    [opening, readRange, directory],
+  );
 }
 
 /** Last path segment, for the heading before the document arrives. */
@@ -141,6 +170,7 @@ function DocumentReaderBody({ theme, layout, tab, workspaceId, directory }: Docu
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const request = usePendingDocumentRequest(workspaceId);
   const workspaceLayout = useWorkspaceLayout(workspaceId);
+  const readRange = useRpc(itemRange);
   const toast = useToast();
   const styles = useMemo(() => createPanelStyles(theme.colors, layout.compact), [theme, layout.compact]);
   const file = tabState.file;
@@ -182,13 +212,11 @@ function DocumentReaderBody({ theme, layout, tab, workspaceId, directory }: Docu
   // The file shown, which can be the .md beside a requested .html; null until it is read.
   const shownPath = result.data?.path ?? null;
 
-  // Opens the file shown in Paseo's file tab for editing.
+  // Opens the file shown in Paseo's file tab for editing, with the item's lines selected.
   const openShownFile = (filePath: string): void => {
-    try {
-      openFileTab(workspaceLayout, filePath, fileLine ?? undefined);
-    } catch (error: unknown) {
+    openFileAtItem(readRange, workspaceLayout, directory, filePath, tabState.line).catch((error: unknown) => {
       toast.error(t('reader.openFailed', { error: String(error) }));
-    }
+    });
   };
 
   return (

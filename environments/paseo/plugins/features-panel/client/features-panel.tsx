@@ -21,7 +21,7 @@ import type { FeaturesSnapshot } from '../shared/feature-model';
 import { AttentionView } from './attention-view';
 import { type ChatTemplate, isTemplateCandidate, startChatWithCommand, templateOf } from './chat-starter';
 import { Notice } from './common-parts';
-import { openChosenDocument, useDocumentOpening } from './document-reader';
+import { useDocumentOpener } from './document-reader';
 import { FeatureListView } from './feature-list-view';
 import { attentionRows, unplacedCount } from './feature-queries';
 import { PanelServicesContext, type PanelServices } from './panel-context';
@@ -105,7 +105,7 @@ function FeaturesPanelBody({
   const { t } = useTranslation(messages);
   const [snapshot, setSnapshot] = useState<FeaturesSnapshot | null>(null);
   const workspaceLayout = useWorkspaceLayout(workspaceId);
-  const documentOpening = useDocumentOpening();
+  const openDocumentAt = useDocumentOpener(directory);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const subscription = useSubscription(featuresWatch, { directory }, setSnapshot);
   const styles = useMemo(() => createPanelStyles(theme.colors, layout.compact), [theme, layout.compact]);
@@ -166,11 +166,9 @@ function FeaturesPanelBody({
         updateTabState({ expanded: next.slice(-MAX_EXPANDED_KEYS) });
       },
       openDocument: (file, line) => {
-        try {
-          openChosenDocument(documentOpening, workspaceLayout, tab.id, { file, line });
-        } catch (error: unknown) {
+        openDocumentAt(workspaceLayout, tab.id, { file, line }).catch((error: unknown) => {
           toast.error(t('reader.openFailed', { error: String(error) }));
-        }
+        });
       },
       copyCommand,
       startChat,
@@ -184,7 +182,7 @@ function FeaturesPanelBody({
     tabState,
     updateTabState,
     workspaceLayout,
-    documentOpening,
+    openDocumentAt,
     tab.id,
     toast,
     t,
