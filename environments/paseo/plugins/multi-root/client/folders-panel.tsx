@@ -1,6 +1,7 @@
 // The Folders panel: the workspace's own folder and its added folders in one
 // tree, as VS Code's Explorer shows a multi-root workspace. Folders expand in
-// place; pressing a file opens it in Paseo's own file tab.
+// place; pressing a file opens it in Paseo's own file tab. Entries are coloured
+// and marked by their Git state.
 
 import {
   type PluginWorkspacePanelProps,
@@ -27,6 +28,7 @@ import {
   rootsWatch,
   type RootView,
 } from '../shared/contracts';
+import { EntryIcon, IGNORED_OPACITY, nameColorOf } from './entry-icon';
 import { type Translate, messages } from './translations';
 import { openFileTab } from './vendored-modules/file-tab/open-file-tab';
 import { canPickFolderNatively, FolderDialogError, pickFolderNatively } from './web';
@@ -108,10 +110,14 @@ function FileRow({ services, entry, depth }: {
         minHeight: ROW_MIN_HEIGHT,
         paddingLeft: ROW_PADDING + depth * INDENT_PER_LEVEL + ICON_SIZE + 4,
         paddingRight: ROW_PADDING,
+        opacity: (entry.gitStatus === 'ignored' ? IGNORED_OPACITY : 1),
       }}
     >
-      <Icon name='File' size={ICON_SIZE} color={theme.colors.foregroundMuted} />
-      <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: ROW_FONT_SIZE }}>
+      <EntryIcon theme={theme} name='File' size={ICON_SIZE} gitStatus={entry.gitStatus} />
+      <Text
+        numberOfLines={1}
+        style={{ flexShrink: 1, color: nameColorOf(theme, entry.gitStatus), fontSize: ROW_FONT_SIZE }}
+      >
         {entry.name}
       </Text>
     </Pressable>
@@ -144,11 +150,20 @@ function FolderRow({ services, entry, depth }: {
           minHeight: ROW_MIN_HEIGHT,
           paddingLeft: ROW_PADDING + depth * INDENT_PER_LEVEL,
           paddingRight: ROW_PADDING,
+          opacity: (entry.gitStatus === 'ignored' ? IGNORED_OPACITY : 1),
         }}
       >
         <Icon name={(isOpen ? 'ChevronDown' : 'ChevronRight')} size={ICON_SIZE} color={theme.colors.foregroundMuted} />
-        <Icon name={(isOpen ? 'FolderOpen' : 'Folder')} size={ICON_SIZE} color={theme.colors.foregroundMuted} />
-        <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: ROW_FONT_SIZE }}>
+        <EntryIcon
+          theme={theme}
+          name={(isOpen ? 'FolderOpen' : 'Folder')}
+          size={ICON_SIZE}
+          gitStatus={entry.gitStatus}
+        />
+        <Text
+          numberOfLines={1}
+          style={{ flexShrink: 1, color: nameColorOf(theme, entry.gitStatus), fontSize: ROW_FONT_SIZE }}
+        >
           {entry.name}
         </Text>
       </Pressable>

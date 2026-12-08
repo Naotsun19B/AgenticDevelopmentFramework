@@ -25,6 +25,16 @@ export interface RootsView {
   error: string | null;
 }
 
+/**
+ * An entry's state in its Git repository, as the tree colours it. A folder takes the strongest
+ * state among what it holds, in the order conflict, modified, added; it is ignored only when an
+ * ignore pattern matches the folder itself or a folder above it.
+ */
+export const GIT_STATUSES = ['conflict', 'modified', 'added', 'ignored'] as const;
+
+/** One of {@link GIT_STATUSES}. */
+export type GitStatus = typeof GIT_STATUSES[number];
+
 /** One entry of a listed folder. */
 export interface FolderEntry {
   /** The entry's name. */
@@ -35,6 +45,9 @@ export interface FolderEntry {
 
   /** Whether the entry is a folder; links to folders count as folders. */
   isDirectory: boolean;
+
+  /** The entry's Git state; null when it is unchanged or not in a Git repository. */
+  gitStatus: GitStatus | null;
 }
 
 /** The roots of a workspace: the current list when a panel subscribes, then again on each change. */
@@ -46,7 +59,7 @@ export const rootsWatch = defineSubscription({
   event: z.custom<RootsView>((value) => typeof value === 'object' && value !== null),
 });
 
-/** The entries of one folder inside one of a workspace's roots, folders first. */
+/** The entries of one folder inside one of a workspace's roots, folders first, with their Git states. */
 export const folderList = defineRpc({
   name: 'multi-root.folder-list',
   input: z.object({
@@ -58,6 +71,7 @@ export const folderList = defineRpc({
       name: z.string(),
       path: z.string(),
       isDirectory: z.boolean(),
+      gitStatus: z.enum(GIT_STATUSES).nullable(),
     })),
   }),
 });

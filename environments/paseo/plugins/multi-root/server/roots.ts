@@ -2,8 +2,9 @@
 // added folders live in the workspace's plugin metadata on the daemon, which
 // Paseo stores with the workspace and never reads, so nothing is written into the
 // folders themselves. The tree's listing reads the disk directly and only inside
-// a root of the asking workspace. The folder browser, used to pick a folder to
-// add, lists folder names anywhere but never the files in them.
+// a root of the asking workspace, with each entry's Git state. The folder browser,
+// used to pick a folder to add, lists folder names anywhere but never the files in
+// them.
 
 import type { Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
@@ -23,6 +24,10 @@ import {
   rootsWatch,
   type RootView,
 } from '../shared/contracts';
+import { GitStatusReader } from './git-status';
+
+/** One entry of a folder on disk, before its Git state is looked up. */
+type DiskEntry = Omit<FolderEntry, 'gitStatus'>;
 
 /** The Paseo client a handler receives. */
 type PaseoClient = PluginHandlerContext['paseo'];
@@ -113,9 +118,9 @@ async function isDirectoryEntry(parent: string, entry: Dirent): Promise<boolean>
 }
 
 /** A folder's entries, folders first, each group by name as the built-in Files panel sorts them. */
-async function listFolder(folder: string): Promise<FolderEntry[]> {
+async function listFolder(folder: string): Promise<DiskEntry[]> {
   const dirents = await readdir(folder, { withFileTypes: true });
-  const entries = await Promise.all(dirents.map(async (entry): Promise<FolderEntry> => ({
+  const entries = await Promise.all(dirents.map(async (entry): Promise<DiskEntry> => ({
     name: entry.name,
     path: path.join(folder, entry.name),
     isDirectory: await isDirectoryEntry(folder, entry),
@@ -181,6 +186,9 @@ export function startRootsService(server: PluginServerContext): () => void {
   // The last change to each workspace's metadata, so changes run one after another.
   const writeQueues = new Map<string, Promise<unknown>>();
 
+  // The Git states of listed entries, shared by every panel of every workspace.
+  const gitStatusReader = new GitStatusReader();
+
   const publish = async (paseo: PaseoClient, workspaceId: string): Promise<void> => {
     const pushes = watchers.get(workspaceId);
     if (pushes === undefined || pushes.size === 0) {
@@ -241,7 +249,10 @@ export function startRootsService(server: PluginServerContext): () => void {
       throw new Error('This folder is not in the workspace\'s roots');
     }
 
-    return { entries: await listFolder(folder) };
+    const diskEntries = await listFolder(folder);
+    const gitStatuses = await gitStatusReader.statesOf(folder, diskEntries);
+    const entries = diskEntries.map((entry, index): FolderEntry => ({ ...entry, gitStatus: gitStatuses[index] }));
+    return { entries };
   });
 
   // Lists folder names anywhere on the machine, which the person chose so a folder can be picked from a phone.
@@ -288,5 +299,6 @@ export function startRootsService(server: PluginServerContext): () => void {
   return () => {
     watchers.clear();
     writeQueues.clear();
+    gitStatusReader.clear();
   };
 }
