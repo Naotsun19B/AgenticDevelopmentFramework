@@ -43,8 +43,8 @@ describe('itemRangeOf', () => {
     assert.deepEqual(itemRangeOf(TASKS, 4), { lineStart: 5, lineEnd: 7 });
   });
 
-  test('a one-line list item is widened to the line after it', () => {
-    assert.deepEqual(itemRangeOf(TASKS, 8), { lineStart: 9, lineEnd: 10 });
+  test('a one-line list item is its own line alone', () => {
+    assert.deepEqual(itemRangeOf(TASKS, 8), { lineStart: 9, lineEnd: 9 });
   });
 
   test('a code fence inside an item hides the list items and headings in it', () => {
@@ -57,11 +57,11 @@ describe('itemRangeOf', () => {
     assert.deepEqual(itemRangeOf(TASKS, 15), { lineStart: 16, lineEnd: 22 });
   });
 
-  test('a plain line is widened to the line after it', () => {
-    assert.deepEqual(itemRangeOf(TASKS, 18), { lineStart: 19, lineEnd: 20 });
+  test('a plain line is its own line alone', () => {
+    assert.deepEqual(itemRangeOf(TASKS, 18), { lineStart: 19, lineEnd: 19 });
   });
 
-  test('the last line of a file is selected alone', () => {
+  test('the last line of a file is its own line alone', () => {
     const lines = ['# Title', '- [ ] only'];
     assert.deepEqual(itemRangeOf(lines, 1), { lineStart: 2, lineEnd: 2 });
   });

@@ -1,10 +1,10 @@
 // The lines of one item in a .ai-work document, for opening the document in Paseo's file tab with
 // the item selected. The file tab selects from the first line's start to the last line's end when
 // given two lines or more, but only places the cursor when given one, so an item that fits on one
-// line is widened to the line after it, which keeps a selection in view. The item's block follows
-// the shapes the parser reads: a heading runs to the next heading as deep or shallower, and a list
-// item to the next list item as shallow or shallower, or the next heading. Trailing blank lines
-// are left out.
+// line opens with the cursor on it rather than with a line that is not the item's selected too.
+// The item's block follows the shapes the parser reads: a heading runs to the next heading as deep
+// or shallower, and a list item to the next list item as shallow or shallower, or the next
+// heading. Trailing blank lines are left out.
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -84,15 +84,12 @@ export function itemEndOf(lines: readonly string[], start: number): number {
 }
 
 /**
- * The one-based lines to select for the item at a zero-based line: its block, or the item's line
- * and the line after it when the block is one line. The last line of a file is selected alone,
- * which the file tab shows as the cursor on it.
+ * The one-based lines to select for the item at a zero-based line: its block. A block of one line
+ * answers the same line twice, which the file tab shows as the cursor on it.
  */
 export function itemRangeOf(lines: readonly string[], line: number): { lineStart: number; lineEnd: number } {
   const start = Math.min(Math.max(line, 0), Math.max(lines.length - 1, 0));
-  const end = itemEndOf(lines, start);
-  const widenedEnd = (end > start ? end : Math.min(start + 1, lines.length - 1));
-  return { lineStart: start + 1, lineEnd: widenedEnd + 1 };
+  return { lineStart: start + 1, lineEnd: itemEndOf(lines, start) + 1 };
 }
 
 /** Reads the document and answers the lines to select for one item in it. */

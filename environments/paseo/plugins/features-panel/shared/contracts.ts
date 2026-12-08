@@ -73,8 +73,8 @@ export const documentRead = defineRpc({
 
 /**
  * The one-based lines to select when one item of a .ai-work document opens in Paseo's file tab:
- * the item's block, or its line and the next when it fits on one line, since the file tab selects
- * two lines or more but only places the cursor on one. `line` is the item's zero-based line.
+ * the item's block. The file tab selects two lines or more but only places the cursor on one, so
+ * an item that fits on one line opens with the cursor on it. `line` is the item's zero-based line.
  */
 export const itemRange = defineRpc({
   name: 'features.item-range',
