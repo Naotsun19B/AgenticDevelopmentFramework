@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -170,6 +170,23 @@ describe('GitStatusReader', () => {
     assert.deepEqual(before, { 'late.txt': null });
     assert.deepEqual(soonAfter, { 'late.txt': null });
     assert.deepEqual(freshReader, { 'late.txt': 'added' });
+  });
+
+  test('reads the states of a folder named through a link', async () => {
+    // Git reports the repository's real path, so a folder opened through a link, or through a
+    // Windows short name such as `RUNNER~1`, is a different spelling of a path inside it.
+    const linkedRoot = path.join(scratchRoot, 'linked');
+    symlinkSync(repositoryRoot, linkedRoot, 'junction');
+    const folder = path.join(linkedRoot, 'source');
+    const states = await new GitStatusReader().statesOf(
+      folder,
+      [
+        { path: path.join(folder, 'kept.txt'), isDirectory: false },
+        { path: path.join(folder, 'edited.txt'), isDirectory: false },
+      ],
+    );
+
+    assert.deepEqual(states, [null, 'modified']);
   });
 
   test('gives no states outside any repository', async () => {

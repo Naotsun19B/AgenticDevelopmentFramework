@@ -8,6 +8,7 @@
 // A folder outside any repository, or a machine without Git, gets no states.
 
 import { execFile } from 'node:child_process';
+import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { GitStatus } from '../shared/contracts';
@@ -121,6 +122,15 @@ function runGit(cwd: string, gitArguments: readonly string[]): Promise<string> {
   });
 }
 
+/** The real path of `target`, with links and short names resolved; `target` itself when it cannot be resolved. */
+async function realPathOf(target: string): Promise<string> {
+  try {
+    return await realpath(target);
+  } catch {
+    return target;
+  }
+}
+
 /** The state a two-letter `git status --porcelain` code stands for. */
 function stateOfCode(code: string): GitStatus {
   if (code === '??') {
@@ -224,8 +234,13 @@ export class GitStatusReader {
       return entries.map(() => null);
     }
 
+    // Git reports its top as the real path, while the folder may be named another way, such as
+    // through a Windows short name (`RUNNER~1`) or a link. The folder is resolved once and each
+    // entry is placed relative to it, so the entries need not be resolved one by one.
+    const folderFromTop = path.relative(topLevel, await realPathOf(folder));
     return entries.map((entry) => {
-      const relativePath = path.relative(topLevel, entry.path).split(path.sep).join('/');
+      const joinedPath = path.join(folderFromTop, path.relative(folder, entry.path));
+      const relativePath = (joinedPath === '.' ? '' : joinedPath.split(path.sep).join('/'));
       const isInRepository = (relativePath !== '' && !relativePath.startsWith('..') && !path.isAbsolute(relativePath));
       return (isInRepository ? stateOf(states, relativePath, entry.isDirectory) : null);
     });
@@ -241,7 +256,7 @@ export class GitStatusReader {
   private topLevelOf(folder: string): Promise<string | null> {
     return this.cachedRead(this.topLevels, folder, TOP_LEVEL_TTL_MS, async () => {
       const output = await runGit(folder, ['rev-parse', '--show-toplevel']);
-      return path.resolve(output.trim());
+      return realPathOf(path.resolve(output.trim()));
     });
   }
 
