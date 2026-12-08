@@ -112,7 +112,7 @@ async function openFileAtItem(
   line: number | null | undefined,
 ): Promise<void> {
   if (line === null || line === undefined || line < 0) {
-    openFileTab(layout, file);
+    openFileTab(layout, directory, file);
     return;
   }
 
@@ -123,7 +123,7 @@ async function openFileAtItem(
     console.error('Features: could not read the item\'s lines', error);
   }
 
-  openFileTab(layout, file, range.lineStart, range.lineEnd);
+  openFileTab(layout, directory, file, range.lineStart, range.lineEnd);
 }
 
 /**

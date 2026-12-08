@@ -9,6 +9,7 @@ import {
   useSubscription,
   useTabState,
   useTranslation,
+  useWorkspace,
   useWorkspaceLayout,
 } from '@getpaseo/plugin/client';
 import { Icon, ScrollView, TextInput } from '@getpaseo/plugin/client/ui';
@@ -584,6 +585,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
   const workspaceLayout = useWorkspaceLayout(workspaceId);
+  const workspaceDirectory = useWorkspace(workspaceId, (workspace) => workspace.directory);
   const move = useRpc(rootMove);
   const remove = useRpc(rootRemove);
   useSubscription(rootsWatch, { workspaceId }, setRootsView);
@@ -599,7 +601,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
     toggleFolder: (folder) => setTabState({ ...tabState, expanded: toggleIn(tabState.expanded, folder) }),
     openFile: (filePath) => {
       try {
-        openFileTab(workspaceLayout, filePath);
+        openFileTab(workspaceLayout, workspaceDirectory, filePath);
       } catch (error: unknown) {
         console.error('[multi-root] opening the file tab failed:', error);
       }
