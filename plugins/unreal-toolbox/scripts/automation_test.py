@@ -115,6 +115,9 @@ KNOWN_SKIP_REASONS = frozenset({
     'DependencyPresent',
     'ProcessMode',
     'PlatformServiceImplementation',
+    'RuntimeConfiguration',
+    'EngineRegistrationUnavailable',
+    'FileSystemLayout',
 })
 
 # Label for the bucket that catches every reason spelling outside KNOWN_SKIP_REASONS.
