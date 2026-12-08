@@ -34,6 +34,10 @@ export const EN_MESSAGES = {
       title: 'Command Buttons',
       description: 'The buttons above the composer that run the commands a reply recommends.',
     },
+    folders: {
+      title: 'Folders',
+      description: 'The Folders panel\'s tree of the workspace\'s folders: the mark of each entry\'s Git state.',
+    },
     providerStatus: {
       title: 'Provider Status',
       description: 'The usage and service status row of each provider in the sidebar.',

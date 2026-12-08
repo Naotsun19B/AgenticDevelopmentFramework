@@ -7,6 +7,14 @@
     {
       "to": "client/vendored-modules/file-tab",
       "from": "shared:file-tab"
+    },
+    {
+      "to": "shared/vendored-modules/folders-settings/settings.ts",
+      "from": "shared:folders-settings/settings.ts"
+    },
+    {
+      "to": "server/vendored-modules/folders-settings",
+      "from": "shared:folders-settings"
     }
   ]
 }

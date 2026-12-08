@@ -1,6 +1,18 @@
 import { defineRpc, defineSubscription } from '@getpaseo/plugin';
 import { z } from 'zod';
 
+import type { FoldersSettings } from './vendored-modules/folders-settings/settings';
+
+/**
+ * The person's choices for the panel, from config/folders.json, which Plugin Settings edits: the
+ * current ones when a panel subscribes, then again on each change to the file.
+ */
+export const foldersSettingsWatch = defineSubscription({
+  name: 'multi-root.settings-watch',
+  input: z.object({}),
+  event: z.custom<FoldersSettings>((value) => typeof value === 'object' && value !== null),
+});
+
 /** One root of the tree: the workspace's own folder first, then the added ones in their order. */
 export interface RootView {
   /** The folder's absolute path on the daemon's machine. */

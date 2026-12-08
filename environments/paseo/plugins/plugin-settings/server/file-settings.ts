@@ -1,27 +1,37 @@
-// The daemon side of the Provider Status, Command Buttons and Workflow panels:
-// reads and writes their files in the framework's user data area. The
-// provider-status, command-buttons and workflow-routing plugins follow the
-// files, so a save here applies there without a message between the plugins.
+// The daemon side of the Provider Status, Command Buttons, Folders and Workflow
+// panels: reads and writes their files in the framework's user data area. The
+// provider-status, command-buttons, multi-root and workflow-routing plugins
+// follow the files, so a save here applies there without a message between the
+// plugins.
 
 import type { PluginServerContext } from '@getpaseo/plugin/server';
 
 import {
   type CommandButtonsSettingsAnswer,
+  type FoldersSettingsAnswer,
   type ProviderStatusSettingsAnswer,
   type WorkflowRoutingAnswer,
   commandButtonsSettingsRead,
   commandButtonsSettingsSave,
+  foldersSettingsRead,
+  foldersSettingsSave,
   providerStatusSettingsRead,
   providerStatusSettingsSave,
   workflowRoutingRead,
   workflowRoutingSave,
 } from '../shared/settings-contracts';
 import { DEFAULT_COMMAND_BUTTONS_SETTINGS } from '../shared/vendored-modules/command-buttons-settings/settings';
+import { DEFAULT_FOLDERS_SETTINGS } from '../shared/vendored-modules/folders-settings/settings';
 import {
   commandButtonsSettingsPath,
   readCommandButtonsSettings,
   writeCommandButtonsSettings,
 } from './vendored-modules/command-buttons-settings/store';
+import {
+  foldersSettingsPath,
+  readFoldersSettings,
+  writeFoldersSettings,
+} from './vendored-modules/folders-settings/store';
 import {
   readSettings,
   settingsPath,
@@ -55,6 +65,22 @@ function commandButtonsAnswer(reason: string | null): CommandButtonsSettingsAnsw
   }
 }
 
+/**
+ * The Folders settings as the file holds them, with why a save failed. A file that
+ * cannot be read answers the defaults the plugin uses meanwhile, and why.
+ */
+function foldersAnswer(reason: string | null): FoldersSettingsAnswer {
+  try {
+    return { settings: readFoldersSettings(), reason, file: foldersSettingsPath() };
+  } catch (error: unknown) {
+    return {
+      settings: { ...DEFAULT_FOLDERS_SETTINGS },
+      reason: reason ?? messageOf(error),
+      file: foldersSettingsPath(),
+    };
+  }
+}
+
 /** The workflow routing as the file holds it, or why it cannot be read, with why a save failed. */
 function workflowRoutingAnswer(reason: string | null): WorkflowRoutingAnswer {
   try {
@@ -83,6 +109,15 @@ export function registerFileSettings(server: PluginServerContext): void {
       return { settings: writeCommandButtonsSettings(settings), reason: null, file: commandButtonsSettingsPath() };
     } catch (error: unknown) {
       return commandButtonsAnswer(messageOf(error));
+    }
+  });
+
+  server.handle(foldersSettingsRead, () => foldersAnswer(null));
+  server.handle(foldersSettingsSave, (settings) => {
+    try {
+      return { settings: writeFoldersSettings(settings), reason: null, file: foldersSettingsPath() };
+    } catch (error: unknown) {
+      return foldersAnswer(messageOf(error));
     }
   });
 

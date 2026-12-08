@@ -1,6 +1,7 @@
 // The RPCs of the panels whose settings live in a file of the framework's user
 // data area: Provider Status (config/provider-status.json), Command Buttons
-// (config/command-buttons.json) and Workflow (config/workflow-routing.json).
+// (config/command-buttons.json), Folders (config/folders.json) and Workflow
+// (config/workflow-routing.json).
 // The daemon side reads and writes the files; the plugins that act on the
 // settings follow the files themselves.
 
@@ -8,6 +9,7 @@ import { defineRpc } from '@getpaseo/plugin';
 import { z } from 'zod';
 
 import type { CommandButtonsSettings } from './vendored-modules/command-buttons-settings/settings';
+import type { FoldersSettings } from './vendored-modules/folders-settings/settings';
 import type { ProviderStatusSettings } from './vendored-modules/provider-status-settings/settings';
 import type { WorkflowRouting } from './vendored-modules/workflow-routing/routing';
 
@@ -85,6 +87,45 @@ export const commandButtonsSettingsSave = defineRpc({
   name: 'plugin-settings.command-buttons.save',
   input: COMMAND_BUTTONS_SETTINGS,
   output: COMMAND_BUTTONS_ANSWER,
+});
+
+/** The Folders settings as they cross the wire; the daemon checks the ranges itself. */
+const FOLDERS_SETTINGS = z.object({
+  markSize: z.number().int(),
+  markOverhang: z.number().int(),
+});
+
+/** What a read or a save of the Folders settings answers. */
+export interface FoldersSettingsAnswer {
+  /** The settings in effect: as saved, or as the file holds when a save failed. */
+  settings: FoldersSettings;
+
+  /** Why the read or the save failed; null when it succeeded. */
+  reason: string | null;
+
+  /** The settings file's absolute path. */
+  file: string;
+}
+
+/** The Folders answer as it crosses the wire. */
+const FOLDERS_ANSWER = z.object({
+  settings: FOLDERS_SETTINGS,
+  reason: z.string().nullable(),
+  file: z.string(),
+});
+
+/** Reads the Folders settings. */
+export const foldersSettingsRead = defineRpc({
+  name: 'plugin-settings.folders.read',
+  input: z.object({}),
+  output: FOLDERS_ANSWER,
+});
+
+/** Saves the Folders settings, keeping the file's other keys. */
+export const foldersSettingsSave = defineRpc({
+  name: 'plugin-settings.folders.save',
+  input: FOLDERS_SETTINGS,
+  output: FOLDERS_ANSWER,
 });
 
 /** One step's target as it crosses the wire. */

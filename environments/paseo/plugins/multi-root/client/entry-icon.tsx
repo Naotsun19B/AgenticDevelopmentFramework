@@ -9,13 +9,10 @@ import type { ReactElement } from 'react';
 import { View } from 'react-native';
 
 import type { GitStatus } from '../shared/contracts';
+import type { FoldersSettings } from '../shared/vendored-modules/folders-settings/settings';
 
 /** The app's theme, as the host hands it to a panel. */
 type PanelTheme = PluginWorkspacePanelProps['theme'];
-
-/** The size of the mark over the icon, and how far it reaches past the icon's corner. */
-const MARK_SIZE = 9;
-const MARK_OVERHANG = 3;
 
 /** How faint an ignored entry's row is drawn. */
 export const IGNORED_OPACITY = 0.6;
@@ -70,8 +67,11 @@ function markSvgOf(theme: PanelTheme, gitStatus: Exclude<GitStatus, 'ignored'>):
   );
 }
 
-/** An entry's icon, with its Git state's mark over the bottom right corner when it has one. */
-export function EntryIcon({ theme, name, size, gitStatus }: {
+/**
+ * An entry's icon, with its Git state's mark over the bottom right corner when it has one. The
+ * mark's size and overhang are the person's choices in Plugin Settings > Folders.
+ */
+export function EntryIcon({ theme, name, size, gitStatus, settings }: {
   // The colours to draw with.
   theme: PanelTheme;
 
@@ -83,6 +83,9 @@ export function EntryIcon({ theme, name, size, gitStatus }: {
 
   // The entry's Git state.
   gitStatus: GitStatus | null;
+
+  // The mark's size and how far it reaches past the icon's corner.
+  settings: Readonly<FoldersSettings>;
 }): ReactElement {
   return (
     <View style={{ width: size, height: size }}>
@@ -92,9 +95,13 @@ export function EntryIcon({ theme, name, size, gitStatus }: {
         (
           <View
             pointerEvents='none'
-            style={{ position: 'absolute', right: -MARK_OVERHANG, bottom: -MARK_OVERHANG }}
+            style={{ position: 'absolute', right: -settings.markOverhang, bottom: -settings.markOverhang }}
           >
-            <Icon icon={{ svg: markSvgOf(theme, gitStatus) }} size={MARK_SIZE} color={nameColorOf(theme, gitStatus)} />
+            <Icon
+              icon={{ svg: markSvgOf(theme, gitStatus) }}
+              size={settings.markSize}
+              color={nameColorOf(theme, gitStatus)}
+            />
           </View>
         ) :
         null

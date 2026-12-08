@@ -21,6 +21,7 @@ import {
   folderBrowse,
   type FolderEntry,
   folderList,
+  foldersSettingsWatch,
   rootAdd,
   rootMove,
   rootRemove,
@@ -28,6 +29,7 @@ import {
   rootsWatch,
   type RootView,
 } from '../shared/contracts';
+import { DEFAULT_FOLDERS_SETTINGS, type FoldersSettings } from '../shared/vendored-modules/folders-settings/settings';
 import { EntryIcon, IGNORED_OPACITY, nameColorOf } from './entry-icon';
 import { type Translate, messages } from './translations';
 import { openFileTab } from './vendored-modules/file-tab/open-file-tab';
@@ -84,6 +86,9 @@ interface TreeServices {
 
   // Opens a file in Paseo's own file tab.
   openFile: (filePath: string) => void;
+
+  // The person's choices for the panel, such as the size of the Git state marks.
+  settings: Readonly<FoldersSettings>;
 }
 
 /** One file: a row that opens the file's tab. */
@@ -97,7 +102,7 @@ function FileRow({ services, entry, depth }: {
   // How deep the file sits under its root.
   depth: number;
 }): ReactElement {
-  const { theme, openFile } = services;
+  const { theme, openFile, settings } = services;
   return (
     <Pressable
       accessibilityRole='button'
@@ -113,7 +118,7 @@ function FileRow({ services, entry, depth }: {
         opacity: (entry.gitStatus === 'ignored' ? IGNORED_OPACITY : 1),
       }}
     >
-      <EntryIcon theme={theme} name='File' size={ICON_SIZE} gitStatus={entry.gitStatus} />
+      <EntryIcon theme={theme} name='File' size={ICON_SIZE} gitStatus={entry.gitStatus} settings={settings} />
       <Text
         numberOfLines={1}
         style={{ flexShrink: 1, color: nameColorOf(theme, entry.gitStatus), fontSize: ROW_FONT_SIZE }}
@@ -135,7 +140,7 @@ function FolderRow({ services, entry, depth }: {
   // How deep the folder sits under its root.
   depth: number;
 }): ReactElement {
-  const { theme, tabState, toggleFolder } = services;
+  const { theme, tabState, toggleFolder, settings } = services;
   const isOpen = tabState.expanded.includes(entry.path);
   return (
     <>
@@ -159,6 +164,7 @@ function FolderRow({ services, entry, depth }: {
           name={(isOpen ? 'FolderOpen' : 'Folder')}
           size={ICON_SIZE}
           gitStatus={entry.gitStatus}
+          settings={settings}
         />
         <Text
           numberOfLines={1}
@@ -572,6 +578,7 @@ function AddRootForm({ theme, workspaceId, startFolder, onDone }: {
 export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelProps): ReactElement {
   const { t } = useTranslation(messages);
   const [rootsView, setRootsView] = useState<RootsView | null>(null);
+  const [settings, setSettings] = useState<FoldersSettings>(DEFAULT_FOLDERS_SETTINGS);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const [isAdding, setIsAdding] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -580,6 +587,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
   const move = useRpc(rootMove);
   const remove = useRpc(rootRemove);
   useSubscription(rootsWatch, { workspaceId }, setRootsView);
+  useSubscription(foldersSettingsWatch, {}, setSettings);
 
   const toggleIn = (list: readonly string[], item: string): string[] => (
     list.includes(item) ? list.filter((existing) => existing !== item) : [...list, item]
@@ -596,6 +604,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
         console.error('[multi-root] opening the file tab failed:', error);
       }
     },
+    settings,
   };
   const roots = rootsView?.roots ?? [];
 

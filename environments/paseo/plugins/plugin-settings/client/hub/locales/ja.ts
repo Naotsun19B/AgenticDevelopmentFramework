@@ -39,6 +39,10 @@ export const JA_MESSAGES = {
       title: 'Command Buttons',
       description: '応答が推奨するコマンドを実行する、入力欄の上のボタンを設定します。',
     },
+    folders: {
+      title: 'Folders',
+      description: 'Folders パネルに表示されるワークスペースのフォルダツリーで、各項目の Git の状態の印を設定します。',
+    },
     providerStatus: {
       title: 'Provider Status',
       description: '各プロバイダーの利用状況とサービスの状態を表示する、サイドバーの行を設定します。',

@@ -4,6 +4,7 @@
 import type { ComponentType, ReactElement } from 'react';
 
 import { CommandButtonsPanel } from './command-buttons/command-buttons-panel';
+import { FoldersPanel } from './folders/folders-panel';
 import { LeasesPanel } from './leases/leases-panel';
 import type { PanelProps } from './panel-props';
 import { PeerRoutingPanel } from './peer/routing-panel';
@@ -39,6 +40,7 @@ export interface Category {
     | 'sessionLeases'
     | 'questionAssist'
     | 'commandButtons'
+    | 'folders'
     | 'providerStatus';
 
   /** The panel the right side shows. */
@@ -72,6 +74,7 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'session-leases', group: 'coordination', messageKey: 'sessionLeases', Panel: LeasesPanel },
   { id: 'question-assist', group: 'paseo', messageKey: 'questionAssist', Panel: QuestionAssistPanel },
   { id: 'command-buttons', group: 'paseo', messageKey: 'commandButtons', Panel: CommandButtonsPanel },
+  { id: 'folders', group: 'paseo', messageKey: 'folders', Panel: FoldersPanel },
   { id: 'provider-status', group: 'paseo', messageKey: 'providerStatus', Panel: ProviderStatusPanel },
 ] as const;
 
