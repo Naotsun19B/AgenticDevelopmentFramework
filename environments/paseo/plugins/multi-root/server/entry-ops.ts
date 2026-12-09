@@ -23,7 +23,7 @@ interface ScopedPath {
   // The path as asked for, so a link is acted on as a link.
   requestedPath: string;
 
-  // The path with its links followed, or the requested one when nothing exists there yet.
+  // The path with its links followed; a part that does not exist yet is kept as written.
   resolvedPath: string;
 
   // The root the path lies in.
@@ -55,6 +55,29 @@ function checkedName(name: string): string {
 }
 
 /**
+ * `absolutePath` with its links and short (8.3) names resolved. A part that does not exist yet is
+ * kept as written on top of its nearest existing folder, so a missing entry still compares with
+ * its root the same way an existing one does.
+ */
+async function realPathAllowingMissing(absolutePath: string): Promise<string> {
+  const missingNames: string[] = [];
+  let existingPath = absolutePath;
+  for (;;) {
+    try {
+      return path.join(await realpath(existingPath), ...missingNames);
+    } catch (error) {
+      const parentPath = path.dirname(existingPath);
+      if (!isMissingEntryError(error) || parentPath === existingPath) {
+        throw error;
+      }
+
+      missingNames.unshift(path.basename(existingPath));
+      existingPath = parentPath;
+    }
+  }
+}
+
+/**
  * `target` placed inside the root it lies in. Throws when it lies in none, or when a link leads it
  * out of its root.
  */
@@ -65,15 +88,7 @@ async function scopedPathOf(roots: readonly string[], target: string): Promise<S
     throw new Error('This entry is not in the workspace\'s roots');
   }
 
-  let resolvedPath = requestedPath;
-  try {
-    resolvedPath = await realpath(requestedPath);
-  } catch (error) {
-    if (!isMissingEntryError(error)) {
-      throw error;
-    }
-  }
-
+  const resolvedPath = await realPathAllowingMissing(requestedPath);
   if (!isInside(await realpath(root), resolvedPath)) {
     throw new Error('This entry is not in the workspace\'s roots');
   }
