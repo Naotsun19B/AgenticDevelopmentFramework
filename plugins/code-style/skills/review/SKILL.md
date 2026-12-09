@@ -123,6 +123,7 @@ git ls-files --others --exclude-standard -- "<dir>"
 - 生成済みルールに存在しない好みを、新しい規則として発明しない。
 - 規則同士が矛盾する場合は、より派生側のレイヤー（番号が大きい方）を優先する。プロジェクト固有上書き（90）が最優先。
 - 判断が割れる項目（データ中心か振る舞い中心か、など）は断定せず `Contextual Decisions` へ回す。
+- 設計書・作業計画・作業中の判断の記録（Architecture.md、Tasks.md、Decisions.md、Journals など）が同じ書き方を指定していても、規則の文面に当てはまる違反は `Must Fix` にする。`Contextual Decisions` に回してよいのは、ユーザーが確認した例外（規約の `90-project-overrides`、または判断の記録にユーザーの確認が明記されているもの）だけ。
 
 ### 重大度の分け方
 
@@ -130,7 +131,7 @@ git ls-files --others --exclude-standard -- "<dir>"
 |---|---|
 | `Must Fix` | 生成済みルールへの明確な違反。判断の余地がない。 |
 | `Should Fix` | 規則の意図には反するが、文面の解釈に幅がある。 |
-| `Contextual Decisions` | 設計判断が必要で、レビュワーが単独で決めるべきでない項目。 |
+| `Contextual Decisions` | 設計判断が必要で、レビュワーが単独で決めるべきでない項目。規則の文面に当てはまる違反は、設計書や計画が指定していてもここに入れない。 |
 | `Unrelated Legacy Findings` | 今回の変更に含まれない既存コードの違反。**修正を要求しない**参考情報。 |
 
 ---
