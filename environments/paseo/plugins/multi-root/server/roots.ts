@@ -4,7 +4,9 @@
 // folders themselves. The tree's listing reads the disk directly and only inside
 // a root of the asking workspace, with each entry's Git state. The folder browser,
 // used to pick a folder to add, lists folder names anywhere but never the files in
-// them. The tree's Download reads one file, again only inside a root (see paths.ts).
+// them. The tree's context menu reads a file to download and makes, renames,
+// duplicates and deletes entries, again only inside a root (see paths.ts and
+// entry-ops.ts), and the composer's "Folders" picker finds files in the roots.
 
 import type { Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
@@ -15,7 +17,12 @@ import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin
 import {
   type BrowseView,
   DOWNLOAD_MAX_BYTES,
+  entryCreate,
+  entryDelete,
+  entryDuplicate,
+  entryRename,
   fileDownload,
+  fileSearch,
   folderBrowse,
   type FolderEntry,
   folderList,
@@ -26,6 +33,9 @@ import {
   rootsWatch,
   type RootView,
 } from '../shared/contracts';
+import type { FileAttachmentRoot } from '../shared/file-attachment';
+import { createEntry, deleteEntry, duplicateEntry, renameEntry } from './entry-ops';
+import { searchFiles } from './file-search';
 import { GitStatusReader } from './git-status';
 import { comparableOf, isInside, readDownload } from './paths';
 
@@ -246,9 +256,44 @@ export function startRootsService(server: PluginServerContext): () => void {
     return { entries };
   });
 
-  server.handle(fileDownload, async ({ workspaceId, path: target }, { paseo }) => {
+  /** The roots of a workspace as one list: its own folder first. */
+  const allRootsOf = async (paseo: PaseoClient, workspaceId: string): Promise<string[]> => {
     const roots = await readWorkspaceRoots(paseo, workspaceId);
-    return readDownload([roots.directory, ...roots.added], target, DOWNLOAD_MAX_BYTES);
+    return [roots.directory, ...roots.added];
+  };
+
+  server.handle(fileDownload, async ({ workspaceId, path: target }, { paseo }) => (
+    readDownload(await allRootsOf(paseo, workspaceId), target, DOWNLOAD_MAX_BYTES)
+  ));
+
+  server.handle(entryCreate, async ({ workspaceId, parentPath, name, kind }, { paseo }) => (
+    { path: await createEntry(await allRootsOf(paseo, workspaceId), parentPath, name, kind) }
+  ));
+
+  server.handle(entryRename, async ({ workspaceId, path: target, name }, { paseo }) => (
+    { path: await renameEntry(await allRootsOf(paseo, workspaceId), target, name) }
+  ));
+
+  server.handle(entryDuplicate, async ({ workspaceId, path: target }, { paseo }) => (
+    { path: await duplicateEntry(await allRootsOf(paseo, workspaceId), target) }
+  ));
+
+  server.handle(entryDelete, async ({ workspaceId, path: target }, { paseo }) => {
+    await deleteEntry(await allRootsOf(paseo, workspaceId), target);
+    return {};
+  });
+
+  // The picker's search carries no workspace, so it looks in every workspace a Folders panel shows.
+  server.handle(fileSearch, async ({ query }, { paseo }) => {
+    const rootLists = await Promise.all([...watchers.keys()].map(
+      (workspaceId) => allRootsOf(paseo, workspaceId).catch((): string[] => []),
+    ));
+    const uniqueRoots = new Map<string, FileAttachmentRoot>();
+    for (const root of rootLists.flat()) {
+      uniqueRoots.set(comparableOf(root), { path: root, name: path.basename(root) || root });
+    }
+
+    return { items: await searchFiles([...uniqueRoots.values()], query) };
   });
 
   // Lists folder names anywhere on the machine, which the person chose so a folder can be picked from a phone.

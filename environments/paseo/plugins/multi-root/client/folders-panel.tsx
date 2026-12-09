@@ -1,8 +1,8 @@
 // The Folders panel: the workspace's own folder and its added folders in one
 // tree, as VS Code's Explorer shows a multi-root workspace. Folders expand in
 // place; pressing a file opens it in Paseo's own file tab. Entries are coloured
-// and marked by their Git state. A right click on an entry opens the menu of file
-// actions Paseo's own file tab offers.
+// and marked by their Git state. A right click on an entry opens the menu of Paseo's
+// own Files panel, whose New file, New folder and Rename take a name in the tree.
 
 import {
   type PluginWorkspacePanelProps,
@@ -34,6 +34,7 @@ import {
 import { DEFAULT_FOLDERS_SETTINGS, type FoldersSettings } from '../shared/vendored-modules/folders-settings/settings';
 import { EntryIcon, IGNORED_OPACITY, nameColorOf } from './entry-icon';
 import { type MenuAnchor, type MenuTarget, menuTriggerProps, useEntryMenu } from './entry-menu';
+import { type EntryEditingHandle, NameInputRow, useEntryEditing } from './entry-name-input';
 import { type Translate, messages } from './translations';
 import { openFileTab } from './vendored-modules/file-tab/open-file-tab';
 import { canPickFolderNatively, FolderDialogError, pickFolderNatively } from './web';
@@ -95,6 +96,38 @@ interface TreeServices {
 
   // Opens the context menu of a file, folder or root at the pointer.
   openMenu: (target: MenuTarget, anchor: MenuAnchor) => void;
+
+  // The name input's state and its commit, for New file, New folder and Rename.
+  entryEditing: EntryEditingHandle;
+}
+
+/** The indent of a file row at `depth`, past the space a folder's chevron takes. */
+function fileRowPadding(depth: number): number {
+  return ROW_PADDING + depth * INDENT_PER_LEVEL + ICON_SIZE + 4;
+}
+
+/** The indent of a folder row at `depth`. */
+function folderRowPadding(depth: number): number {
+  return ROW_PADDING + depth * INDENT_PER_LEVEL;
+}
+
+/** The name input in place of `entry` while it is being renamed; null otherwise. */
+function renameInputOf(services: TreeServices, entry: FolderEntry, depth: number): ReactElement | null {
+  const { editing, commit, cancel } = services.entryEditing;
+  if (editing?.type !== 'rename' || editing.path !== entry.path) {
+    return null;
+  }
+
+  return (
+    <NameInputRow
+      theme={services.theme}
+      isDirectory={entry.isDirectory}
+      initialName={entry.name}
+      paddingLeft={(entry.isDirectory ? folderRowPadding(depth) + ICON_SIZE + 4 : fileRowPadding(depth))}
+      onCommit={commit}
+      onCancel={cancel}
+    />
+  );
 }
 
 /** One file: a row that opens the file's tab. */
@@ -109,18 +142,30 @@ function FileRow({ services, entry, depth }: {
   depth: number;
 }): ReactElement {
   const { theme, openFile, settings, openMenu } = services;
+  const renameInput = renameInputOf(services, entry, depth);
+  if (renameInput !== null) {
+    return renameInput;
+  }
+
+  const target: MenuTarget = {
+    path: entry.path,
+    name: entry.name,
+    isDirectory: false,
+    isRoot: false,
+    isExpanded: false,
+  };
   return (
     <Pressable
       accessibilityRole='button'
       accessibilityLabel={entry.name}
       onPress={() => openFile(entry.path)}
-      {...menuTriggerProps((anchor) => openMenu({ path: entry.path, isDirectory: false }, anchor))}
+      {...menuTriggerProps((anchor) => openMenu(target, anchor))}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
         minHeight: ROW_MIN_HEIGHT,
-        paddingLeft: ROW_PADDING + depth * INDENT_PER_LEVEL + ICON_SIZE + 4,
+        paddingLeft: fileRowPadding(depth),
         paddingRight: ROW_PADDING,
         opacity: (entry.gitStatus === 'ignored' ? IGNORED_OPACITY : 1),
       }}
@@ -149,44 +194,64 @@ function FolderRow({ services, entry, depth }: {
 }): ReactElement {
   const { theme, tabState, toggleFolder, settings, openMenu } = services;
   const isOpen = tabState.expanded.includes(entry.path);
+  const target: MenuTarget = {
+    path: entry.path,
+    name: entry.name,
+    isDirectory: true,
+    isRoot: false,
+    isExpanded: isOpen,
+  };
+  const renameInput = renameInputOf(services, entry, depth);
   return (
     <>
-      <Pressable
-        accessibilityRole='button'
-        accessibilityLabel={entry.name}
-        onPress={() => toggleFolder(entry.path)}
-        {...menuTriggerProps((anchor) => openMenu({ path: entry.path, isDirectory: true }, anchor))}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 4,
-          minHeight: ROW_MIN_HEIGHT,
-          paddingLeft: ROW_PADDING + depth * INDENT_PER_LEVEL,
-          paddingRight: ROW_PADDING,
-          opacity: (entry.gitStatus === 'ignored' ? IGNORED_OPACITY : 1),
-        }}
-      >
-        <Icon name={(isOpen ? 'ChevronDown' : 'ChevronRight')} size={ICON_SIZE} color={theme.colors.foregroundMuted} />
-        <EntryIcon
-          theme={theme}
-          name={(isOpen ? 'FolderOpen' : 'Folder')}
-          size={ICON_SIZE}
-          gitStatus={entry.gitStatus}
-          settings={settings}
-        />
-        <Text
-          numberOfLines={1}
-          style={{ flexShrink: 1, color: nameColorOf(theme, entry.gitStatus), fontSize: ROW_FONT_SIZE }}
-        >
-          {entry.name}
-        </Text>
-      </Pressable>
+      {(
+        renameInput ??
+        (
+          <Pressable
+            accessibilityRole='button'
+            accessibilityLabel={entry.name}
+            onPress={() => toggleFolder(entry.path)}
+            {...menuTriggerProps((anchor) => openMenu(target, anchor))}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              minHeight: ROW_MIN_HEIGHT,
+              paddingLeft: folderRowPadding(depth),
+              paddingRight: ROW_PADDING,
+              opacity: (entry.gitStatus === 'ignored' ? IGNORED_OPACITY : 1),
+            }}
+          >
+            <Icon
+              name={(isOpen ? 'ChevronDown' : 'ChevronRight')}
+              size={ICON_SIZE}
+              color={theme.colors.foregroundMuted}
+            />
+            <EntryIcon
+              theme={theme}
+              name={(isOpen ? 'FolderOpen' : 'Folder')}
+              size={ICON_SIZE}
+              gitStatus={entry.gitStatus}
+              settings={settings}
+            />
+            <Text
+              numberOfLines={1}
+              style={{ flexShrink: 1, color: nameColorOf(theme, entry.gitStatus), fontSize: ROW_FONT_SIZE }}
+            >
+              {entry.name}
+            </Text>
+          </Pressable>
+        )
+      )}
       {(isOpen ? <FolderChildren services={services} folder={entry.path} depth={depth + 1} /> : null)}
     </>
   );
 }
 
-/** A folder's entries, read while the folder is open and read again every few seconds. */
+/**
+ * A folder's entries, read while the folder is open and read again every few seconds. A new entry's
+ * name input shows first, as the Files panel shows it.
+ */
 function FolderChildren({ services, folder, depth }: {
   // What the rows share.
   services: TreeServices;
@@ -197,7 +262,7 @@ function FolderChildren({ services, folder, depth }: {
   // How deep the entries sit under their root.
   depth: number;
 }): ReactElement {
-  const { theme, workspaceId } = services;
+  const { theme, workspaceId, entryEditing } = services;
   const { t } = useTranslation(messages);
   const list = useRpc(folderList);
   const listing = useQuery({
@@ -205,8 +270,26 @@ function FolderChildren({ services, folder, depth }: {
     queryFn: () => list({ workspaceId, path: folder }),
     refetchInterval: REFRESH_INTERVAL_MS,
   });
-  const notePadding = ROW_PADDING + depth * INDENT_PER_LEVEL + ICON_SIZE + 4;
-  const noteStyle = { paddingLeft: notePadding, color: theme.colors.foregroundMuted, fontSize: ROW_FONT_SIZE } as const;
+  const noteStyle = {
+    paddingLeft: fileRowPadding(depth),
+    color: theme.colors.foregroundMuted,
+    fontSize: ROW_FONT_SIZE,
+  } as const;
+  const editing = entryEditing.editing;
+  const createInput = (
+    editing?.type === 'create' && editing.parentPath === folder ?
+    (
+      <NameInputRow
+        theme={theme}
+        isDirectory={editing.kind === 'directory'}
+        initialName=''
+        paddingLeft={(editing.kind === 'directory' ? folderRowPadding(depth) + ICON_SIZE + 4 : fileRowPadding(depth))}
+        onCommit={entryEditing.commit}
+        onCancel={entryEditing.cancel}
+      />
+    ) :
+    null
+  );
 
   if (listing.data === undefined) {
     const message = (
@@ -214,15 +297,16 @@ function FolderChildren({ services, folder, depth }: {
       t('common.loading') :
       t('tree.readFolderFailed', { message: listing.error.message })
     );
-    return <Text style={noteStyle}>{message}</Text>;
+    return <>{createInput}<Text style={noteStyle}>{message}</Text></>;
   }
 
   if (listing.data.entries.length === 0) {
-    return <Text style={noteStyle}>{t('tree.emptyFolder')}</Text>;
+    return <>{createInput ?? <Text style={noteStyle}>{t('tree.emptyFolder')}</Text>}</>;
   }
 
   return (
     <>
+      {createInput}
       {listing.data.entries.map((entry) => (
         entry.isDirectory ?
         <FolderRow key={entry.path} services={services} entry={entry} depth={depth} /> :
@@ -281,7 +365,10 @@ function RootNode({ services, root, isEditing, onMove, onRemove, onToggle }: {
   const menuProps = (
     root.isMissing ?
     {} :
-    menuTriggerProps((anchor) => openMenu({ path: root.path, isDirectory: true }, anchor))
+    menuTriggerProps((anchor) => openMenu(
+      { path: root.path, name: root.name, isDirectory: true, isRoot: true, isExpanded: isOpen },
+      anchor,
+    ))
   );
   return (
     <>
@@ -600,31 +687,71 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
   const queryClient = useQueryClient();
   const workspaceLayout = useWorkspaceLayout(workspaceId);
   const workspaceDirectory = useWorkspace(workspaceId, (workspace) => workspace.directory);
+  const hostId = useWorkspace(workspaceId, (workspace) => workspace.hostId);
+  const projectId = useWorkspace(workspaceId, (workspace) => workspace.project.id);
   const move = useRpc(rootMove);
   const remove = useRpc(rootRemove);
-  const entryMenu = useEntryMenu(theme, workspaceId, workspaceDirectory);
   useSubscription(rootsWatch, { workspaceId }, setRootsView);
   useSubscription(foldersSettingsWatch, {}, setSettings);
+  const roots = rootsView?.roots ?? [];
+  const isRoot = (folder: string): boolean => roots.some((root) => root.path === folder);
+
+  const openFile = (filePath: string): void => {
+    try {
+      openFileTab(workspaceLayout, workspaceDirectory, filePath);
+    } catch (error: unknown) {
+      console.error('[multi-root] opening the file tab failed:', error);
+    }
+  };
+  const refresh = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ['multi-root', workspaceId] });
+  };
+  const entryEditing = useEntryEditing({ workspaceId, openFile, refresh });
 
   const toggleIn = (list: readonly string[], item: string): string[] => (
     list.includes(item) ? list.filter((existing) => existing !== item) : [...list, item]
   );
+  // Opens or closes a folder or root in the tree, as `isOpen` says; one already so is left alone.
+  const setFolderOpen = (folder: string, isOpen: boolean): void => {
+    if (isRoot(folder)) {
+      const isRootOpen = !tabState.collapsedRoots.includes(folder);
+      if (isRootOpen !== isOpen) {
+        setTabState({ ...tabState, collapsedRoots: toggleIn(tabState.collapsedRoots, folder) });
+      }
+      return;
+    }
+
+    if (tabState.expanded.includes(folder) !== isOpen) {
+      setTabState({ ...tabState, expanded: toggleIn(tabState.expanded, folder) });
+    }
+  };
+  const entryMenu = useEntryMenu({
+    theme,
+    workspaceId,
+    workspaceDirectory,
+    hostId,
+    projectId,
+    roots,
+    layout: workspaceLayout,
+    // A new entry's input shows in its folder, so the folder opens first.
+    startCreate: (parentPath, kind) => {
+      setFolderOpen(parentPath, true);
+      entryEditing.startCreate(parentPath, kind);
+    },
+    startRename: (target) => entryEditing.startRename(target.path, target.name, target.isDirectory),
+    collapseFolder: (folderPath) => setFolderOpen(folderPath, false),
+    refresh,
+  });
   const services: TreeServices = {
     theme,
     workspaceId,
     tabState,
     toggleFolder: (folder) => setTabState({ ...tabState, expanded: toggleIn(tabState.expanded, folder) }),
-    openFile: (filePath) => {
-      try {
-        openFileTab(workspaceLayout, workspaceDirectory, filePath);
-      } catch (error: unknown) {
-        console.error('[multi-root] opening the file tab failed:', error);
-      }
-    },
+    openFile,
     settings,
     openMenu: entryMenu.openMenu,
+    entryEditing,
   };
-  const roots = rootsView?.roots ?? [];
 
   const reportFailure = (error: unknown): void => {
     console.error('[multi-root] changing the roots failed:', error);

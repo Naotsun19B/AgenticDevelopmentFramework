@@ -1,4 +1,4 @@
-import { defineRpc, defineSubscription } from '@getpaseo/plugin';
+import { defineRpc, defineSubscription, PluginAttachmentSearchPayloadSchema } from '@getpaseo/plugin';
 import { z } from 'zod';
 
 import type { FoldersSettings } from './vendored-modules/folders-settings/settings';
@@ -105,6 +105,76 @@ export const fileDownload = defineRpc({
     name: z.string(),
     bytes: z.instanceof(Uint8Array),
   }),
+});
+
+/** The kinds of entry the tree's "New file" and "New folder" make. */
+export const ENTRY_KINDS = ['file', 'directory'] as const;
+
+/** One of {@link ENTRY_KINDS}. */
+export type EntryKind = typeof ENTRY_KINDS[number];
+
+/**
+ * Makes an empty file or folder in a folder inside one of a workspace's roots, and answers its
+ * path. Rejects with the daemon's wording, such as `"name" already exists`.
+ */
+export const entryCreate = defineRpc({
+  name: 'multi-root.entry-create',
+  input: z.object({
+    workspaceId: z.string().min(1),
+    parentPath: z.string().min(1),
+    name: z.string(),
+    kind: z.enum(ENTRY_KINDS),
+  }),
+  output: z.object({
+    path: z.string(),
+  }),
+});
+
+/** Renames an entry inside one of a workspace's roots, through `git mv` when Git tracks it. */
+export const entryRename = defineRpc({
+  name: 'multi-root.entry-rename',
+  input: z.object({
+    workspaceId: z.string().min(1),
+    path: z.string().min(1),
+    name: z.string(),
+  }),
+  output: z.object({
+    path: z.string(),
+  }),
+});
+
+/** Copies an entry inside one of a workspace's roots beside it, as "<name> copy". */
+export const entryDuplicate = defineRpc({
+  name: 'multi-root.entry-duplicate',
+  input: z.object({
+    workspaceId: z.string().min(1),
+    path: z.string().min(1),
+  }),
+  output: z.object({
+    path: z.string(),
+  }),
+});
+
+/** Deletes an entry inside one of a workspace's roots for good. */
+export const entryDelete = defineRpc({
+  name: 'multi-root.entry-delete',
+  input: z.object({
+    workspaceId: z.string().min(1),
+    path: z.string().min(1),
+  }),
+  output: z.object({}),
+});
+
+/**
+ * Finds files by name for the composer's "Folders" attachment picker, in the roots of the
+ * workspaces whose Folders panels are open: Paseo hands the picker's search only the query.
+ */
+export const fileSearch = defineRpc({
+  name: 'multi-root.file-search',
+  input: z.object({
+    query: z.string(),
+  }),
+  output: PluginAttachmentSearchPayloadSchema,
 });
 
 /** One step of the folder browser: a folder's subfolders, and where "up" leads. */

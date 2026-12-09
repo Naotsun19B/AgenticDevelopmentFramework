@@ -1,7 +1,8 @@
 // The desktop app's own file actions, which the tree's context menu runs as Paseo's file tab runs
 // them. Paseo's Electron shell exposes them on the window as `paseoDesktop.editor`: `listTargets`
-// names the system's file manager (Explorer, Finder, ...), `openTarget` with a file path selects
-// that entry in it, and `openDefaultApp` opens a file in the app the system picks. The plugin API
+// names the system's file manager (Explorer, Finder, ...) and the installed editors, `openTarget`
+// with a file path selects that entry in the file manager and without one opens a folder in an
+// editor, and `openDefaultApp` opens a file in the app the system picks. The plugin API
 // has no such calls; the names are read from the Paseo app's implementation, so a Paseo update may
 // change them. Browsers and the phone apps have no such bridge, so the menu leaves these actions
 // out there. The bridge acts on the machine the app runs on, so it only finds a file there when
@@ -42,12 +43,12 @@ interface DesktopEditorBridge {
   openDefaultApp?: (input: { path: string }) => Promise<unknown>;
 }
 
-/** The system's file manager, as the menu names it and reveals entries in it. */
-export interface FileManager {
+/** An app the desktop app opens paths in, as the menu names it: the file manager or an editor. */
+export interface DesktopTarget {
   /** The target's ID in the desktop app. */
   id: string;
 
-  /** The file manager's name, such as "Explorer". */
+  /** The app's name, such as "Explorer" or "VS Code". */
   label: string;
 }
 
@@ -72,7 +73,7 @@ function isEditorTarget(value: unknown): value is EditorTarget {
 }
 
 /** The system's file manager, or null outside the desktop app or when the app lists none. */
-export async function findFileManager(workspacePath: string | null): Promise<FileManager | null> {
+export async function findFileManager(workspacePath: string | null): Promise<DesktopTarget | null> {
   const editor = desktopEditorOf();
   if (typeof editor?.listTargets !== 'function' || typeof editor.openTarget !== 'function') {
     return null;
@@ -85,8 +86,86 @@ export async function findFileManager(workspacePath: string | null): Promise<Fil
   return (fileManager === undefined ? null : { id: fileManager.id, label: fileManager.label });
 }
 
+/** The kind of target the desktop app reports for an editor, such as VS Code. */
+const EDITOR_KIND = 'editor';
+
+/**
+ * Where Paseo keeps the editor a person last picked: a key per host and project, falling back to
+ * one for every project. The web app stores it in the page's local storage.
+ */
+const PREFERRED_EDITOR_KEY = '@paseo:preferred-editor';
+
+/** The page's local storage, or null in the phone apps. */
+function localStorageOf(): { getItem(key: string): string | null } | null {
+  if (Platform.OS !== 'web') {
+    return null;
+  }
+
+  const storage = (globalThis as { localStorage?: { getItem?: unknown } }).localStorage;
+  return (typeof storage?.getItem === 'function' ? (storage as { getItem(key: string): string | null }) : null);
+}
+
+/** The editor ID Paseo remembers for a project, or null when it remembers none. */
+function preferredEditorIdOf(hostId: string | null, projectId: string | null): string | null {
+  const storage = localStorageOf();
+  if (storage === null) {
+    return null;
+  }
+
+  const keys = [
+    ...(hostId !== null && projectId !== null ? [`${PREFERRED_EDITOR_KEY}:${JSON.stringify([hostId, projectId])}`] : []),
+    PREFERRED_EDITOR_KEY,
+  ];
+  for (const key of keys) {
+    const value = storage.getItem(key)?.trim();
+    if (value !== undefined && value !== '') {
+      return value;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * The editor Paseo opens a folder in, as its Files panel picks it: the one the person last picked
+ * for the project, or else the first the desktop app lists. Null outside the desktop app or when
+ * no editor is installed.
+ */
+export async function findEditor(
+  workspacePath: string | null,
+  hostId: string | null,
+  projectId: string | null,
+): Promise<DesktopTarget | null> {
+  const editor = desktopEditorOf();
+  if (typeof editor?.listTargets !== 'function' || typeof editor.openTarget !== 'function') {
+    return null;
+  }
+
+  const targets = await editor.listTargets((workspacePath === null ? {} : { workspacePath }));
+  const editors = (Array.isArray(targets) ? targets : []).filter(
+    (target): target is EditorTarget => isEditorTarget(target) && target.kind === EDITOR_KIND,
+  );
+  const preferredId = preferredEditorIdOf(hostId, projectId);
+  const chosen = editors.find((target) => target.id === preferredId) ?? editors[0];
+  return (chosen === undefined ? null : { id: chosen.id, label: chosen.label });
+}
+
+/** Opens the folder at `folderPath` in `editorTarget`. */
+export async function openFolderInEditor(editorTarget: DesktopTarget, folderPath: string): Promise<void> {
+  const openTarget = desktopEditorOf()?.openTarget;
+  if (typeof openTarget !== 'function') {
+    throw new Error('The desktop app\'s editor bridge is unavailable');
+  }
+
+  await openTarget({ editorId: editorTarget.id, workspacePath: folderPath });
+}
+
 /** Shows `targetPath` selected in its folder in the system's file manager. */
-export async function revealInFileManager(fileManager: FileManager, workspacePath: string, targetPath: string): Promise<void> {
+export async function revealInFileManager(
+  fileManager: DesktopTarget,
+  workspacePath: string,
+  targetPath: string,
+): Promise<void> {
   const openTarget = desktopEditorOf()?.openTarget;
   if (typeof openTarget !== 'function') {
     throw new Error('The desktop app\'s file manager bridge is unavailable');

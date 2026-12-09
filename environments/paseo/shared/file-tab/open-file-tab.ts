@@ -11,7 +11,12 @@
 // file is opened with that tab's own path text, which brings the tab to the front instead of adding
 // a second one.
 
-import type { PluginTabLocation, PluginWorkspaceLayout } from '@getpaseo/plugin/client';
+import type {
+  PluginOpenTabOptions,
+  PluginPanelTargetParams,
+  PluginTabLocation,
+  PluginWorkspaceLayout,
+} from '@getpaseo/plugin/client';
 
 /** Paseo's own file tab. */
 const FILE_PANEL_ID = 'paseo/file';
@@ -89,6 +94,7 @@ export function openFileTabPath(
  * `lineEnd` are one-based; the tab switches to the source view, scrolls to `lineStart`, and selects
  * from its start to the end of `lineEnd` when `lineEnd` is past it, or only places the cursor on
  * `lineStart` otherwise. Without `lineStart`, the tab opens in its preview where the file has one.
+ * `options` places a tab that is not open yet, such as in the side pane for "Open to the side".
  * Throws when the workspace's layout cannot open the tab, such as for a workspace the client does
  * not know.
  */
@@ -98,13 +104,15 @@ export function openFileTab(
   filePath: string,
   lineStart?: number,
   lineEnd?: number,
+  options?: PluginOpenTabOptions,
 ): PluginTabLocation {
   // Without an open tab, forward slashes, as the app writes the path of a tab opened from a link.
   const path = openFileTabPath(layout, workspaceDirectory, filePath) ?? filePath.replace(/\\/g, '/');
   if (!isLine(lineStart)) {
-    return layout.open({ panelId: FILE_PANEL_ID, params: { path } });
+    return layout.open({ panelId: FILE_PANEL_ID, params: { path } }, options);
   }
 
   const hasEnd = (isLine(lineEnd) && lineEnd >= lineStart);
-  return layout.open({ panelId: FILE_PANEL_ID, params: (hasEnd ? { path, lineStart, lineEnd } : { path, lineStart }) });
+  const params: PluginPanelTargetParams = (hasEnd ? { path, lineStart, lineEnd } : { path, lineStart });
+  return layout.open({ panelId: FILE_PANEL_ID, params }, options);
 }
