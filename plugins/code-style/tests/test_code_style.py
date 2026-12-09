@@ -558,5 +558,176 @@ class BundledProfilesTests(unittest.TestCase):
         self.assertEqual([finding["profile"] for finding in one_letter_findings], ["adf/python"])
 
 
+def _cpp_findings(check: Any, source: str) -> list[tuple[int, str]]:
+    """(line, rule id) of every finding one C++ check reports on a source text."""
+    lines = source.splitlines(keepends=True)
+    context = check_style.FileContext(
+        path=Path("Sample.cpp"),
+        display="Sample.cpp",
+        lines=lines,
+        masks=check_style.build_masks(lines),
+        target_lines=None,
+    )
+    check(context)
+    return [(finding.line, finding.rule_id) for finding in context.findings]
+
+
+class ConsecutiveIfBlocksTests(unittest.TestCase):
+    """cpp 19: a blank line between consecutive independent `if` blocks."""
+
+    def test_if_right_after_an_if_block_is_reported(self) -> None:
+        """Consecutive `if` blocks with nothing between them are reported on the second `if`."""
+        source = (
+            "FText Describe(const EFlags Flags)\n"
+            "{\n"
+            "\tif (EnumHasAnyFlags(Flags, EFlags::Move))\n"
+            "\t{\n"
+            "\t\tNames.Add(TEXT(\"Move\"));\n"
+            "\t}\n"
+            "\tif (EnumHasAnyFlags(Flags, EFlags::Look))\n"
+            "\t{\n"
+            "\t\tNames.Add(TEXT(\"Look\"));\n"
+            "\t}\n"
+            "\t// The last flag.\n"
+            "\tif (EnumHasAnyFlags(Flags, EFlags::Use))\n"
+            "\t{\n"
+            "\t}\n"
+            "}\n"
+        )
+        self.assertEqual(
+            _cpp_findings(check_style.check_consecutive_if_blocks, source),
+            [(7, "CPP-IF-BLANK-LINE"), (12, "CPP-IF-BLANK-LINE")],
+        )
+
+    def test_separated_blocks_and_other_blocks_are_not_reported(self) -> None:
+        """A blank line, an `else`, a non-`if` block before the `if`, and `#if` are all accepted."""
+        source = (
+            "void Run()\n"
+            "{\n"
+            "\tif (bFirst)\n"
+            "\t{\n"
+            "\t}\n"
+            "\n"
+            "\tif (bSecond)\n"
+            "\t{\n"
+            "\t}\n"
+            "\telse\n"
+            "\t{\n"
+            "\t}\n"
+            "\n"
+            "\tfor (int32 Index = 0; Index < Count; Index++)\n"
+            "\t{\n"
+            "\t}\n"
+            "\tif (bThird)\n"
+            "\t{\n"
+            "\t}\n"
+            "#if WITH_EDITOR\n"
+            "\tRunEditor();\n"
+            "#endif\n"
+            "}\n"
+        )
+        self.assertEqual(_cpp_findings(check_style.check_consecutive_if_blocks, source), [])
+
+
+class PrefixIncrementTests(unittest.TestCase):
+    """unreal-cpp 15: a step whose value is not used is written postfix."""
+
+    def test_prefix_step_statements_are_reported(self) -> None:
+        """A prefix step as a statement or as the step of a `for` header is reported."""
+        source = (
+            "void Run()\n"
+            "{\n"
+            "\tfor (int32 RecordIndex = Records.Num() - 1; RecordIndex >= 0; --RecordIndex)\n"
+            "\t{\n"
+            "\t}\n"
+            "\t++CandidateClearedCount;\n"
+            "}\n"
+        )
+        self.assertEqual(
+            _cpp_findings(check_style.check_prefix_increment, source),
+            [(3, "UE-PREFIX-INCREMENT"), (6, "UE-PREFIX-INCREMENT")],
+        )
+
+    def test_used_values_and_iterators_are_not_reported(self) -> None:
+        """A prefix step whose value is used, a postfix step, and iterator steps are accepted."""
+        source = (
+            "void Run()\n"
+            "{\n"
+            "\tconst int32 NextId = ++LastId;\n"
+            "\tCount++;\n"
+            "\tfor (TActorIterator<AActor> Actors(World); Actors; ++Actors)\n"
+            "\t{\n"
+            "\t}\n"
+            "\tfor (auto Entries = Map.CreateIterator(); Entries; ++Entries)\n"
+            "\t{\n"
+            "\t}\n"
+            "\t++WindowIterator;\n"
+            "}\n"
+        )
+        self.assertEqual(_cpp_findings(check_style.check_prefix_increment, source), [])
+
+
+class ComparisonParenthesesTests(unittest.TestCase):
+    """unreal-cpp 16: a comparison that is an operand of `&&` / `||` sits in its own parentheses."""
+
+    def test_bare_comparisons_in_compound_conditions_are_reported(self) -> None:
+        """One-line, expanded and returned compound conditions each report their bare comparisons."""
+        source = (
+            "bool Run()\n"
+            "{\n"
+            "\tif (InReach >= MinimumReach && InReach <= MaximumReach)\n"
+            "\t{\n"
+            "\t}\n"
+            "\n"
+            "\tif (\n"
+            "\t\t!CanUseTarget(TargetActor) ||\n"
+            "\t\tNextRecordId > TNumericLimits<int32>::Max()\n"
+            "\t)\n"
+            "\t{\n"
+            "\t}\n"
+            "\n"
+            "\tconst float Alpha = (\n"
+            "\t\t(bReachesEnd && StepIndex == StepCount) ?\n"
+            "\t\t1.0f :\n"
+            "\t\t0.0f\n"
+            "\t);\n"
+            "\treturn Id == Other.Id && Interactor.HasSameIndexAndSerialNumber(Other.Interactor);\n"
+            "\treturn (bReady && Items.Num() > 0 ? First : Second);\n"
+            "}\n"
+        )
+        self.assertEqual(
+            _cpp_findings(check_style.check_comparison_parentheses, source),
+            [
+                (3, "UE-COMPARE-PARENS"),
+                (3, "UE-COMPARE-PARENS"),
+                (9, "UE-COMPARE-PARENS"),
+                (15, "UE-COMPARE-PARENS"),
+                (19, "UE-COMPARE-PARENS"),
+                (20, "UE-COMPARE-PARENS"),
+            ],
+        )
+
+    def test_parenthesized_and_lone_comparisons_are_not_reported(self) -> None:
+        """Wrapped comparisons, lone comparisons, arguments, templates and shifts are accepted."""
+        source = (
+            "bool Run()\n"
+            "{\n"
+            "\tif ((PieceRigidParticle == nullptr) || !PieceRigidParticle->IsDynamic())\n"
+            "\t{\n"
+            "\t}\n"
+            "\n"
+            "\tif (Count > 0)\n"
+            "\t{\n"
+            "\t}\n"
+            "\n"
+            "\tTestTrue(TEXT(\"a && b\"), Count == 2, bReady && bValid);\n"
+            "\tconst TArray<TPair<int32, int32>> Pairs = MakePairs(bFirst && bSecond);\n"
+            "\tStream << Value && bFlush;\n"
+            "\tconst bool bInside = (Value >= Minimum);\n"
+            "}\n"
+        )
+        self.assertEqual(_cpp_findings(check_style.check_comparison_parentheses, source), [])
+
+
 if __name__ == "__main__":
     unittest.main()

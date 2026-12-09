@@ -102,6 +102,9 @@ git ls-files --others --exclude-standard -- "<dir>"
 | `COMMON-LINE-WIDTH` | common §3 行幅（`--include-width` 指定時のみ） |
 | `UE-ANON-NAMESPACE` / `UE-STATIC-FREE-FN` | unreal-cpp §5 Unity Build |
 | `UE-BRACE-REQUIRED` | unreal-cpp §14 制御フロー |
+| `CPP-IF-BLANK-LINE` | cpp §19 空行（連続する独立した `if` ブロックの間。unreal-cpp §14 の同じ規則も兼ねる） |
+| `UE-PREFIX-INCREMENT` | unreal-cpp §15 インクリメント演算子（単独文と `for` の増減の節。イテレータは対象外） |
+| `UE-COMPARE-PARENS` | unreal-cpp §16 `&&` / `\|\|` の項になっている比較式の括弧（warn。`<` と `>` は前後に空白があるものだけを比較として読む） |
 | `UE-ASSIGN-ALIGN` | unreal-cpp §17 代入式 |
 | `UE-C-CAST` | unreal-cpp §18 キャスト |
 | `UE-FINAL` | unreal-cpp §26 final |

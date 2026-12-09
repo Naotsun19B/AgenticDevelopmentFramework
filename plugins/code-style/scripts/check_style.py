@@ -659,6 +659,297 @@ def check_braces_required(ctx: FileContext) -> None:
             )
 
 
+# A statement head that belongs to an `if` chain: `if`, `else if` or `else`.
+_IF_CHAIN_HEAD_RE: Final = re.compile(r"^(?:else\b|if\b)")
+
+# A line whose code starts an `if` statement (`if (` or `if constexpr (`).
+_IF_START_RE: Final = re.compile(r"^\s*if\b")
+
+
+def code_lines_of(context: FileContext) -> list[str]:
+    """The code of every line, with comments and string bodies blanked out."""
+    return [code_spans(raw.rstrip("\n"), mask) for raw, mask in zip(context.lines, context.masks)]
+
+
+def if_chain_closing_lines(code_lines: list[str]) -> set[int]:
+    """Zero-based indexes of the lines that hold nothing but the `}` closing an `if` chain block.
+
+    A block belongs to an `if` chain when the text since the previous `;`, `{`
+    or `}` starts with `if`, `else if` or `else`. Preprocessor lines are skipped.
+    """
+    closing_lines: set[int] = set()
+    is_if_chain_stack: list[bool] = []
+    head = ""
+    for line_index, code in enumerate(code_lines):
+        if code.lstrip().startswith("#"):
+            continue
+
+        for character in code:
+            if character == "{":
+                is_if_chain_stack.append(_IF_CHAIN_HEAD_RE.match(head.strip()) is not None)
+                head = ""
+            elif character == "}":
+                is_if_chain = (is_if_chain_stack.pop() if is_if_chain_stack else False)
+                if is_if_chain and code.strip() == "}":
+                    closing_lines.add(line_index)
+                head = ""
+            elif character == ";":
+                head = ""
+            else:
+                head += character
+        head += " "
+    return closing_lines
+
+
+def check_consecutive_if_blocks(context: FileContext) -> None:
+    """cpp 19 (and unreal-cpp 14): a blank line separates consecutive independent `if` blocks.
+
+    Reported when the `}` that closes an `if` chain is followed, with no blank
+    line, by a line that starts another `if`. Comment-only lines in between do
+    not count as the blank line; a preprocessor line ends the search.
+    """
+    code_lines = code_lines_of(context)
+    for closing_index in sorted(if_chain_closing_lines(code_lines)):
+        for next_index in range(closing_index + 1, len(code_lines)):
+            if not context.lines[next_index].strip():
+                break
+
+            next_code = code_lines[next_index]
+            if not next_code.strip():
+                continue
+
+            if _IF_START_RE.match(next_code):
+                context.add(
+                    next_index + 1,
+                    next_code.index("if") + 1,
+                    "CPP-IF-BLANK-LINE",
+                    PROFILE_CPP,
+                    "19. 空行",
+                    "error",
+                    "連続する独立した `if` ブロックの間に空行1行を置く。",
+                )
+            break
+
+
+# A statement that is nothing but a prefix `++` or `--` on a name, optionally
+# the last clause of a `for` header (which then ends in the header's `)`).
+_PREFIX_STEP_STATEMENT_RE: Final = re.compile(
+    r"^(?P<operator>\+\+|--)\s*(?P<target>[A-Za-z_][\w.:\[\]>-]*?)\s*(?P<closing>\))?$"
+)
+
+# A name that reads as an iterator by itself (`It`, `ActorIterator`).
+_ITERATOR_NAME_RE: Final = re.compile(r"(?:It|Iterator)$")
+
+# A variable declared with an iterator type (`TActorIterator<AActor> Actors(...)`,
+# `FProperty::TIterator Fields`) or initialised from an iterator factory
+# (`auto Entries = Map.CreateIterator()`).
+_ITERATOR_DECLARATION_RE: Final = re.compile(
+    r"\b\w*Iterator\w*(?:<[^;{}()]*>)?\s+(?P<declared>\w+)\s*[({=;]"
+    r"|\bauto\s+(?P<initialised>\w+)\s*=\s*[^;]*?\bCreate(?:Const)?Iterator\s*\("
+)
+
+
+def iterator_names(code_lines: list[str]) -> set[str]:
+    """Names the code declares as iterators."""
+    names: set[str] = set()
+    for declaration in _ITERATOR_DECLARATION_RE.finditer("\n".join(code_lines)):
+        names.add(declaration.group("declared") or declaration.group("initialised"))
+    return names
+
+
+def check_prefix_increment(context: FileContext) -> None:
+    """unreal-cpp 15: a step whose value is not used is written postfix (`Index++`).
+
+    Covers a statement of its own and the step clause of a `for` header, the
+    two places where the value of the step is never used. Iterators are left
+    alone: many Unreal iterators define only the prefix operator, so the
+    postfix form would not compile.
+    """
+    code_lines = code_lines_of(context)
+    statements = split_statements(code_lines)
+    known_iterators = iterator_names(code_lines)
+    for statement_index, statement in enumerate(statements):
+        step = _PREFIX_STEP_STATEMENT_RE.match(statement.text.strip())
+        if step is None:
+            continue
+
+        target_name = re.split(r"\.|->|::|\[", step.group("target"))[-1]
+        if _ITERATOR_NAME_RE.search(target_name) is not None or target_name in known_iterators:
+            continue
+
+        if step.group("closing") is not None:
+            # Only the step clause of a `for`: the header's first clause sits two statements back.
+            is_for_step = (
+                statement_index >= 2 and
+                re.match(r"^for\s*\(", statements[statement_index - 2].text.strip()) is not None
+            )
+            if not is_for_step:
+                continue
+
+        operator = step.group("operator")
+        line_index = statement.first_line_index
+        context.add(
+            line_index + 1,
+            code_lines[line_index].find(operator) + 1,
+            "UE-PREFIX-INCREMENT",
+            PROFILE_UNREAL,
+            "15. インクリメント演算子",
+            "error",
+            f"戻り値を使わない `{operator}` は後置で書く（`Index{operator}`）。前置は戻り値を使う場合だけ。",
+        )
+
+
+# A comparison operator. `<` and `>` count only with whitespace on both sides,
+# which keeps template argument lists, `->`, `<<` and `>>` out.
+_COMPARISON_RE: Final = re.compile(r"==|!=|(?<=\s)(?:<=|>=|<|>)(?=\s)")
+
+# Characters that open and close a nested group inside an expression.
+_GROUP_PAIRS: Final = {"(": ")", "[": "]"}
+
+
+@dataclass(frozen=True)
+class CodeStream:
+    """The code of a whole file as one string, with the line each character came from."""
+
+    # Code of every line joined by newlines; preprocessor lines are left empty.
+    text: str
+
+    # Offset in `text` where each zero-based line starts.
+    line_starts: list[int]
+
+    def position_of(self, offset: int) -> tuple[int, int]:
+        """(one-based line, one-based column) of an offset into `text`."""
+        line_index = bisect.bisect_right(self.line_starts, offset) - 1
+        return (line_index + 1, offset - self.line_starts[line_index] + 1)
+
+
+def code_stream_of(code_lines: list[str]) -> CodeStream:
+    """Join the code lines into one stream, blanking preprocessor lines."""
+    line_starts: list[int] = []
+    pieces: list[str] = []
+    offset = 0
+    for code in code_lines:
+        line_starts.append(offset)
+        kept_code = ("" if code.lstrip().startswith("#") else code)
+        pieces.append(kept_code)
+        offset += len(kept_code) + 1
+    return CodeStream("\n".join(pieces), line_starts)
+
+
+def top_level_spans(text: str, start: int, end: int, separators: re.Pattern[str]) -> list[tuple[int, int]]:
+    """Split `text[start:end]` at the separators that sit outside nested parentheses and brackets."""
+    spans: list[tuple[int, int]] = []
+    depth = 0
+    piece_start = start
+    position = start
+    while position < end:
+        character = text[position]
+        if character in _GROUP_PAIRS:
+            depth += 1
+        elif character in _GROUP_PAIRS.values():
+            depth = max(depth - 1, 0)
+        elif depth == 0:
+            separator = separators.match(text, position, end)
+            if separator is not None:
+                spans.append((piece_start, position))
+                piece_start = separator.end()
+                position = separator.end()
+                continue
+        position += 1
+    spans.append((piece_start, end))
+    return spans
+
+
+def flattened(text: str, start: int, end: int) -> str:
+    """`text[start:end]` with the inside of every nested group replaced by `_`, keeping offsets."""
+    characters: list[str] = []
+    depth = 0
+    for character in text[start:end]:
+        if character in _GROUP_PAIRS:
+            characters.append((character if depth == 0 else "_"))
+            depth += 1
+        elif character in _GROUP_PAIRS.values():
+            depth = max(depth - 1, 0)
+            characters.append((character if depth == 0 else "_"))
+        else:
+            characters.append((character if (depth == 0 or character == "\n") else "_"))
+    return "".join(characters)
+
+
+# Where an expression splits into parts that are judged on their own: commas
+# between arguments, the `?` and `:` of a conditional (not `::`), and `&&` / `||`.
+_ARGUMENT_SEPARATOR_RE: Final = re.compile(r",")
+_CONDITIONAL_SEPARATOR_RE: Final = re.compile(r"\?|(?<!:):(?!:)")
+_LOGICAL_SEPARATOR_RE: Final = re.compile(r"&&|\|\|")
+
+# An assignment `=` (not part of `==`, `!=`, `<=`, `>=`, or a compound assignment's operator).
+_ASSIGNMENT_RE: Final = re.compile(r"(?<![=!<>+\-*/%&|^])=(?!=)")
+
+
+def unparenthesized_comparisons(text: str, start: int, end: int) -> list[int]:
+    """Offsets of comparisons that are operands of `&&` / `||` without parentheses of their own.
+
+    Looks at the top level of `text[start:end]` and then inside every nested
+    group, so a condition expanded over several lines is judged the same way.
+    """
+    offsets: list[int] = []
+    for argument_start, argument_end in top_level_spans(text, start, end, _ARGUMENT_SEPARATOR_RE):
+        flat_argument = flattened(text, argument_start, argument_end)
+        assignments = list(_ASSIGNMENT_RE.finditer(flat_argument))
+        value_start = (argument_start + assignments[-1].end() if assignments else argument_start)
+        for part_start, part_end in top_level_spans(text, value_start, argument_end, _CONDITIONAL_SEPARATOR_RE):
+            operands = top_level_spans(text, part_start, part_end, _LOGICAL_SEPARATOR_RE)
+            if len(operands) < 2:
+                continue
+
+            for operand_start, operand_end in operands:
+                comparison = _COMPARISON_RE.search(flattened(text, operand_start, operand_end))
+                if comparison is not None:
+                    offsets.append(operand_start + comparison.start())
+
+    depth = 0
+    group_start = start
+    for position in range(start, end):
+        character = text[position]
+        if character in _GROUP_PAIRS:
+            if depth == 0:
+                group_start = position + 1
+            depth += 1
+        elif character in _GROUP_PAIRS.values() and depth > 0:
+            depth -= 1
+            if depth == 0:
+                offsets.extend(unparenthesized_comparisons(text, group_start, position))
+    return offsets
+
+
+def check_comparison_parentheses(context: FileContext) -> None:
+    """unreal-cpp 16: a comparison that is an operand of `&&` / `||` sits in parentheses of its own.
+
+    `if (Count > 0 && IsReady())` is reported; `if ((Count > 0) && IsReady())`
+    and a lone `if (Count > 0)` are not. A warning: `<` and `>` are read as
+    comparisons only with whitespace on both sides, and the profile's
+    "as needed" leaves room for judgement.
+    """
+    stream = code_stream_of(code_lines_of(context))
+    statement_start = 0
+    for position, character in enumerate(stream.text + ";"):
+        if character not in ";{}":
+            continue
+
+        for offset in unparenthesized_comparisons(stream.text, statement_start, position):
+            line_number, column = stream.position_of(offset)
+            context.add(
+                line_number,
+                column,
+                "UE-COMPARE-PARENS",
+                PROFILE_UNREAL,
+                "16. 比較式と三項演算子",
+                "warn",
+                "`&&` / `||` の項になっている比較式を括弧で囲む（`(A == B) && C`）。",
+            )
+        statement_start = position + 1
+
+
 _FINAL_RE = re.compile(r"^\s*(?:class|struct)\s+(?:\w+_API\s+)?\w+\s+final\b")
 
 
@@ -3566,6 +3857,9 @@ CHECKS: list[tuple[str, object, tuple[str, ...]]] = [
     (PROFILE_UNREAL, check_anonymous_namespace, ("UE-ANON-NAMESPACE",)),
     (PROFILE_UNREAL, check_static_free_function, ("UE-STATIC-FREE-FN",)),
     (PROFILE_UNREAL, check_braces_required, ("UE-BRACE-REQUIRED",)),
+    (PROFILE_CPP, check_consecutive_if_blocks, ("CPP-IF-BLANK-LINE",)),
+    (PROFILE_UNREAL, check_prefix_increment, ("UE-PREFIX-INCREMENT",)),
+    (PROFILE_UNREAL, check_comparison_parentheses, ("UE-COMPARE-PARENS",)),
     (PROFILE_UNREAL, check_final_keyword, ("UE-FINAL",)),
     (PROFILE_UNREAL, check_single_line_macros, ("UE-MACRO-SINGLE-LINE",)),
     (PROFILE_UNREAL, check_nsloctext, ("UE-NSLOCTEXT",)),
