@@ -95,10 +95,14 @@ class LightweightRouterStopGuardTests(_RuntimeTestCase):
         payload = {"session_id": "stop-session", "last_assistant_message": reply, **fields}
         return self.run_hook("lightweight-router", "scripts/native-stop-guard.ts", payload)
 
+    def _published_guard(self) -> dict[str, Any]:
+        """Return the guard status the hook last published for the test session."""
+        status_path = self.data_root / "state" / "lightweight-router" / "sessions" / "stop-session.json"
+        return json.loads(status_path.read_text(encoding="utf-8"))["guard"]
+
     def _published_block(self) -> object:
         """Return the block the hook last published for the test session."""
-        status_path = self.data_root / "state" / "lightweight-router" / "sessions" / "stop-session.json"
-        return json.loads(status_path.read_text(encoding="utf-8"))["guard"]["block"]
+        return self._published_guard()["block"]
 
     def test_a_declaration_with_nothing_running_is_sent_back(self) -> None:
         """An idle session that ends on an announcement is sent back once, on every harness."""
@@ -108,6 +112,15 @@ class LightweightRouterStopGuardTests(_RuntimeTestCase):
                 self.assertEqual(output["decision"], "block")
                 self.assertIn("次にテストを追加します", output["reason"])
                 self.assertEqual(self._published_block(), "declare")
+
+    def test_the_published_line_is_one_short_status_line(self) -> None:
+        """The view shows the line as a status line, so the message sent to the agent stays out of it."""
+        self._stop(_DECLARING_REPLY, stop_is_idle=True)
+        self.assertEqual(self._published_guard()["line"], "LR guard | regex → declare")
+        self._stop("終わりました。\n\n【次の推奨コマンド】\n/clear", stop_is_idle=True)
+        self.assertEqual(self._published_guard()["line"], "LR guard | form → next-command")
+        self._stop("調査を終えました。", stop_is_idle=True)
+        self.assertEqual(self._published_guard()["line"], "LR guard | regex → pass")
 
     def test_a_declaration_with_background_work_is_let_through(self) -> None:
         """Work still running will wake the session, so the announcement may end the turn."""
@@ -248,6 +261,17 @@ class AntigravityAdapterTests(unittest.TestCase):
             [{"question": "どれ？", "header": "", "multiSelect": True, "options": [{"label": "A"}]}],
         )
         self.assertEqual(neutral_questions("not json"), [])
+
+    def test_a_stop_after_a_forced_continuation_counts_as_sent_back(self) -> None:
+        """A stop is a retry once executionNum is above 0, even while continuationActive stays false."""
+        def is_sent_back(stop_fields: dict[str, Any]) -> bool:
+            return neutral_input({"hookEventName": "Stop", **stop_fields})["stop_hook_active"]
+
+        self.assertFalse(is_sent_back({"executionNum": 0, "continuationActive": False}))
+        self.assertTrue(is_sent_back({"executionNum": 1, "continuationActive": False}))
+        self.assertTrue(is_sent_back({"executionNum": 0, "continuationActive": True}))
+        self.assertFalse(is_sent_back({}))
+        self.assertFalse(is_sent_back({"executionNum": True}))
 
     def test_context_waits_for_the_next_model_call_once(self) -> None:
         """Context a tool hook added is delivered once, in order, and only to its own conversation."""

@@ -66,6 +66,23 @@ def neutral_questions(raw_questions: Any) -> list[dict[str, Any]]:
     return questions
 
 
+def is_continued_stop(payload: dict[str, Any]) -> bool:
+    """Return whether a stop comes after a Stop hook already kept the agent going in this turn.
+
+    Antigravity documents ``continuationActive`` for this, but in practice it stays false: a run
+    whose reply stayed English was sent back nine times in a row until Antigravity's own limit on
+    forced continuations ended it. ``executionNum`` does tell: it is 0 at the first stop of a turn,
+    tool calls included, and counts up once for each continuation a Stop hook forced.
+    """
+    execution_number = payload.get("executionNum")
+    has_forced_execution = (
+        isinstance(execution_number, int) and
+        not isinstance(execution_number, bool) and
+        execution_number > 0
+    )
+    return payload.get("continuationActive") is True or has_forced_execution
+
+
 def neutral_input(payload: dict[str, Any], server: str = "") -> dict[str, Any] | None:
     """Normalize the event and ignore MCP calls outside the configured server prefix."""
     tool_call = payload.get("toolCall") or {}
@@ -96,7 +113,7 @@ def neutral_input(payload: dict[str, Any], server: str = "") -> dict[str, Any] |
         "hook_event_name": payload.get("hookEventName"),
         "transcript_path": payload.get("transcriptPath"),
         "last_user_input": payload.get("lastUserInput"),
-        "stop_hook_active": payload.get("continuationActive", False),
+        "stop_hook_active": is_continued_stop(payload),
         "stop_is_idle": payload.get("fullyIdle"),
         "stop_reason": payload.get("terminationReason"),
         "native_stop_error": (payload.get("error") if payload.get("terminationReason") == "ERROR" else None),

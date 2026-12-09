@@ -207,15 +207,35 @@ function turnEndingReason(block: GuardBlock, sentence: string, endsWithRecommend
   return template.replace('{sentence}', sentence);
 }
 
+/**
+ * The one-line status for the development environment, in the shape the Claude guard writes.
+ *
+ * The view shows this line as it is and explains the verdict from `block` on its own, so the
+ * message that sends the stop back stays out of it.
+ */
+function statusLine(block: StopBlock | null, decidedBy: string): string {
+  return `LR guard | ${decidedBy} → ${block ?? 'pass'}`;
+}
+
 /** Judge one stop: the next-command form first, then the closing sentence. */
 async function judgeStop(payload: Readonly<StopPayload>, reply: string, config: RouterSettings | null): Promise<StopDecision> {
   const settings = parseGuardSettings(config?.guardOptions);
   const recommendation = recommendationReason(reply, settings);
   if (recommendation !== null && settings.nextCommands === 'block') {
-    return { reason: recommendation, block: NEXT_COMMAND_BLOCK, line: recommendation, source: 'regex' };
+    return {
+      reason: recommendation,
+      block: NEXT_COMMAND_BLOCK,
+      line: statusLine(NEXT_COMMAND_BLOCK, 'form'),
+      source: 'regex',
+    };
   }
 
-  const allowedLine = (recommendation ?? 'LR guard: allowed');
+  // A broken form that is only recorded still shows in the line, though the stop goes through.
+  const allowedLine = (
+    recommendation !== null ?
+    statusLine(null, 'form (recorded)') :
+    statusLine(null, 'regex')
+  );
   if (config?.guard === false) {
     return { reason: null, block: null, line: allowedLine, source: 'regex' };
   }
@@ -251,12 +271,14 @@ async function judgeStop(payload: Readonly<StopPayload>, reply: string, config: 
     block = null;
   }
 
+  const decidedBy = (decided.source === 'model' ? 'local' : 'regex');
   if (block === null) {
-    return { reason: null, block: null, line: allowedLine, source: decided.source };
+    const line = (recommendation !== null ? allowedLine : statusLine(null, decidedBy));
+    return { reason: null, block: null, line, source: decided.source };
   }
 
   const reason = turnEndingReason(block, input.closing_sentence, endsWithRecommendation);
-  return { reason, block, line: reason, source: decided.source };
+  return { reason, block, line: statusLine(block, decidedBy), source: decided.source };
 }
 
 /** Publish a complete status file for the same development-environment view the Claude guard uses. */
