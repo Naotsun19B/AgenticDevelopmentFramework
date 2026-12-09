@@ -4,7 +4,7 @@
 // folders themselves. The tree's listing reads the disk directly and only inside
 // a root of the asking workspace, with each entry's Git state. The folder browser,
 // used to pick a folder to add, lists folder names anywhere but never the files in
-// them.
+// them. The tree's Download reads one file, again only inside a root (see paths.ts).
 
 import type { Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
@@ -14,6 +14,8 @@ import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin
 
 import {
   type BrowseView,
+  DOWNLOAD_MAX_BYTES,
+  fileDownload,
   folderBrowse,
   type FolderEntry,
   folderList,
@@ -25,6 +27,7 @@ import {
   type RootView,
 } from '../shared/contracts';
 import { GitStatusReader } from './git-status';
+import { comparableOf, isInside, readDownload } from './paths';
 
 /** One entry of a folder on disk, before its Git state is looked up. */
 type DiskEntry = Omit<FolderEntry, 'gitStatus'>;
@@ -48,18 +51,6 @@ interface WorkspaceRoots {
 
   // The added folders, in order.
   added: string[];
-}
-
-/** A path in the form two paths are compared in: absolute, and case-folded where the disk ignores case. */
-function comparableOf(target: string): string {
-  const resolved = path.resolve(target);
-  return (process.platform === 'win32' ? resolved.toLowerCase() : resolved);
-}
-
-/** Whether `target` is `root` or lies inside it. */
-function isInside(root: string, target: string): boolean {
-  const relative = path.relative(comparableOf(root), comparableOf(target));
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
 /** The added folders kept in a metadata value; anything malformed counts as none. */
@@ -253,6 +244,11 @@ export function startRootsService(server: PluginServerContext): () => void {
     const gitStatuses = await gitStatusReader.statesOf(folder, diskEntries);
     const entries = diskEntries.map((entry, index): FolderEntry => ({ ...entry, gitStatus: gitStatuses[index] }));
     return { entries };
+  });
+
+  server.handle(fileDownload, async ({ workspaceId, path: target }, { paseo }) => {
+    const roots = await readWorkspaceRoots(paseo, workspaceId);
+    return readDownload([roots.directory, ...roots.added], target, DOWNLOAD_MAX_BYTES);
   });
 
   // Lists folder names anywhere on the machine, which the person chose so a folder can be picked from a phone.

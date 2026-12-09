@@ -1,7 +1,8 @@
 // The Folders panel: the workspace's own folder and its added folders in one
 // tree, as VS Code's Explorer shows a multi-root workspace. Folders expand in
 // place; pressing a file opens it in Paseo's own file tab. Entries are coloured
-// and marked by their Git state.
+// and marked by their Git state. A right click on an entry opens the menu of file
+// actions Paseo's own file tab offers.
 
 import {
   type PluginWorkspacePanelProps,
@@ -32,6 +33,7 @@ import {
 } from '../shared/contracts';
 import { DEFAULT_FOLDERS_SETTINGS, type FoldersSettings } from '../shared/vendored-modules/folders-settings/settings';
 import { EntryIcon, IGNORED_OPACITY, nameColorOf } from './entry-icon';
+import { type MenuAnchor, type MenuTarget, menuTriggerProps, useEntryMenu } from './entry-menu';
 import { type Translate, messages } from './translations';
 import { openFileTab } from './vendored-modules/file-tab/open-file-tab';
 import { canPickFolderNatively, FolderDialogError, pickFolderNatively } from './web';
@@ -90,6 +92,9 @@ interface TreeServices {
 
   // The person's choices for the panel, such as the size of the Git state marks.
   settings: Readonly<FoldersSettings>;
+
+  // Opens the context menu of a file, folder or root at the pointer.
+  openMenu: (target: MenuTarget, anchor: MenuAnchor) => void;
 }
 
 /** One file: a row that opens the file's tab. */
@@ -103,12 +108,13 @@ function FileRow({ services, entry, depth }: {
   // How deep the file sits under its root.
   depth: number;
 }): ReactElement {
-  const { theme, openFile, settings } = services;
+  const { theme, openFile, settings, openMenu } = services;
   return (
     <Pressable
       accessibilityRole='button'
       accessibilityLabel={entry.name}
       onPress={() => openFile(entry.path)}
+      {...menuTriggerProps((anchor) => openMenu({ path: entry.path, isDirectory: false }, anchor))}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -141,7 +147,7 @@ function FolderRow({ services, entry, depth }: {
   // How deep the folder sits under its root.
   depth: number;
 }): ReactElement {
-  const { theme, tabState, toggleFolder, settings } = services;
+  const { theme, tabState, toggleFolder, settings, openMenu } = services;
   const isOpen = tabState.expanded.includes(entry.path);
   return (
     <>
@@ -149,6 +155,7 @@ function FolderRow({ services, entry, depth }: {
         accessibilityRole='button'
         accessibilityLabel={entry.name}
         onPress={() => toggleFolder(entry.path)}
+        {...menuTriggerProps((anchor) => openMenu({ path: entry.path, isDirectory: true }, anchor))}
         style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -266,10 +273,16 @@ function RootNode({ services, root, isEditing, onMove, onRemove, onToggle }: {
   // Folds or unfolds the root.
   onToggle: () => void;
 }): ReactElement {
-  const { theme, tabState } = services;
+  const { theme, tabState, openMenu } = services;
   const { t } = useTranslation(messages);
   const isOpen = !tabState.collapsedRoots.includes(root.path);
   const chevron = (isOpen ? 'ChevronDown' : 'ChevronRight');
+  // A missing root has nothing on disk to act on, so it opens no menu.
+  const menuProps = (
+    root.isMissing ?
+    {} :
+    menuTriggerProps((anchor) => openMenu({ path: root.path, isDirectory: true }, anchor))
+  );
   return (
     <>
       <View
@@ -279,6 +292,7 @@ function RootNode({ services, root, isEditing, onMove, onRemove, onToggle }: {
           accessibilityRole='button'
           accessibilityLabel={root.path}
           onPress={onToggle}
+          {...menuProps}
           style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: ROW_PADDING }}
         >
           <Icon name={chevron} size={ICON_SIZE} color={theme.colors.foregroundMuted} />
@@ -588,6 +602,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
   const workspaceDirectory = useWorkspace(workspaceId, (workspace) => workspace.directory);
   const move = useRpc(rootMove);
   const remove = useRpc(rootRemove);
+  const entryMenu = useEntryMenu(theme, workspaceId, workspaceDirectory);
   useSubscription(rootsWatch, { workspaceId }, setRootsView);
   useSubscription(foldersSettingsWatch, {}, setSettings);
 
@@ -607,6 +622,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
       }
     },
     settings,
+    openMenu: entryMenu.openMenu,
   };
   const roots = rootsView?.roots ?? [];
 
@@ -688,6 +704,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
           />
         ))}
       </ScrollView>
+      {entryMenu.menuElement}
     </View>
   );
 }

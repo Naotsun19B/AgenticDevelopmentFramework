@@ -28,6 +28,18 @@ export const EN_MESSAGES = {
     moveDown: 'Move down',
     removeRoot: 'Remove folder from workspace',
   },
+  menu: {
+    revealIn: 'Reveal in {{target}}',
+    openInDefaultApp: 'Open in default app',
+    download: 'Download',
+    copyPath: 'Copy path',
+    close: 'Close menu',
+    pathCopied: 'Path copied',
+    revealFailed: 'Could not reveal the entry: {{message}}',
+    openInDefaultAppFailed: 'Could not open the file in its default app: {{message}}',
+    downloadFailed: 'Could not download the file: {{message}}',
+    copyFailed: 'Could not copy the path: {{message}}',
+  },
   browser: {
     drives: 'Drives',
     up: 'Up',

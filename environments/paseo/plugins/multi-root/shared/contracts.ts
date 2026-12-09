@@ -88,6 +88,25 @@ export const folderList = defineRpc({
   }),
 });
 
+/** The largest file the tree's Download reads, as Paseo's own Download reads over its connection. */
+export const DOWNLOAD_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The bytes of one file inside one of a workspace's roots, for the tree's Download. Rejects for a
+ * file outside the roots, a folder, or a file larger than {@link DOWNLOAD_MAX_BYTES}.
+ */
+export const fileDownload = defineRpc({
+  name: 'multi-root.file-download',
+  input: z.object({
+    workspaceId: z.string().min(1),
+    path: z.string().min(1),
+  }),
+  output: z.object({
+    name: z.string(),
+    bytes: z.instanceof(Uint8Array),
+  }),
+});
+
 /** One step of the folder browser: a folder's subfolders, and where "up" leads. */
 export interface BrowseView {
   /** The folder listed; empty for the list of drives. */

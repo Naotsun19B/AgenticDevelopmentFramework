@@ -31,6 +31,18 @@ export const JA_MESSAGES = {
     moveDown: '下へ移動',
     removeRoot: 'ワークスペースからフォルダを削除',
   },
+  menu: {
+    revealIn: '{{target}}で表示',
+    openInDefaultApp: '既定のアプリで開く',
+    download: 'ダウンロード',
+    copyPath: 'パスをコピー',
+    close: 'メニューを閉じる',
+    pathCopied: 'パスをコピーしました',
+    revealFailed: '表示できませんでした：{{message}}',
+    openInDefaultAppFailed: '既定のアプリで開くことができませんでした：{{message}}',
+    downloadFailed: 'ファイルをダウンロードできませんでした：{{message}}',
+    copyFailed: 'パスをコピーできませんでした：{{message}}',
+  },
   browser: {
     drives: 'ドライブ',
     up: '上の階層へ',
