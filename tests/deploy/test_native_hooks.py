@@ -202,12 +202,19 @@ class CodeStyleWriteGuardTests(_RuntimeTestCase):
             encoding="utf-8",
         )
 
-    def _write_hook(self, event: str, tool_input: dict[str, Any], tool_use_id: str) -> dict[str, Any] | None:
+    def _write_hook(
+        self,
+        event: str,
+        tool_input: dict[str, Any],
+        tool_use_id: str,
+        tool_name: str = "",
+    ) -> dict[str, Any] | None:
         """Run the write guard on one call of a writing tool."""
         payload = {
             "session_id": f"write-{self._testMethodName.replace('_', '-')}",
             "hook_event_name": event,
             "cwd": str(self.project_root),
+            "tool_name": tool_name,
             "tool_use_id": tool_use_id,
             "tool_input": tool_input,
         }
@@ -220,6 +227,32 @@ class CodeStyleWriteGuardTests(_RuntimeTestCase):
         reason = output["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn("20-acme-python.generated.md", reason)
         self.assertIsNone(self._write_hook("PreToolUse", patch, "call-2"))
+
+    def test_apply_patch_gets_the_rules_in_parts_with_its_refusals(self) -> None:
+        """Codex's patch tool receives each part as context, one per refusal, then the write goes through."""
+        sections = "\n".join(f"## {number}. Section\n\n" + "- rule text line\n" * 300 for number in range(1, 4))
+        (self.project_root / ".agents" / "code-style" / "rules" / "20-acme-python.generated.md").write_text(
+            "---\npaths:\n  - \"**/*.py\"\n---\n\n# Python rules\n\n" + sections,
+            encoding="utf-8",
+        )
+        patch = {"command": "*** Begin Patch\n*** Add File: tool.py\n+VALUE = 1\n*** End Patch\n"}
+        contexts: list[str] = []
+        last_reason = ""
+        for attempt in range(1, 10):
+            output = self._write_hook("PreToolUse", patch, f"part-{attempt}", tool_name="apply_patch")
+            if output is None:
+                break
+
+            specific = output["hookSpecificOutput"]
+            self.assertEqual(specific["permissionDecision"], "deny")
+            self.assertIn(f"Part {attempt} of ", specific["permissionDecisionReason"])
+            last_reason = specific["permissionDecisionReason"]
+            contexts.append(specific["additionalContext"])
+
+        self.assertGreater(len(contexts), 1)
+        self.assertIn("That was the last part", last_reason)
+        for number in range(1, 4):
+            self.assertTrue(any(f"## {number}. Section" in context for context in contexts))
 
     def test_findings_are_reported_only_for_the_lines_written(self) -> None:
         """An old violation elsewhere in the file is not reported after an edit."""

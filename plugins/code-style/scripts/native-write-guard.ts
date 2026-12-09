@@ -4,12 +4,15 @@
 //
 // Before a write: the first write of a file that a project's generated rules
 // cover is refused once per rule file and session, naming the rule files to read.
+// Codex cuts every hook message to about 10 KB, so a rule file it is asked to read
+// loses its middle; there the rules come with the refusals instead, one part each.
 // After a write: check_style.py runs on each checkable file written, and only the
 // findings on lines the write produced are added to the agent's context.
 //
 // Invariants, as in the Claude Code extension:
 // - a write is refused at most once per rule file and session (and again after a
-//   compaction or a cleared conversation), and every failure here lets it through
+//   compaction or a cleared conversation), and every failure here lets it through;
+//   where the rules come in parts, once per part
 // - only lines the write produced are reported, so unchanged code is never pushed
 //   toward a rewrite; an overwrite is compared with the findings measured before it
 // - a run that measured nothing is reported as such, never as clean
@@ -26,6 +29,7 @@ import path from 'node:path';
 import { parsePatchFiles } from '../core/patch-files.ts';
 import { ancestorDirectories, isCheckable, matchesAnyGlob, relativePath, toForwardSlashes } from '../core/path-globs.ts';
 import { MANIFEST_RELATIVE_PATHS, parseManifestOutputs, parseRuleFile, type RuleFile } from '../core/rule-files.ts';
+import { formatPartRefusal, formatRulePart, type RulePart, splitRuleFile } from '../core/rule-parts.ts';
 import {
   formatFindings,
   formatRuleRequest,
@@ -54,6 +58,9 @@ interface WritePayload {
 
   /** The agent's working directory, which relative paths in the call are resolved against. */
   cwd?: string;
+
+  /** The harness's name of the writing tool. */
+  tool_name?: string;
 
   /** The tool's identifier of this call, which links the call before the write to the call after it. */
   tool_use_id?: string;
@@ -91,8 +98,20 @@ interface SessionState {
   /** Per loop (the main loop or a subagent), the `root|rule path` keys already requested. */
   coveredByLoop: Record<string, string[]>;
 
+  /** Per loop, how many pieces of each `root|rule path` key were delivered, while some are still to come. */
+  deliveredPiecesByLoop: Record<string, Record<string, number>>;
+
   /** Per pending write, the findings measured before an overwrite, by file. */
   baselines: Record<string, Record<string, StyleFinding[]>>;
+}
+
+/** Why a write is refused, and the rules that come with the refusal, if any. */
+interface Refusal {
+  /** The reason shown for the refused write. */
+  reason: string;
+
+  /** Rule text added to the agent's context along with the refusal. */
+  context?: string;
 }
 
 /** The writing tool's settings, defaults filled in. */
@@ -128,6 +147,12 @@ const SETTINGS_KEY = 'onWrite';
 /** Session starts after which the context no longer holds the rules it read. */
 const CONTEXT_RESET_SOURCES: readonly string[] = ['compact', 'clear'];
 
+/**
+ * Writing tools of harnesses that cut each hook message short but add a refusal's context
+ * to the conversation whole: Codex's apply_patch. Their rules come in parts.
+ */
+const PART_DELIVERY_TOOLS: readonly string[] = ['apply_patch'];
+
 /** The framework's user data area. */
 function userDataRoot(): string {
   const launcher = process.env.ADF_LAUNCHER;
@@ -157,13 +182,22 @@ function statePath(root: string, sessionId: string): string {
   return path.join(root, STATE_DIRECTORY, `${sessionId}.json`);
 }
 
+/** The state of a session that has requested nothing yet. */
+function emptyState(): SessionState {
+  return { coveredByLoop: {}, deliveredPiecesByLoop: {}, baselines: {} };
+}
+
 /** A session's state, empty when there is none or it cannot be read. */
 function readState(root: string, sessionId: string): SessionState {
   try {
     const parsed = JSON.parse(readFileSync(statePath(root, sessionId), 'utf8')) as Partial<SessionState>;
-    return { coveredByLoop: parsed.coveredByLoop ?? {}, baselines: parsed.baselines ?? {} };
+    return {
+      coveredByLoop: parsed.coveredByLoop ?? {},
+      deliveredPiecesByLoop: parsed.deliveredPiecesByLoop ?? {},
+      baselines: parsed.baselines ?? {},
+    };
   } catch {
-    return { coveredByLoop: {}, baselines: {} };
+    return emptyState();
   }
 }
 
@@ -287,33 +321,107 @@ function loopOf(payload: Readonly<WritePayload>): string {
   return payload.agent_id ?? MAIN_LOOP;
 }
 
-/** Before a write: the refusal naming the rule files the loop has not been asked to read, or undefined. */
+/** The key under which a rule file is remembered for a loop. */
+function ruleKeyOf(root: string, rule: Readonly<RuleFile>): string {
+  return `${root}|${rule.relativePath}`;
+}
+
+/** The refusal naming the rule files the loop has not been asked to read, or undefined. */
+function requestRules(loop: string, covered: readonly CoveredFile[], state: SessionState): Refusal | undefined {
+  const requests: string[] = [];
+  const coveredKeys = new Set(state.coveredByLoop[loop] ?? []);
+  for (const file of covered) {
+    const pending = file.rules.filter((rule) => !coveredKeys.has(ruleKeyOf(file.root, rule)));
+    for (const rule of pending) {
+      coveredKeys.add(ruleKeyOf(file.root, rule));
+    }
+
+    if (pending.length > 0) {
+      requests.push(formatRuleRequest(file.relative, file.root, pending));
+    }
+  }
+
+  state.coveredByLoop[loop] = [...coveredKeys];
+  return (requests.length === 0 ? undefined : { reason: requests.join('\n\n') });
+}
+
+/**
+ * The refusal carrying the next part of the rules the loop has not received whole, or undefined.
+ * A rule file counts as read once its last piece was delivered; the pieces already delivered
+ * are kept per rule file, so writing another file in between resumes instead of starting over.
+ */
+function deliverRulePart(loop: string, covered: readonly CoveredFile[], state: SessionState): Refusal | undefined {
+  const coveredKeys = new Set(state.coveredByLoop[loop] ?? []);
+  const delivered = state.deliveredPiecesByLoop[loop] ?? {};
+  const pendingParts: { key: string; root: string; part: RulePart }[] = [];
+  const relatives: string[] = [];
+  const seenKeys = new Set<string>();
+  let deliveredCount = 0;
+  for (const file of covered) {
+    let isFilePending = false;
+    for (const rule of file.rules) {
+      const key = ruleKeyOf(file.root, rule);
+      if (coveredKeys.has(key)) {
+        continue;
+      }
+
+      isFilePending = true;
+      if (seenKeys.has(key)) {
+        continue;
+      }
+
+      seenKeys.add(key);
+      const pieces = splitRuleFile(rule);
+      const deliveredPieces = Math.min(delivered[key] ?? 0, pieces.length);
+      deliveredCount += deliveredPieces;
+      pendingParts.push(...pieces.slice(deliveredPieces).map((part) => ({ key, root: file.root, part })));
+    }
+
+    if (isFilePending) {
+      relatives.push(file.relative);
+    }
+  }
+
+  const next = pendingParts[0];
+  if (next === undefined) {
+    return undefined;
+  }
+
+  const partNumber = deliveredCount + 1;
+  const partCount = deliveredCount + pendingParts.length;
+  if (next.part.pieceNumber === next.part.pieceCount) {
+    coveredKeys.add(next.key);
+    delete delivered[next.key];
+  } else {
+    delivered[next.key] = next.part.pieceNumber;
+  }
+
+  state.coveredByLoop[loop] = [...coveredKeys];
+  state.deliveredPiecesByLoop[loop] = delivered;
+  return {
+    reason: formatPartRefusal(relatives, partNumber, partCount),
+    context: formatRulePart(next.root, next.part, partNumber, partCount),
+  };
+}
+
+/** Before a write: the refusal that asks for or carries the rules the loop lacks, or undefined. */
 function beforeWrite(
   payload: Readonly<WritePayload>,
   covered: readonly CoveredFile[],
   settings: Readonly<WriteGuardSettings>,
   state: SessionState,
-): string | undefined {
-  const requests: string[] = [];
+): Refusal | undefined {
   if (settings.shouldRequireRules) {
     const loop = loopOf(payload);
-    const coveredKeys = new Set(state.coveredByLoop[loop] ?? []);
-    for (const file of covered) {
-      const pending = file.rules.filter((rule) => !coveredKeys.has(`${file.root}|${rule.relativePath}`));
-      for (const rule of pending) {
-        coveredKeys.add(`${file.root}|${rule.relativePath}`);
-      }
-
-      if (pending.length > 0) {
-        requests.push(formatRuleRequest(file.relative, file.root, pending));
-      }
+    const isDeliveredInParts = PART_DELIVERY_TOOLS.includes(payload.tool_name ?? '');
+    const refusal = (
+      isDeliveredInParts ?
+      deliverRulePart(loop, covered, state) :
+      requestRules(loop, covered, state)
+    );
+    if (refusal !== undefined) {
+      return refusal;
     }
-
-    state.coveredByLoop[loop] = [...coveredKeys];
-  }
-
-  if (requests.length > 0) {
-    return requests.join('\n\n');
   }
 
   // The write goes ahead: measure what an overwrite replaces, to tell its old findings from new ones.
@@ -397,7 +505,7 @@ export function handle(payload: Readonly<WritePayload>, root: string): Record<st
   const event = payload.hook_event_name ?? '';
   if (event === 'SessionStart') {
     if (payload.source !== undefined && CONTEXT_RESET_SOURCES.includes(payload.source)) {
-      writeState(root, sessionId, { coveredByLoop: {}, baselines: {} });
+      writeState(root, sessionId, emptyState());
     }
 
     return undefined;
@@ -419,7 +527,14 @@ export function handle(payload: Readonly<WritePayload>, root: string): Record<st
       return undefined;
     }
 
-    return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: refusal } };
+    return {
+      hookSpecificOutput: {
+        hookEventName: event,
+        permissionDecision: 'deny',
+        permissionDecisionReason: refusal.reason,
+        ...(refusal.context === undefined ? {} : { additionalContext: refusal.context }),
+      },
+    };
   }
 
   if (event === 'PostToolUse') {

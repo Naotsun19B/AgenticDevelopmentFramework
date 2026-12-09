@@ -70,6 +70,7 @@ _RUNTIME_CORE_MODULES: Final = {
     "code-style": (
         "code-style/core/path-globs.ts",
         "code-style/core/rule-files.ts",
+        "code-style/core/rule-parts.ts",
         "code-style/core/style-findings.ts",
         "code-style/core/patch-files.ts",
     ),
