@@ -55,6 +55,7 @@ export const JA_MESSAGES = {
     sameHarnessDenied: '同じハーネスは不可',
   },
   peer: {
+    notInSettings: 'このピアはまだ設定ファイルに定義されていません。上の一覧で選ぶと、表示中の定義が設定ファイルに追加されます。',
     harness: 'ハーネス：{{harness}}',
     startedWith: '起動コマンド：{{command}}',
     startedWithNotFound: '起動コマンド：{{command}}（見つかりません）',

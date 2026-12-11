@@ -30,6 +30,7 @@ import {
   offeredPeers,
   providersWithoutPeer,
   shownHarnesses,
+  undefinedPeers,
 } from './peer-providers';
 import { cellSummary, effectiveCell, effectiveCellOfUse, isStuckOnSameHarness } from './routing-cells';
 import { type Translate, messages } from './translations';
@@ -279,8 +280,17 @@ function HarnessCellBlock({ services, use, harness }: {
   );
 }
 
-/** One defined peer, shown and not edited. */
-function PeerDefinitionRow({ peer, colors }: { peer: PeerDefinitionView; colors: ThemeColors }): ReactElement {
+/** One peer, shown and not edited. */
+function PeerDefinitionRow({ peer, isDefined, colors }: {
+  // The peer.
+  peer: PeerDefinitionView;
+
+  // Whether the settings define the peer, rather than only the pack.
+  isDefined: boolean;
+
+  // The colours to draw with.
+  colors: ThemeColors;
+}): ReactElement {
   const { t } = useTranslation(messages);
   const none = t('peer.none');
   const command = (peer.startedWith.length > 0 ? peer.startedWith.join(' ') : t('peer.noCommand'));
@@ -298,6 +308,9 @@ function PeerDefinitionRow({ peer, colors }: { peer: PeerDefinitionView; colors:
   return (
     <View style={{ gap: 2, paddingVertical: 4 }}>
       <Text style={{ color: colors.foreground, fontSize: BODY_FONT_SIZE, fontWeight: '600' }}>{peer.name}</Text>
+      {!isDefined && (
+        <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>{t('peer.notInSettings')}</Text>
+      )}
       {lines.map((line) => (
         <Text key={line} style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }} selectable={true}>
           {line}
@@ -356,7 +369,7 @@ export interface PeerRoutingPanelProps extends PanelProps {
   /** Whether the panel shows the use of this name. */
   isUseShown: (useName: string) => boolean;
 
-  /** Whether the panel lists the defined peers below the routing. */
+  /** Whether the panel lists the peers and how they are started below the routing. */
   showsPeers: boolean;
 }
 
@@ -479,7 +492,12 @@ export function PeerRoutingPanel({ theme, isUseShown, showsPeers }: PeerRoutingP
                 {t('screen.noPeerDefined')}
               </Text>
             )}
-            {routing.peers.map((peer) => <PeerDefinitionRow key={peer.name} peer={peer} colors={colors} />)}
+            {routing.peers.map((peer) => (
+              <PeerDefinitionRow key={peer.name} peer={peer} isDefined={true} colors={colors} />
+            ))}
+            {undefinedPeers(routing, providers).map((peer) => (
+              <PeerDefinitionRow key={peer.name} peer={peer} isDefined={false} colors={colors} />
+            ))}
             {peerlessProviders.length > 0 && (
               <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>
                 {t('screen.providersWithoutPeer', { providers: peerlessProviders.join(', ') })}

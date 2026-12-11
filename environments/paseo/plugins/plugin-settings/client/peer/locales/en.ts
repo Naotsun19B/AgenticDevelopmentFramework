@@ -51,6 +51,7 @@ export const EN_MESSAGES = {
     sameHarnessDenied: 'same harness denied',
   },
   peer: {
+    notInSettings: 'Not in the settings file yet. Choosing it above adds this definition.',
     harness: 'harness: {{harness}}',
     startedWith: 'started with: {{command}}',
     startedWithNotFound: 'started with: {{command}} (not found)',

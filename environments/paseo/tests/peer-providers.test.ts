@@ -12,6 +12,7 @@ import {
   offeredPeers,
   providersWithoutPeer,
   shownHarnesses,
+  undefinedPeers,
 } from '../plugins/plugin-settings/client/peer/peer-providers';
 import type { PeerDefinitionView, PeerRouting, UseView } from '../plugins/plugin-settings/shared/peer-contracts';
 
@@ -93,6 +94,7 @@ describe('the peers', () => {
   test('a usable provider adds the definition of the pack, and an unusable one takes its peer away', () => {
     const providers = { usable: ['claude', 'copilot'], unusable: ['codex', 'antigravity'] };
     assert.deepEqual(namesOf(offeredPeers(ROUTING, providers)), ['claude', 'local', 'copilot']);
+    assert.deepEqual(namesOf(undefinedPeers(ROUTING, providers)), ['copilot']);
   });
 
   test('only the defined ones are offered when the providers are not known', () => {

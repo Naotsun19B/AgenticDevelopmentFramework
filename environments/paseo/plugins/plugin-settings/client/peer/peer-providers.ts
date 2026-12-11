@@ -61,19 +61,22 @@ export function shownHarnesses(
   ));
 }
 
+/** The pack's own definitions the settings lack, for the harnesses Paseo can use. */
+export function undefinedPeers(routing: PeerRouting, providers: KnownProviders): PeerDefinitionView[] {
+  return (routing.availablePeers ?? []).filter((peer) => (
+    peer.harness !== null && providers.usable.includes(peer.harness)
+  ));
+}
+
 /**
  * The peers that can be added to a list: the defined ones, except those of a
- * harness Paseo cannot use, then the pack's own definitions the settings lack,
- * for the harnesses Paseo can use.
+ * harness Paseo cannot use, then those the settings do not define yet.
  */
 export function offeredPeers(routing: PeerRouting, providers: KnownProviders): PeerDefinitionView[] {
   const definedPeers = routing.peers.filter((peer) => (
     peer.harness === null || !providers.unusable.includes(peer.harness)
   ));
-  const availablePeers = (routing.availablePeers ?? []).filter((peer) => (
-    peer.harness !== null && providers.usable.includes(peer.harness)
-  ));
-  return [...definedPeers, ...availablePeers];
+  return [...definedPeers, ...undefinedPeers(routing, providers)];
 }
 
 /** The usable providers no peer belongs to, neither defined nor among the pack's own definitions. */
