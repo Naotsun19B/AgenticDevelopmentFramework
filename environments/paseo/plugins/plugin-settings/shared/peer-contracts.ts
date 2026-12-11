@@ -135,7 +135,10 @@ export interface PeerRouting {
   /** The peers, in the order they are defined. */
   peers: PeerDefinitionView[];
 
-  /** The asking harnesses: those of the peers, then those only an override names. */
+  /** The pack's own definitions the settings lack; choosing one adds it. Absent from a pack that has none to offer. */
+  availablePeers?: PeerDefinitionView[];
+
+  /** The asking harnesses: those of the peers, those only an override names, then those the call named. */
   harnesses: string[];
 
   /** The known uses, then every other use the settings hold. */
@@ -176,6 +179,9 @@ const CHANGE_SCHEMA = z.object({
   inherit: z.boolean().optional(),
 });
 
+/** The asking harnesses to describe besides those the settings name. */
+const HARNESSES_SCHEMA = z.array(z.string().min(1));
+
 /** What both calls answer: the routing as the pack read it, or why it could not be read or changed. */
 const ANSWER_SCHEMA = z.object({
   routing: z.custom<PeerRouting>((value) => typeof value === 'object' && value !== null).nullable(),
@@ -188,7 +194,7 @@ export type RoutingAnswer = z.infer<typeof ANSWER_SCHEMA>;
 /** Reads the peers, the asking harnesses and the uses through the pack's `peer.py routing`. */
 export const peerRoutingRead = defineRpc({
   name: 'plugin-settings.peer.read',
-  input: z.object({}),
+  input: z.object({ harnesses: HARNESSES_SCHEMA }),
   output: ANSWER_SCHEMA,
 });
 
@@ -199,6 +205,6 @@ export const peerRoutingRead = defineRpc({
  */
 export const peerRoutingChange = defineRpc({
   name: 'plugin-settings.peer.change',
-  input: z.object({ changes: z.array(CHANGE_SCHEMA).min(1) }),
+  input: z.object({ changes: z.array(CHANGE_SCHEMA).min(1), harnesses: HARNESSES_SCHEMA }),
   output: ANSWER_SCHEMA,
 });

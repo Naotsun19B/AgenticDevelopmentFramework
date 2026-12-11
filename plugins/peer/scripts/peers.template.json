@@ -13,6 +13,20 @@
       "readArguments": ["-p", "--permission-mode", "plan", "--permission-prompts", "none", "--output-format", "stream-json", "--verbose", "--no-session-persistence"],
       "writeArguments": ["-p", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--output-format", "stream-json", "--verbose", "--no-session-persistence"],
       "lastMessage": "stream-json"
+    },
+    "antigravity": {
+      "harness": "antigravity",
+      "command": "agy",
+      "readArguments": ["--settings", "{\"permissions\":{\"deny\":[\"write_file(*)\",\"command(*)\",\"mcp(*)\"]}}", "--output-format", "stream-json", "--add-dir", "{run_folder}", "--print=Your request is in the file {prompt_file}. Read that file with your file viewing tool, then carry it out."],
+      "writeArguments": ["--mode", "accept-edits", "--settings", "{\"permissions\":{\"deny\":[\"command(*)\"]}}", "--output-format", "stream-json", "--add-dir", "{run_folder}", "--print=Your request is in the file {prompt_file}. Read that file with your file viewing tool, then carry it out."],
+      "lastMessage": "stream-json"
+    },
+    "copilot": {
+      "harness": "copilot",
+      "command": "copilot",
+      "readArguments": ["-s", "--no-ask-user", "--available-tools=view,grep,glob", "--deny-tool=write", "--deny-tool=shell"],
+      "writeArguments": ["-s", "--no-ask-user", "--allow-tool=write", "--disallow-temp-dir"],
+      "lastMessage": "stdout"
     }
   }
 }

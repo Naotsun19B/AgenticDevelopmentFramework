@@ -43,6 +43,7 @@ class RunAndWaitTests(IsolatedTestCase):
             tuple(stored_peer["readArguments"]),
             project_root,
             run_folder / peer_run.LAST_MESSAGE_FILE_NAME,
+            run_folder / peer_run.PROMPT_FILE_NAME,
         )
         started_time = time.monotonic()
         run_outcome = peer_run.run_and_wait(
@@ -89,6 +90,19 @@ class RunAndWaitTests(IsolatedTestCase):
         self.assertEqual(last_message, "final answer: 日本語の問い")
         saved_message = (run_folder / peer_run.LAST_MESSAGE_FILE_NAME).read_text(encoding="utf-8")
         self.assertEqual(saved_message, last_message)
+
+    def test_last_message_from_stream_json_of_events(self) -> None:
+        """A line whose event is "result" carries the answer as the response of its result."""
+        run_folder = peer_run.create_run_folder(self.runs_directory, "opinion", "fake")
+        events = [
+            {"event": "step_update", "step_update": {"text": "working"}},
+            {"event": "result", "result": {"status": "SUCCESS", "response": "答え"}},
+            {"event": "result", "result": {"status": "SUCCESS"}},
+        ]
+        output_text = "\n".join(json.dumps(event) for event in events)
+        (run_folder / peer_run.OUTPUT_FILE_NAME).write_text(output_text, encoding="utf-8")
+        last_message = peer_run.extract_last_message(run_folder, peer_settings.LAST_MESSAGE_STREAM_JSON)
+        self.assertEqual(last_message, "答え")
 
     def test_last_message_from_standard_output(self) -> None:
         """Without a better way, the whole log is the answer."""

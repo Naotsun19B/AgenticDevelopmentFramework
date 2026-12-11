@@ -392,7 +392,11 @@ def _signal_group(process_id: int, signal_number: int) -> None:
 
 
 def _last_stream_result(output_text: str) -> str | None:
-    """Return the text of the last JSON line of type "result", or None when there is none."""
+    """Return the text of the last JSON line that reports the result, or None when there is none.
+
+    Two forms are read: {"type": "result", "result": "<text>"}, and
+    {"event": "result", "result": {"response": "<text>"}}.
+    """
     last_result: str | None = None
     for line in output_text.splitlines():
         stripped_line = line.strip()
@@ -404,8 +408,14 @@ def _last_stream_result(output_text: str) -> str | None:
         except json.JSONDecodeError:
             continue
 
-        if isinstance(event, dict) and event.get("type") == "result" and isinstance(event.get("result"), str):
-            last_result = event["result"]
+        if not isinstance(event, dict):
+            continue
+
+        result = event.get("result")
+        if event.get("type") == "result" and isinstance(result, str):
+            last_result = result
+        elif event.get("event") == "result" and isinstance(result, dict) and isinstance(result.get("response"), str):
+            last_result = result["response"]
 
     return last_result
 

@@ -17,10 +17,11 @@ export const EN_MESSAGES = {
     defaultsHeading: 'Default of each use',
     defaultsNote: 'Applies to requests from every harness that has no values of its own below. Peers are tried in order; the first that can take the request does.',
     harnessHeading: 'Requests from {{harness}}',
-    noHarness: 'No peer names a harness, so there is nothing to set per asking harness.',
+    noHarness: 'No provider is available and no peer names a harness, so there is nothing to set per asking harness.',
     peersHeading: 'Peers',
     peersNote: "Shown only. Change a peer's command or arguments in the settings file.",
     noPeerDefined: 'No peer is defined.',
+    providersWithoutPeer: 'No way to start these providers as a peer is known: {{providers}}. Define a peer for one in the settings file to send it requests.',
   },
   use: {
     readRequests: 'read requests',

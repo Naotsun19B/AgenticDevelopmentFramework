@@ -16,8 +16,8 @@ import { peerRoutingChange, peerRoutingRead } from './shared/peer-contracts';
 export default function contribute(server: PluginServerContext): () => void {
   server.handle(sessionLeasesOverview, async (_input) => readOverview());
   server.handle(sessionLeasesRelease, async (input) => releaseLease(input));
-  server.handle(peerRoutingRead, () => readRouting());
-  server.handle(peerRoutingChange, ({ changes }) => changeRouting(changes));
+  server.handle(peerRoutingRead, ({ harnesses }) => readRouting(harnesses));
+  server.handle(peerRoutingChange, ({ changes, harnesses }) => changeRouting(changes, harnesses));
   registerModelSetting(server);
   registerFileSettings(server);
   return () => {};

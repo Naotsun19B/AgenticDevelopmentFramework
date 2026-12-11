@@ -39,17 +39,20 @@ Usage:
         With --host, "use" and "same-harness" change only the requests asked
         from that harness (the override of the harness), and "default" in
         place of the peers or of allow|deny removes that value of the
-        override, so the use's own applies again. Without --host, "default"
+        override, so the use's own applies again. A peer only the template
+        defines may be named too: its definition is added to the settings.
+        Without --host, "default"
         is taken only by a use that inherits (a field of the second opinion,
         "opinion-<field>"): it removes the use's own value, so the value of
         "opinion" applies again.
 
-    peer.py routing
-        Print the peers, the asking harnesses, and every use with its values,
+    peer.py routing [--harness <harness>]...
+        Print the peers, the peers of the template the settings lack, the
+        asking harnesses (with those named by --harness), and every use with its values,
         its overrides, where each value came from and what a request from each
         asking harness gets, as JSON.
 
-    peer.py set-routing
+    peer.py set-routing [--harness <harness>]...
         Read changes as JSON from standard input ({"changes": [...]}), check
         them all, write them together, and print what "routing" prints. Nothing
         is written when any change is refused (exit code 2, the reason on
@@ -182,10 +185,10 @@ def main(arguments: list[str]) -> int:
         return _initialize()
 
     if command == "routing":
-        return _print_routing()
+        return _print_routing(parsed_arguments.harnesses)
 
     if command == "set-routing":
-        return _set_routing()
+        return _set_routing(parsed_arguments.harnesses)
 
     if command == "use":
         return _set_peer(parsed_arguments.use, parsed_arguments.peers, parsed_arguments.host)
@@ -242,8 +245,17 @@ def _build_parser() -> argparse.ArgumentParser:
     for override_parser in (use_parser, same_harness_parser):
         override_parser.add_argument("--host", help="change only the requests asked from this harness")
 
-    commands.add_parser("routing", help="print the peers, the harnesses and the uses as JSON")
-    commands.add_parser("set-routing", help="apply changes read as JSON from standard input")
+    routing_parser = commands.add_parser("routing", help="print the peers, the harnesses and the uses as JSON")
+    set_routing_parser = commands.add_parser("set-routing", help="apply changes read as JSON from standard input")
+    for json_parser in (routing_parser, set_routing_parser):
+        json_parser.add_argument(
+            "--harness",
+            dest="harnesses",
+            action="append",
+            default=[],
+            help="describe this asking harness too, even when the settings do not name it (repeatable)",
+        )
+
     return parser
 
 
@@ -307,11 +319,12 @@ def _run_recorded(
     all_runs_directory = runs_directory()
     close_abandoned_runs(all_runs_directory)
     run_folder = create_run_folder(all_runs_directory, parsed_arguments.use, peer.name)
-    (run_folder / PROMPT_FILE_NAME).write_bytes(prompt)
+    prompt_path = (run_folder / PROMPT_FILE_NAME).resolve()
+    prompt_path.write_bytes(prompt)
     peer_arguments = (peer.arguments_for(parsed_arguments.mode) or ())
     command_line = [
         *peer_choice.command,
-        *expand_arguments(peer_arguments, project_root, run_folder / LAST_MESSAGE_FILE_NAME),
+        *expand_arguments(peer_arguments, project_root, run_folder / LAST_MESSAGE_FILE_NAME, prompt_path),
     ]
     record: dict[str, object] = {
         "use": parsed_arguments.use,
@@ -614,7 +627,7 @@ def _set_peer(use_name: str, peer_names: list[str], host_harness: str | None) ->
     One name is stored as a name, several as a list; "none" alone clears the
     peer. With a harness, "default" alone removes the harness's own peers;
     without one, it removes the peers of a use that inherits.
-    A peer the settings do not define is refused.
+    A peer neither the settings nor the template define is refused.
     """
     if peer_names == [AS_THE_USE]:
         if host_harness is None and parent_use(use_name) is None:
@@ -679,14 +692,20 @@ def _write_changes(changes: list[RoutingChange]) -> int:
     return _print_status()
 
 
-def _print_routing() -> int:
+def _print_routing(asking_harnesses: list[str]) -> int:
     """Print the peers, the asking harnesses and the uses with their overrides, as JSON."""
-    document = routing_document(load_settings(), load_deploy_commands(), shutil.which)
+    document = routing_document(
+        load_settings(),
+        load_deploy_commands(),
+        shutil.which,
+        load_template(),
+        asking_harnesses,
+    )
     print(json.dumps(document, ensure_ascii=False, indent=2))
     return 0
 
 
-def _set_routing() -> int:
+def _set_routing(asking_harnesses: list[str]) -> int:
     """Apply the changes read as JSON from standard input, all or none, and print the routing as JSON."""
     try:
         input_document = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
@@ -707,7 +726,7 @@ def _set_routing() -> int:
     if not _apply_and_write(settings, list(changes)):
         return EXIT_USAGE
 
-    return _print_routing()
+    return _print_routing(asking_harnesses)
 
 
 def _writable_settings() -> LoadedSettings | None:
@@ -727,7 +746,7 @@ def _writable_settings() -> LoadedSettings | None:
 def _apply_and_write(settings: LoadedSettings, changes: list[RoutingChange]) -> bool:
     """Apply changes to the settings and write the file. Return whether it was written; say why when not."""
     try:
-        updated_content = apply_changes(settings.content, changes)
+        updated_content = apply_changes(settings.content, changes, load_template())
     except RoutingError as error:
         _print_error(f"{error} (settings: {settings.path}); nothing was written")
         return False

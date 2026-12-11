@@ -385,6 +385,36 @@ class RoutingJsonCommandTests(IsolatedTestCase):
         )
         self.assertEqual(document["uses"][0]["peer"], ["alpha"])
 
+    def test_routing_describes_the_named_harnesses_and_the_template_peers(self) -> None:
+        """--harness adds an asking harness, and the template's peers the settings lack are listed apart."""
+        exit_code, output_text, _error_text = self.run_peer_command(
+            ["routing", "--harness", "copilot", "--harness", "alpha"],
+        )
+        self.assertEqual(exit_code, 0)
+        document = json.loads(output_text)
+        self.assertEqual(document["harnesses"], ["alpha", "beta", "copilot"])
+        self.assertIn("copilot", document["uses"][0]["effectiveByHarness"])
+        self.assertEqual(
+            sorted(peer_entry["name"] for peer_entry in document["availablePeers"]),
+            sorted(peer_settings.load_template()),
+        )
+
+    def test_set_routing_adds_the_definition_of_a_template_peer(self) -> None:
+        """Choosing a peer only the template defines copies its definition, and leaves the other peers alone."""
+        stored_peers = self.read_settings()["peers"]
+        exit_code, output_text, error_text = self.run_peer_command(
+            ["set-routing", "--harness", "gamma"],
+            json.dumps({"changes": [{"use": "work", "peer": ["copilot"]}]}),
+        )
+        self.assertEqual((exit_code, error_text), (0, ""))
+        self.assertEqual(
+            self.read_settings()["peers"],
+            {**stored_peers, "copilot": peer_settings.load_template()["copilot"]},
+        )
+        document = json.loads(output_text)
+        self.assertIn("gamma", document["harnesses"])
+        self.assertNotIn("copilot", [peer_entry["name"] for peer_entry in document["availablePeers"]])
+
     def test_set_routing_writes_every_change_and_prints_the_result(self) -> None:
         """The changes are written together, the other keys are kept, and the new routing is printed."""
         changes = {

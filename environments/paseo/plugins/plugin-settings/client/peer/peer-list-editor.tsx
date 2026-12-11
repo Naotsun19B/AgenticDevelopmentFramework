@@ -1,5 +1,5 @@
 // The ordered list of peers of one cell: the chosen peers in the order they
-// are tried, each movable and removable, and the defined peers not yet in the
+// are tried, each movable and removable, and the offered peers not yet in the
 // list, each added at the end with one press.
 
 import { type PluginSurfaceProps, useTranslation } from '@getpaseo/plugin/client';
@@ -92,8 +92,11 @@ function moved(names: readonly string[], index: number, offset: number): string[
 
 /** The properties of the editor. */
 export interface PeerListEditorProps {
-  /** Every defined peer. */
+  /** Every peer a chosen name can stand for. */
   peers: readonly PeerDefinitionView[];
+
+  /** The peers that can be added. */
+  offeredPeers: readonly PeerDefinitionView[];
 
   /** The chosen peers in the order they are tried. */
   chosen: readonly string[];
@@ -113,10 +116,10 @@ export interface PeerListEditorProps {
 
 /** The ordered list of peers of one cell, with the buttons that change it. */
 export function PeerListEditor(
-  { peers, chosen, mode, isDisabled, colors, onChange }: PeerListEditorProps,
+  { peers, offeredPeers, chosen, mode, isDisabled, colors, onChange }: PeerListEditorProps,
 ): ReactElement {
   const { t } = useTranslation(messages);
-  const addable = peers.filter((peer) => peer.problem === '' && !chosen.includes(peer.name));
+  const addable = offeredPeers.filter((peer) => peer.problem === '' && !chosen.includes(peer.name));
   return (
     <View style={{ gap: 4 }}>
       {chosen.length === 0 && (

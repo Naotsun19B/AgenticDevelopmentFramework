@@ -12,16 +12,20 @@ Every change is checked before anything is applied, and a list of changes is
 applied whole or not at all. The settings file is written by the caller; this
 module only computes the new content.
 
+A change may name a peer the settings do not define when the pack's template
+defines it: its definition is then copied into the settings with the change.
+
 The JSON description is what a settings screen draws from: the peers as they
-are defined (shown, not edited), the asking harnesses the peers and the
-overrides name, and every use the framework knows or the settings name, with
+are defined (shown, not edited), the peers of the template that can still be
+added, the asking harnesses the peers, the overrides and the caller name, and
+every use the framework knows or the settings name, with
 its values, its overrides, where each value came from, and what a request from
 each asking harness gets.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -30,6 +34,7 @@ from peer_settings import (
     KEY_BY_HARNESS,
     KEY_ENABLED,
     KEY_PEER,
+    KEY_PEERS,
     KEY_USES,
     KNOWN_USES,
     ExecutableFinder,
@@ -130,14 +135,21 @@ def parse_changes(document: object) -> tuple[RoutingChange, ...]:
     )
 
 
-def apply_changes(content: dict[str, object], changes: Sequence[RoutingChange]) -> dict[str, object]:
+def apply_changes(
+    content: dict[str, object],
+    changes: Sequence[RoutingChange],
+    template_peers: Mapping[str, object] | None = None,
+) -> dict[str, object]:
     """Return the settings content with the changes applied, or raise RoutingError when one cannot be made.
 
     Every key the changes do not touch is kept, in the file and in each use. An
     override left empty is removed, and so is a map of overrides left empty, and
-    a use left empty.
+    a use left empty. A peer that only the template defines is added to the
+    peers of the settings as the template defines it.
     """
     defined_peers = stored_peers(content)
+    addable_peers = _addable_peers(content, template_peers)
+    added_peers: dict[str, object] = {}
     stored_use_values = content.get(KEY_USES, {})
     if not isinstance(stored_use_values, dict):
         raise RoutingError(f"'{KEY_USES}' is not an object")
@@ -150,12 +162,19 @@ def apply_changes(content: dict[str, object], changes: Sequence[RoutingChange]) 
         unknown_names = [
             peer_name
             for peer_name in (change.peer_names or ())
-            if peer_name not in defined_peers
+            if peer_name not in defined_peers and peer_name not in addable_peers
         ]
         if unknown_names:
-            defined_names = (", ".join(defined_peers) or "none")
+            defined_names = (", ".join([*defined_peers, *addable_peers]) or "none")
             raise RoutingError(f"unknown peer '{unknown_names[0]}' (defined peers: {defined_names})")
 
+        added_peers.update(
+            {
+                peer_name: addable_peers[peer_name]
+                for peer_name in (change.peer_names or ())
+                if peer_name in addable_peers
+            },
+        )
         stored_use = updated_uses.get(change.use_name, {})
         if not isinstance(stored_use, dict):
             raise RoutingError(f"the use '{change.use_name}' is not an object")
@@ -170,15 +189,25 @@ def apply_changes(content: dict[str, object], changes: Sequence[RoutingChange]) 
         else:
             updated_uses.pop(change.use_name, None)
 
-    return {**content, KEY_USES: updated_uses}
+    updated_content = {**content, KEY_USES: updated_uses}
+    if added_peers:
+        updated_content[KEY_PEERS] = {**defined_peers, **added_peers}
+
+    return updated_content
 
 
 def routing_document(
     settings: LoadedSettings,
     deploy_commands: dict[str, tuple[str, ...]],
     find_executable: ExecutableFinder,
+    template_peers: Mapping[str, object] | None = None,
+    asking_harnesses: Sequence[str] = (),
 ) -> dict[str, object]:
-    """Return the peers, the asking harnesses and the uses of the settings, as a JSON-ready mapping."""
+    """Return the peers, the asking harnesses and the uses of the settings, as a JSON-ready mapping.
+
+    "availablePeers" holds the peers of the template the settings lack. The
+    given asking harnesses are described as well as those the settings name.
+    """
     content = settings.content
     peer_entries = [
         _peer_entry(peer_name, stored_peer, deploy_commands, find_executable)
@@ -193,6 +222,7 @@ def routing_document(
             [
                 *(entry["harness"] for entry in peer_entries if isinstance(entry["harness"], str)),
                 *(harness for use_name in use_names for harness in harness_overrides(content, use_name)),
+                *asking_harnesses,
             ],
         ),
     )
@@ -205,6 +235,10 @@ def routing_document(
             "canBeWritten": settings.can_be_written,
         },
         "peers": peer_entries,
+        "availablePeers": [
+            _peer_entry(peer_name, template_peer, deploy_commands, find_executable)
+            for peer_name, template_peer in _addable_peers(content, template_peers).items()
+        ],
         "harnesses": harness_names,
         "uses": use_entries,
     }
@@ -216,6 +250,19 @@ def stored_peer_value(peer_names: tuple[str, ...]) -> object:
         return None
 
     return (peer_names[0] if len(peer_names) == 1 else list(peer_names))
+
+
+def _addable_peers(
+    content: dict[str, object],
+    template_peers: Mapping[str, object] | None,
+) -> dict[str, object]:
+    """Return the peers of the template the settings do not define."""
+    defined_peers = stored_peers(content)
+    return {
+        peer_name: template_peer
+        for peer_name, template_peer in (template_peers or {}).items()
+        if peer_name not in defined_peers
+    }
 
 
 def _parse_change(change_index: int, stored_change: object) -> RoutingChange:

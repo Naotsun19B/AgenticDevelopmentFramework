@@ -3,9 +3,10 @@
 // part of Workflow. Each shows only the uses it is given. Each change is sent at
 // once to the daemon side, which hands it to the peer pack's peer.py; the panel
 // then draws the routing peer.py printed after the change, so it never shows a
-// value the file does not hold.
+// value the file does not hold. The providers the Paseo host can use are added
+// to the asking harnesses, and to the peers when the pack knows how to start them.
 
-import { useRpc, useTranslation } from '@getpaseo/plugin/client';
+import { usePaseo, useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { Loading, SettingsSection, SettingsSwitch } from '@getpaseo/plugin/client/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactElement, type ReactNode, useState } from 'react';
@@ -22,10 +23,21 @@ import {
 } from '../../shared/peer-contracts';
 import type { PanelProps } from '../panel-props';
 import { PeerListEditor, type ThemeColors } from './peer-list-editor';
+import {
+  type KnownProviders,
+  NO_KNOWN_PROVIDERS,
+  knownProvidersOf,
+  offeredPeers,
+  providersWithoutPeer,
+  shownHarnesses,
+} from './peer-providers';
 import { cellSummary, effectiveCell, effectiveCellOfUse, isStuckOnSameHarness } from './routing-cells';
 import { type Translate, messages } from './translations';
 
-/** The query key of the routing. */
+/** The query key of the providers of the Paseo host. */
+const PROVIDERS_QUERY_KEY = ['plugin-settings', 'peer-providers'] as const;
+
+/** The start of the query key of the routing; the harnesses asked for follow it. */
 const ROUTING_QUERY_KEY = ['plugin-settings', 'peer-routing'] as const;
 
 /** The text size of the body. */
@@ -45,8 +57,11 @@ const INIT_COMMAND = 'peer.py init';
 
 /** What the tab passes down to each block. */
 interface BlockServices {
-  // Every defined peer.
+  // Every defined peer, then the pack's own definitions the settings lack.
   peers: readonly PeerDefinitionView[];
+
+  // The peers that can be added to a list.
+  offeredPeers: readonly PeerDefinitionView[];
 
   // Whether the controls ignore presses.
   isDisabled: boolean;
@@ -163,6 +178,7 @@ function UseDefaultBlock({ services, use }: { services: BlockServices; use: UseV
           )}
           <PeerListEditor
             peers={peers}
+            offeredPeers={services.offeredPeers}
             chosen={use.peer}
             mode={use.mode}
             isDisabled={isDisabled}
@@ -232,6 +248,7 @@ function HarnessCellBlock({ services, use, harness }: {
           )}
           <PeerListEditor
             peers={peers}
+            offeredPeers={services.offeredPeers}
             chosen={cell.peerNames}
             mode={use.mode}
             isDisabled={isDisabled}
@@ -350,22 +367,37 @@ export function PeerRoutingPanel({ theme, isUseShown, showsPeers }: PeerRoutingP
   const readRouting = useRpc(peerRoutingRead);
   const changeRouting = useRpc(peerRoutingChange);
   const queryClient = useQueryClient();
-  const routingQuery = useQuery({ queryKey: ROUTING_QUERY_KEY, queryFn: () => readRouting({}) });
+  const paseo = usePaseo();
+  const providersQuery = useQuery({
+    queryKey: PROVIDERS_QUERY_KEY,
+    queryFn: async (): Promise<KnownProviders> => knownProvidersOf((await paseo.providers.snapshot()).entries),
+    retry: false,
+  });
+
+  // Without the providers the routing is still shown, as the settings alone describe it.
+  const providers = providersQuery.data ?? NO_KNOWN_PROVIDERS;
+  const routingQueryKey = [...ROUTING_QUERY_KEY, providers.usable];
+  const routingQuery = useQuery({
+    queryKey: routingQueryKey,
+    queryFn: () => readRouting({ harnesses: providers.usable }),
+    enabled: !providersQuery.isPending,
+  });
   const [isSaving, setIsSaving] = useState(false);
   // Why the last change was not saved, or null when it was; worded when drawn, so it follows the app's language.
   const [changeError, setChangeError] = useState<string | null>(null);
 
   const reload = (): void => {
+    void queryClient.invalidateQueries({ queryKey: PROVIDERS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ROUTING_QUERY_KEY });
   };
 
   const send = (change: RoutingChange): void => {
     setIsSaving(true);
     setChangeError(null);
-    changeRouting({ changes: [change] }).then(
+    changeRouting({ changes: [change], harnesses: providers.usable }).then(
       (answer: RoutingAnswer) => {
         if (answer.routing !== null) {
-          queryClient.setQueryData(ROUTING_QUERY_KEY, answer);
+          queryClient.setQueryData(routingQueryKey, answer);
         }
 
         setChangeError(answer.reason);
@@ -394,8 +426,11 @@ export function PeerRoutingPanel({ theme, isUseShown, showsPeers }: PeerRoutingP
 
   const locked = lockedReason(routing, t);
   const uses = routing.uses.filter((use) => isUseShown(use.name));
+  const harnesses = shownHarnesses(routing.harnesses, uses, providers);
+  const peerlessProviders = providersWithoutPeer(routing, providers);
   const services: BlockServices = {
-    peers: routing.peers,
+    peers: [...routing.peers, ...(routing.availablePeers ?? [])],
+    offeredPeers: offeredPeers(routing, providers),
     isDisabled: (isSaving || locked !== null),
     colors,
     send,
@@ -423,7 +458,7 @@ export function PeerRoutingPanel({ theme, isUseShown, showsPeers }: PeerRoutingP
           {uses.map((use) => <UseDefaultBlock key={use.name} services={services} use={use} />)}
         </View>
       </SettingsSection>
-      {routing.harnesses.map((harness) => (
+      {harnesses.map((harness) => (
         <SettingsSection key={harness} title={t('screen.harnessHeading', { harness })}>
           <View style={{ gap: 12 }}>
             {uses.map((use) => (
@@ -432,7 +467,7 @@ export function PeerRoutingPanel({ theme, isUseShown, showsPeers }: PeerRoutingP
           </View>
         </SettingsSection>
       ))}
-      {routing.harnesses.length === 0 && (
+      {harnesses.length === 0 && (
         <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>{t('screen.noHarness')}</Text>
       )}
       {showsPeers && (
@@ -445,6 +480,11 @@ export function PeerRoutingPanel({ theme, isUseShown, showsPeers }: PeerRoutingP
               </Text>
             )}
             {routing.peers.map((peer) => <PeerDefinitionRow key={peer.name} peer={peer} colors={colors} />)}
+            {peerlessProviders.length > 0 && (
+              <Text style={{ color: colors.foregroundMuted, fontSize: NOTE_FONT_SIZE }}>
+                {t('screen.providersWithoutPeer', { providers: peerlessProviders.join(', ') })}
+              </Text>
+            )}
           </View>
         </SettingsSection>
       )}

@@ -386,26 +386,29 @@ class CommandLineTests(IsolatedTestCase):
         self.assertEqual(peer_settings.find_program("tool", lambda name: f"D:/Tools/{name}"), "D:/Tools/tool")
 
     def test_placeholders_are_replaced_inside_arguments(self) -> None:
-        """Both placeholders are replaced wherever they appear in an argument."""
+        """Every placeholder is replaced wherever it appears in an argument."""
         last_message_path = SAMPLE_PROJECT_ROOT / "last.md"
+        prompt_path = SAMPLE_PROJECT_ROOT / "run" / "prompt.md"
         expanded_arguments = peer_settings.expand_arguments(
-            ("-C", "{project_root}", "--out={last_message_file}", "plain"),
+            ("-C", "{project_root}", "--out={last_message_file}", "plain", "{run_folder}", "Read {prompt_file}."),
             SAMPLE_PROJECT_ROOT,
             last_message_path,
+            prompt_path,
         )
         self.assertEqual(
             expanded_arguments,
-            ["-C", str(SAMPLE_PROJECT_ROOT), f"--out={last_message_path}", "plain"],
+            ["-C", str(SAMPLE_PROJECT_ROOT), f"--out={last_message_path}", "plain"]
+            + [str(prompt_path.parent), f"Read {prompt_path}."],
         )
 
 
 class TemplateTests(unittest.TestCase):
     """The template of the peers and how the settings differ from it."""
 
-    def test_template_has_both_peers_with_both_directions(self) -> None:
-        """The template defines a read-only and a writing command line for each of its two peers."""
+    def test_template_has_every_peer_with_both_directions(self) -> None:
+        """The template defines a read-only and a writing command line for each of its peers."""
         template_peers = peer_settings.load_template()
-        self.assertEqual(sorted(template_peers), ["claude", "codex"])
+        self.assertEqual(sorted(template_peers), ["antigravity", "claude", "codex", "copilot"])
         for peer_name, stored_peer in template_peers.items():
             with self.subTest(peer_name=peer_name):
                 peer = peer_settings.parse_peer(peer_name, stored_peer)
@@ -416,6 +419,17 @@ class TemplateTests(unittest.TestCase):
 
         self.assertIn("read-only", template_peers["codex"]["readArguments"])
         self.assertIn("plan", template_peers["claude"]["readArguments"])
+        self.assertIn("--available-tools=view,grep,glob", template_peers["copilot"]["readArguments"])
+
+        # The plan mode of this one is only an instruction, so its read requests rest on rules that deny writing.
+        antigravity_arguments = template_peers["antigravity"]["readArguments"]
+        session_settings = json.loads(antigravity_arguments[antigravity_arguments.index("--settings") + 1])
+        self.assertLessEqual({"write_file(*)", "command(*)"}, set(session_settings["permissions"]["deny"]))
+
+        # A command it has to ask about ends its run without an answer, while a denied one lets it go on.
+        antigravity_arguments = template_peers["antigravity"]["writeArguments"]
+        session_settings = json.loads(antigravity_arguments[antigravity_arguments.index("--settings") + 1])
+        self.assertEqual(session_settings["permissions"]["deny"], ["command(*)"])
 
     def test_differences_name_missing_and_changed_peers(self) -> None:
         """A peer the settings lack and a peer they define differently are both named; an extra peer is not."""

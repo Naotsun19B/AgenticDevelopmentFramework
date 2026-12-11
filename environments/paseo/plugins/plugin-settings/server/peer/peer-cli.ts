@@ -79,10 +79,16 @@ function messageOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error));
 }
 
-/** Reads the routing; answers why when it cannot be read. */
-export async function readRouting(): Promise<RoutingAnswer> {
+/** The arguments that make peer.py describe the given asking harnesses too. */
+function harnessArguments(harnesses: readonly string[]): string[] {
+  return harnesses.map((harness) => `--harness=${harness}`);
+}
+
+/** Reads the routing, with the given asking harnesses described too; answers why when it cannot be read. */
+export async function readRouting(harnesses: readonly string[]): Promise<RoutingAnswer> {
   try {
-    return { routing: routingOf(await runPeerScript(['routing'], '')), reason: null };
+    const output = await runPeerScript(['routing', ...harnessArguments(harnesses)], '');
+    return { routing: routingOf(output), reason: null };
   } catch (error: unknown) {
     return { routing: null, reason: messageOf(error) };
   }
@@ -92,12 +98,18 @@ export async function readRouting(): Promise<RoutingAnswer> {
  * Applies changes, all or none. Answers the routing after them, or, when they
  * were refused, the routing as it stands and why.
  */
-export async function changeRouting(changes: readonly RoutingChange[]): Promise<RoutingAnswer> {
+export async function changeRouting(
+  changes: readonly RoutingChange[],
+  harnesses: readonly string[],
+): Promise<RoutingAnswer> {
   try {
-    const output = await runPeerScript(['set-routing'], JSON.stringify({ changes }));
+    const output = await runPeerScript(
+      ['set-routing', ...harnessArguments(harnesses)],
+      JSON.stringify({ changes }),
+    );
     return { routing: routingOf(output), reason: null };
   } catch (error: unknown) {
-    const current = await readRouting();
+    const current = await readRouting(harnesses);
     return { routing: current.routing, reason: messageOf(error) };
   }
 }

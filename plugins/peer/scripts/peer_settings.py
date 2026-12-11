@@ -111,7 +111,7 @@ MODES: Final = (MODE_READ, MODE_WRITE)
 # The peer writes its last message to the file named by the placeholder below.
 LAST_MESSAGE_FILE: Final = "file"
 
-# The peer prints JSON lines; the last message is the text of the last line of type "result".
+# The peer prints JSON lines; the last message is the text of the last line that reports the result.
 LAST_MESSAGE_STREAM_JSON: Final = "stream-json"
 
 # The whole output of the peer is its last message.
@@ -125,6 +125,12 @@ PROJECT_ROOT_PLACEHOLDER: Final = "{project_root}"
 
 # Stands for the file of the last message of one run in the arguments of a peer.
 LAST_MESSAGE_FILE_PLACEHOLDER: Final = "{last_message_file}"
+
+# Stands for the file of the prompt of one run, for a peer that does not read its prompt from standard input.
+PROMPT_FILE_PLACEHOLDER: Final = "{prompt_file}"
+
+# Stands for the folder of the records of one run, for a peer that must be given access to the prompt's folder.
+RUN_FOLDER_PLACEHOLDER: Final = "{run_folder}"
 
 # Seconds without any output after which a run is stopped, when the settings name none.
 DEFAULT_IDLE_TIMEOUT_SECONDS: Final = 600.0
@@ -471,12 +477,19 @@ def find_program(program: str, find_executable: ExecutableFinder = shutil.which)
     return find_executable(program)
 
 
-def expand_arguments(arguments: tuple[str, ...], project_root: Path, last_message_file: Path) -> list[str]:
+def expand_arguments(
+    arguments: tuple[str, ...],
+    project_root: Path,
+    last_message_file: Path,
+    prompt_file: Path,
+) -> list[str]:
     """Return the arguments with the placeholders replaced by the values of one run."""
     return [
         argument
         .replace(PROJECT_ROOT_PLACEHOLDER, str(project_root))
         .replace(LAST_MESSAGE_FILE_PLACEHOLDER, str(last_message_file))
+        .replace(PROMPT_FILE_PLACEHOLDER, str(prompt_file))
+        .replace(RUN_FOLDER_PLACEHOLDER, str(prompt_file.parent))
         for argument in arguments
     ]
 

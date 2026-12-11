@@ -97,7 +97,7 @@ function useModelChoices(): { choices: readonly ModelChoice[]; error: string | n
     queryFn: async (): Promise<ModelChoice[]> => {
       const snapshot = await paseo.providers.snapshot();
       return snapshot.entries.flatMap((entry) => (
-        entry.enabled === false ?
+        entry.enabled === false || entry.status === 'unavailable' ?
         [] :
         (entry.models ?? [])
           .filter((model) => model.isSelectable !== false && model.legacy !== true)

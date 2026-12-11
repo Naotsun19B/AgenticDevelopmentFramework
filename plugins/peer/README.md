@@ -22,7 +22,7 @@
 
 ## 2. 設定
 
-置き場所: `<ユーザーデータ領域>/config/peer.json`（ユーザーデータ領域は `ADF_HOME`、無ければ `~/.adf`）。最初は `settings` スキルの `init`（`peer.py init`）で、パックのひな形（`scripts/peers.template.json`）から書き出す。書き出したあとは利用者のファイルが正で、パックを更新しても上書きしない。ひな形との差は `status` に出る。
+置き場所: `<ユーザーデータ領域>/config/peer.json`（ユーザーデータ領域は `ADF_HOME`、無ければ `~/.adf`）。最初は `settings` スキルの `init`（`peer.py init`）で、パックのひな形（`scripts/peers.template.json`）から書き出す。書き出したあとは利用者のファイルが正で、パックを更新しても上書きしない。ひな形との差は `status` に出る。ひな形にだけある相手は、用途の相手に選ぶと（`use`、または設定の画面）、その定義が設定に書き足される（2.1）。
 
 ```json
 {
@@ -56,8 +56,8 @@
 | `command` | 文字列なら、デプロイの設定（`config/deploy.json`）の `commands` の同じ名前のコマンド行を使い、無ければその名前を検索パスで引く。リストならそのまま使う |
 | `readArguments` | 読み取りの依頼で付ける引数。**相手が書き込めないように起動する引数**を書く。無い相手は、第二意見に使えない |
 | `writeArguments` | 書き込みの依頼で付ける引数。無い相手は、作業依頼に使えない |
-| 引数の置き換え | `{project_root}` はプロジェクトルート、`{last_message_file}` はその実行の最後の応答のファイル |
-| `lastMessage` | 最後の応答の取り出し方。`file`（`{last_message_file}` に相手が書いたもの）、`stream-json`（標準出力の JSON 行のうち、最後の `"type": "result"` の `result`）、`stdout`（標準出力の全体） |
+| 引数の置き換え | `{project_root}` はプロジェクトルート、`{last_message_file}` はその実行の最後の応答のファイル、`{prompt_file}` は依頼文のファイル、`{run_folder}` はその実行の記録のフォルダ（あとの 2 つは、標準入力から依頼文を読まない相手に、依頼文のファイルを読ませるため） |
+| `lastMessage` | 最後の応答の取り出し方。`file`（`{last_message_file}` に相手が書いたもの）、`stream-json`（標準出力の JSON 行のうち、最後の `"type": "result"` の `result`、または最後の `"event": "result"` の `result.response`）、`stdout`（標準出力の全体） |
 | `uses.<用途>.peer` | 用途の既定の相手。名前 1 つか、名前のリスト。リストは先頭から順に試し、依頼を受けられる最初の相手に渡す（たとえば `["codex", "claude"]` なら、Claude Code のセッションからは codex、Codex のセッションからは同じハーネスの codex を飛ばして claude）。無ければ、その用途は「相手なし」 |
 | `uses.<用途>.enabled` | `false` なら、相手が書かれていても「相手なし」。相手とは別に持つので、相手を外して付け直してもオン・オフは残る。依頼元のハーネスごとの上書きより優先する |
 | `uses.<用途>.byHarness` | 依頼元のハーネスごとの上書き。キーは依頼元のハーネス（`--host` に渡る名前）。上書きにある `peer` と `allowSameHarness` だけが、そのハーネスからの依頼で用途の値の代わりに使われ、**無いキーは用途の値に従う**。上書きの `peer` が `null`（または名前でない値）なら、そのハーネスからの依頼は「相手なし」。上書きが無ければ今までと同じ動き。オブジェクトでない上書きは無視する |
@@ -71,6 +71,10 @@
 |---|---|---|
 | `codex` | サンドボックス `read-only` で強制 | サンドボックス `workspace-write`（プロジェクトの中だけ書ける） |
 | `claude` | 計画モード（編集しない）で強制。確認が要る操作は自動で拒否 | 編集だけを自動で許可（`acceptEdits`）。コマンドの実行は、相手の側の許可の規則に従い、許可されていないものは拒否される。ビルドやテストを渡したいときは、`writeArguments` の権限のモードを変える（例: `auto`）。そのときは、プロジェクトの外へ書かないことが強制されなくなる |
+| `copilot` | 使えるツールを閲覧と検索だけに絞り、書き込みとシェルを拒否 | ファイルの編集だけを許可。一時フォルダへの書き込みは禁止（`--disallow-temp-dir`。付けないと、一時フォルダの中のプロジェクトでフォルダの外に書ける）。コマンドの実行は拒否される |
+| `antigravity`（コマンドは `agy`） | 権限の拒否規則（`write_file`・`command`・`mcp`）で強制。計画モードは指示だけで書き込みを止めないので使わない | 編集だけを自動で許可（`accept-edits`）。コマンドは拒否規則で断る（規則が無いと、許可の無いコマンドに当たった時点で、応答を返さずに終わる）。フォルダの外への書き込みを止めるかは確かめていない |
+
+設定の `peers` に無いひな形の相手（パックの更新で増えたものなど）は、利用者が選ぶまで設定に入らない。`use` か `set-routing` で用途の相手に選んだときに、ひな形の定義を設定へ写す。写したあとは利用者の定義が正になる。
 
 読み取り専用の保証は、相手の起動の引数による。依頼文にも「書き換えない」と書くが、文面だけには頼らない。ハーネス以外の CLI を相手にするときは、読み取りの引数が本当に書き込みを防ぐかを、書く人が確かめる。
 
@@ -124,7 +128,7 @@ peer.py use opinion B --host <A のハーネス>   # A のハーネスからの�
 
 設定の画面（Paseo の `plugin-settings` プラグインなど）は、ファイルを直接書かず、次の 2 つを通す。検査と書き込みを `peer.py` の 1 箇所に保つため。
 
-`peer.py routing` は、次の JSON を標準出力に出す（終了コード 0。設定が無い・読めないときも出し、`canBeWritten` が `false` になる）。
+`peer.py routing [--harness <ハーネス>]...` は、次の JSON を標準出力に出す（終了コード 0。設定が無い・読めないときも出し、`canBeWritten` が `false` になる）。
 
 ```json
 {
@@ -134,7 +138,8 @@ peer.py use opinion B --host <A のハーネス>   # A のハーネスからの�
       "startedWith": ["<起動するコマンド行>"], "isFound": true,
       "readArguments": ["..."], "writeArguments": null, "lastMessage": "file" }
   ],
-  "harnesses": ["<相手の harness の値、続いて上書きにだけ出るハーネス>"],
+  "availablePeers": ["<ひな形にあって設定に無い相手。形は peers と同じ>"],
+  "harnesses": ["<相手の harness の値、上書きにだけ出るハーネス、--harness で渡したハーネスの順>"],
   "uses": [
     { "name": "opinion-code-review", "isKnown": true, "isStored": true, "mode": "read", "description": "...",
       "inheritsFrom": "opinion",
@@ -149,12 +154,13 @@ peer.py use opinion B --host <A のハーネス>   # A のハーネスからの�
 ```
 
 - `uses` は、フレームワークの呼び出し側が使う既知の用途（`scripts/peer_settings.py` の `KNOWN_USES`: `opinion`、`opinion-code-review`、`opinion-writing`、`work`、`workflow-build`、`workflow-test`、`workflow-fix`）を設定の有無にかかわらず先に並べ、そのあとに設定にだけある用途を並べる。
+- `--harness` は、設定に出てこない依頼元のハーネスも `harnesses` と `effectiveByHarness` に加える。画面が、使えるプロバイダーを依頼元として並べるために渡す。設定は変えない。
 - `inheritsFrom` は、設定に無い値を継ぐ用途の名前（分野の用途は `"opinion"`、ほかは `null`）。
 - `peer`・`allowSameHarness`・`enabled` は、ハーネスの上書きが無い依頼に効く値（用途の値か、継いだ値）。`valueFrom` がその出どころで、`"use"`（用途の値。設定に無いときの既定も含む）か `"inherited"`（`inheritsFrom` の用途から継いだ）。
 - `byHarness` は、その用途**自身**の上書きだけを、保存されたとおりに出す。値の `null` は「その用途の上書きには無い」。`peer` の `[]` は「相手なし」。
 - `effectiveByHarness` は、`harnesses` のハーネスごとに、そのハーネスからの依頼に実際に効く `peer` と `allowSameHarness`、その出どころ `valueFrom`（`"harness"` = この用途の上書き、`"use"` = この用途の値、`"inherited"` = 継いだ値）を出す。画面は `"inherited"` のセルに「Inherits from opinion」と出せる。
 
-`peer.py set-routing` は、標準入力から変更の並びを読み、すべてを検査してからまとめて書き（ほかのキーは残す。書き方は他のコマンドと同じ一時ファイルからの置き換え）、`routing` と同じ JSON を出す。1 つでも不正なら何も書かず、終了コード 2 で理由を標準エラーに出す。
+`peer.py set-routing [--harness <ハーネス>]...` は、標準入力から変更の並びを読み、すべてを検査してからまとめて書き（ほかのキーは残す。書き方は他のコマンドと同じ一時ファイルからの置き換え）、`routing` と同じ JSON を出す。1 つでも不正なら何も書かず、終了コード 2 で理由を標準エラーに出す。
 
 ```json
 { "changes": [
@@ -170,7 +176,7 @@ peer.py use opinion B --host <A のハーネス>   # A のハーネスからの�
 |---|---|
 | `use` | 用途の名前（必須） |
 | `harness` | 依頼元のハーネス。無いか `null` なら用途そのもの |
-| `peer` | 試す相手の並び。定義に無い相手・重複は拒否。`[]` は相手なし。`harness` ありの `null` は、そのハーネスの上書きの相手だけを外す（用途の相手に従う）。`harness` なしの `null` は、分野の用途だけで使え、用途の相手を外す（`opinion` から継ぐ） |
+| `peer` | 試す相手の並び。`availablePeers` の相手を選ぶと、その定義を設定の `peers` に書き足す。設定にもひな形にも無い相手・重複は拒否。`[]` は相手なし。`harness` ありの `null` は、そのハーネスの上書きの相手だけを外す（用途の相手に従う）。`harness` なしの `null` は、分野の用途だけで使え、用途の相手を外す（`opinion` から継ぐ） |
 | `allowSameHarness` | 同じハーネスの相手を許すか。`null` は `peer` と同じく、上書きの許可か、分野の用途の許可を外す |
 | `enabled` | 用途のオン・オフ（`harness` なしのときだけ）。`null` は、分野の用途だけで使え、オン・オフを外す（`opinion` から継ぐ） |
 | `inherit` | `true` で、`harness` ありならそのハーネスの上書きを丸ごと外す。`harness` なしは分野の用途だけで使え、用途の `peer`・`allowSameHarness`・`enabled`・`byHarness` をすべて外して `opinion` に従わせる（ほかのキーは残す）。ほかの値と一緒には使えない |
@@ -233,7 +239,7 @@ HEAD moved: <前> -> <後> (a commit by the peer, or by other work in the same w
 
 ## 4. Paseo との使い分け
 
-振り分け（用途の既定と、依頼元のハーネスごとの上書き）は、Paseo のサイドバーの上の `Plugin Settings` の行から開く画面（Paseo のプラグイン `plugin-settings`）からも変えられる。第二意見の分野（`opinion` / `opinion-*`）は Peer Routing、作業依頼（`work`）は Delegation、workflow の移譲（`workflow-*`）は Workflow のカテゴリにある。画面は 2.4 の JSON の入出力を呼ぶだけで、相手の定義は表示だけ。
+振り分け（用途の既定と、依頼元のハーネスごとの上書き）は、Paseo のサイドバーの上の `Plugin Settings` の行から開く画面（Paseo のプラグイン `plugin-settings`）からも変えられる。第二意見の分野（`opinion` / `opinion-*`）は Peer Routing、作業依頼（`work`）は Delegation、workflow の移譲（`workflow-*`）は Workflow のカテゴリにある。画面は 2.4 の JSON の入出力を呼ぶだけで、相手の定義は表示だけ。依頼元と相手の候補は、Paseo で有効かつ使えるプロバイダーに合わせて増減する。プロバイダーの名前がハーネスの名前になり、相手の候補に出るのは、設定かひな形に定義があるもの。使えないプロバイダーでも、上書きが保存されている依頼元と、選択済みの相手は残る。
 
 Paseo の上では、Paseo のスキル（相談役のエージェントを立てる、作業を引き継ぐ）でも同じことができ、相手が画面に出て続けて話せる。このパックは開発環境に依存せず、単体の CLI と、どのハーネスのセッションからも同じ入口で使える。相手との対話を続けたいときは Paseo のスキル、1 回の依頼で答えか成果物を受け取りたいときはこのパック、が目安。
 
