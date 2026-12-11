@@ -1,5 +1,5 @@
 // The New Chat panel of Plugin Settings: the permission mode and effort a new
-// chat starts with, for each provider Paseo has enabled. The daemon side saves
+// chat starts with, for each provider enabled and usable in Paseo. The daemon side saves
 // the choices into the framework's user data area
 // (config/new-chat-defaults.json), which the new-chat-defaults plugin and the
 // other plugins that start chats read at each start.
@@ -136,7 +136,7 @@ function ProviderSection({ choices, saved, isDisabled, onChange }: {
   );
 }
 
-/** The panel: the mode and effort of each enabled provider's new chats. */
+/** The panel: the mode and effort of each usable provider's new chats. */
 export function NewChatPanel({ theme }: PanelProps): ReactElement {
   const { t } = useTranslation(messages);
   const paseo = usePaseo();
@@ -147,8 +147,11 @@ export function NewChatPanel({ theme }: PanelProps): ReactElement {
     queryKey: PROVIDERS_QUERY_KEY,
     queryFn: async (): Promise<ProviderChoices[]> => {
       const snapshot = await paseo.providers.snapshot();
+
+      // A provider whose CLI is not installed still counts as enabled, and only its status tells. One that
+      // is loading or failed for now is kept, so its section does not come and go.
       return snapshot.entries
-        .filter((entry) => entry.enabled !== false)
+        .filter((entry) => entry.enabled !== false && entry.status !== 'unavailable')
         .map((entry) => ({
           provider: entry.provider,
           label: entry.label ?? entry.provider,
