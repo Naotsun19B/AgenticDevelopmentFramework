@@ -102,6 +102,12 @@ HOOK_EVENT_HARNESSES: Final = {
     "subagent-start": ("claude", "codex"),
 }
 
+# Harnesses with no hook registration a deploy can write. Every hook is left
+# out for them, whatever its event or tool, and the generation note says so:
+# a hook without a tool limit ("before-tool" for every tool, the turn-ending
+# "stop") is left out just the same, never silently.
+HOOKLESS_HARNESSES: Final = ("muse",)
+
 # Directory of the files only one harness can use, below the harness directory, one folder per pack.
 HARNESS_EXTENSIONS_DIRECTORY: Final = "extensions"
 
@@ -423,6 +429,7 @@ def _load_extensions(harnesses_root: Path) -> dict[str, dict[str, Path]]:
 def has_hook_event(harness: str, hook: HookDefinition) -> bool:
     """Return whether a harness has the event a hook runs on."""
     return (
+        harness not in HOOKLESS_HARNESSES and
         (not hook.harnesses or harness in hook.harnesses) and
         harness in HOOK_EVENT_HARNESSES.get(hook.event, (harness,))
     )

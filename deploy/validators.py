@@ -162,6 +162,8 @@ _HARNESS_SPECIFIC_TOKENS: Final = (
     "CODEX_HOME",
     "run_in_background",
     "mcp__",
+    "muse.create_options",
+    "custom-skills",
 )
 
 # A path inside a user's home directory, on Windows, macOS or Linux.

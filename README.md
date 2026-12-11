@@ -27,8 +27,8 @@
 
 **AgenticDevelopmentFramework（ADF）** は、AI のコーディングエージェントと使うスキル・サブエージェント・フック・ルール・エディタとの連携を、**ハーネスに依存しない 1 つの正本**で持ち、そこから各エージェントのハーネスと開発環境が必要とするものを生成して導入するフレームワークです。
 
-- **1 つの正本から複数のハーネスへ** — `plugins/` の共通パックを Claude Code、Codex、Google Antigravity 用に生成します。対応範囲は [機能対応表](docs/features.md) に記載しています。
-- **開発環境にも** — 同じパックが、共有の `core/` モジュールを通して Paseo のプラグインと VS Code の拡張にも使われるので、ビルドの状態や機能の一覧はどこで見ても同じ読み方になります。
+- **1 つの正本から複数のハーネスへ** — `plugins/` の共通パックを Claude Code、Codex、Google Antigravity、Muse 用に生成します。ハーネスに仕組みが無いところは、取り繕わずに差として記録します。対応範囲は [機能対応表](docs/features.md) に記載しています。
+- **開発環境にも** — 同じパックが、共有の `core/` モジュールを通して Paseo のプラグインと VS Code の拡張にも使われ、Muse 向けにはスペースやウィジェットを作る素材（パネル）として出せるので、ビルドの状態や機能の一覧はどこで見ても同じ読み方になります。
 - **安全なデプロイ** — デプロイのツールは、正本を検査し、何が変わるかを示し、自分が所有していないファイルは上書きせず、直前の変更を戻すことも、入れたものをすべて外すこともできます（[デプロイ](docs/deploy.md)）。
 - **日々のエージェントの作業のためのパック** — 設計からテストまでを文書で進める作業フロー、別のエージェントの第二意見を交えた多観点のコードレビュー、コードスタイルの強制、コミットの補助、セッション間の協調、エージェントの既知の失敗を止めるガード、Unreal Engine の開発支援（[パック](#パック)）。
 
@@ -37,10 +37,10 @@
 ```mermaid
 flowchart LR
     Sources["中立の正本<br/>plugins/ · skills/"]
-    Harness["ハーネス固有の層<br/>harnesses/claude · harnesses/codex"]
-    Env["開発環境<br/>environments/paseo · environments/vscode"]
+    Harness["ハーネス固有の層<br/>harnesses/claude · harnesses/codex · harnesses/antigravity · harnesses/muse"]
+    Env["開発環境<br/>environments/paseo · environments/vscode · environments/muse"]
     Deploy["deploy/adf_deploy.py<br/>validate · generate · apply"]
-    Targets[("Claude Code · Codex<br/>Paseo · VS Code")]
+    Targets[("Claude Code · Codex · Antigravity · Muse<br/>Paseo · VS Code")]
 
     Sources --> Deploy
     Harness --> Deploy
@@ -58,8 +58,8 @@ flowchart LR
 | Python | 3.12 以降（標準ライブラリだけで動く）。`python` と `python3` のどちらの名前でもよい（デプロイが、動く方を探して使う） |
 | Git | 必須（Windows では、パックのシェルスクリプトを Git 付属のシェルで実行する） |
 | Node.js | パックの `.js` / `.ts` のスクリプト、Paseo のプラグイン、VS Code の拡張に必要 |
-| ハーネス | Claude Code、Codex CLI、Google Antigravity CLI のうち、導入するもの |
-| 開発環境（任意） | Paseo、VS Code 1.70 以降 |
+| ハーネス | Claude Code、Codex CLI、Google Antigravity CLI、Muse のうち、導入するもの |
+| 開発環境（任意） | Paseo、VS Code 1.70 以降、Muse（パネルは素材のみで、アプリへの登録はできない） |
 
 - デプロイと、多くの共通パックは、OS に依存しない書き方にしてある（Python の標準ライブラリ、インタープリタを明示したスクリプトの呼び出し）。ただし、Windows 以外では動かしていない。
 - `unreal-toolbox`、`unreal-plugin-release`、`lore-workflow` は、Windows の Unreal Engine（と UEFN）を前提に書いている。

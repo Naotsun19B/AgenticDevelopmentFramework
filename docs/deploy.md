@@ -29,6 +29,7 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 | GitHub Copilot CLI のホーム | `~/.copilot` | `COPILOT_HOME` |
 | Paseo のホーム | `~/.paseo` | `PASEO_HOME` |
 | VS Code のユーザーディレクトリ | Windows は `%APPDATA%\Code\User`、macOS は `~/Library/Application Support/Code/User`、ほかは `~/.config/Code/User` | `ADF_VSCODE_USER_DIRECTORY` |
+| Muse のホーム | `~`（ワークスペースと指示ファイルが直下にある） | `ADF_MUSE_HOME`（ツール独自。Muse は読まない） |
 
 `ADF_ANTIGRAVITY_HOME` は ADF の適用先だけを切り替える。普段は既定の場所を使う。Paseo はホームをコマンドのオプション（`--home`）で受け取るので、`PASEO_HOME` を設定したときは、ツールが Paseo のコマンドを呼ぶたびにその場所を渡す。VS Code も同じで、`ADF_VSCODE_USER_DIRECTORY`（このツール独自の変数）を設定したときは、その 1 つ上のフォルダを `--user-data-dir` で渡す。すべて一時フォルダへ向ければ、実環境に触れずに試せる。
 
@@ -49,6 +50,8 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 ├── dist/
 │   ├── claude/marketplace/            # Claude Code 向けのマーケットプレイス
 │   ├── codex/marketplace/             # Codex 向けのマーケットプレイス
+│   ├── muse/marketplace/              # Muse 向けのパックファイル（参照文書・ルール・役割・スクリプト）
+│   ├── muse/environment/<id>/         # Muse パネルの素材（エージェントがスペース等を作る）
 │   ├── packs/<pack>/scripts/          # ランチャーが実行するスクリプト
 │   ├── paseo/plugins/<id>/            # Paseo プラグイン（Paseo はこのフォルダをその場で実行する）
 │   ├── vscode/extensions/<name>/      # VS Code 拡張（ここからパッケージして導入する）
@@ -68,7 +71,7 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 
 ```json
 {
-  "harnesses": ["claude", "codex"],
+  "harnesses": ["claude", "codex", "muse"],
   "packs": ["agent-guards", "code-review"],
   "skills": [],
   "commands": {
@@ -81,10 +84,11 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 }
 ```
 
-- `harnesses` に書けるのは `claude`、`codex`、`antigravity`、`copilot`。`copilot`（GitHub Copilot CLI）は利用者の知識（§4.3.1）だけを受け取る。パックを 1 つも選ばなくても知識は出す。
+- `harnesses` に書けるのは `claude`、`codex`、`antigravity`、`muse`、`copilot`。`muse` はハーネスと開発環境を兼ねる。スキルは `~/workspace/custom-skills/adf_<pack>_<skill>/`（`SKILL.md` と `skill.yaml`）へ生成し、登録の手順は無い。役割は名前で起動できる仕組みが無いので、指示文のファイル（`dist/muse/marketplace/plugins/<pack>/agents/<role>.md`）として出し、親エージェントがサブエージェントへ渡す。フックは登録手段が無いので、ツール指定の無いもの（全ツール対象の `before-tool`、ターン終了の `stop`）も含めて一切出さず、生成時の note に名前を残す。`copilot`（GitHub Copilot CLI）は利用者の知識（§4.3.1）だけを受け取るハーネスで、パックは届かない（生成物も、ルールも、フックも作らない）。パックを 1 つも選ばなくても知識は出す。
 - `packs` と `skills` から外したものは、次の `apply` で生成物と登録が消える。
 - `commands` は、ツールが呼ぶコマンド（ハーネスの `claude` / `codex`、Paseo の `paseo`、パッケージ管理の `npm`、VS Code の `code`、拡張をパッケージする `vsce`）の起動方法。書かなければ `PATH` から探す。`PATH` 上のコマンドがラッパーで、プラグイン操作のたびに余計な処理が走る場合は、ここに実体を書く。`paseo` は、`PATH` に無ければデスクトップアプリに同梱のものを使う。
 - `environments.paseo.plugins` は、導入する Paseo プラグインの ID。`init` は、Paseo のホームがある PC でだけ全プラグインを初期値にする。
+- `environments.muse.panels` は、導入する Muse パネルの ID。パネルはアプリへ登録できるプラグインではなく、エージェントがスペース・ウィジェット・スケジュールを作るための素材で、`dist/muse/environment/<id>/` へ書き出すだけでは画面に何も現れない。パネルがマニフェストの `packs` で名指ししたパックは、`packs` と `harnesses` の `muse` の両方に明示する必要がある（素材がランチャー経由でそのパックのスクリプトを実行するため。満たさない選択は検証で弾く）。素材の中の `{{adf:python}}` と `{{adf:launcher}}` は、配備時にこの PC の Python の起動方法と `ADF_HOME` のランチャーのパスへ置き換わる。`init` は Muse を初期値に含めない。Muse のルートはホームそのもので、`~/workspace` の存在は Muse の導入を意味しないため、`~/AGENTS.md` や `~/workspace/custom-skills/` への配備は選択ファイルでの明示が前提になる。
 - `environments.vscode.layer` は、VS Code へ配備するプロファイルのレイヤー（`environments/vscode/profiles/` のフォルダ名）。空なら VS Code には何もしない。レイヤーが決めるのは入れる拡張だけで、設定とキーバインドは、利用者が `~/.adf/config/vscode/` に置いたものだけが入る（§4.6）。`profile` は、配備先の VS Code のプロファイルの表示名で、空なら既定のプロファイル。`init` は VS Code を初期値に含めない（どのプロファイルへ何を入れるかは利用者が決める）。
 - `vsce` を書かなければ、`npx --yes @vscode/vsce` で起動する。
 
@@ -102,6 +106,8 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 | Codex | `dist/codex/marketplace/`、`~/.codex/agents/<pack>-<role>.toml` | マーケットプレイスの登録とプラグインのインストール（Codex のコマンド。Codex は自分のキャッシュへ複製するので、版が変わるたびに入れ直す）。フックは `~/.codex/hooks.json` の末尾へ 1 件ずつ足す |
 | Antigravity | `~/.gemini/config/skills/`、`~/.gemini/config/agents/`、`dist/antigravity/marketplace/` の参照資料 | Antigravity が設定フォルダを読み込む。フックは `~/.gemini/config/hooks.json` に ADF の名前付きグループとして、有効（`"enabled": true`）で登録する。Antigravity にはフックの信頼を承認する仕組みが無い。ツールの前後のフックが 1 つでもあれば、それらが足した文脈を次のモデル呼び出しの前に渡すグループ `adf-context-bridge` も登録する（`features.md` §6.5） |
 | 単体スキル | 各ハーネスの `skills/<skill>/` | なし |
+| Muse | `~/workspace/custom-skills/adf_<pack>_<skill>/`、`dist/muse/marketplace/`、`dist/muse/environment/<id>/` | なし（スキルは置き場所から拾われ、パネルは素材のまま。アプリへの登録手段が無い） |
+| 単体スキル | 各ハーネスの `skills/<skill>/`（Muse は `~/workspace/custom-skills/adf_<skill>/`） | なし |
 | Paseo | `dist/paseo/plugins/<id>/`（プラグインの正本に、`imports.json` で宣言した取り込みを複製したもの） | `paseo plugin install` / `reload`（§4.5） |
 | VS Code | `dist/vscode/extensions/<name>/`（拡張の正本に取り込みを複製したもの）。利用者が自分のレイヤーを置いていれば、プロファイルの `settings.json` のキーと `keybindings.json` の規則 | 拡張のパッケージと `code --install-extension`（§4.6） |
 
@@ -144,6 +150,7 @@ VS Code の設定ファイルも同じ扱いにする。インデントがタブ
 | Claude Code | `~/.claude/CLAUDE.md` | 生成したルールのファイルを読み込む行（`@~/.adf/dist/claude/marketplace/plugins/<pack>/rules/<rule>.md`）。ルールを変えてもブロックは変わらない |
 | Codex | `~/.codex/AGENTS.md` | ルールの本文そのもの。Codex は指示ファイルから別のファイルを読み込まないため |
 | Antigravity | `~/.gemini/AGENTS.md` | 共通ルールと利用者の知識を管理ブロックに書く |
+| Muse | `~/AGENTS.md` | ルールの本文そのもの（Codex と同じ）。Muse はこのファイルを毎回の会話へ読み込む |
 
 - 出すのは、そのハーネス向けに生成したプラグインの `rules/` にあるルール。パックの `rules/` のほかに、そのハーネスの拡張がパックへ足すルール（`harnesses/<harness>/extensions/<pack>/rules/`、`conventions.md` §3.3）も入る。拡張のルールは、そのパックをそのハーネスへ導入するときだけ、そのハーネスのブロックにだけ出る。ブロックの中は、パックの名前、ルールのファイル名の順に並ぶ。
   - 例: `unreal-toolbox` の Codex 向けの拡張は、Codex のサンドボックスの中で UE のビルドが失敗することへの対処と、UAIP の手引きの場所を、Codex の指示ファイルにだけ出す。

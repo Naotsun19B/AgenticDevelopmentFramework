@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from desired_states import SELECTABLE_HARNESSES, VscodeTarget
-from environments import PASEO_ENVIRONMENT, VSCODE_ENVIRONMENT, PaseoPlugin
+from environments import MUSE_ENVIRONMENT, PASEO_ENVIRONMENT, VSCODE_ENVIRONMENT, MusePanel, PaseoPlugin
 from locations import ROOT_PASEO, ROOT_VSCODE, VSCODE_USER_LAYERS_DIRECTORY, Locations
 from packs import Repository, RepositoryError
 from registrars import read_json_object
@@ -38,6 +38,9 @@ _KEY_ENVIRONMENTS: Final = "environments"
 
 # Key of an environment of the selection file that lists the plugins to deploy.
 _KEY_PLUGINS: Final = "plugins"
+
+# Key of the Muse environment of the selection file that lists the panels to deploy.
+_KEY_PANELS: Final = "panels"
 
 # Key of the VS Code part of the selection file that names the profile layer to deploy.
 _KEY_LAYER: Final = "layer"
@@ -79,6 +82,9 @@ class Selection:
     # IDs of the Paseo plugins to deploy.
     paseo_plugin_names: tuple[str, ...] = ()
 
+    # IDs of the Muse panels to deploy.
+    muse_panel_names: tuple[str, ...] = ()
+
     # Profile layer to deploy to VS Code, with the user's own layer of the same name.
     # Empty when nothing is deployed to VS Code.
     vscode_layer: str = ""
@@ -99,11 +105,25 @@ def default_selection(
     """Propose a selection: everything, for each harness and environment whose directory exists.
 
     Nothing is proposed for VS Code: which profile gets which layer is the user's to say.
+    Nothing is proposed for Muse either: its root is the home directory and a
+    plain "workspace" folder below it proves nothing, so deploying into
+    "~/AGENTS.md" and "~/workspace/custom-skills/" on a machine without Muse
+    would be a misdeployment. Muse is deployed only when the selection file
+    names it explicitly.
     """
     has_paseo = locations.roots[ROOT_PASEO].is_dir()
+
+    def is_present(harness: str) -> bool:
+        """Return whether a harness looks installed on this machine."""
+        if harness == MUSE_ENVIRONMENT:
+            return False
+
+        return locations.roots[harness].is_dir()
+
     return Selection(
         paseo_plugin_names=tuple(plugin.plugin_id for plugin in paseo_plugins if has_paseo),
-        harnesses=tuple(harness for harness in SELECTABLE_HARNESSES if locations.roots[harness].is_dir()),
+        muse_panel_names=(),
+        harnesses=tuple(harness for harness in SELECTABLE_HARNESSES if is_present(harness)),
         pack_names=tuple(pack.name for pack in repository.packs),
         skill_names=tuple(skill.name for skill in repository.standalone_skills),
         commands={},
@@ -125,9 +145,11 @@ def load_selection(path: Path) -> Selection:
         raise SelectionError(f"{path}: '{_KEY_COMMANDS}' must be an object")
 
     paseo_selection = _environment(path, content, PASEO_ENVIRONMENT)
+    muse_selection = _environment(path, content, MUSE_ENVIRONMENT)
     vscode_selection = _environment(path, content, VSCODE_ENVIRONMENT)
     return Selection(
         paseo_plugin_names=_names(path, paseo_selection, _KEY_PLUGINS),
+        muse_panel_names=_names(path, muse_selection, _KEY_PANELS),
         vscode_layer=_text(path, vscode_selection, _KEY_LAYER),
         vscode_profile=_text(path, vscode_selection, _KEY_PROFILE),
         harnesses=_names(path, content, _KEY_HARNESSES),
@@ -146,6 +168,7 @@ def render_selection(selection: Selection) -> str:
         _KEY_COMMANDS: {program: list(command) for program, command in selection.commands.items()},
         _KEY_ENVIRONMENTS: {
             PASEO_ENVIRONMENT: {_KEY_PLUGINS: list(selection.paseo_plugin_names)},
+            MUSE_ENVIRONMENT: {_KEY_PANELS: list(selection.muse_panel_names)},
             VSCODE_ENVIRONMENT: {_KEY_LAYER: selection.vscode_layer, _KEY_PROFILE: selection.vscode_profile},
         },
     }
@@ -157,6 +180,7 @@ def problems_of(
     repository: Repository,
     paseo_plugins: tuple[PaseoPlugin, ...] = (),
     vscode_sources: VscodeSources = EMPTY_SOURCES,
+    muse_panels: tuple[MusePanel, ...] = (),
 ) -> list[str]:
     """Return what the selection names that does not exist, one sentence each."""
     selected_layers = ((selection.vscode_layer,) if selection.vscode_layer else ())
@@ -167,14 +191,37 @@ def problems_of(
         ("pack", selection.pack_names, known_packs),
         ("standalone skill", selection.skill_names, known_skills),
         ("Paseo plugin", selection.paseo_plugin_names, {plugin.plugin_id for plugin in paseo_plugins}),
+        ("Muse panel", selection.muse_panel_names, {panel.panel_id for panel in muse_panels}),
         ("VS Code profile layer", selected_layers, {layer.name for layer in vscode_sources.layers}),
     )
-    return [
+    problems = [
         f"the selection names an unknown {label}: {name}"
         for label, names, known_names in checked_names
         for name in names
         if name not in known_names
     ]
+    # A Muse panel is materials that run the scripts of the packs it names
+    # through the launcher. Those scripts are deployed only with the pack on
+    # the Muse harness, so a panel without them would deploy materials whose
+    # commands cannot run.
+    for panel in muse_panels:
+        if panel.panel_id not in selection.muse_panel_names:
+            continue
+
+        missing_packs = [name for name in panel.required_packs if name not in selection.pack_names]
+        if missing_packs:
+            problems.append(
+                f"Muse panel '{panel.panel_id}' needs pack(s) {missing_packs} in 'packs'; "
+                "without them the launcher and the pack scripts the panel runs are not deployed"
+            )
+
+        if MUSE_ENVIRONMENT not in selection.harnesses:
+            problems.append(
+                f"Muse panel '{panel.panel_id}' needs '{MUSE_ENVIRONMENT}' in 'harnesses'; "
+                "the panel materials are for the Muse agent and its pack skills"
+            )
+
+    return problems
 
 
 def selected_repository(repository: Repository, selection: Selection) -> Repository:
@@ -194,6 +241,14 @@ def selected_paseo_plugins(
 ) -> tuple[PaseoPlugin, ...]:
     """Return the selected Paseo plugins, in the order of the sources."""
     return tuple(plugin for plugin in paseo_plugins if plugin.plugin_id in selection.paseo_plugin_names)
+
+
+def selected_muse_panels(
+    muse_panels: tuple[MusePanel, ...],
+    selection: Selection,
+) -> tuple[MusePanel, ...]:
+    """Return the selected Muse panels, in the order of the sources."""
+    return tuple(panel for panel in muse_panels if panel.panel_id in selection.muse_panel_names)
 
 
 def selected_vscode_target(

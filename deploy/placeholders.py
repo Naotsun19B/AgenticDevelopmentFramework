@@ -113,6 +113,10 @@ class Dialect:
     # Directory the generated plugins of every harness are installed below.
     distribution_root: str = DEFAULT_DISTRIBUTION_ROOT
 
+    # Whether skill names are written in snake_case, as a harness whose skill
+    # names allow only lowercase letters, digits and underscores requires.
+    snake_case_skill_names: bool = False
+
 
 # Claude Code: skills are namespaced by plugin and receive their arguments through a variable.
 CLAUDE_DIALECT: Final = Dialect(
@@ -152,7 +156,27 @@ ANTIGRAVITY_DIALECT: Final = Dialect(
         "## ユーザーへの質問について\n\n"
         "`ask_question` が使える場合は選択肢を提示する。使えない場合は応答本文に選択肢を示し、"
         "ユーザーの回答を待つ。\n"
+    ),)
+
+# Muse: a custom skill is a folder under "~/workspace/custom-skills" whose name is
+# snake_case, so a pack skill is generated as "adf_<pack>_<skill>". There is no
+# registry of named subagents, so a role is named by the file that holds its
+# instructions; the parent agent reads it and hands the text to a subagent it
+# spawns. Asking the user goes through the options widget of the chat.
+MUSE_DIALECT: Final = Dialect(
+    harness="muse",
+    arguments_text="スキル起動時に渡された引数",
+    pack_skill_format="adf_{pack}_{skill}",
+    standalone_skill_format="adf_{skill}",
+    role_format="{distribution_root}/muse/marketplace/plugins/{pack}/agents/{role}.md",
+    ask_text="選択肢UI（muse.create_options）",
+    ask_note=(
+        "## ユーザーへの質問について\n\n"
+        "この文書の「選択肢UI（muse.create_options）」は、`muse.create_options` で選択肢を作り、"
+        "返ってきた embed_token を質問文と一緒に返信へ入れて、ユーザーの回答を待つことを指す。"
+        "選択肢はユーザーがそのまま送れる短い返信文にする。回答が得られるまで、質問の先の手順には進まない。\n"
     ),
+    snake_case_skill_names=True,
 )
 
 # Dialects by harness name.
@@ -160,6 +184,7 @@ DIALECTS: Final = {
     CLAUDE_DIALECT.harness: CLAUDE_DIALECT,
     CODEX_DIALECT.harness: CODEX_DIALECT,
     ANTIGRAVITY_DIALECT.harness: ANTIGRAVITY_DIALECT,
+    MUSE_DIALECT.harness: MUSE_DIALECT,
 }
 
 
@@ -229,12 +254,20 @@ def _expand(placeholder: Placeholder, dialect: Dialect) -> str:
         return f"{dialect.distribution_root}/{reference_path}"
 
     if placeholder.kind == KIND_SKILL:
+        if dialect.snake_case_skill_names:
+            pack_name = pack_name.replace("-", "_").replace(".", "_")
+            member_name = member_name.replace("-", "_")
+
         if pack_name:
             return dialect.pack_skill_format.format(pack=pack_name, skill=member_name)
 
         return dialect.standalone_skill_format.format(skill=member_name)
 
     if placeholder.kind == KIND_ROLE:
-        return dialect.role_format.format(pack=pack_name, role=member_name)
+        return dialect.role_format.format(
+            pack=pack_name,
+            role=member_name,
+            distribution_root=dialect.distribution_root,
+        )
 
     raise PlaceholderError(f"unknown placeholder kind: {placeholder.kind}")

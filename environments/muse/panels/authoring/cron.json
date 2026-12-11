@@ -1,0 +1,7 @@
+{
+  "id": "authoring-work-check",
+  "title": "記事執筆の進捗確認",
+  "schedule_hint": "利用者が決めた頻度（例: 週1回）。対象プロジェクトのルートも利用者が指定する。勝手に作らない。",
+  "project_root": "<対象プロジェクトのルート（利用者が指定する）>",
+  "body": "authoringパックのwork一覧を確認する。対象プロジェクトのルートを作業ディレクトリとして `{{adf:python}} {{adf:launcher}} authoring scripts/authoring.py list` を実行し、承認待ち・確認待ちのまま止まっているworkがあれば、題と工程だけを短く知らせる。原稿本文は出さない。何もなければ報告しない。"
+}

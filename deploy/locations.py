@@ -41,8 +41,14 @@ ROOT_PASEO: Final = "paseo"
 # Root key of the directory in which VS Code keeps the settings of its user and of its profiles.
 ROOT_VSCODE: Final = "vscode"
 
+# Root key of the home directory a Muse agent works in. Its workspace, custom
+# skills and instruction file all hang below this one directory.
+ROOT_MUSE: Final = "muse"
+
 # Every root key, in the order they are reported.
-ROOT_KEYS: Final = (ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX, ROOT_ANTIGRAVITY, ROOT_COPILOT, ROOT_PASEO, ROOT_VSCODE)
+ROOT_KEYS: Final = (
+    ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX, ROOT_ANTIGRAVITY, ROOT_COPILOT, ROOT_PASEO, ROOT_VSCODE, ROOT_MUSE
+)
 
 # Environment variable that redirects each root, and the directory under the user home it defaults to.
 _ROOT_SOURCES: Final = {
@@ -52,6 +58,10 @@ _ROOT_SOURCES: Final = {
     ROOT_ANTIGRAVITY: ("ADF_ANTIGRAVITY_HOME", ".gemini"),
     ROOT_COPILOT: ("COPILOT_HOME", ".copilot"),
     ROOT_PASEO: ("PASEO_HOME", ".paseo"),
+    # Muse keeps its workspace and instruction file directly below the home
+    # directory, so the root is the home directory itself. The variable is the
+    # tool's own: Muse does not read it, it only redirects a test deploy.
+    ROOT_MUSE: ("ADF_MUSE_HOME", "."),
 }
 
 # Environment variable that redirects the VS Code root. Its default depends on the platform.
@@ -96,6 +106,10 @@ PASEO_CHECK_DIRECTORY: Final = "state/deploy/check/paseo"
 
 # Generated VS Code extensions, one folder each, relative to the framework root. They are packaged from here.
 VSCODE_EXTENSIONS_DIRECTORY: Final = "dist/vscode/extensions"
+
+# Generated Muse environment panels, one folder each, relative to the framework root. Nothing
+# registers them with the app; the agent builds spaces, widgets and schedules from these materials.
+MUSE_PANELS_DIRECTORY: Final = "dist/muse/environment"
 
 # Which content of each VS Code extension was last installed, relative to the framework root.
 VSCODE_INSTALLED_PATH: Final = "state/deploy/vscode-extensions.json"

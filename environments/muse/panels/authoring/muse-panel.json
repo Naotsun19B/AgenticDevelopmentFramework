@@ -1,0 +1,8 @@
+{
+  "id": "authoring",
+  "name": "Authoring",
+  "description": "記事執筆（authoringパック）の進捗表示と定期確認のための素材。スペース・ウィジェット・スケジュールはエージェントが利用者の依頼で作る。",
+  "packs": [
+    "authoring"
+  ]
+}

@@ -140,7 +140,9 @@ plugins/<pack>/
 
 `{{adf:run ...}}` はランチャー経由のコマンド（`python "$HOME/.adf/bin/adf_launch.py" <pack> scripts/<スクリプト>`）に置き換わる。どのハーネスでも同じコマンドになるので、スキルの本文にパックの置き場所を書かずに済む。後ろに引数を続けて書ける。
 
-`{{adf:harness}}` は `claude`、`codex`、`antigravity` などに置き換わる。スクリプトに「誰が呼んでいるか」を渡すためのもので、本文の説明を分岐させる用途には使わない。
+`{{adf:harness}}` は `claude`、`codex`、`antigravity`、`muse` などに置き換わる。スクリプトに「誰が呼んでいるか」を渡すためのもので、本文の説明を分岐させる用途には使わない。
+
+Muse 向けの生成では、スキル名は `adf_<pack>_<skill>`（snake_case）になり、`{{adf:ask}}` は選択肢UI（`muse.create_options`）に、`{{adf:role ...}}` は役割の指示文ファイルのパスになる（名前で起動できるサブエージェントの登録が無いため）。Muse の overlay では、スキルの frontmatter に `title`・`category`・`include_in_prompt` を足して、一覧への出し方を決められる。開発環境としての Muse は `environments/muse/` にパネル（素材の束）を置く形で、アプリへの登録はできない（`environments/muse/README.md`）。スキル名の変換は `-` と `.` を `_` に潰すため、別のスキルが同じフォルダ名になる場合（パック `a-b` の `c` とパック `a` の `b-c`、単体スキルとの衝突を含む）は、生成が元のスキルを名指しして止まる。スキルの同梱ファイルに `skill.yaml` がある場合も、生成するメタデータで上書きせずに止まる（名前を変えること）。パネルのマニフェストは `packs` で、素材がランチャー経由で実行するパックを宣言する。素材の `{{adf:python}}` と `{{adf:launcher}}` は配備時に置き換わる。
 
 ### 3.2 ハーネス固有の frontmatter
 

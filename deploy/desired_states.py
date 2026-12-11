@@ -18,11 +18,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from environments import PaseoPlugin, content_identity, paseo_plugin_files
+from environments import MusePanel, PaseoPlugin, content_identity, muse_panel_files, paseo_plugin_files
 from generators import (
     HOOK_EVENTS,
     MARKETPLACE_NAME,
@@ -40,6 +41,7 @@ from locations import (
     DIST_DIRECTORY,
     HARNESS_FACTS_PATH,
     LAUNCHER_PATH,
+    MUSE_PANELS_DIRECTORY,
     PASEO_PLUGINS_DIRECTORY,
     RUNTIME_FACTS_PATH,
     ROOT_ADF,
@@ -47,6 +49,7 @@ from locations import (
     ROOT_CLAUDE,
     ROOT_CODEX,
     ROOT_COPILOT,
+    ROOT_MUSE,
     ROOT_VSCODE,
     RUNTIME_PACKS_DIRECTORY,
     VSCODE_EXTENSIONS_DIRECTORY,
@@ -63,7 +66,7 @@ from packs import (
     Repository,
     packs_of,
 )
-from placeholders import ANTIGRAVITY_DIALECT, CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS
+from placeholders import ANTIGRAVITY_DIALECT, CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS, MUSE_DIALECT
 from python_commands import DEFAULT_PYTHON_COMMAND
 from vscode_sources import VscodeProfile, vscode_extension_files
 
@@ -118,6 +121,7 @@ _HARNESS_ROOTS: Final = {
     CODEX_DIALECT.harness: ROOT_CODEX,
     ANTIGRAVITY_DIALECT.harness: ROOT_ANTIGRAVITY,
     COPILOT_HARNESS: ROOT_COPILOT,
+    MUSE_DIALECT.harness: ROOT_MUSE,
 }
 
 # Claude Code settings file, relative to its configuration directory.
@@ -157,6 +161,8 @@ _INSTRUCTION_FILES: Final = {
     CODEX_DIALECT.harness: "AGENTS.md",
     ANTIGRAVITY_DIALECT.harness: "AGENTS.md",
     COPILOT_HARNESS: "copilot-instructions.md",
+    # Muse injects the AGENTS.md of its home directory into every conversation.
+    MUSE_DIALECT.harness: "AGENTS.md",
 }
 
 # Name of the block the tool owns in an instruction file.
@@ -300,6 +306,16 @@ class DesiredState:
 EMPTY_STATE: Final = DesiredState(files={}, json_keys=(), json_list_items=(), registrations=(), notes=())
 
 
+def _muse_launcher_argument(locations: Locations) -> str:
+    """Quote the launcher path for the Bash commands in Muse panel materials."""
+    if locations.is_default_root(ROOT_ADF):
+        return f'"$HOME/.adf/{LAUNCHER_PATH}"'
+
+    # Resolve relative ADF_HOME before a panel command changes working directory.
+    launcher_path = locations.adf_path(LAUNCHER_PATH).absolute()
+    return shlex.quote(launcher_path.as_posix())
+
+
 def build_desired_state(
     repository: Repository,
     harnesses: tuple[str, ...],
@@ -307,6 +323,7 @@ def build_desired_state(
     launcher_source: bytes,
     paseo_plugins: tuple[PaseoPlugin, ...] = (),
     vscode_target: VscodeTarget | None = None,
+    muse_panels: tuple[MusePanel, ...] = (),
     knowledge_files: tuple[KnowledgeFile, ...] = (),
     python_command: str = DEFAULT_PYTHON_COMMAND,
 ) -> DesiredState:
@@ -330,6 +347,7 @@ def build_desired_state(
         not knowledge_only_blocks and
         not has_usage_runtime and
         not paseo_plugins and
+        not muse_panels and
         vscode_target is None
     ):
         return EMPTY_STATE
@@ -346,9 +364,21 @@ def build_desired_state(
     assets_directory = locations.adf_path(ASSETS_DIRECTORY)
     files = dict(harness_state.files)
 
-    # Knowledge alone starts no Python; anything else may.
-    if has_harness_content or has_usage_runtime or paseo_plugins or vscode_target is not None:
+    # Knowledge alone starts no Python; anything else may. A Muse panel runs
+    # the scripts of the packs it names through the launcher, so the launcher
+    # and those scripts are deployed with the panel even when no harness
+    # content carries them.
+    panel_pack_names = tuple(
+        dict.fromkeys(pack_name for panel in muse_panels for pack_name in panel.required_packs)
+    )
+    if has_harness_content or has_usage_runtime or paseo_plugins or muse_panels or vscode_target is not None:
         files[(ROOT_ADF, RUNTIME_FACTS_PATH)] = _runtime_facts_file(python_command)
+
+    if panel_pack_names:
+        files.setdefault((ROOT_ADF, LAUNCHER_PATH), launcher_source)
+        for pack_name in panel_pack_names:
+            for relative_path, content in build_runtime_artifacts(repository, pack_name).items():
+                files.setdefault((ROOT_ADF, f"{RUNTIME_PACKS_DIRECTORY}/{relative_path}"), content)
     if has_usage_runtime and not has_harness_content:
         files[(ROOT_ADF, LAUNCHER_PATH)] = launcher_source
         for relative_path, content in build_runtime_artifacts(repository, USAGE_ANALYTICS_PACK).items():
@@ -364,6 +394,25 @@ def build_desired_state(
 
         registrations.append(
             Registration(REGISTRATION_PASEO_PLUGIN, paseo_plugin.plugin_id, content_identity(plugin_files))
+        )
+
+    for muse_panel in muse_panels:
+        notes.extend(_missing_asset_notes(f"Muse panel '{muse_panel.panel_id}'", muse_panel.imports, locations))
+        panel_files = muse_panel_files(
+            repository.root,
+            muse_panel,
+            assets_directory,
+            python_command=python_command,
+            launcher_argument=_muse_launcher_argument(locations),
+        )
+        for relative_path, content in panel_files.items():
+            files[(ROOT_ADF, f"{MUSE_PANELS_DIRECTORY}/{muse_panel.panel_id}/{relative_path}")] = content
+
+        # Nothing registers a panel with the Muse app: the agent builds a space,
+        # a widget or a schedule from these materials when the user asks.
+        notes.append(
+            f"muse: panel '{muse_panel.panel_id}' is deployed as materials only; "
+            "the app has no plugin registration, so nothing appears until the agent builds from them"
         )
 
     if vscode_target is None:
@@ -532,8 +581,8 @@ def _rules_block(harness: str, artifacts: dict[str, bytes], locations: Locations
     """Return the block that makes every session of a harness read the rules of the installed packs.
 
     Claude Code imports files from its instruction file, so the block lists the
-    generated rule files. Codex reads its instruction file as it is, so the
-    block carries the rules themselves. Without rules there is no block.
+    generated rule files. Codex and Muse read their instruction file as it is,
+    so the block carries the rules themselves. Without rules there is no block.
     """
     rule_paths = sorted(relative_path for relative_path in artifacts if _is_rule_path(relative_path))
     if not rule_paths:

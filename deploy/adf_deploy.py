@@ -39,7 +39,14 @@ from desired_states import (
     build_desired_state,
 )
 from duplicates import find_duplicates
-from environments import PaseoPlugin, load_paseo_plugins, validate_paseo_plugins
+from environments import (
+    MusePanel,
+    PaseoPlugin,
+    load_muse_panels,
+    load_paseo_plugins,
+    validate_muse_panels,
+    validate_paseo_plugins,
+)
 from generators import SUPPORTED_HARNESSES, build_artifacts, compare_with_directory, write_artifacts
 from instruction_sizes import codex_instruction_notes
 from json_documents import JsonDocumentError
@@ -58,6 +65,7 @@ from selections import (
     load_selection,
     problems_of,
     render_selection,
+    selected_muse_panels,
     selected_paseo_plugins,
     selected_repository,
     selected_vscode_target,
@@ -108,6 +116,9 @@ class _Sources:
     # The Paseo plugins.
     paseo_plugins: tuple[PaseoPlugin, ...]
 
+    # The Muse panels.
+    muse_panels: tuple[MusePanel, ...]
+
     # The VS Code extensions and profile layers.
     vscode_sources: VscodeSources
 
@@ -135,11 +146,13 @@ def main(arguments: list[str] | None = None) -> int:
         sources = _Sources(
             repository=load_repository(repository_root),
             paseo_plugins=load_paseo_plugins(repository_root),
+            muse_panels=load_muse_panels(repository_root),
             vscode_sources=load_vscode_sources(repository_root),
         )
         findings = [
             *validate_repository(sources.repository),
             *validate_paseo_plugins(repository_root, sources.paseo_plugins),
+            *validate_muse_panels(repository_root, sources.muse_panels),
             *validate_vscode_sources(repository_root, sources.vscode_sources),
         ]
         _print_findings(findings)
@@ -232,7 +245,9 @@ def _run_init(sources: _Sources, locations: Locations) -> int:
         print(f"The selection already exists and was left as it is: {selection_path}")
         return EXIT_SUCCESS
 
-    selection_text = render_selection(default_selection(sources.repository, locations, sources.paseo_plugins))
+    selection_text = render_selection(
+        default_selection(sources.repository, locations, sources.paseo_plugins)
+    )
     selection_path.parent.mkdir(parents=True, exist_ok=True)
     selection_path.write_text(selection_text, encoding="utf-8", newline="\n")
     print(f"Wrote {selection_path}:")
@@ -362,7 +377,9 @@ def missing_python_message() -> str:
 
 def _problems_of(selection: Selection, sources: _Sources) -> list[str]:
     """Return what a selection names that the sources do not hold, one sentence each."""
-    return problems_of(selection, sources.repository, sources.paseo_plugins, sources.vscode_sources)
+    return problems_of(
+        selection, sources.repository, sources.paseo_plugins, sources.vscode_sources, sources.muse_panels
+    )
 
 
 def _registrars_of(selection: Selection, locations: Locations) -> _Registrars:
@@ -398,6 +415,7 @@ def _desired_state_of(
         launcher_source,
         selected_paseo_plugins(sources.paseo_plugins, selection),
         selected_vscode_target(sources.vscode_sources, selection, locations),
+        selected_muse_panels(sources.muse_panels, selection),
         load_knowledge_files(locations),
         python_command,
     )
@@ -465,6 +483,7 @@ def _summary(sources: _Sources) -> str:
     return (
         f"Valid: {len(repository.packs)} pack(s), {skill_count} skill(s), {role_count} role(s), "
         f"{len(sources.paseo_plugins)} Paseo plugin(s), "
+        f"{len(sources.muse_panels)} Muse panel(s), "
         f"{len(sources.vscode_sources.extensions)} VS Code extension(s)."
     )
 
