@@ -8,16 +8,16 @@ import type { EN_MESSAGES } from './en';
 export const JA_MESSAGES = {
   settings: {
     intro:
-      '新しいチャットの下書きを開いたときに一度だけ適用します。その後に下書きで変更した内容は維持されます。Workflow スキルが別のプロバイダーで開くチャットも、同じモードで始まります。',
+      'この設定は、新しいチャットの下書きを開いたときに一度だけ適用されます。その後、下書きで変更した内容はそのまま残ります。Workflow スキルが別のプロバイダーで作るチャットも、同じモードで始まります。',
     modeLabel: 'モード',
     effortLabel: 'Effort',
-    effortHint: '選んだ Effort に対応していないモデルでは、Paseo が選んだ値のままになります。',
+    effortHint: '指定した Effort にモデルが対応していない場合は、Paseo が選んだ値が使われます。',
     leaveToPaseo: 'Paseo に任せる',
     unlistedOption: '{{id}}（現在は選択肢にありません）',
-    noProviders: '有効なプロバイダーがありません。',
-    providersFailed: 'プロバイダーを読み込めませんでした：{{error}}',
+    noProviders: 'Paseo で有効になっているプロバイダーがありません。',
+    providersFailed: 'プロバイダーの一覧を取得できませんでした：{{error}}',
     readFailed: '設定を読み込めませんでした：{{error}}',
     saveFailed: '設定を保存できませんでした：{{error}}',
-    savedTo: '保存先は {{file}} です。変更は次の新しいチャットから反映されます。',
+    savedTo: '設定は {{file}} に保存されます。変更は次に作成するチャットから反映されます。',
   },
 } as const satisfies Translation<typeof EN_MESSAGES>;
