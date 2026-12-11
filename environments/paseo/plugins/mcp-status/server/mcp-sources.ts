@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
+import { arePaseoToolsEnabled, type PaseoToolsConfig } from './paseo-tools-setting';
 import { readAntigravityServers } from './vendored-modules/mcp-status/antigravity-servers';
 import { readClaudeServers } from './vendored-modules/mcp-status/claude-servers';
 import { readCodexServers } from './vendored-modules/mcp-status/codex-servers';
@@ -17,11 +18,7 @@ import type { SessionServers } from './vendored-modules/mcp-status/server-spec';
 async function isPaseoMcpInjected(): Promise<boolean> {
   try {
     const configPath = path.join(process.env.PASEO_HOME ?? path.join(homedir(), '.paseo'), 'config.json');
-    const config = JSON.parse(await readFile(configPath, 'utf8')) as {
-      // The daemon section of the config, when present.
-      daemon?: { mcp?: { injectIntoAgents?: unknown } };
-    } | null;
-    return config?.daemon?.mcp?.injectIntoAgents !== false;
+    return arePaseoToolsEnabled(JSON.parse(await readFile(configPath, 'utf8')) as PaseoToolsConfig | null);
   } catch {
     return true;
   }
