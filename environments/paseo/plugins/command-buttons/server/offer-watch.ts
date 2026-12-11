@@ -38,6 +38,7 @@ import {
   commandOfferHandOff,
   commandOfferRun,
   commandOffersWatch,
+  newChatDefaultRead,
 } from '../shared/contracts';
 import { DEFAULT_CLEAR_CONFIRM_SECONDS } from '../shared/vendored-modules/command-buttons-settings/settings';
 import {
@@ -47,6 +48,7 @@ import {
   writeCommandButtonsSettings,
 } from './vendored-modules/command-buttons-settings/store';
 import { EMPTY_ROUTING, type WorkflowRouting } from '../shared/vendored-modules/workflow-routing/routing';
+import { newChatDefaultForStart } from './vendored-modules/new-chat-defaults/store';
 import { readRouting, watchRouting } from './vendored-modules/workflow-routing/store';
 import { readAntigravitySkillNames } from './antigravity-skills';
 import {
@@ -575,6 +577,8 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
 
     return offer;
   };
+
+  server.handle(newChatDefaultRead, ({ provider }) => newChatDefaultForStart(provider));
 
   // The client ran the offer's skill in a new chat of another provider; the offer
   // is used up here as a press would use it, and nothing is sent to this agent.

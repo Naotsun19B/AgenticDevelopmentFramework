@@ -28,3 +28,17 @@ export const workflowRoutingWatch = defineSubscription({
   input: z.object({}),
   event: z.custom<WorkflowRoutingState>((value) => typeof value === 'object' && value !== null),
 });
+
+/**
+ * Reads the mode and effort a new chat of a provider starts with, as chosen in
+ * Plugin Settings > New Chat, for the new chat a skill is run in. A null one is
+ * left to Paseo.
+ */
+export const newChatDefaultRead = defineRpc({
+  name: 'workflow-routing.new-chat-default',
+  input: z.object({ provider: z.string().min(1) }),
+  output: z.object({
+    modeId: z.string().nullable(),
+    thinkingOptionId: z.string().nullable(),
+  }),
+});

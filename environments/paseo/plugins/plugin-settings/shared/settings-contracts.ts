@@ -1,7 +1,8 @@
 // The RPCs of the panels whose settings live in a file of the framework's user
 // data area: Provider Status (config/provider-status.json), Command Buttons
 // (config/command-buttons.json), Features (config/features-panel.json), Folders
-// (config/folders.json) and Workflow (config/workflow-routing.json).
+// (config/folders.json), New Chat (config/new-chat-defaults.json) and Workflow
+// (config/workflow-routing.json).
 // The daemon side reads and writes the files; the plugins that act on the
 // settings follow the files themselves.
 
@@ -14,6 +15,7 @@ import {
   type FeaturesPanelSettings,
 } from './vendored-modules/features-panel-settings/settings';
 import type { FoldersSettings } from './vendored-modules/folders-settings/settings';
+import type { NewChatDefault } from './vendored-modules/new-chat-defaults/settings';
 import type { ProviderStatusSettings } from './vendored-modules/provider-status-settings/settings';
 import type { WorkflowRouting } from './vendored-modules/workflow-routing/routing';
 
@@ -168,6 +170,52 @@ export const foldersSettingsSave = defineRpc({
   name: 'plugin-settings.folders.save',
   input: FOLDERS_SETTINGS,
   output: FOLDERS_ANSWER,
+});
+
+/** One provider's new-chat choice as it crosses the wire. */
+const NEW_CHAT_DEFAULT = z.object({
+  modeId: z.string().min(1).max(128).nullable(),
+  thinkingOptionId: z.string().min(1).max(128).nullable(),
+});
+
+/** What a read or a save of the new-chat choices answers. */
+export interface NewChatDefaultsAnswer {
+  /** The choice in effect for each provider asked about; null when the file cannot be read. */
+  defaults: Record<string, NewChatDefault> | null;
+
+  /** Why the read or the save failed; null when it succeeded. */
+  reason: string | null;
+
+  /** The settings file's absolute path. */
+  file: string;
+}
+
+/** The new-chat answer as it crosses the wire. */
+const NEW_CHAT_DEFAULTS_ANSWER = z.object({
+  defaults: z.record(z.string(), NEW_CHAT_DEFAULT).nullable(),
+  reason: z.string().nullable(),
+  file: z.string(),
+});
+
+/** The providers a call asks about: the ones the panel shows. */
+const SHOWN_PROVIDERS = z.array(z.string().min(1).max(128));
+
+/** Reads the mode and effort a new chat of each provider starts with. */
+export const newChatDefaultsRead = defineRpc({
+  name: 'plugin-settings.new-chat-defaults.read',
+  input: z.object({ providers: SHOWN_PROVIDERS }),
+  output: NEW_CHAT_DEFAULTS_ANSWER,
+});
+
+/** Saves one provider's choice, keeping the other providers and the file's other keys. */
+export const newChatDefaultSave = defineRpc({
+  name: 'plugin-settings.new-chat-defaults.save',
+  input: z.object({
+    providers: SHOWN_PROVIDERS,
+    provider: z.string().min(1).max(128),
+    choice: NEW_CHAT_DEFAULT,
+  }),
+  output: NEW_CHAT_DEFAULTS_ANSWER,
 });
 
 /** One step's target as it crosses the wire. */

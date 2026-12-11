@@ -39,6 +39,10 @@
     {
       "to": "server/vendored-modules/features-panel-settings",
       "from": "shared:features-panel-settings"
+    },
+    {
+      "to": "server/vendored-modules/new-chat-defaults",
+      "from": "shared:new-chat-defaults"
     }
   ]
 }

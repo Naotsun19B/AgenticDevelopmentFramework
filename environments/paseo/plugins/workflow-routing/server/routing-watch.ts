@@ -5,8 +5,14 @@
 
 import type { PluginServerContext } from '@getpaseo/plugin/server';
 
-import { type WorkflowRoutingState, workflowRoutingRead, workflowRoutingWatch } from '../shared/contracts';
+import {
+  type WorkflowRoutingState,
+  newChatDefaultRead,
+  workflowRoutingRead,
+  workflowRoutingWatch,
+} from '../shared/contracts';
 import { EMPTY_ROUTING } from '../shared/vendored-modules/workflow-routing/routing';
+import { newChatDefaultForStart } from './vendored-modules/new-chat-defaults/store';
 import { readRouting, watchRouting } from './vendored-modules/workflow-routing/store';
 
 /** The words of a thrown value. */
@@ -14,7 +20,7 @@ function messageOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error));
 }
 
-/** Serves the read RPC and the watch; returns the function that stops polling the file. */
+/** Serves the read RPCs and the watch; returns the function that stops polling the file. */
 export function registerRoutingWatch(server: PluginServerContext): () => void {
   // The push function of each subscribed client.
   const subscribers = new Set<(event: WorkflowRoutingState) => Promise<void>>();
@@ -36,6 +42,7 @@ export function registerRoutingWatch(server: PluginServerContext): () => void {
   readState();
 
   server.handle(workflowRoutingRead, () => readState());
+  server.handle(newChatDefaultRead, ({ provider }) => newChatDefaultForStart(provider));
 
   // Not async: Paseo closes a subscription once its handler's promise settles.
   server.handle(workflowRoutingWatch, (_input, { push, signal }) => {

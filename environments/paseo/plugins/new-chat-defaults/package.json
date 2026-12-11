@@ -5,7 +5,10 @@
   "files": [
     "paseo-plugin.json",
     "index.client.tsx",
-    "client/"
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit"

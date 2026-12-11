@@ -1,8 +1,9 @@
-// The daemon side of the Provider Status, Command Buttons, Features, Folders and
-// Workflow panels: reads and writes their files in the framework's user data
-// area. The provider-status, command-buttons, features-panel, multi-root and
-// workflow-routing plugins follow the files, so a save here applies there without
-// a message between the plugins.
+// The daemon side of the Provider Status, Command Buttons, Features, Folders, New
+// Chat and Workflow panels: reads and writes their files in the framework's user
+// data area. The provider-status, command-buttons, features-panel, multi-root and
+// workflow-routing plugins follow the files, and the plugins that start chats read
+// the new-chat file at each start, so a save here applies there without a message
+// between the plugins.
 
 import type { PluginServerContext } from '@getpaseo/plugin/server';
 
@@ -10,6 +11,7 @@ import {
   type CommandButtonsSettingsAnswer,
   type FeaturesPanelSettingsAnswer,
   type FoldersSettingsAnswer,
+  type NewChatDefaultsAnswer,
   type ProviderStatusSettingsAnswer,
   type WorkflowRoutingAnswer,
   commandButtonsSettingsRead,
@@ -18,6 +20,8 @@ import {
   featuresPanelSettingsSave,
   foldersSettingsRead,
   foldersSettingsSave,
+  newChatDefaultSave,
+  newChatDefaultsRead,
   providerStatusSettingsRead,
   providerStatusSettingsSave,
   workflowRoutingRead,
@@ -41,6 +45,11 @@ import {
   readFoldersSettings,
   writeFoldersSettings,
 } from './vendored-modules/folders-settings/store';
+import {
+  newChatDefaultsPath,
+  readNewChatDefaults,
+  writeNewChatDefault,
+} from './vendored-modules/new-chat-defaults/store';
 import {
   readSettings,
   settingsPath,
@@ -106,6 +115,15 @@ function foldersAnswer(reason: string | null): FoldersSettingsAnswer {
   }
 }
 
+/** The new-chat choices of `providers` as the file holds them, or why it cannot be read, with why a save failed. */
+function newChatDefaultsAnswer(providers: readonly string[], reason: string | null): NewChatDefaultsAnswer {
+  try {
+    return { defaults: readNewChatDefaults(providers), reason, file: newChatDefaultsPath() };
+  } catch (error: unknown) {
+    return { defaults: null, reason: reason ?? messageOf(error), file: newChatDefaultsPath() };
+  }
+}
+
 /** The workflow routing as the file holds it, or why it cannot be read, with why a save failed. */
 function workflowRoutingAnswer(reason: string | null): WorkflowRoutingAnswer {
   try {
@@ -157,6 +175,17 @@ export function registerFileSettings(server: PluginServerContext): void {
     } catch (error: unknown) {
       return foldersAnswer(messageOf(error));
     }
+  });
+
+  server.handle(newChatDefaultsRead, ({ providers }) => newChatDefaultsAnswer(providers, null));
+  server.handle(newChatDefaultSave, ({ providers, provider, choice }) => {
+    try {
+      writeNewChatDefault(provider, choice);
+    } catch (error: unknown) {
+      return newChatDefaultsAnswer(providers, messageOf(error));
+    }
+
+    return newChatDefaultsAnswer(providers, null);
   });
 
   server.handle(workflowRoutingRead, () => workflowRoutingAnswer(null));

@@ -31,6 +31,10 @@ export const JA_MESSAGES = {
       title: 'Session Leases',
       description: 'session-coordination がこのマシン上のエージェントセッションのために保持するリースを確認し、手動で解放できます。',
     },
+    newChat: {
+      title: 'New Chat',
+      description: '新しいチャットを始めるときのモードと Effort を、プロバイダーごとに設定します。',
+    },
     questionAssist: {
       title: 'Question Assist',
       description: 'AskUserQuestion の内容の AI による解説と追加質問に使うモデルを設定します。',

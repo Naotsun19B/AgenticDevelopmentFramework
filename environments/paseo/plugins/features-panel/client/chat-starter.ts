@@ -15,13 +15,6 @@ import type {
 /** The provider a new chat uses when the workspace has no agent to copy. */
 const DEFAULT_PROVIDER = 'claude';
 
-/**
- * The mode and effort a new chat uses when the workspace has no agent to copy: Auto mode
- * and High effort, the same defaults the new-chat-defaults plugin gives a fresh Claude draft.
- */
-const DEFAULT_MODE_ID = 'auto';
-const DEFAULT_THINKING_ID = 'high';
-
 /** How often, and for how long, the new agent's composer is looked for before giving up. */
 const COMPOSER_POLL_INTERVAL_MS = 100;
 const COMPOSER_WAIT_LIMIT_MS = 10000;
@@ -51,6 +44,9 @@ export interface ChatStarterHost {
 
   /** The panes and tabs of the workspace the chat starts in. */
   workspaceLayout: PluginWorkspaceLayout;
+
+  /** Reads the mode and effort chosen for a provider's new chats, as `useRpc(newChatDefaultRead)` returns it. */
+  readNewChatDefault(input: { provider: string }): Promise<{ modeId: string | null; thinkingOptionId: string | null }>;
 }
 
 /** The agent configuration passed to `agents.create`. */
@@ -130,19 +126,21 @@ async function configFromTemplate(
 
 /**
  * The configuration of a chat with nothing to copy: the default provider and its
- * default model, in Auto mode with High effort when the provider and model offer them.
+ * default model, in the mode and effort chosen in Plugin Settings > New Chat when the
+ * provider and model offer them.
  */
-async function defaultConfig(paseo: PluginPaseoApi, directory: string): Promise<NewChatConfig> {
-  const [model, modes] = await Promise.all([
-    defaultModelOf(paseo, DEFAULT_PROVIDER, directory),
-    paseo.providers.listModes(DEFAULT_PROVIDER, { cwd: directory }),
+async function defaultConfig(host: ChatStarterHost, directory: string): Promise<NewChatConfig> {
+  const [model, modes, choice] = await Promise.all([
+    defaultModelOf(host.paseo, DEFAULT_PROVIDER, directory),
+    host.paseo.providers.listModes(DEFAULT_PROVIDER, { cwd: directory }),
+    host.readNewChatDefault({ provider: DEFAULT_PROVIDER }),
   ]);
-  const hasDefaultMode = (modes.modes ?? []).some((mode) => mode.id === DEFAULT_MODE_ID);
-  const hasDefaultThinking = (model.thinkingOptions ?? []).some((option) => option.id === DEFAULT_THINKING_ID);
+  const chosenMode = (modes.modes ?? []).find((mode) => mode.id === choice.modeId);
+  const chosenThinking = (model.thinkingOptions ?? []).find((option) => option.id === choice.thinkingOptionId);
   return {
     provider: `${DEFAULT_PROVIDER}/${model.id}`,
-    ...(hasDefaultMode ? { modeId: DEFAULT_MODE_ID } : {}),
-    ...(hasDefaultThinking ? { thinkingOptionId: DEFAULT_THINKING_ID } : {}),
+    ...(chosenMode !== undefined ? { modeId: chosenMode.id } : {}),
+    ...(chosenThinking !== undefined ? { thinkingOptionId: chosenThinking.id } : {}),
   };
 }
 
@@ -177,7 +175,7 @@ export async function startChatWithCommand(
   const config = (
     template !== null ?
     await configFromTemplate(host.paseo, template, directory) :
-    await defaultConfig(host.paseo, directory)
+    await defaultConfig(host, directory)
   );
   const agent = await host.paseo.workspaces.ref(workspaceId).agents.create({ config });
   host.workspaceLayout.open({ panelId: 'paseo/agent', params: { agentId: agent.id } });

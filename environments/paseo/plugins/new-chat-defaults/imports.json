@@ -1,8 +1,12 @@
 {
   "imports": [
     {
-      "to": "client/vendored-modules/new-chat-modes",
-      "from": "shared:new-chat-modes"
+      "to": "shared/vendored-modules/new-chat-defaults/settings.ts",
+      "from": "shared:new-chat-defaults/settings.ts"
+    },
+    {
+      "to": "server/vendored-modules/new-chat-defaults",
+      "from": "shared:new-chat-defaults"
     }
   ]
 }

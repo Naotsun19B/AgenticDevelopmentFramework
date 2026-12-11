@@ -26,6 +26,10 @@ export const EN_MESSAGES = {
       title: 'Session Leases',
       description: 'The leases session-coordination holds for the agent sessions on this machine, and their release by hand.',
     },
+    newChat: {
+      title: 'New Chat',
+      description: 'The mode and effort a new chat of each provider starts with.',
+    },
     questionAssist: {
       title: 'Question Assist',
       description: 'The model of the AI explanation and the follow-up questions about an AskUserQuestion.',

@@ -21,8 +21,8 @@
       "from": "shared:workflow-routing"
     },
     {
-      "to": "client/vendored-modules/new-chat-modes",
-      "from": "shared:new-chat-modes"
+      "to": "server/vendored-modules/new-chat-defaults",
+      "from": "shared:new-chat-defaults"
     }
   ]
 }

@@ -7,6 +7,7 @@ import { CommandButtonsPanel } from './command-buttons/command-buttons-panel';
 import { FeaturesSettingsPanel } from './features/features-settings-panel';
 import { FoldersPanel } from './folders/folders-panel';
 import { LeasesPanel } from './leases/leases-panel';
+import { NewChatPanel } from './new-chat/new-chat-panel';
 import type { PanelProps } from './panel-props';
 import { PeerRoutingPanel } from './peer/routing-panel';
 import { ProviderStatusPanel } from './provider-status/provider-status-panel';
@@ -39,6 +40,7 @@ export interface Category {
     | 'delegation'
     | 'workflow'
     | 'sessionLeases'
+    | 'newChat'
     | 'questionAssist'
     | 'commandButtons'
     | 'features'
@@ -74,6 +76,7 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'delegation', group: 'agents', messageKey: 'delegation', Panel: DelegationPanel },
   { id: 'workflow', group: 'agents', messageKey: 'workflow', Panel: WorkflowPanel },
   { id: 'session-leases', group: 'coordination', messageKey: 'sessionLeases', Panel: LeasesPanel },
+  { id: 'new-chat', group: 'paseo', messageKey: 'newChat', Panel: NewChatPanel },
   { id: 'question-assist', group: 'paseo', messageKey: 'questionAssist', Panel: QuestionAssistPanel },
   { id: 'command-buttons', group: 'paseo', messageKey: 'commandButtons', Panel: CommandButtonsPanel },
   { id: 'features', group: 'paseo', messageKey: 'features', Panel: FeaturesSettingsPanel },

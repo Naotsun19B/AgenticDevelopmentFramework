@@ -5,6 +5,7 @@ import {
   useAgent,
   useAgents,
   usePaseo,
+  useRpc,
   useSubscription,
   useTabState,
   useTranslation,
@@ -16,7 +17,7 @@ import { useCallback, useMemo, useRef, useState, type ComponentType, type ReactE
 import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
 
-import { featuresWatch } from '../shared/contracts';
+import { featuresWatch, newChatDefaultRead } from '../shared/contracts';
 import type { FeaturesSnapshot } from '../shared/feature-model';
 import { AttentionView } from './attention-view';
 import { type ChatTemplate, isTemplateCandidate, startChatWithCommand, templateOf } from './chat-starter';
@@ -102,6 +103,7 @@ function FeaturesPanelBody({
 }: FeaturesPanelBodyProps): ReactElement {
   const toast = useToast();
   const paseo = usePaseo();
+  const readNewChatDefault = useRpc(newChatDefaultRead);
   const { t } = useTranslation(messages);
   const [snapshot, setSnapshot] = useState<FeaturesSnapshot | null>(null);
   const workspaceLayout = useWorkspaceLayout(workspaceId);
@@ -137,7 +139,8 @@ function FeaturesPanelBody({
       }
 
       isStartingChatRef.current = true;
-      startChatWithCommand({ paseo, composers, workspaceLayout }, workspaceId, directory, chatTemplate, command)
+      const host = { paseo, composers, workspaceLayout, readNewChatDefault };
+      startChatWithCommand(host, workspaceId, directory, chatTemplate, command)
         .catch((error: unknown) => {
           console.error('Features: could not start a chat', error);
           toast.error(t('common.startChatFailed', { error: String(error) }));
@@ -147,7 +150,18 @@ function FeaturesPanelBody({
           isStartingChatRef.current = false;
         });
     },
-    [paseo, composers, workspaceLayout, workspaceId, directory, chatTemplate, toast, t, copyCommand],
+    [
+      paseo,
+      composers,
+      workspaceLayout,
+      readNewChatDefault,
+      workspaceId,
+      directory,
+      chatTemplate,
+      toast,
+      t,
+      copyCommand,
+    ],
   );
 
   const services = useMemo<PanelServices>(() => {

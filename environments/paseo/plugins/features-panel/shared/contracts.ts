@@ -106,3 +106,17 @@ export const qaSearch = defineRpc({
     records: z.custom<readonly QaRecord[]>((value) => Array.isArray(value)),
   }),
 });
+
+/**
+ * Reads the mode and effort a new chat of a provider starts with, as chosen in
+ * Plugin Settings > New Chat, for a chat started with no agent to copy. A null
+ * one is left to Paseo.
+ */
+export const newChatDefaultRead = defineRpc({
+  name: 'features.new-chat-default',
+  input: z.object({ provider: z.string().min(1) }),
+  output: z.object({
+    modeId: z.string().nullable(),
+    thinkingOptionId: z.string().nullable(),
+  }),
+});
