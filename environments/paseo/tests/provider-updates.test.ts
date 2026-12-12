@@ -9,7 +9,7 @@ import {
   readSettings,
   settingsPath,
   writeSettings,
-} from '../plugins/provider-status/server/vendored-modules/provider-status-settings/settings-store';
+} from '../shared/provider-status-settings/settings-store';
 
 test('provider choices require explicit booleans and survive a settings round trip', () => {
   const previous = process.env.ADF_HOME;

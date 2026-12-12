@@ -1,7 +1,7 @@
 import type { PluginNotifications } from '@getpaseo/plugin/server';
 
-import { createDaemonClient } from './usage-reader';
-import { readSettings } from './vendored-modules/provider-status-settings/settings-store';
+import type { createDaemonClient } from './usage-reader';
+import type { readSettings } from './vendored-modules/provider-status-settings/settings-store';
 import type { UpdatePreferences } from './vendored-modules/provider-status-settings/settings';
 
 const CHECK_INTERVAL_MS = 60 * 60 * 1000;
@@ -77,7 +77,11 @@ export async function checkUpdates(
 }
 
 /** Run independently of sidebar clients. Coalesce settings edits made during a check into one follow-up. */
-export function watchProviderUpdates(notifications: PluginNotifications): {
+export function watchProviderUpdates(
+  notifications: PluginNotifications,
+  createClient: typeof createDaemonClient,
+  readProviderSettings: typeof readSettings,
+): {
   // Check new opt-ins without waiting an hour.
   refresh(): void;
 
@@ -96,19 +100,19 @@ export function watchProviderUpdates(notifications: PluginNotifications): {
       return;
     }
 
-    const choices = Object.values(readSettings().updates ?? {});
+    const choices = Object.values(readProviderSettings().updates ?? {});
     if (isDisposed || !choices.some((choice) => choice.shouldNotify || choice.shouldAutoUpdate)) {
       return;
     }
 
     isRunning = true;
     try {
-      activeClient = createDaemonClient('adf-provider-updates');
+      activeClient = createClient('adf-provider-updates');
       await activeClient.connect();
       await checkUpdates(
         activeClient,
         notifications,
-        (provider) => (isDisposed ? undefined : readSettings().updates?.[provider]),
+        (provider) => (isDisposed ? undefined : readProviderSettings().updates?.[provider]),
         announced,
       );
     } catch (error) {
