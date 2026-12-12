@@ -3,7 +3,7 @@
 // framework's user data area (config/provider-status.json), and the
 // provider-status plugin redraws its row when the file changes.
 
-import { useRpc, useTranslation } from '@getpaseo/plugin/client';
+import { usePaseo, useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { Loading, SettingsSection, SettingsSwitch } from '@getpaseo/plugin/client/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactElement, useState } from 'react';
@@ -29,6 +29,14 @@ function messageOf(error: unknown): string {
 /** The panel: the switches of the provider status row. */
 export function ProviderStatusPanel({ theme }: PanelProps): ReactElement {
   const { t } = useTranslation(messages);
+  const paseo = usePaseo();
+  const providers = useQuery({
+    queryKey: [...SETTINGS_QUERY_KEY, 'providers'],
+    queryFn: async () => {
+      const snapshot = await paseo.providers.snapshot();
+      return snapshot.entries.filter((entry) => entry.enabled !== false && entry.status !== 'unavailable');
+    },
+  });
   const readSettings = useRpc(providerStatusSettingsRead);
   const saveSettings = useRpc(providerStatusSettingsSave);
   const queryClient = useQueryClient();
@@ -70,12 +78,48 @@ export function ProviderStatusPanel({ theme }: PanelProps): ReactElement {
         <SettingsSwitch
           label={t('settings.showFableWeekly')}
           hint={t('settings.showFableWeeklyHint')}
-          error={(saveFailure === null ? null : t('settings.saveFailed', { reason: saveFailure }))}
           value={answer.settings.showClaudeFableWeekly}
           disabled={isSaving}
           onValueChange={(value) => update({ showClaudeFableWeekly: value })}
         />
       </SettingsSection>
+      {saveFailure !== null && (
+        <Text style={{ color: theme.colors.statusDanger }}>
+          {t('settings.saveFailed', { reason: saveFailure })}
+        </Text>
+      )}
+      {providers.isLoading && <Loading />}
+      {providers.error !== null && (
+        <Text style={{ color: theme.colors.statusDanger }}>
+          {t('settings.providersFailed', { reason: messageOf(providers.error) })}
+        </Text>
+      )}
+      {providers.data?.map(({ provider, label }) => {
+        const updates = answer.settings.updates ?? {};
+        const choice = updates[provider] ?? { shouldNotify: false, shouldAutoUpdate: false };
+        const saveChoice = (changes: Partial<typeof choice>): void => {
+          update({ updates: { ...updates, [provider]: { ...choice, ...changes } } });
+        };
+
+        return (
+          <SettingsSection key={provider} title={label ?? provider}>
+            <SettingsSwitch
+              label={t('settings.notify')}
+              hint={t('settings.notifyHint')}
+              value={choice.shouldNotify}
+              disabled={isSaving}
+              onValueChange={(shouldNotify) => saveChoice({ shouldNotify })}
+            />
+            <SettingsSwitch
+              label={t('settings.autoUpdate')}
+              hint={t('settings.autoUpdateHint')}
+              value={choice.shouldAutoUpdate}
+              disabled={isSaving}
+              onValueChange={(shouldAutoUpdate) => saveChoice({ shouldAutoUpdate })}
+            />
+          </SettingsSection>
+        );
+      })}
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }} selectable={true}>
         {t('settings.savedTo', { file: answer.file })}
       </Text>

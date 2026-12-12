@@ -22,6 +22,10 @@ import type { WorkflowRouting } from './vendored-modules/workflow-routing/routin
 /** The provider status settings as they cross the wire. */
 const PROVIDER_STATUS_SETTINGS = z.object({
   showClaudeFableWeekly: z.boolean(),
+  updates: z.record(z.string(), z.object({
+    shouldNotify: z.boolean(),
+    shouldAutoUpdate: z.boolean(),
+  })).optional(),
 });
 
 /** What a read or a save of the provider status settings answers. */

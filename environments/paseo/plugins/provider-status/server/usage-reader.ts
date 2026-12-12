@@ -15,6 +15,17 @@ import type { UsageReportView } from '../shared/contracts';
 /** A client of the daemon, as the SDK's node entry makes it. */
 type DaemonClient = ReturnType<typeof createHostClient>;
 
+/** Update checks have a separate lifetime from sidebar subscriptions. */
+export function createDaemonClient(clientId: string): DaemonClient {
+  return createHostClient(daemonListenAddress(), {
+    clientId,
+    clientType: 'cli',
+    localCredential: readLocalCredential,
+    connectTimeoutMs: CONNECT_TIMEOUT_MS,
+    reconnect: { enabled: false },
+  });
+}
+
 /** One report as the daemon sends it. */
 type UsageReportEntry = Awaited<ReturnType<DaemonClient['listUsageReports']>>['reports'][number];
 
@@ -147,13 +158,7 @@ export function createUsageReader(): UsageReader {
       return daemonClient;
     }
 
-    const freshClient = createHostClient(daemonListenAddress(), {
-      clientId: CLIENT_ID,
-      clientType: 'cli',
-      localCredential: readLocalCredential,
-      connectTimeoutMs: CONNECT_TIMEOUT_MS,
-      reconnect: { enabled: false },
-    });
+    const freshClient = createDaemonClient(CLIENT_ID);
     try {
       await freshClient.connect();
     } catch (error) {

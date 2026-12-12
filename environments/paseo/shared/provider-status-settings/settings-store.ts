@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { DEFAULT_SETTINGS, type ProviderStatusSettings } from './settings';
+import { DEFAULT_SETTINGS, type ProviderStatusSettings, type UpdatePreferences } from './settings';
 
 /** The settings file within the user data area. */
 const SETTINGS_RELATIVE_PATH = join('config', 'provider-status.json');
@@ -38,7 +38,20 @@ function readDocument(): Record<string, unknown> {
 export function readSettings(): ProviderStatusSettings {
   const document = readDocument();
   const showClaudeFableWeekly = document.showClaudeFableWeekly;
+  const updates: Record<string, UpdatePreferences> = Object.create(null);
+  if (typeof document.updates === 'object' && document.updates !== null && !Array.isArray(document.updates)) {
+    for (const [provider, choice] of Object.entries(document.updates)) {
+      if (typeof choice === 'object' && choice !== null && !Array.isArray(choice)) {
+        updates[provider] = {
+          shouldNotify: choice.shouldNotify === true,
+          shouldAutoUpdate: choice.shouldAutoUpdate === true,
+        };
+      }
+    }
+  }
+
   return {
+    updates,
     showClaudeFableWeekly: (
       typeof showClaudeFableWeekly === 'boolean' ?
       showClaudeFableWeekly :
@@ -53,7 +66,7 @@ export function readSettings(): ProviderStatusSettings {
  */
 export function writeSettings(settings: Readonly<ProviderStatusSettings>): void {
   const path = settingsPath();
-  const document = { ...readDocument(), showClaudeFableWeekly: settings.showClaudeFableWeekly };
+  const document = { ...readDocument(), ...settings };
   const temporaryPath = `${path}.${process.pid}.tmp`;
 
   mkdirSync(dirname(path), { recursive: true });

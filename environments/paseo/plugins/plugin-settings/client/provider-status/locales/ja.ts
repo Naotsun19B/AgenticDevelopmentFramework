@@ -9,6 +9,11 @@ export const JA_MESSAGES = {
   settings: {
     title: 'プロバイダーの状態',
     sidebarRowSection: 'サイドバーの行',
+    providersFailed: 'プロバイダー一覧を取得できませんでした（{{reason}}）',
+    notify: '更新を通知する',
+    notifyHint: '1 時間ごとに確認し、プロバイダーが新しいバージョンを検出したら Paseo で通知します。',
+    autoUpdate: '自動で更新する',
+    autoUpdateHint: '1 時間ごとに確認し、Paseo から更新できる場合に自動でインストールします。',
     showFableWeekly: 'Fable の週間ゲージを表示',
     showFableWeeklyHint: 'サイドバーのセッション・週間ゲージの隣に、Claude の Fable モデルの週間ゲージを追加します。',
     saveFailed: '保存できませんでした：{{reason}}',

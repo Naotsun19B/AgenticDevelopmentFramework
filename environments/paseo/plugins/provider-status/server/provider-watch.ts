@@ -14,6 +14,7 @@ import {
 } from '../shared/contracts';
 import { readSettings, settingsPath } from './vendored-modules/provider-status-settings/settings-store';
 import { createStatusMonitors } from './status-monitors';
+import { watchProviderUpdates } from './provider-updates';
 import { createUsageReader } from './usage-reader';
 import { withoutReplacedSources } from './vendored-modules/replaced-usage-sources/replaced-sources';
 
@@ -163,13 +164,20 @@ export function startProviderWatch(server: PluginServerContext): () => void {
 
   // Plugin Settings writes the file from another plugin, so the row follows the file itself.
   const watchedSettingsPath = settingsPath();
+  const updates = watchProviderUpdates(server.notifications);
   const onSettingsFileChange = (): void => {
-    publish({ ...lastSnapshot, settings: readSettings() });
+    const settings = readSettings();
+    if (JSON.stringify(settings.updates) !== JSON.stringify(lastSnapshot.settings.updates)) {
+      updates.refresh();
+    }
+
+    publish({ ...lastSnapshot, settings });
   };
   watchFile(watchedSettingsPath, { interval: SETTINGS_CHECK_INTERVAL_MS, persistent: false }, onSettingsFileChange);
 
   return () => {
     unwatchFile(watchedSettingsPath, onSettingsFileChange);
+    updates.dispose();
     subscribers.clear();
     stopPolling();
     monitors.dispose();
