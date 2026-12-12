@@ -194,7 +194,16 @@ cat Saved/UnrealToolbox/last-build.json
 
 ## Phase 3: 結果分析
 
-判定は `last-build.json` の `state` と `exit_code` で行う。
+### ビルド中のソース変更
+
+`last-build.json` の `sources_changed_during_build` が 1 以上なら、コンパイルの終了コードが 0 でもテストや起動へ進まず、編集が落ち着いてから再ビルドする。
+`.cpp` だけの変更も対象。コンパイルが成功しても `failure_stage: "sources_changed"`、`succeeded: false` となり、ビルド後フックを実行しない。失敗・停止時も検査し、元の失敗段階を残す。他のセッションは変更を検出した結果を採用しない。
+`objects_invalidated` は変更したソースに依存し、その更新以降に完成したため削除した obj の数。
+`dependencies_unreadable` または `object_removal_failures` が正なら無効化を保証できないので、対象をクリーンビルドする。
+
+### 合否の判定
+
+`last-build.json` の `state` が `completed` になったら、`succeeded` と `failure_stage` で判定する。
 
 **`succeeded: true`（成功）**: `warning_count` を報告フォーマット（Phase 5）で報告して終了。
 

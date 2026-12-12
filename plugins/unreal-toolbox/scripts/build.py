@@ -114,6 +114,7 @@ from pathlib import Path
 from typing import Final
 
 sys.path.insert(0, os.path.dirname(__file__))
+import build_outputs  # noqa: E402
 import pack_calls  # noqa: E402
 from setup_cache import CACHE_FILENAME, cache_path_of, ensure_cache, find_ubt  # noqa: E402
 
@@ -778,7 +779,8 @@ def wait_for_running_build(
     this session's last edit - in each case the caller has to build for itself
     rather than adopt a result that does not describe its own code. A build that was
     stopped is not adopted either: it says nothing about this session's code, and
-    whoever stopped it did not stop this session's build.
+    whoever stopped it did not stop this session's build. An edit during compilation
+    also disqualifies the result because the linked binaries may mix revisions.
 
     With a notify_request_path, a caller that rides along asks the driver to announce
     its end, as it would have announced its own (see request_notify).
@@ -798,6 +800,7 @@ def wait_for_running_build(
             result = read_result_file(result_path)
             if (result and result.get('state') == 'completed'
                     and not result.get('cancelled')
+                    and not result.get('sources_changed_during_build')
                     and result.get('params_hash') == params_hash
                     and started_after(result.get('started_at'), started_before)):
                 return result
@@ -875,6 +878,8 @@ def overall_exit_code(payload):
     exit_code = payload.get('exit_code') or 0
     if exit_code != 0:
         return exit_code
+    if payload.get('sources_changed_during_build'):
+        return 1
     for hook in payload.get('post_build_hooks') or []:
         if hook.get('outcome') == 'failed':
             return hook.get('exit_code') or 1
@@ -1429,6 +1434,7 @@ def run_build_streaming(
         print(f'WARNING: Failed to open build log {log_path}: {error}', file=sys.stderr)
         log_file = None
 
+    process: subprocess.Popen | None = None
     try:
         process = subprocess.Popen(
             ['powershell', '-Command', ps_command],
@@ -1472,6 +1478,11 @@ def run_build_streaming(
             latest_progress['updated_at'] = timestamp_now()
             write_result_file(progress_path, latest_progress)
     finally:
+        # A stream error can leave compilers writing objects after inspection.
+        if process is not None and process.poll() is None:
+            kill_process_tree(process.pid)
+            process.wait(timeout=30)
+
         if log_file is not None:
             log_file.close()
 
@@ -1849,6 +1860,8 @@ def main():
                 # which is when this script began and so includes any wait for the engine.
                 # Rewriting the record also drops 'engine_wait': a reader measuring log
                 # silence measures it from here.
+                started_ns = time.time_ns()
+                base_payload['build_started_ns'] = started_ns
                 base_payload['build_started_at'] = timestamp_now()
                 base_payload['engine_wait_seconds'] = (
                     0.0
@@ -1860,19 +1873,32 @@ def main():
                 base_payload['engine_lease_held'] = is_engine_lease_held
                 take_notify_request()
                 write_result_file(result_path, base_payload)
-                exit_code, error_lines, warning_count, log_tail = run_build_streaming(
-                    ps_command,
-                    log_path,
-                    progress_path,
-                    stop_watcher=stop_watcher,
-                )
+                try:
+                    exit_code, error_lines, warning_count, log_tail = run_build_streaming(
+                        ps_command,
+                        log_path,
+                        progress_path,
+                        stop_watcher=stop_watcher,
+                    )
+                finally:
+                    # Even an interrupted log stream can leave completed objects.
+                    # Invalidate them while both leases still protect the tree.
+                    roots = collect_generated_code_roots(project_root)
+                    base_payload.update(build_outputs.inspect_outputs(roots, started_ns))
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            # Keep failures such as locked output files visible to status readers and waiting sessions.
+            stage = ('compile' if 'build_started_at' in base_payload else 'prepare')
+            detail = f'Build {stage} failed: {error}'
+            print(detail, file=sys.stderr)
+            base_payload['preparation_failed'] = stage == 'prepare'
+            exit_code, error_lines, warning_count, log_tail = 1, [detail], 0, [detail]
         except BuildCancelled:
             # Stopped while waiting for the engine: nothing was compiled.
             exit_code, error_lines, warning_count, log_tail = 1, [], 0, []
     finally:
         # Released here rather than after the result is written: the lease exists to
-        # keep a second build out of this tree, and that danger ends when Build.bat
-        # does. A crash between here and the result file still frees it, because the
+        # keep a second build out of this tree until output inspection finishes.
+        # A crash between here and the result file still frees it, because the
         # lease is bound to this process.
         # A lease the session took before this build is its own window over several
         # builds, so it is handed back rather than released (see lease_held_beforehand).
@@ -1904,19 +1930,24 @@ def main():
         'errors': error_lines,
         'warning_count': warning_count,
         'log_tail': log_tail,
-        # 'exit_code'/'succeeded' above describe the compile step only, unchanged
-        # from before post-build hooks existed. 'failure_stage' is what tells a
-        # hook failure apart from a compile failure without disturbing that.
+        # Keep the compiler exit code even if inspection or hooks reject the build.
         'failure_stage': None if exit_code == 0 else 'compile',
         'post_build_hooks': [],
         'cancelled': is_cancelled,
     })
     if is_cancelled:
         payload['failure_stage'] = 'cancelled'
+    elif payload.get('preparation_failed'):
+        payload['failure_stage'] = 'prepare'
+    elif exit_code == 0 and payload.get('sources_changed_during_build'):
+        payload['failure_stage'] = 'sources_changed'
+        payload['errors'] = ['Sources changed during compilation. Rebuild before using these binaries.']
+        payload['error_count'] = 1
+        payload['succeeded'] = False
 
     # Hooks never run against a build that failed to compile, and never run when
     # this script exited before reaching this point (aborted lease/editor checks).
-    if exit_code == 0 and not args.no_post_build_hooks:
+    if payload['succeeded'] and not args.no_post_build_hooks:
         hooks = load_post_build_hooks(project_root)
         if hooks:
             hook_results, blocking_failed = run_post_build_hooks(
@@ -1934,8 +1965,14 @@ def main():
 
     print('')
     print(('=== BUILD CANCELLED ===' if is_cancelled else '=== BUILD RESULT ==='))
-    print(f'exit_code={exit_code} errors={len(error_lines)} warnings={warning_count} '
+    print(f'exit_code={exit_code} errors={payload["error_count"]} warnings={warning_count} '
           f'duration={payload["duration_seconds"]}s')
+    if 'sources_changed_during_build' in payload:
+        print(
+            f'sources_changed_during_build={payload["sources_changed_during_build"]} '
+            f'objects_invalidated={payload["objects_invalidated"]} '
+            f'failure_stage={payload["failure_stage"]}'
+        )
     if payload['post_build_hooks']:
         summary = ', '.join(f"{r['name']}={r['outcome']}" for r in payload['post_build_hooks'])
         print(f'post-build hooks: {summary}')

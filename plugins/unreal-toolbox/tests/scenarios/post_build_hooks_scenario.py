@@ -19,6 +19,7 @@ build, and the one explicit opt-out ("blocking": false) that must not.
 """
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -533,6 +534,45 @@ try:
     check('build + valid hook: exit code 0', code, 0)
     check('build + valid hook: no failure_stage', payload['failure_stage'], None)
     check('build + valid hook: not invalid_config', payload['post_build_hooks'][0]['invalid_config'], False)
+
+    # Simulate an edit between compiler start and object completion, including partial builds.
+    header = Path(hooks_project) / 'Source' / 'Shared.h'
+    header.parent.mkdir(exist_ok=True)
+    output = Path(hooks_project) / 'Intermediate' / 'Build' / 'Unit.cpp.obj'
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.with_suffix('.dep.json').write_text(
+        json.dumps({'Data': {'Source': 'Unit.cpp', 'Includes': [str(header)]}}),
+        encoding='utf-8',
+    )
+
+    def edit_during_build(
+        _command: str,
+        _log: str,
+        _progress: str,
+        stop_watcher: B.StopWatcher,
+    ) -> tuple[int, list[str], int, list[str]]:
+        """Create a dependent object using the build's own time reference."""
+        started = json.loads(Path(result_file).read_text(encoding='utf-8'))['build_started_ns']
+        header.touch()
+        output.touch()
+        os.utime(header, ns=(started, started + 100000))
+        os.utime(output, ns=(started, started + 200000))
+        if stage == 'stream_error':
+            raise OSError('Failed to finish writing the build log')
+
+        if stage == 'cancelled':
+            Path(stop_watcher.stop_path).write_text(json.dumps({'pid': os.getpid()}), encoding='utf-8')
+        return (0 if stage == 'sources_changed' else 1), [], 0, []
+
+    stubbed['run_build_streaming'] = edit_during_build
+    for stage in ('sources_changed', 'compile', 'cancelled', 'stream_error'):
+        code, payload = run_fake_build()
+        check(f'{stage}: unsuccessful', code != 0 and not payload['succeeded'], True)
+        expected_stage = ('compile' if stage == 'stream_error' else stage)
+        check(f'{stage}: preserved failure stage', payload['failure_stage'], expected_stage)
+        check(f'{stage}: changed source recorded', payload.get('sources_changed_during_build'), 1)
+        check(f'{stage}: object removed', not output.exists() and payload['objects_invalidated'] == 1, True)
+        check(f'{stage}: hooks skipped', payload['post_build_hooks'], [])
 finally:
     shutil.rmtree(project_root, ignore_errors=True)
 

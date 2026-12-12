@@ -32,6 +32,13 @@ description: UEプロジェクトをビルドし、成否・エラー・警告�
 
 ## 手順
 
+### ビルド中のソース変更
+
+`last-build.json` の `sources_changed_during_build` が 1 以上なら、コンパイルの終了コードが 0 でもテストや起動へ進まず、編集が落ち着いてから再ビルドする。
+`.cpp` だけの変更も対象。コンパイルが成功しても `failure_stage: "sources_changed"`、`succeeded: false` となり、ビルド後フックを実行しない。失敗・停止時も検査し、元の失敗段階を残す。他のセッションは変更を検出した結果を採用しない。
+`objects_invalidated` は変更したソースに依存し、その更新以降に完成したため削除した obj の数。
+`dependencies_unreadable` または `object_removal_failures` が正なら無効化を保証できないので、対象をクリーンビルドする。
+
 ### 0. エディタ起動チェック（ビルド前の必須ゲート）
 
 起動中のエディタは DLL をロックしており、ビルドがリンク段階で失敗する。**エディタターゲットを**ビルドするときは開始前に必ず確認する
@@ -278,7 +285,7 @@ cat Saved/UnrealToolbox/last-build.json
 
 - `state` が `completed` のときだけ成否を報告してよい。`running` は「まだ走っている、
   またはプロセスが死んだ」であり、前回の結果が残っているだけの可能性がある
-- 合否は `succeeded` / `exit_code`、エラーは `errors`、警告数は `warning_count`
+- 合否は `succeeded`、失敗した段階は `failure_stage`、コンパイルの終了コードは `exit_code`、エラーは `errors`、警告数は `warning_count`
 - 詳細が要るときだけ `log_path`（`Saved/UnrealToolbox/last-build.log`）を Read する
 
 以下を 5 行以内で報告する:
