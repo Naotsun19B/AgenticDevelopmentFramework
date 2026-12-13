@@ -6,6 +6,8 @@ export const EN_MESSAGES = {
     title: 'Question context',
   },
   answerRow: {
+    loading: 'Loading answer…',
+    logUnavailable: 'Could not retrieve the answer from the log',
     answeredAll_one: 'Answered {{count}} question',
     answeredAll_other: 'Answered {{count}} questions',
     answeredSome_one: 'Answered {{answered}} of {{count}} question',

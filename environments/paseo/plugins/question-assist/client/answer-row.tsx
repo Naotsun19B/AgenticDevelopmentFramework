@@ -1,8 +1,10 @@
-import { type PluginTimelineItemProps, useTranslation } from '@getpaseo/plugin/client';
+import { type PluginTimelineItemProps, useRpc, useTranslation } from '@getpaseo/plugin/client';
+import { useQuery } from '@tanstack/react-query';
 import { type ReactElement, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
 
+import { readAntigravityAnswers } from '../shared/contracts';
 import { type Translate, messages } from './translations';
 import { resultTextOf, summarizeAnswers, summarizeNativeAnswers } from './vendored-modules/question-assist/answer-summary';
 import type { QaAnsweredQuestion, QaCallEnd, QaOption } from './vendored-modules/question-assist/types';
@@ -122,6 +124,50 @@ function answerRowOf(summary: ReturnType<typeof summarizeAnswers>): AnswerRow | 
     response: summary.response,
     resultText: clip(summary.resultText, MAX_RESULT_LENGTH),
   };
+}
+
+/** The transcript contains questions only. Answers stay in the agent's log. */
+export const antigravityRowSchema = z.object({
+  callId: z.string(),
+  questions: z.array(z.object({
+    id: z.string(),
+    question: z.string(),
+    header: z.string(),
+    multiSelect: z.boolean(),
+    options: z.array(z.object({ label: z.string() })),
+  })).min(1),
+});
+
+/** Retry briefly when the completed event arrives before the permission hook writes the answer. */
+export function AntigravityAnswerView(
+  props: PluginTimelineItemProps<z.infer<typeof antigravityRowSchema>>,
+): ReactElement {
+  const { agentId, item } = props;
+  const { callId, questions } = item.data;
+  const readAnswers = useRpc(readAntigravityAnswers);
+  const result = useQuery({
+    queryKey: ['question-assist.answers', agentId, callId],
+    queryFn: async () => {
+      const answers = await readAnswers({ agentId, callId });
+      if (answers === null) {
+        throw new Error('No matching answer in the question log');
+      }
+
+      return answers;
+    },
+    retry: 2,
+    retryDelay: 500,
+  });
+  const row = buildNativeAnswerRow({ questions, answers: result.data }, 'completed');
+  if (row === undefined) {
+    return <View />;
+  }
+
+  if (row.outcome === 'unanswered') {
+    row.outcome = 'unreadable';
+  }
+
+  return <AnswerRowView {...props} item={{ ...item, data: row }} isLoadingAnswers={result.isPending} />;
 }
 
 /** The muted summary beside the tool name. */
@@ -245,14 +291,26 @@ function QuestionBlock({ question, isRowAnswered, colors }: QuestionBlockProps):
  * question. A call that was not answered says why and keeps its result text behind a press,
  * so nothing is lost when the result could not be read.
  */
-export function AnswerRowView({ item, theme }: PluginTimelineItemProps<AnswerRow>): ReactElement {
+export function AnswerRowView({
+  item,
+  theme,
+  isLoadingAnswers,
+}: PluginTimelineItemProps<AnswerRow> & { isLoadingAnswers?: boolean }): ReactElement {
   const { t } = useTranslation(messages);
   const [isResultShown, setIsResultShown] = useState(false);
   const row = item.data;
+  const toolName = (item.kind === 'antigravity-answer' ? 'ask_question' : QUESTION_TOOL);
+  const headline = (
+    isLoadingAnswers ?
+    t('answerRow.loading') :
+    (item.kind === 'antigravity-answer' && row.outcome === 'unreadable' ?
+      t('answerRow.logUnavailable') :
+      headlineOf(row, t))
+  );
   const { colors } = theme;
   const isAnswered = (row.outcome === 'answered');
   const headlineColor = (
-    isAnswered || row.outcome === 'responded' ?
+    isLoadingAnswers || isAnswered || row.outcome === 'responded' ?
     colors.foregroundMuted :
     colors.statusDanger
   );
@@ -261,8 +319,8 @@ export function AnswerRowView({ item, theme }: PluginTimelineItemProps<AnswerRow
   return (
     <View style={{ gap: 4, paddingVertical: 4 }}>
       <Text style={{ color: colors.foreground }} numberOfLines={1}>
-        <Text style={{ fontWeight: '600' }}>{`? ${QUESTION_TOOL}`}</Text>
-        <Text style={{ color: headlineColor }}>{`  ${headlineOf(row, t)}`}</Text>
+        <Text style={{ fontWeight: '600' }}>{`? ${toolName}`}</Text>
+        <Text style={{ color: headlineColor }}>{`  ${headline}`}</Text>
       </Text>
       {(row.response === '' ?
         null :

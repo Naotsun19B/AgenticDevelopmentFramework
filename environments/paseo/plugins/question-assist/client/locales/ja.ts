@@ -10,6 +10,8 @@ export const JA_MESSAGES = {
     title: '質問の背景',
   },
   answerRow: {
+    loading: '回答を読み込み中…',
+    logUnavailable: 'ログから回答を取得できませんでした',
     answeredAll_other: '{{count}} 件回答済み',
     answeredSome_other: '{{count}} 件中 {{answered}} 件回答済み',
     responded: '自由記述で回答',

@@ -11,11 +11,14 @@ import {
   ANSWER_ROW_KIND,
   ANSWER_ROW_VERSION,
   AnswerRowView,
+  AntigravityAnswerView,
+  antigravityRowSchema,
   QUESTION_TOOL,
   answerRowSchema,
   buildAnswerRow,
   buildNativeAnswerRow,
 } from './client/answer-row';
+import { antigravityQuestions } from './shared/antigravity';
 import { messages } from './client/translations';
 import { QuestionBackgroundView } from './client/vendored-modules/question-background/question-background-view';
 import { pendingQuestionsWatch, type PendingQuestion } from './shared/contracts';
@@ -66,7 +69,7 @@ function backgroundPopover(pending: PendingQuestion): ComponentType<PluginButton
  * adds the missing pills, points moved ones at their new question, and removes
  * the rest.
  *
- * Also replaces each finished AskUserQuestion call in Claude's timeline with a row
+ * Also replaces each supported finished question in the timeline with a row
  * showing, question by question, what the person picked; Paseo otherwise shows the
  * raw input and result. A call still waiting keeps Paseo's own row and its form.
  * Only the drawing changes: the agent's transcript is untouched.
@@ -91,6 +94,22 @@ export default function contribute(client: PluginClientContext): () => void {
       }
 
       const detail = item.detail;
+      if (item.name === 'ask_question' && item.status === 'completed' && detail.type === 'unknown') {
+        const questions = antigravityQuestions(detail.input);
+        if (questions.length === 0 || !item.callId) {
+          return undefined;
+        }
+
+        return {
+          items: [{
+            type: 'plugin',
+            kind: 'antigravity-answer',
+            version: 1,
+            data: { callId: item.callId, questions },
+          }],
+        };
+      }
+
       const row = (
         item.name === 'request_user_input' ?
         buildNativeAnswerRow(item.metadata, item.status) :
@@ -105,6 +124,13 @@ export default function contribute(client: PluginClientContext): () => void {
         items: [{ type: 'plugin', kind: ANSWER_ROW_KIND, version: ANSWER_ROW_VERSION, data: row }],
       };
     },
+  });
+
+  const removeAntigravityRenderer = client.addTimelineRenderer({
+    kind: 'antigravity-answer',
+    version: 1,
+    schema: antigravityRowSchema,
+    Component: AntigravityAnswerView,
   });
 
   // The pill of each waiting agent, by agent ID.
@@ -141,6 +167,7 @@ export default function contribute(client: PluginClientContext): () => void {
   return () => {
     void removeTransformer();
     void removeRenderer();
+    void removeAntigravityRenderer();
     subscription();
     for (const shown of pills.values()) {
       shown.registration.remove();

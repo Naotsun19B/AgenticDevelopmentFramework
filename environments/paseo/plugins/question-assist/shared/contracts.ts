@@ -1,6 +1,13 @@
 import { defineRpc, defineSubscription } from '@getpaseo/plugin';
 import { z } from 'zod';
 
+/** Only the daemon resolves the agent's working directory. */
+export const readAntigravityAnswers = defineRpc({
+  name: 'question-assist.answers',
+  input: z.object({ agentId: z.string().min(1), callId: z.string().min(1) }),
+  output: z.record(z.string(), z.array(z.string())).nullable(),
+});
+
 /** One agent waiting on an AskUserQuestion call. */
 export interface PendingQuestion {
   /** The agent that asked. */
