@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
+from typing import Final
 
 sys.path.insert(0, os.path.dirname(__file__))
 from engine_discovery import get_uat_for_version  # noqa: E402
@@ -92,27 +93,72 @@ def copy_plugin_config(original_uplugin_path, built_directory):
 copy_plugin_filter = copy_plugin_config
 
 
-def copy_uplugin_properties(original_uplugin_path, built_directory):
+# Arrays of named entries that UAT rewrites entry by entry. UAT re-serialises each entry from its
+# own descriptor and drops fields it writes only conditionally (e.g. "Optional" on plugin
+# references), so a top-level key merge alone leaves those fields lost.
+UPLUGIN_NAMED_ENTRY_ARRAYS: Final = ("Plugins", "Modules")
+
+
+def merge_uplugin_descriptors(original: dict, built: dict) -> int:
+    """Add fields of the original descriptor that the UAT-built descriptor lacks.
+
+    Values UAT wrote (EngineVersion, Installed, ...) win; only missing keys are restored. For the
+    named-entry arrays the same rule is applied per entry, matched by "Name". Returns the number of
+    restored fields.
+    """
+    restored_count = 0
+    for key, value in original.items():
+        if key not in built:
+            built[key] = value
+            restored_count += 1
+
+    for array_key in UPLUGIN_NAMED_ENTRY_ARRAYS:
+        original_entries = original.get(array_key)
+        built_entries = built.get(array_key)
+        if not isinstance(original_entries, list) or not isinstance(built_entries, list):
+            continue
+
+        built_entries_by_name = {
+            entry.get("Name"): entry
+            for entry in built_entries
+            if isinstance(entry, dict) and entry.get("Name") is not None
+        }
+        for original_entry in original_entries:
+            if not isinstance(original_entry, dict):
+                continue
+            built_entry = built_entries_by_name.get(original_entry.get("Name"))
+            if built_entry is None:
+                continue
+            for field_name, field_value in original_entry.items():
+                if field_name not in built_entry:
+                    built_entry[field_name] = field_value
+                    restored_count += 1
+    return restored_count
+
+
+def copy_uplugin_properties(original_uplugin_path: str, built_directory: str) -> bool:
     """Merge original uplugin properties into the UAT-built uplugin.
 
     Keys present in the original but absent in the built file are added to the
     built file so that UAT-generated fields (e.g. EngineVersion) are preserved
     while custom properties (e.g. Description, MarketplaceURL) are restored.
+    Entries of "Plugins" and "Modules" are merged the same way, entry by entry.
     """
     dst = os.path.join(built_directory, os.path.basename(original_uplugin_path))
     if not os.path.exists(original_uplugin_path) or not os.path.exists(dst):
         return False
     try:
-        with open(original_uplugin_path, encoding="utf-8") as file:
+        # A .uplugin saved by Visual Studio or the editor often starts with a UTF-8 BOM, which
+        # json.load rejects under plain "utf-8"; that made the whole merge fail silently.
+        with open(original_uplugin_path, encoding="utf-8-sig") as file:
             original = json.load(file)
-        with open(dst, encoding="utf-8") as file:
+        with open(dst, encoding="utf-8-sig") as file:
             built = json.load(file)
     except (OSError, json.JSONDecodeError) as error:
-        print(f"WARNING: failed to read uplugin for merging: {error}", file=sys.stderr)
+        print(f"ERROR: failed to read uplugin for merging: {error}", file=sys.stderr)
         return False
-    for key, value in original.items():
-        if key not in built:
-            built[key] = value
+    restored_count = merge_uplugin_descriptors(original, built)
+    print(f"[Stage] restored {restored_count} uplugin field(s) from the source descriptor")
     try:
         with open(dst, "w", encoding="utf-8") as file:
             json.dump(built, file, indent="\t", ensure_ascii=False)
@@ -192,8 +238,11 @@ def main():
         sys.exit(2)
 
     if zip_options.get("keep_uplugin_properties"):
+        # Zipping on after a failed merge ships a descriptor without the restored fields
+        # (e.g. every "Optional" plugin becomes required), so stop instead of warning.
         if not copy_uplugin_properties(uplugin_path, built_directory):
-            print("WARNING: failed to restore original uplugin properties.", file=sys.stderr)
+            print("ERROR: failed to restore original uplugin properties; not zipping.", file=sys.stderr)
+            sys.exit(1)
 
     copy_plugin_config(uplugin_path, built_directory)
 
