@@ -18,6 +18,7 @@ import type {
 import {
   accountNameOf,
   arrangeReports,
+  elapsedPercentOf,
   formatAgo,
   formatAmount,
   formatPercent,
@@ -98,7 +99,12 @@ function WindowRow({ theme, usageWindow, isRetained, nowMs }: {
       {(
         usedPercent === null ?
         null :
-        <UsageMeter theme={theme} percent={usedPercent} tone={windowToneOf(usageWindow)} />
+        <UsageMeter
+          theme={theme}
+          percent={usedPercent}
+          tone={windowToneOf(usageWindow)}
+          elapsedPercent={elapsedPercentOf(usageWindow, nowMs)}
+        />
       )}
     </View>
   );

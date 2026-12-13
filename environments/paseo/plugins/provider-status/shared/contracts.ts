@@ -31,6 +31,9 @@ export interface UsageWindowReading {
   /** When the window starts over, as an ISO time. */
   resetsAt?: string | null;
 
+  /** Full length of this quota window, when supplied by the daemon. */
+  durationSeconds?: number;
+
   /** The source's own rating of the window. */
   tone?: UsageTone;
 }

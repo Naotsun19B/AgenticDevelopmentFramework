@@ -17,6 +17,9 @@ import type { Translate } from './translations';
 
 /** One summary window of one account, as the row shows it. */
 export interface PinnedUsageWindow {
+  /** Original reading, including the reset schedule behind the meter. */
+  reading: UsageWindowReading;
+
   /** The report and window IDs, unique within the row. */
   key: string;
 
@@ -113,6 +116,31 @@ const SERVICE_STATE_KEYS = {
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
+
+/** The elapsed share of the reset interval, independent of how much quota was used. */
+export function elapsedPercentOf(usageWindow: Readonly<UsageWindowReading>, nowMs: number): number | null {
+  const remainingMs = Date.parse(usageWindow.resetsAt ?? '') - nowMs;
+  if (!Number.isFinite(remainingMs) || remainingMs < 0) {
+    return null;
+  }
+
+  // Some sources identify fixed windows by name alone.
+  let seconds = usageWindow.durationSeconds;
+  if (seconds === undefined) {
+    const names = [usageWindow.id, usageWindow.shortLabel, usageWindow.label];
+    if (names.some((name) => /^(five_hour|5h|5-hour|gemini-5h)$/i.test(name ?? ''))) {
+      seconds = 5 * 3600;
+    } else if (names.some((name) => /^(weekly|weekly_model_.+|seven_day|7d|gemini-weekly)$/i.test(name ?? ''))) {
+      seconds = 7 * 86400;
+    }
+  }
+
+  if (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
+    return null;
+  }
+
+  return clampPercent((1 - remainingMs / (seconds * 1000)) * 100);
+}
 
 /** The share used of a window, from whichever share its source reports. */
 export function usedPercentOf(usageWindow: UsageWindowReading): number | null {
@@ -367,6 +395,7 @@ export function resolvePinnedUsage(
         const shortLabel = usageWindow.shortLabel ?? usageWindow.label;
         return {
           key: `${report.id}/${usageWindow.id}`,
+          reading: usageWindow,
           rowLabel: rowLabelOf(usageWindow),
           compactLabel: compactShortLabel(shortLabel),
           percent,

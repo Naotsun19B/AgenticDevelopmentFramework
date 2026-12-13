@@ -18,6 +18,7 @@ import type { UsageTone } from '../shared/contracts';
 import {
   choosePinnedUsageLayout,
   clampPercent,
+  elapsedPercentOf,
   METER_GAP,
   MIN_METER_WIDTH,
   type PinnedUsageLayout,
@@ -133,12 +134,15 @@ function fillColorOf(theme: UsageTheme, tone: UsageTone): string {
 }
 
 /** A window's share as a bar coloured by its rating. The caller sizes the track's width. */
-export function UsageMeter({ theme, percent, tone }: {
+export function UsageMeter({ theme, percent, tone, elapsedPercent }: {
   // The colours to draw with.
   theme: UsageTheme;
 
   // The share used, from 0 to 100.
   percent: number;
+
+  // Position of the current time within the reset interval.
+  elapsedPercent: number | null;
 
   // The window's rating.
   tone: UsageTone;
@@ -149,7 +153,6 @@ export function UsageMeter({ theme, percent, tone }: {
         height: METER_HEIGHT,
         borderRadius: METER_RADIUS,
         backgroundColor: theme.colors.surface2,
-        overflow: 'hidden',
       }}
     >
       <View
@@ -160,6 +163,23 @@ export function UsageMeter({ theme, percent, tone }: {
           backgroundColor: fillColorOf(theme, tone),
         }}
       />
+      {elapsedPercent !== null && (
+        <View
+          pointerEvents='none'
+          style={{
+            position: 'absolute',
+            left: `${elapsedPercent}%`,
+            marginLeft: -2,
+            top: -3,
+            bottom: -3,
+            width: 4,
+            backgroundColor: '#ffffff',
+            borderWidth: 1,
+            borderColor: '#252525',
+            borderRadius: 1,
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -270,7 +290,12 @@ function PinnedUsageLine({ input, layout, slots }: {
                         marginRight: METER_GAP,
                       }}
                     >
-                      <UsageMeter theme={theme} percent={usageWindow.percent} tone={usageWindow.tone} />
+                      <UsageMeter
+                        theme={theme}
+                        percent={usageWindow.percent}
+                        tone={usageWindow.tone}
+                        elapsedPercent={elapsedPercentOf(usageWindow.reading, Date.now())}
+                      />
                     </View>
                   ) :
                   null
