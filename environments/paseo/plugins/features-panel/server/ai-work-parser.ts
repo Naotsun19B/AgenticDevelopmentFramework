@@ -5,6 +5,7 @@
 // A namespace import, because how a default import of a CommonJS module resolves
 // depends on the bundler's interop; the named exports are the same under all of them.
 import * as vendoredParser from './vendored-modules/ai-work-parser.js';
+import { behaviorForPaseo } from './behavior-document';
 
 import type { Feature, Knowledge, QaRecord, WorkOrder } from '../shared/feature-model';
 
@@ -39,4 +40,15 @@ export interface AiWorkParser {
 }
 
 /** The vendored parser, seen through the types the panel reads. */
-export const AI_WORK_PARSER: AiWorkParser = vendoredParser as unknown as AiWorkParser;
+const VENDORED_PARSER = vendoredParser as unknown as AiWorkParser;
+
+/** The parser this plugin reads .ai-work through, with Behavior documents chosen for Paseo. */
+export const AI_WORK_PARSER: AiWorkParser = {
+  ...VENDORED_PARSER,
+  readFeatures(workspaceRoot: string): Feature[] {
+    return VENDORED_PARSER.readFeatures(workspaceRoot).map((feature) => ({
+      ...feature,
+      behavior: behaviorForPaseo(feature.behavior),
+    }));
+  },
+};
