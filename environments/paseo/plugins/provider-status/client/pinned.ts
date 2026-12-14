@@ -23,11 +23,11 @@ export interface PinnedUsageWindow {
   /** The report and window IDs, unique within the row. */
   key: string;
 
-  /** The window's name as the row shows it: Paseo's own name (`Session`, `Weekly`), or the scope alone (`Fable`). */
+  /** Period, with a name for optional windows. */
   rowLabel: string;
 
-  /** The bare period (`5h`, `wk`, `mo`) shown when the short names do not fit. */
-  compactLabel: string;
+  /** Local reset date and time, omitted for additional quotas. */
+  resetText: string;
 
   /** The share used, from 0 to 100. */
   percent: number;
@@ -62,30 +62,15 @@ export interface PinnedUsageSource {
   /** The provider's service status; null when no status page is defined for it. */
   status: PinnedStatus | null;
 
-  /** The windows shown, in the report's order. */
+  /** The windows in display order, with optional quotas last. */
   windows: PinnedUsageWindow[];
 }
-
-/** How much of each window the one-line summary has room for. */
-export type PinnedUsageLayout = 'meters' | 'labels' | 'compact' | 'percents';
-
-/** The narrowest meter; one narrower reads as noise rather than a share. */
-export const MIN_METER_WIDTH = 16;
-
-/** The space between a meter and its text. */
-export const METER_GAP = 4;
-
-/** A short label made of a count and a unit, such as `5h` or `30d`. */
-const DURATION_TOKEN_PATTERN = /^\d+[smhd]$/i;
 
 /** The usage source whose Fable weekly window the settings can add. */
 const CLAUDE_SOURCE_ID = 'claude';
 
 /** The shared Gemini pool's windows, in the order shown on the Antigravity row. */
-const GEMINI_WINDOWS = [
-  { id: 'gemini-5h', label: '5h' },
-  { id: 'gemini-weekly', label: 'Weekly' },
-] as const;
+const GEMINI_WINDOWS = ['gemini-5h', 'gemini-weekly'] as const;
 
 /** The start of the ID Claude's source gives a weekly window scoped to one model. */
 const MODEL_WEEKLY_ID_PREFIX = 'weekly_model_';
@@ -93,13 +78,7 @@ const MODEL_WEEKLY_ID_PREFIX = 'weekly_model_';
 /** The model name in a scoped window's label (`Weekly · Fable`). */
 const FABLE_NAME_PATTERN = /\bfable\b/i;
 
-/** Separates a scope from a period in a window's label (`Weekly · Fable`, `Code review · Weekly`). */
-const LABEL_PART_SEPARATOR = ' · ';
-
-/** A label part that names only a period, as Paseo words them: `Session`, `Weekly`, `5-hour`. */
-const PERIOD_LABEL_PATTERN = /^(session|daily|weekly|monthly|\d+-(second|minute|hour|day))$/i;
-
-/** The message that names each display state; a state not listed shows the daemon's own words. */
+/** Translation keys for the states reported by the daemon. */
 const SERVICE_STATE_KEYS = {
   checking: 'serviceState.checking',
   operational: 'serviceState.operational',
@@ -124,14 +103,20 @@ export function elapsedPercentOf(usageWindow: Readonly<UsageWindowReading>, nowM
     return null;
   }
 
-  // Some sources identify fixed windows by name alone.
   let seconds = usageWindow.durationSeconds;
   if (seconds === undefined) {
-    const names = [usageWindow.id, usageWindow.shortLabel, usageWindow.label];
-    if (names.some((name) => /^(five_hour|5h|5-hour|gemini-5h)$/i.test(name ?? ''))) {
+    const period = periodOf(usageWindow);
+    if (period === '5h') {
       seconds = 5 * 3600;
-    } else if (names.some((name) => /^(weekly|weekly_model_.+|seven_day|7d|gemini-weekly)$/i.test(name ?? ''))) {
+    } else if (period === '7d') {
       seconds = 7 * 86400;
+    } else if (period === '1m') {
+      // Copilot resets on a UTC calendar boundary. Clamp end-of-month renewals.
+      const reset = new Date(nowMs + remainingMs);
+      const start = new Date(reset);
+      start.setUTCDate(0);
+      start.setUTCDate(Math.min(reset.getUTCDate(), start.getUTCDate()));
+      seconds = (reset.getTime() - start.getTime()) / 1000;
     }
   }
 
@@ -208,104 +193,90 @@ export function statusTextOf(status: ProviderStatusView, t: Translate): string {
   return (status.elapsedText === null ? state : t('serviceState.withElapsed', { state, elapsed: status.elapsedText }));
 }
 
-/** A bare period from a word of a short label, or null when the word is not one. */
-function normalizePeriodToken(token: string): string | null {
-  const lowered = token.toLowerCase();
-  if (lowered === 'wk' || lowered === 'weekly') {
-    return 'wk';
+/** Match both daemon IDs and labels when the source omits the duration. */
+function periodOf(reading: UsageWindowReading): string {
+  const names = [reading.id, reading.shortLabel, reading.label];
+  if (
+    reading.durationSeconds === 18000 ||
+    names.some((name) => /^(five_hour|5h|5-hour|gemini-5h)$/i.test(name ?? ''))
+  ) {
+    return '5h';
   }
 
-  if (lowered === 'mo' || lowered === 'monthly') {
-    return 'mo';
+  if (
+    reading.durationSeconds === 604800 ||
+    names.some((name) => /^(weekly|wk|7-day|weekly_model_.+|seven_day|7d|gemini-weekly)$/i.test(name ?? ''))
+  ) {
+    return '7d';
   }
 
-  return (DURATION_TOKEN_PATTERN.test(token) ? lowered : null);
-}
-
-/**
- * The bare period of a short label (`5h`, `wk`, `mo`), so a tight row keeps the
- * shorthands instead of dropping every label when one window is scoped.
- */
-function compactShortLabel(shortLabel: string): string {
-  const trimmed = shortLabel.trim();
-  if (trimmed === '') {
-    return '';
-  }
-
-  const exact = normalizePeriodToken(trimmed);
-  if (exact !== null) {
-    return exact;
-  }
-
-  const words = trimmed.split(/\s+/);
-  if (words.length > 1) {
-    return normalizePeriodToken(words[0]) ?? normalizePeriodToken(words[words.length - 1]) ?? '';
+  if (names.some((name) => /^(monthly|1m|mo|credits|inline|chat|completions|premium_interactions)$/i.test(name ?? ''))) {
+    return '1m';
   }
 
   return '';
 }
 
-/**
- * A window's name as the row shows it: Paseo's own name of the window, with
- * the period dropped from a scoped window's name so the scope is what remains
- * (`Weekly · Fable` -> `Fable`). The row's label slot has a fixed width, so the
- * scope alone keeps it from being cut short.
- */
-export function rowLabelOf(usageWindow: UsageWindowReading): string {
-  const parts = usageWindow.label.split(LABEL_PART_SEPARATOR).map((part) => part.trim()).filter((part) => part !== '');
-  if (parts.length < 2) {
-    return usageWindow.label.trim();
+/** Keep the time in the device zone and use Paseo's language for both date and clock. */
+function resetTextOf(reading: UsageWindowReading, period: string, locale: string): string {
+  const reset = Date.parse(reading.resetsAt ?? '');
+  if (!Number.isFinite(reset) || period === '') {
+    return '';
   }
 
-  const scopeParts = parts.filter((part) => !PERIOD_LABEL_PATTERN.test(part));
-  return (scopeParts.length > 0 ? scopeParts.join(LABEL_PART_SEPARATOR) : usageWindow.label.trim());
+  const clock = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(reset);
+  if (period === '5h') {
+    return clock;
+  }
+
+  const dateOptions: Intl.DateTimeFormatOptions = (
+    period === '7d' ?
+    { weekday: (locale.startsWith('ja') ? 'long' : 'short') } :
+    { month: 'numeric', day: 'numeric' }
+  );
+  const date = new Intl.DateTimeFormat(locale, dateOptions).format(reset);
+  const compactDate = (locale.startsWith('ja') && period === '7d' ? date.replace(/日$/, '') : date);
+  return [compactDate, clock].join(' ');
 }
 
-/** The widths the row measured, or null for each not measured yet. */
-export interface PinnedUsageWidths {
-  /** The width the row has for its line. */
-  available: number | null;
-
-  /** The line's width with short labels and no meters. */
-  labelsWidth: number | null;
-
-  /** The line's width with bare periods. */
-  compactWidth: number | null;
-
-  /** The line's width with percents alone. */
-  percentsWidth: number | null;
-}
-
-/**
- * The richest layout that fits on one line: every window's meter, else its short
- * label, else its bare period, else its percent alone. Meters are all or none.
- * Until the widths are known it shows labels, which never flashes meters that
- * turn out not to fit.
- */
-export function choosePinnedUsageLayout(widths: PinnedUsageWidths, windowCount: number): PinnedUsageLayout {
-  const { available, labelsWidth, compactWidth, percentsWidth } = widths;
-  if (
-    available === null ||
-    labelsWidth === null ||
-    compactWidth === null ||
-    percentsWidth === null
-  ) {
-    return 'labels';
+/** Prefer Credits, retaining the primary limited quota for plans without Credits. */
+function sidebarWindows(
+  report: UsageReportView,
+  settings: Readonly<ProviderStatusSettings>,
+): UsageWindowReading[] {
+  const available = report.windows.filter((reading) => usedPercentOf(reading) !== null);
+  if (report.sourceId === 'antigravity') {
+    return GEMINI_WINDOWS.flatMap((id) => available.filter((reading) => reading.id === id));
   }
 
-  if (labelsWidth + windowCount * (MIN_METER_WIDTH + METER_GAP) <= available) {
-    return 'meters';
+  if (report.sourceId === 'copilot-quotas' || report.sourceId === 'copilot') {
+    const inline = available.find((reading) => reading.id === 'completions' || reading.label === 'Inline');
+    const primary = available.find((reading) => reading.label === 'Credits') ??
+      available.find((reading) => reading !== inline);
+    return [
+      ...(primary === undefined ? [] : [primary]),
+      ...(settings.showCopilotInline && inline !== undefined ? [inline] : []),
+    ];
   }
 
-  if (labelsWidth <= available) {
-    return 'labels';
+  const standard = available.filter((reading) => !isClaudeFableWeekly(report, reading));
+  // Some reports mark only one of the two regular quotas for the summary.
+  const hasRegularPair = report.sourceId === 'claude' || report.sourceId === 'codex';
+  const marked = standard.filter((reading) => (
+    reading.summary || (hasRegularPair && ['5h', '7d'].includes(periodOf(reading)) &&
+      !reading.id.startsWith(MODEL_WEEKLY_ID_PREFIX) && !reading.label.includes(' · '))
+  ));
+  const windows = (marked.length > 0 ? marked : standard.slice(0, 1));
+  const order = (reading: UsageWindowReading): number => {
+    const period = periodOf(reading);
+    return (period === '5h' ? 0 : (period === '7d' ? 1 : 2));
+  };
+  windows.sort((first, second) => order(first) - order(second));
+  if (settings.showClaudeFableWeekly) {
+    windows.push(...available.filter((reading) => isClaudeFableWeekly(report, reading)));
   }
 
-  if (compactWidth <= available && compactWidth > percentsWidth) {
-    return 'compact';
-  }
-
-  return (percentsWidth < labelsWidth ? 'percents' : 'labels');
+  return windows;
 }
 
 /**
@@ -331,30 +302,6 @@ export function isClaudeFableWeekly(report: UsageReportView, usageWindow: UsageW
   );
 }
 
-/**
- * The windows pinned, as `sourceId/windowId`: each source's windows marked for
- * the summary, else its first window with a share, and the windows the user
- * added in the settings.
- */
-function pinsOf(reports: readonly UsageReportView[], settings: Readonly<ProviderStatusSettings>): Set<string> {
-  const pins = new Set<string>();
-  for (const report of reports) {
-    const withPercent = report.windows.filter((usageWindow) => usedPercentOf(usageWindow) !== null);
-    const marked = withPercent.filter((usageWindow) => usageWindow.summary === true);
-    for (const usageWindow of (marked.length > 0 ? marked : withPercent.slice(0, 1))) {
-      pins.add(`${report.sourceId}/${usageWindow.id}`);
-    }
-
-    if (settings.showClaudeFableWeekly) {
-      for (const usageWindow of withPercent.filter((candidate) => isClaudeFableWeekly(report, candidate))) {
-        pins.add(`${report.sourceId}/${usageWindow.id}`);
-      }
-    }
-  }
-
-  return pins;
-}
-
 /** A status as the row shows it: the state's name and how long it has lasted, only while something is wrong. */
 function pinnedStatusOf(status: ProviderStatusView, t: Translate): PinnedStatus {
   if (!status.isTrouble) {
@@ -377,27 +324,20 @@ export function resolvePinnedUsage(
   t: Translate,
   locale: string,
 ): PinnedUsageSource[] {
-  const pins = pinsOf(reports, settings);
   return arrangeReports(reports).flatMap((report) => {
-    const isPinned = (usageWindow: UsageWindowReading): boolean => pins.has(`${report.sourceId}/${usageWindow.id}`);
-    const rowWindows = (
-      report.sourceId === 'antigravity' ?
-      GEMINI_WINDOWS.flatMap(({ id, label }) => {
-        const reading = report.windows.find((usageWindow) => usageWindow.id === id);
-        return (reading === undefined ? [] : [{ ...reading, label, shortLabel: label }]);
-      }) :
-      report.windows.filter(isPinned)
-    );
-    const windows = rowWindows
-      .filter((usageWindow) => usedPercentOf(usageWindow) !== null)
+    const windows = sidebarWindows(report, settings)
       .map((usageWindow): PinnedUsageWindow => {
         const percent = usedPercentOf(usageWindow) ?? 0;
-        const shortLabel = usageWindow.shortLabel ?? usageWindow.label;
+        const isCopilot = report.sourceId === 'copilot-quotas' || report.sourceId === 'copilot';
+        const isInline = isCopilot && (usageWindow.id === 'completions' || usageWindow.label === 'Inline');
+        const isFable = isClaudeFableWeekly(report, usageWindow);
+        const period = (isCopilot ? '1m' : periodOf(usageWindow));
+        const label = (isFable ? 'Fable 7d' : (isInline ? 'Inline 1m' : period));
         return {
           key: `${report.id}/${usageWindow.id}`,
           reading: usageWindow,
-          rowLabel: rowLabelOf(usageWindow),
-          compactLabel: compactShortLabel(shortLabel),
+          rowLabel: label || usageWindow.label,
+          resetText: (isInline || isFable ? '' : resetTextOf(usageWindow, period, locale)),
           percent,
           percentText: formatPercent(percent, locale),
           tone: windowToneOf(usageWindow),
@@ -416,6 +356,37 @@ export function resolvePinnedUsage(
       status: (status === undefined ? null : pinnedStatusOf(status, t)),
       windows,
     }];
+  });
+}
+
+/** The mobile More sheet gives the row label the space beside the icon.
+ * Keep each label with its meter even when an account has a third window.
+ */
+export function mobileRowsOf(sources: readonly PinnedUsageSource[]): {
+  /** One account with at most one pair of quotas. */
+  source: PinnedUsageSource;
+
+  /** Text rendered by the host beside the meter. */
+  label: string;
+}[] {
+  return sources.flatMap((source) => {
+    const count = Math.max(1, Math.ceil(source.windows.length / 2));
+    return Array.from({ length: count }, (_, index) => {
+      const windows = source.windows.slice(index * 2, index * 2 + 2);
+      const label = windows.map((item) => (
+        [item.percentText, item.rowLabel, item.resetText].filter(Boolean).join(' ')
+      )).join('  ');
+      return {
+        source: {
+          ...source,
+          key: `${source.key}-${index}`,
+          windows,
+          status: (index === 0 ? source.status : null),
+          hasError: index === 0 && source.hasError,
+        },
+        label,
+      };
+    });
   });
 }
 

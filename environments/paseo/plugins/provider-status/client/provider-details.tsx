@@ -185,7 +185,15 @@ function StatusSection({ theme, status }: {
           </ExternalLink>
         </View>
       </View>
-      <Markdown>{status.markdown}</Markdown>
+      {(
+        status.isTrouble ?
+        (
+          <ScrollView nestedScrollEnabled style={{ height: 96, flexGrow: 0 }}>
+            <Markdown>{status.markdown}</Markdown>
+          </ScrollView>
+        ) :
+        <Markdown>{status.markdown}</Markdown>
+      )}
     </View>
   );
 }
@@ -239,9 +247,11 @@ function ReportCard({ theme, report, status, nowMs }: {
         report.problem === null ?
         null :
         (
-          <Text style={{ color: problemColor, fontSize: SMALL_FONT_SIZE }}>
-            {report.problem}
-          </Text>
+          <ScrollView nestedScrollEnabled style={{ maxHeight: 64, flexGrow: 0 }}>
+            <Text style={{ color: problemColor, fontSize: SMALL_FONT_SIZE }}>
+              {report.problem}
+            </Text>
+          </ScrollView>
         )
       )}
       {report.windows.map((usageWindow) => (

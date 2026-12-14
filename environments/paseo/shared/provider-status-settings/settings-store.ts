@@ -52,6 +52,7 @@ export function readSettings(): ProviderStatusSettings {
 
   return {
     updates,
+    showCopilotInline: document.showCopilotInline === true,
     showClaudeFableWeekly: (
       typeof showClaudeFableWeekly === 'boolean' ?
       showClaudeFableWeekly :

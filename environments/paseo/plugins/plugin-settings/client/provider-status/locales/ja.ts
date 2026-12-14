@@ -14,6 +14,8 @@ export const JA_MESSAGES = {
     notifyHint: '1 時間ごとに確認し、プロバイダーが新しいバージョンを検出したら Paseo で通知します。',
     autoUpdate: '自動で更新する',
     autoUpdateHint: '1 時間ごとに確認し、Paseo から更新できる場合に自動でインストールします。',
+    showCopilotInline: 'GitHub Copilot の Inline ゲージを表示',
+    showCopilotInlineHint: 'Credits の下にインライン補完の月間利用枠を表示します。',
     showFableWeekly: 'Fable の週間ゲージを表示',
     showFableWeeklyHint: 'サイドバーのセッション・週間ゲージの隣に、Claude の Fable モデルの週間ゲージを追加します。',
     saveFailed: '保存できませんでした：{{reason}}',

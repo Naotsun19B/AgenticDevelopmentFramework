@@ -1,31 +1,13 @@
-// The row's one line, drawn as Paseo's own Usage row draws it: each account's
-// icon, then per window a meter, the percent and the window's name. The percent
-// and the name sit in slots of a fixed width, measured from `100%` and
-// `Session`, so every meter of a row gets the same width and the columns line
-// up from row to row; a longer name is cut short with an ellipsis. Off-screen
-// copies measure the line with names, bare periods and percents alone; the
-// richest layout that fits is shown. Unlike the app's row, which greys its meters out, each meter is
-// coloured by its window's rating: green, then yellow from 70%, red past 90%.
-// A provider with a status page also gets a lamp after its icon, coloured by its
-// service state, and the state's name while something is wrong.
+// Each account keeps its meters visible even before layout and on narrow phones.
+// Only the labels and incident text can scroll. The sidebar button owns the row.
 
 import type { PluginIconProps, PluginSidebarItemProps } from '@getpaseo/plugin/client';
-import { Icon } from '@getpaseo/plugin/client/ui';
-import { createContext, Fragment, type ReactElement, useCallback, useContext, useState } from 'react';
-import { type LayoutChangeEvent, Text, type TextStyle, View } from 'react-native';
+import { Icon, ScrollView } from '@getpaseo/plugin/client/ui';
+import { createContext, Fragment, type ReactElement, useContext, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Text, View } from 'react-native';
 
 import type { UsageTone } from '../shared/contracts';
-import {
-  choosePinnedUsageLayout,
-  clampPercent,
-  elapsedPercentOf,
-  METER_GAP,
-  MIN_METER_WIDTH,
-  type PinnedUsageLayout,
-  type PinnedUsageSource,
-  type PinnedUsageWidths,
-  type PinnedUsageWindow,
-} from './pinned';
+import { clampPercent, elapsedPercentOf, type PinnedUsageSource } from './pinned';
 
 /** The app's theme, as the host hands it to a plugin. */
 export type UsageTheme = PluginSidebarItemProps['theme'];
@@ -37,6 +19,9 @@ export interface UsageLineInput {
 
   /** The accounts and windows to show. */
   sources: readonly PinnedUsageSource[];
+
+  /** Compact rows use a wrapping label beside each meter. */
+  isCompact?: boolean;
 }
 
 /** Carries the line's input from the row's item to the line drawn in the row's icon slot. */
@@ -62,23 +47,10 @@ const SOURCE_GAP = 12;
 const METER_HEIGHT = 6;
 const METER_RADIUS = 3;
 
-/** The text the percent slot is sized to: the widest percent. */
-const PERCENT_SLOT_REFERENCE = '100%';
-
-/** The text the name slot is sized to: the longest of Paseo's window names. */
-const LABEL_SLOT_REFERENCE = 'Session';
-
-/** The type of the percents and the window names, and of the slot references measured from it. */
-const SLOT_TEXT_STYLE: TextStyle = { fontSize: PERCENT_FONT_SIZE, fontVariant: ['tabular-nums'] };
-
-/** The gap between a percent and the window's name. */
-const PERCENT_TO_LABEL_GAP = 4;
-
-/** Wide enough that nothing inside the measuring copies wraps or shrinks. */
-const MEASURE_WIDTH = 10000;
-
-/** The widths before anything is measured. */
-const UNMEASURED: PinnedUsageWidths = { available: null, labelsWidth: null, compactWidth: null, percentsWidth: null };
+/** Reserve a readable track even when the labels exceed the sidebar width. */
+const MIN_METER_WIDTH = 36;
+const INCIDENT_WIDTH = 72;
+const CLOCK_INTERVAL_MS = 60000;
 
 /** The theme colour a service state is drawn in. */
 type StateColorKey = 'statusSuccess' | 'statusWarning' | 'statusDanger' | 'accent' | 'foregroundMuted';
@@ -134,7 +106,7 @@ function fillColorOf(theme: UsageTheme, tone: UsageTone): string {
 }
 
 /** A window's share as a bar coloured by its rating. The caller sizes the track's width. */
-export function UsageMeter({ theme, percent, tone, elapsedPercent }: {
+export function UsageMeter({ theme, percent, tone, elapsedPercent, segment }: {
   // The colours to draw with.
   theme: UsageTheme;
 
@@ -146,12 +118,21 @@ export function UsageMeter({ theme, percent, tone, elapsedPercent }: {
 
   // The window's rating.
   tone: UsageTone;
+
+  // Only the outer edge of a divided meter is rounded.
+  segment?: 'top' | 'bottom';
 }): ReactElement {
+  const corners = {
+    borderTopLeftRadius: (segment === 'bottom' ? 0 : METER_RADIUS),
+    borderTopRightRadius: (segment === 'bottom' ? 0 : METER_RADIUS),
+    borderBottomLeftRadius: (segment === 'top' ? 0 : METER_RADIUS),
+    borderBottomRightRadius: (segment === 'top' ? 0 : METER_RADIUS),
+  };
   return (
     <View
       style={{
-        height: METER_HEIGHT,
-        borderRadius: METER_RADIUS,
+        height: (segment === undefined ? METER_HEIGHT : METER_HEIGHT / 2),
+        ...corners,
         backgroundColor: theme.colors.surface2,
       }}
     >
@@ -159,7 +140,7 @@ export function UsageMeter({ theme, percent, tone, elapsedPercent }: {
         style={{
           width: `${clampPercent(percent)}%`,
           height: '100%',
-          borderRadius: METER_RADIUS,
+          ...corners,
           backgroundColor: fillColorOf(theme, tone),
         }}
       />
@@ -170,11 +151,13 @@ export function UsageMeter({ theme, percent, tone, elapsedPercent }: {
             position: 'absolute',
             left: `${elapsedPercent}%`,
             marginLeft: -2,
-            top: -3,
-            bottom: -3,
+            top: (segment === 'bottom' ? 0 : -3),
+            bottom: (segment === 'top' ? 0 : -3),
             width: 4,
             backgroundColor: '#ffffff',
             borderWidth: 1,
+            borderTopWidth: (segment === 'bottom' ? 0 : 1),
+            borderBottomWidth: (segment === 'top' ? 0 : 1),
             borderColor: '#252525',
             borderRadius: 1,
           }}
@@ -202,210 +185,149 @@ export function UsageSourceIcon({ svg, size, color }: {
   return <Icon icon={{ svg }} size={size} color={color} />;
 }
 
-/** The words after a window's percent in a layout. */
-function windowSuffixOf(usageWindow: PinnedUsageWindow, layout: PinnedUsageLayout): string {
-  if (layout === 'percents') {
-    return '';
-  }
+/** Pause at both ends so the first and last words can be read in full. */
+const INCIDENT_PAUSE_MS = 1200;
+const INCIDENT_SPEED = 28;
 
-  return (layout === 'compact' ? usageWindow.compactLabel : usageWindow.rowLabel);
-}
+/** Measure the unconstrained text inside the fixed viewport, then pan only the overflow. */
+function IncidentTicker({ text, color }: {
+  // Localized incident state and elapsed time.
+  text: string;
 
-/** The fixed widths of the percent and name slots, or null for each not measured yet. */
-interface SlotWidths {
-  // The width of `100%`.
-  percent: number | null;
-
-  // The width of `Session`.
-  label: number | null;
-}
-
-/** The line's items as direct children of one row, so every meter shares the leftover width equally. */
-function PinnedUsageLine({ input, layout, slots }: {
-  // What to draw.
-  input: UsageLineInput;
-
-  // How much of each window to draw.
-  layout: PinnedUsageLayout;
-
-  // The fixed widths of the percent and name slots.
-  slots: SlotWidths;
+  // Severity color from the current theme.
+  color: string;
 }): ReactElement {
-  const { theme, sources } = input;
-  // Bare periods are already short and come into play only when the row is
-  // tight, so only the names and the percents beside meters get fixed slots.
-  const hasFixedSlots = (layout === 'meters' || layout === 'labels');
+  const offset = useRef(new Animated.Value(0)).current;
+  const [overflow, setOverflow] = useState(0);
+
+  useEffect(() => {
+    offset.setValue(0);
+    if (overflow <= 0) {
+      return;
+    }
+
+    const move = (toValue: number): Animated.CompositeAnimation => Animated.timing(offset, {
+      toValue,
+      delay: INCIDENT_PAUSE_MS,
+      duration: Math.round(overflow * 1000 / INCIDENT_SPEED),
+      easing: Easing.linear,
+      isInteraction: false,
+      useNativeDriver: false,
+    });
+    const animation = Animated.loop(Animated.sequence([move(-overflow), move(0)]));
+    animation.start();
+    return () => animation.stop();
+  }, [offset, overflow]);
+
   return (
-    <>
-      {sources.map((source, sourceIndex) => (
-        <Fragment key={source.key}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: ICON_TO_ERROR_GAP,
-              marginLeft: (sourceIndex === 0 ? 0 : SOURCE_GAP),
-            }}
-          >
-            <UsageSourceIcon svg={source.icon} size={SOURCE_ICON_SIZE} color={theme.colors.foregroundMuted} />
-            {(source.status === null ? null : <StatusLamp theme={theme} state={source.status.state} />)}
-            {(
-              source.status === null || source.status.text === null ?
-              null :
-              (
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    flexShrink: 0,
-                    color: stateColorOf(theme, source.status.state),
-                    fontSize: PERCENT_FONT_SIZE,
-                    fontVariant: ['tabular-nums'],
-                  }}
-                >
-                  {source.status.text}
-                </Text>
-              )
-            )}
-            {(
-              source.hasError ?
-              <Icon name='TriangleAlert' size={ERROR_ICON_SIZE} color={theme.colors.statusDanger} /> :
-              null
-            )}
-          </View>
-          {source.windows.map((usageWindow, windowIndex) => {
-            const leadGap = (windowIndex === 0 ? ICON_TO_WINDOW_GAP : WINDOW_GAP);
-            const suffix = windowSuffixOf(usageWindow, layout);
-            return (
-              <Fragment key={usageWindow.key}>
-                {(
-                  layout === 'meters' ?
-                  (
-                    <View
-                      style={{
-                        flexGrow: 1,
-                        flexShrink: 1,
-                        flexBasis: 0,
-                        minWidth: MIN_METER_WIDTH,
-                        marginLeft: leadGap,
-                        marginRight: METER_GAP,
-                      }}
-                    >
-                      <UsageMeter
-                        theme={theme}
-                        percent={usageWindow.percent}
-                        tone={usageWindow.tone}
-                        elapsedPercent={elapsedPercentOf(usageWindow.reading, Date.now())}
-                      />
-                    </View>
-                  ) :
-                  null
-                )}
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    ...SLOT_TEXT_STYLE,
-                    flexShrink: 0,
-                    marginLeft: (layout === 'meters' ? 0 : leadGap),
-                    color: theme.colors.foreground,
-                    ...(hasFixedSlots && slots.percent !== null ? { width: slots.percent, textAlign: 'right' as const } : {}),
-                  }}
-                >
-                  {usageWindow.percentText}
-                </Text>
-                {(
-                  suffix === '' ?
-                  null :
-                  (
-                    <Text
-                      numberOfLines={1}
-                      ellipsizeMode='tail'
-                      style={{
-                        ...SLOT_TEXT_STYLE,
-                        flexShrink: 0,
-                        marginLeft: PERCENT_TO_LABEL_GAP,
-                        color: theme.colors.foregroundMuted,
-                        ...(hasFixedSlots && slots.label !== null ? { width: slots.label } : {}),
-                      }}
-                    >
-                      {suffix}
-                    </Text>
-                  )
-                )}
-              </Fragment>
-            );
-          })}
-        </Fragment>
-      ))}
-    </>
+    <ScrollView
+      horizontal
+      scrollEnabled={false}
+      showsHorizontalScrollIndicator={false}
+      style={{ width: INCIDENT_WIDTH, flexGrow: 0, flexShrink: 0, overflow: 'hidden' }}
+      onContentSizeChange={(width) => setOverflow(Math.max(0, Math.ceil(width) - INCIDENT_WIDTH))}
+    >
+      <Animated.View style={{ transform: [{ translateX: offset }] }}>
+        <Text numberOfLines={1} style={{ color, fontSize: PERCENT_FONT_SIZE }}>{text}</Text>
+      </Animated.View>
+    </ScrollView>
   );
 }
 
-/** The width a layout event reports. */
-function layoutWidthOf(event: LayoutChangeEvent): number {
-  return event.nativeEvent.layout.width;
-}
-
-/**
- * The whole line, drawn in the row's icon slot: the host's row offers no other
- * place for content of its own, and the slot is a direct child of the row's
- * button, so the line can take the button's width. The row hands its icon a size
- * and a colour; the line takes its colours from the theme instead.
- */
-export function UsageLine(_props: PluginIconProps): ReactElement | null {
+/** Desktop uses the sidebar icon slot. Compact layouts mount this line directly in a button. */
+export function UsageLine(_props: Partial<PluginIconProps>): ReactElement | null {
   const input = useContext(UsageLineContext);
-  const [widths, setWidths] = useState<PinnedUsageWidths>(UNMEASURED);
-  const [slots, setSlots] = useState<SlotWidths>({ percent: null, label: null });
-
-  const measure = useCallback((key: keyof PinnedUsageWidths) => (event: LayoutChangeEvent): void => {
-    const width = layoutWidthOf(event);
-    setWidths((current) => (current[key] === width ? current : { ...current, [key]: width }));
-  }, []);
-
-  // Rounded up so a slot never cuts its own reference text by a fraction of a pixel.
-  const measureSlot = useCallback((key: keyof SlotWidths) => (event: LayoutChangeEvent): void => {
-    const width = Math.ceil(layoutWidthOf(event));
-    setSlots((current) => (current[key] === width ? current : { ...current, [key]: width }));
+  const [nowMs, setNowMs] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), CLOCK_INTERVAL_MS);
+    return () => clearInterval(timer);
   }, []);
 
   if (input === null) {
     return null;
   }
 
-  const windowCount = input.sources.reduce((count, source) => count + source.windows.length, 0);
-  const layout = choosePinnedUsageLayout(widths, windowCount);
-  const measuredStyle = { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center' } as const;
-
+  const { theme, sources, isCompact } = input;
+  const rowSize = { flex: 1, minWidth: 0 };
+  const meterSize = { flexGrow: 1, flexBasis: MIN_METER_WIDTH, minWidth: MIN_METER_WIDTH };
   return (
-    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' }}>
-      <View
-        style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' }}
-        onLayout={measure('available')}
-      >
-        <PinnedUsageLine input={input} layout={layout} slots={slots} />
-      </View>
-      <View
-        style={{ position: 'absolute', top: 0, left: 0, width: MEASURE_WIDTH, opacity: 0 }}
-        pointerEvents='none'
-        accessibilityElementsHidden
-        importantForAccessibility='no-hide-descendants'
-        aria-hidden
-      >
-        <View style={measuredStyle}>
-          <Text style={SLOT_TEXT_STYLE} onLayout={measureSlot('percent')}>{PERCENT_SLOT_REFERENCE}</Text>
+    <View style={{ ...rowSize, flexDirection: 'row', alignItems: 'center', gap: SOURCE_GAP }}>
+      {sources.map((source) => (
+        <View
+          key={source.key}
+          style={{ ...rowSize, flexDirection: 'row', alignItems: 'center', gap: ICON_TO_WINDOW_GAP }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: ICON_TO_ERROR_GAP }}>
+            <UsageSourceIcon svg={source.icon} size={SOURCE_ICON_SIZE} color={theme.colors.foregroundMuted} />
+            {source.status !== null && <StatusLamp theme={theme} state={source.status.state} />}
+            {source.hasError && <Icon name='TriangleAlert' size={ERROR_ICON_SIZE} color={theme.colors.statusDanger} />}
+          </View>
+          {source.status !== null && source.status.text !== null && (
+            <IncidentTicker
+              key={source.status.state}
+              text={source.status.text}
+              color={stateColorOf(theme, source.status.state)}
+            />
+          )}
+          {source.windows.map((reading, index) => {
+            if (index % 2 !== 0) {
+              return null;
+            }
+
+            const pair = source.windows.slice(index, index + 2);
+            return (
+              <Fragment key={reading.key}>
+                <View style={meterSize}>
+                  {pair.map((item, position) => (
+                    <UsageMeter
+                      key={item.key}
+                      theme={theme}
+                      percent={item.percent}
+                      tone={item.tone}
+                      elapsedPercent={elapsedPercentOf(item.reading, nowMs)}
+                      segment={(pair.length === 1 ? undefined : (position === 0 ? 'top' : 'bottom'))}
+                    />
+                  ))}
+                </View>
+                {(
+                  isCompact ?
+                  (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: WINDOW_GAP, flexShrink: 1 }}>
+                      {pair.map((item) => (
+                        <Text
+                          key={item.key}
+                          style={{ color: theme.colors.foreground, fontSize: PERCENT_FONT_SIZE, flexShrink: 1 }}
+                        >
+                          {[item.percentText, item.rowLabel, item.resetText].filter(Boolean).join(' ')}
+                        </Text>
+                      ))}
+                    </View>
+                  ) :
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ flexGrow: 0, flexShrink: 1, minWidth: 0 }}
+                    contentContainerStyle={{ alignItems: 'center', gap: WINDOW_GAP }}
+                  >
+                    {pair.map((item) => (
+                      <Text
+                        key={item.key}
+                        numberOfLines={1}
+                        style={{ fontSize: PERCENT_FONT_SIZE, fontVariant: ['tabular-nums'], color: theme.colors.foreground }}
+                      >
+                        {item.percentText} {item.rowLabel}
+                        {item.resetText !== '' && (
+                          <Text style={{ color: theme.colors.foregroundMuted }}> {item.resetText}</Text>
+                        )}
+                      </Text>
+                    ))}
+                  </ScrollView>
+                )}
+              </Fragment>
+            );
+          })}
         </View>
-        <View style={measuredStyle}>
-          <Text style={SLOT_TEXT_STYLE} onLayout={measureSlot('label')}>{LABEL_SLOT_REFERENCE}</Text>
-        </View>
-        <View style={measuredStyle} onLayout={measure('labelsWidth')}>
-          <PinnedUsageLine input={input} layout='labels' slots={slots} />
-        </View>
-        <View style={measuredStyle} onLayout={measure('compactWidth')}>
-          <PinnedUsageLine input={input} layout='compact' slots={slots} />
-        </View>
-        <View style={measuredStyle} onLayout={measure('percentsWidth')}>
-          <PinnedUsageLine input={input} layout='percents' slots={slots} />
-        </View>
-      </View>
+      ))}
     </View>
   );
 }

@@ -82,6 +82,13 @@ export function ProviderStatusPanel({ theme }: PanelProps): ReactElement {
           disabled={isSaving}
           onValueChange={(value) => update({ showClaudeFableWeekly: value })}
         />
+        <SettingsSwitch
+          label={t('settings.showCopilotInline')}
+          hint={t('settings.showCopilotInlineHint')}
+          value={answer.settings.showCopilotInline === true}
+          disabled={isSaving}
+          onValueChange={(value) => update({ showCopilotInline: value })}
+        />
       </SettingsSection>
       {saveFailure !== null && (
         <Text style={{ color: theme.colors.statusDanger }}>

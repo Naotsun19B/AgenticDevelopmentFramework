@@ -16,7 +16,9 @@ test('provider choices require explicit booleans and survive a settings round tr
   const directory = mkdtempSync(join(tmpdir(), 'provider-updates-'));
   process.env.ADF_HOME = directory;
   try {
-    writeSettings({ showClaudeFableWeekly: true });
+    assert.equal(readSettings().showCopilotInline, false);
+    writeSettings({ showClaudeFableWeekly: true, showCopilotInline: true });
+    assert.equal(readSettings().showCopilotInline, true);
     assert.deepEqual(Object.keys(readSettings().updates ?? {}), []);
     const document = { ...readSettings(), extra: 7, updates: { first: { shouldAutoUpdate: 'true' } } };
     writeFileSync(settingsPath(), JSON.stringify(document), 'utf8');

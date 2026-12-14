@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { elapsedPercentOf, resolvePinnedUsage } from '../plugins/provider-status/client/pinned';
+import { elapsedPercentOf, mobileRowsOf, resolvePinnedUsage } from '../plugins/provider-status/client/pinned';
 import type { UsageReportView } from '../plugins/provider-status/shared/contracts';
 
 test('the weekly marker includes hours and minutes across time zones', () => {
@@ -53,7 +53,7 @@ test('the Antigravity row shows Gemini 5h and Weekly in period order', () => {
   const [source] = resolvePinnedUsage([ANTIGRAVITY_REPORT], [], { showClaudeFableWeekly: false }, () => '', 'en');
   assert.deepEqual(source.windows.map(({ rowLabel, percent }) => [rowLabel, percent]), [
     ['5h', 37],
-    ['Weekly', 28],
+    ['7d', 28],
   ]);
 });
 
@@ -66,4 +66,70 @@ test('missing Gemini percentages do not fall back to the third-party pool', () =
     ],
   };
   assert.deepEqual(resolvePinnedUsage([report], [], { showClaudeFableWeekly: false }, () => '', 'en'), []);
+});
+
+test('Claude and Codex order the short window first and localize reset dates', () => {
+  const reset = new Date(2026, 11, 10, 13, 5);
+  const resetsAt = reset.toISOString();
+  const windows = [
+    { id: 'weekly', label: 'Weekly', usedPct: 71, resetsAt, summary: true },
+    { id: 'five_hour', label: 'Session', usedPct: 30, resetsAt },
+  ];
+  for (const sourceId of ['claude', 'codex']) {
+    const report = { ...ANTIGRAVITY_REPORT, sourceId, windows };
+    const settings = { showClaudeFableWeekly: false };
+    const [japanese] = resolvePinnedUsage([report], [], settings, () => '', 'ja');
+    const [english] = resolvePinnedUsage([report], [], settings, () => '', 'en-US');
+    assert.deepEqual(japanese.windows.map((item) => item.rowLabel), ['5h', '7d']);
+    assert.deepEqual(japanese.windows.map((item) => item.resetText), ['13:05', '木曜 13:05']);
+    assert.deepEqual(english.windows.map((item) => item.resetText), ['1:05 PM', 'Thu 1:05 PM']);
+    assert.equal(mobileRowsOf([english])[0].label, '30% 5h 1:05 PM  71% 7d Thu 1:05 PM');
+  }
+
+  const fable = { id: 'weekly_model_fable', label: 'Weekly · Fable', usedPct: 0, resetsAt };
+  const report = { ...ANTIGRAVITY_REPORT, sourceId: 'claude', windows: [fable, ...windows] };
+  const [source] = resolvePinnedUsage([report], [], { showClaudeFableWeekly: true }, () => '', 'ja');
+  assert.deepEqual(source.windows.map((item) => item.rowLabel), ['5h', '7d', 'Fable 7d']);
+  assert.equal(source.windows[2].resetText, '');
+
+  const rows = mobileRowsOf([source]);
+  assert.deepEqual(rows.map((row) => row.label), ['30% 5h 13:05  71% 7d 木曜 13:05', '0% Fable 7d']);
+  assert.deepEqual(rows.map((row) => row.source.windows.length), [2, 1]);
+  assert.notEqual(rows[0].source.key, rows[1].source.key);
+});
+
+test('Copilot pins Credits first and only shows Inline on request, without repeating the reset', () => {
+  const resetsAt = new Date(2027, 0, 1, 9).toISOString();
+  const report = {
+    ...ANTIGRAVITY_REPORT,
+    sourceId: 'copilot-quotas',
+    windows: [
+      { id: 'completions', label: 'Inline', usedPct: 20, resetsAt, summary: true },
+      { id: 'chat', label: 'Credits', usedPct: 65, resetsAt, summary: true },
+    ],
+  };
+  const settings = { showClaudeFableWeekly: false };
+  const [defaultRow] = resolvePinnedUsage([report], [], settings, () => '', 'ja');
+  assert.deepEqual(defaultRow.windows.map((item) => item.rowLabel), ['1m']);
+  assert.equal(defaultRow.windows[0].resetText, '1/1 9:00');
+
+  const withInline = { ...settings, showCopilotInline: true };
+  const [expanded] = resolvePinnedUsage([report], [], withInline, () => '', 'ja');
+  assert.deepEqual(expanded.windows.map((item) => item.rowLabel), ['1m', 'Inline 1m']);
+  assert.equal(expanded.windows[1].resetText, '');
+  assert.equal(mobileRowsOf([expanded])[0].label, '65% 1m 1/1 9:00  20% Inline 1m');
+});
+
+test('monthly markers follow the UTC billing month, including leap years', () => {
+  for (const days of [28, 29, 30, 31]) {
+    const start = Date.UTC((days === 29 ? 2028 : 2027), (days === 31 ? 0 : (days === 30 ? 3 : 1)), 1);
+    const length = days * 86400000;
+    const resetsAt = new Date(start + length).toISOString();
+    for (const label of ['Credits', 'Inline']) {
+      const reading = { id: label.toLowerCase(), label, resetsAt };
+      assert.equal(elapsedPercentOf(reading, start), 0);
+      assert.equal(elapsedPercentOf(reading, start + length / 2), 50);
+      assert.equal(elapsedPercentOf(reading, start + length), 100);
+    }
+  }
 });

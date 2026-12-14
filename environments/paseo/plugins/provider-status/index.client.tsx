@@ -7,8 +7,9 @@ import {
 } from '@getpaseo/plugin/client';
 import { SidebarRow } from '@getpaseo/plugin/client/ui';
 import { type ReactElement, useMemo, useSyncExternalStore } from 'react';
+import { Pressable } from 'react-native';
 
-import { arrangeReports, resolvePinnedUsage } from './client/pinned';
+import { arrangeReports, mobileRowsOf, resolvePinnedUsage } from './client/pinned';
 import { providerDetailsOf } from './client/provider-details';
 import { messages } from './client/translations';
 import { UsageLine, UsageLineContext } from './client/usage-line';
@@ -76,7 +77,7 @@ function providerItem(
   };
   const ProviderDetails = providerDetailsOf(() => useSnapshot(store), refresh, sourceId);
 
-  return function ProviderStatusRow({ openPopover, theme }: PluginSidebarItemProps): ReactElement | null {
+  return function ProviderStatusRow({ openPopover, theme, layout }: PluginSidebarItemProps): ReactElement | null {
     const { t, locale } = useTranslation(messages);
     const snapshot = useSnapshot(store);
     const sources = useMemo(
@@ -98,7 +99,35 @@ function providerItem(
       return null;
     }
 
-    // The label stays empty: the icon slot draws the whole line.
+    // The More sheet centers its icon in a fixed square. Use the entire button for the meter and text.
+    if (layout.compact || layout.platform !== 'web') {
+      return (
+        <>
+          {mobileRowsOf(sources).map(({ source, label }) => (
+            <Pressable
+              key={source.key}
+              accessibilityRole='button'
+              accessibilityLabel={label}
+              onPress={() => openPopover(ProviderDetails)}
+              style={{
+                alignSelf: 'stretch',
+                flexDirection: 'row',
+                alignItems: 'center',
+                minHeight: 44,
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+              }}
+            >
+              <UsageLineContext.Provider value={{ theme, sources: [source], isCompact: true }}>
+                <UsageLine />
+              </UsageLineContext.Provider>
+            </Pressable>
+          ))}
+        </>
+      );
+    }
+
+    // On desktop the icon slot draws the whole line.
     return (
       <UsageLineContext.Provider value={lineInput}>
         <SidebarRow icon={UsageLine} label='' onPress={() => openPopover(ProviderDetails)} />
