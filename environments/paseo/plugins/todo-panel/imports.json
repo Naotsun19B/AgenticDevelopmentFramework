@@ -1,0 +1,24 @@
+{
+  "imports": [
+    {
+      "to": "server/vendored-modules/todo",
+      "from": "pack:todo/core"
+    },
+    {
+      "to": "shared/vendored-modules/todo/model.ts",
+      "from": "pack:todo/core/model.ts"
+    },
+    {
+      "to": "shared/vendored-modules/todo/rpc.ts",
+      "from": "shared:todo/rpc.ts"
+    },
+    {
+      "to": "client/vendored-modules/todo",
+      "from": "shared:todo/client"
+    },
+    {
+      "to": "client/vendored-modules/file-tab",
+      "from": "shared:file-tab"
+    }
+  ]
+}

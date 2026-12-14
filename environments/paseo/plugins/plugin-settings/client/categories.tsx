@@ -13,6 +13,7 @@ import { PeerRoutingPanel } from './peer/routing-panel';
 import { ProviderStatusPanel } from './provider-status/provider-status-panel';
 import { QuestionAssistPanel } from './question-assist/model-panel';
 import { WorkflowPanel } from './workflow/workflow-panel';
+import { TodoSettings } from './vendored-modules/todo/controls';
 
 /** The peer pack's use of general second opinions, which the other fields follow when they have no values. */
 const OPINION_USE = 'opinion';
@@ -44,6 +45,7 @@ export interface Category {
     | 'questionAssist'
     | 'commandButtons'
     | 'features'
+    | 'todo'
     | 'folders'
     | 'providerStatus';
 
@@ -80,6 +82,7 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'question-assist', group: 'paseo', messageKey: 'questionAssist', Panel: QuestionAssistPanel },
   { id: 'command-buttons', group: 'paseo', messageKey: 'commandButtons', Panel: CommandButtonsPanel },
   { id: 'features', group: 'paseo', messageKey: 'features', Panel: FeaturesSettingsPanel },
+  { id: 'todo', group: 'paseo', messageKey: 'todo', Panel: TodoSettings },
   { id: 'folders', group: 'paseo', messageKey: 'folders', Panel: FoldersPanel },
   { id: 'provider-status', group: 'paseo', messageKey: 'providerStatus', Panel: ProviderStatusPanel },
 ] as const;

@@ -3,6 +3,8 @@ import type { PluginServerContext } from '@getpaseo/plugin/server';
 import { readOverview, releaseLease } from './server/leases/coord-calls';
 import { changeRouting, readRouting } from './server/peer/peer-cli';
 import { registerFileSettings } from './server/file-settings';
+import { createStore, folders } from './server/vendored-modules/todo/store';
+import { FOLDERS, TODO_RPC } from './shared/vendored-modules/todo/rpc';
 import { registerModelSetting } from './server/question-assist/model-setting-service';
 import { sessionLeasesOverview, sessionLeasesRelease } from './shared/leases-contracts';
 import { peerRoutingChange, peerRoutingRead } from './shared/peer-contracts';
@@ -20,5 +22,8 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(peerRoutingChange, ({ changes, harnesses }) => changeRouting(changes, harnesses));
   registerModelSetting(server);
   registerFileSettings(server);
+  const todos = createStore();
+  server.handle(FOLDERS, ({ path }) => folders(path));
+  server.handle(TODO_RPC, (command) => todos.dispatch(command));
   return () => {};
 }

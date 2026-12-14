@@ -38,6 +38,7 @@ export const EN_MESSAGES = {
       title: 'Command Buttons',
       description: 'The buttons above the composer that run the commands a reply recommends.',
     },
+    todo: { title: 'TODO', description: 'Attachment folder and categories for all workspaces.' },
     features: {
       title: 'Features',
       description: 'The Features and Q&A panels of the .ai-work documents: where a chosen document opens.',
