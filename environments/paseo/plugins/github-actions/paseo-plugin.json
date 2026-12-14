@@ -1,0 +1,6 @@
+{
+  "id": "github-actions",
+  "name": "GitHub Actions",
+  "description": "Run workflows and inspect runs, jobs and logs with GitHub CLI. Shows progress on the workspace row.",
+  "requirements": { "paseo": ">=0.19.0" }
+}

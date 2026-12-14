@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "github-actions",
+  "version": "0.1.0",
+  "description": "GitHub Actions のワークフローの検出、手動実行、進捗とログの取得",
+  "license": "MIT",
+  "keywords": ["github", "actions"]
+}

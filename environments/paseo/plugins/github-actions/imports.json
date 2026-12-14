@@ -1,0 +1,12 @@
+{
+  "imports": [
+    {
+      "to": "server/vendored-modules/github-actions",
+      "from": "pack:github-actions/core"
+    },
+    {
+      "to": "shared/vendored-modules/github-actions/runs.ts",
+      "from": "pack:github-actions/core/runs.ts"
+    }
+  ]
+}
