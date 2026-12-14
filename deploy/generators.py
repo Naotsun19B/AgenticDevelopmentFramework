@@ -21,26 +21,19 @@ from harness_adapters import adapter_of
 from imports import extension_imported_files
 from packs import (
     COPIED_MANIFEST_FIELDS,
-    EXTENSION_NAMESPACE,
     HOOK_TOOL_MCP,
     HOOKS_FILE_PATH,
     REFERENCES_DIRECTORY,
     RULES_DIRECTORY,
     SCRIPTS_DIRECTORY,
     SKILL_FILE_NAME,
-    STANDALONE_OVERLAY_NAME,
     HookDefinition,
     Pack,
     Repository,
-    RepositoryError,
-    Role,
     Skill,
     extension_files,
     extension_rule_paths,
-    overlay_manifest,
-    overlay_rule_paths,
     has_hook_event,
-    packs_of,
 )
 from placeholders import (
     ANTIGRAVITY_DIALECT,
@@ -61,9 +54,6 @@ MARKETPLACE_NAME: Final = "adf"
 
 # The local analytics runtime can be installed without a harness or an ADE.
 USAGE_ANALYTICS_PACK: Final = "usage-analytics"
-
-# Description of the generated marketplace.
-_MARKETPLACE_DESCRIPTION: Final = "Feature packs generated from the Agentic Development Framework sources."
 
 # Shared modules, relative to the packs folder, that a pack's script hooks import from "../core/". A plugin
 # carries only a pack's scripts, so the runtime copy of the pack puts these files in its "core" folder. A
@@ -90,12 +80,6 @@ _RUNTIME_CORE_MODULES: Final = {
 
 # Harnesses the tool can generate for.
 SUPPORTED_HARNESSES: Final = tuple(DIALECTS)
-
-# Claude Code model for each neutral model tier.
-_CLAUDE_MODELS: Final = {"high": "opus", "standard": "sonnet", "fast": "haiku"}
-
-# Claude Code tools granted to a role whose access is read-only.
-_CLAUDE_READ_ONLY_TOOLS: Final = "Read, Grep, Glob"
 
 # Harness event name for each neutral hook event (the same in every harness that has the event).
 HOOK_EVENTS: Final = {
@@ -133,10 +117,6 @@ HOOK_TOOL_MATCHERS: Final = {
     MUSE_DIALECT.harness: {},
 }
 
-# Tool matcher for the tools of the MCP servers whose names start with a given text (the same in
-# Claude Code and Codex).
-_MCP_TOOL_MATCHER: Final = "mcp__{server}.*"
-
 # Suffix of the directory a new generation is written to before it replaces the old one.
 _STAGING_SUFFIX: Final = ".staging"
 
@@ -145,35 +125,6 @@ _PREVIOUS_SUFFIX: Final = ".previous"
 
 # Length of the content hash appended to a pack version.
 _HASH_LENGTH: Final = 12
-
-# Catalog of the Claude Code skills only the user can start, relative to the harness output directory.
-# Such skills are left out of the skill listing a session carries, so a session reads this file when
-# a request matches none of the listed skills, and recommends the matching command to the user.
-USER_INVOKED_CATALOG_PATH: Final = "marketplace/user-invoked-skills.md"
-
-# Frontmatter field with which Claude Code keeps a skill out of the listing and away from the model.
-_DISABLE_MODEL_INVOCATION_FIELD: Final = "disable-model-invocation"
-
-# Value of that field that turns it on, compared without regard to case.
-_DISABLE_MODEL_INVOCATION_VALUE: Final = "true"
-
-# Heading and opening sentence of that catalog. They are in Japanese, as the rules a session reads are.
-_USER_INVOKED_CATALOG_HEADER: Final = (
-    "# 人が呼ぶスキルのカタログ\n"
-    "\n"
-    "次のスキルはスキルの一覧に出ず、セッションからは起動できない。"
-    "頼まれた作業に当たるものがあれば、コマンドとして人に示す。\n"
-)
-
-# Directory of the Claude Code rules limited to some files, relative to the Claude Code home. Claude Code
-# loads a rule there only once a session reads a file that matches its paths, so such a rule stays out
-# of the instruction file. Each pack gets its own folder, apart from the rules the user keeps there.
-SCOPED_RULES_DIRECTORY: Final = f"{RULES_DIRECTORY}/{MARKETPLACE_NAME}"
-
-# Line below the frontmatter of a scoped rule, which tells a reader where the content comes from.
-_SCOPED_RULE_NOTICE_FORMAT: Final = (
-    "<!-- Rule of the {pack} pack, written by the deploy tool. Change the pack, not this file. -->"
-)
 
 
 @dataclass(frozen=True)
@@ -225,20 +176,7 @@ def build_artifacts(
         distribution_root=distribution_root,
         python_command=python_command,
     )
-    harness_adapter = adapter_of(harness)
-    if harness_adapter is not None:
-        return harness_adapter.build(repository, dialect)
-
-    if harness == CLAUDE_DIALECT.harness:
-        return _build_claude(repository, dialect)
-
-    if harness == CODEX_DIALECT.harness:
-        return _build_codex(repository, dialect)
-
-    if harness == MUSE_DIALECT.harness:
-        return _build_muse(repository, dialect)
-
-    raise ValueError(f"unsupported harness: {harness}")
+    return adapter_of(harness).build(repository, dialect)
 
 
 def build_runtime_artifacts(
@@ -254,7 +192,7 @@ def build_runtime_artifacts(
     for pack in repository.packs:
         if only_pack is not None and pack.name != only_pack:
             continue
-        for relative_path, content in _support_files(pack, bundled_hooks_dialect=None).items():
+        for relative_path, content in support_files(pack, bundled_hooks_dialect=None).items():
             runtime_artifacts[f"{pack.name}/{relative_path}"] = content
 
         for module_path in _RUNTIME_CORE_MODULES.get(pack.name, ()):
@@ -327,12 +265,12 @@ def encode_text(text: str) -> bytes:
     return text.replace("\r\n", "\n").encode("utf-8")
 
 
-def _encode_json(content: dict[str, Any]) -> bytes:
+def encode_json(content: dict[str, Any]) -> bytes:
     """Encode a generated JSON document."""
     return encode_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n")
 
 
-def _hashed_version(pack: Pack, pack_artifacts: dict[str, bytes], added_manifest_fields: dict[str, Any]) -> str:
+def hashed_version(pack: Pack, pack_artifacts: dict[str, bytes], added_manifest_fields: dict[str, Any]) -> str:
     """Return the pack version with a hash of the generated content appended.
 
     Harnesses cache a plugin by its version, so the version must change
@@ -354,7 +292,7 @@ def _hashed_version(pack: Pack, pack_artifacts: dict[str, bytes], added_manifest
     return f"{base_version}+{MARKETPLACE_NAME}.{content_hash.hexdigest()[:_HASH_LENGTH]}"
 
 
-def _overlay_frontmatter(
+def overlay_frontmatter(
     repository: Repository,
     harness: str,
     owner_name: str,
@@ -479,11 +417,7 @@ def left_out_hooks_note(harness: str, pack: Pack) -> str | None:
 def hook_matcher(harness: str, hook: HookDefinition) -> str:
     """Return the tool matcher of a harness for a neutral hook, or an empty string for every tool."""
     if hook.tool == HOOK_TOOL_MCP:
-        harness_adapter = adapter_of(harness)
-        if harness_adapter is not None:
-            return harness_adapter.mcp_tool_matcher(hook.server)
-
-        return _MCP_TOOL_MATCHER.format(server=hook.server)
+        return adapter_of(harness).mcp_tool_matcher(hook.server)
 
     return (HOOK_TOOL_MATCHERS[harness][hook.tool] if hook.tool else "")
 
@@ -494,7 +428,7 @@ def hook_group_of(harness: str, hook: HookDefinition, handler: dict[str, Any]) -
     return ({"matcher": matcher, "hooks": [handler]} if matcher else {"hooks": [handler]})
 
 
-def _support_files(pack: Pack, bundled_hooks_dialect: Dialect | None) -> dict[str, bytes]:
+def support_files(pack: Pack, bundled_hooks_dialect: Dialect | None) -> dict[str, bytes]:
     """Generate the files a pack ships besides skills and roles: its scripts and, if asked, its hooks.
 
     The hook definitions are bundled into the plugin only for a harness where
@@ -505,15 +439,15 @@ def _support_files(pack: Pack, bundled_hooks_dialect: Dialect | None) -> dict[st
     registered outside a plugin, so that the script is handed the same facts
     about the harnesses whichever harness started it.
     """
-    support_files: dict[str, bytes] = {}
+    pack_support_files: dict[str, bytes] = {}
     scripts_directory = pack.directory / SCRIPTS_DIRECTORY
     if scripts_directory.is_dir():
         for file_path in sorted(scripts_directory.rglob("*")):
             if file_path.is_file() and "__pycache__" not in file_path.parts:
-                support_files[file_path.relative_to(pack.directory).as_posix()] = file_path.read_bytes()
+                pack_support_files[file_path.relative_to(pack.directory).as_posix()] = file_path.read_bytes()
 
     if not pack.hooks or bundled_hooks_dialect is None:
-        return support_files
+        return pack_support_files
 
     hook_groups: dict[str, list[dict[str, Any]]] = {}
     for hook in hooks_of(bundled_hooks_dialect.harness, pack):
@@ -524,57 +458,23 @@ def _support_files(pack: Pack, bundled_hooks_dialect: Dialect | None) -> dict[st
         hook_group = hook_group_of(bundled_hooks_dialect.harness, hook, handler)
         hook_groups.setdefault(HOOK_EVENTS[hook.event], []).append(hook_group)
 
-    support_files[HOOKS_FILE_PATH] = _encode_json({"hooks": hook_groups})
-    return support_files
+    pack_support_files[HOOKS_FILE_PATH] = encode_json({"hooks": hook_groups})
+    return pack_support_files
 
 
-def _harness_files(repository: Repository, harness: str, pack_name: str) -> dict[str, bytes]:
+def harness_files(repository: Repository, harness: str, pack_name: str) -> dict[str, bytes]:
     """Return what one harness adds to a pack: the extension's own files, then what it takes from elsewhere."""
-    harness_files = extension_files(repository, harness, pack_name)
-    harness_files.update(extension_imported_files(repository, harness, pack_name))
-    return harness_files
+    pack_harness_files = extension_files(repository, harness, pack_name)
+    pack_harness_files.update(extension_imported_files(repository, harness, pack_name))
+    return pack_harness_files
 
 
-def _with_python_command(hooks_content: bytes, python_command: str) -> bytes:
-    """Return a harness extension's hook file with its Python hooks started by this machine's Python command.
-
-    An extension writes such a hook as "python <script>", the way the packs' sources name Python
-    everywhere. A machine that only has "python3" would fail to start it, so the first word is
-    replaced. Any other hook, and a file without hooks, is left exactly as it is.
-    """
-    if python_command == DEFAULT_PYTHON_COMMAND:
-        return hooks_content
-
-    hooks_document: dict[str, Any] = json.loads(hooks_content)
-    hook_groups_by_event = hooks_document.get("hooks")
-    if not isinstance(hook_groups_by_event, dict):
-        return hooks_content
-
-    python_prefix = DEFAULT_PYTHON_COMMAND + " "
-    for hook_groups in hook_groups_by_event.values():
-        for hook_group in (hook_groups if isinstance(hook_groups, list) else []):
-            handlers = (hook_group.get("hooks") if isinstance(hook_group, dict) else None)
-            for handler in (handlers if isinstance(handlers, list) else []):
-                command = (handler.get("command") if isinstance(handler, dict) else None)
-                if isinstance(command, str) and command.startswith(python_prefix):
-                    handler["command"] = python_command + " " + command[len(python_prefix):]
-
-    return _encode_json(hooks_document)
+def one_line(value: FrontmatterValue | None) -> str:
+    """Return a frontmatter value as one line, with its runs of white space joined by single spaces."""
+    return " ".join(str(value or "").split())
 
 
-def _merged_hooks_file(generated_content: bytes, extension_content: bytes) -> bytes:
-    """Return the bundled hook file with what a harness extension adds beside the hook definitions.
-
-    The hook definitions always come from the neutral sources. The extension's
-    file contributes its other top-level keys, which is how a harness loads
-    code of its own from the same file.
-    """
-    merged_document: dict[str, Any] = json.loads(extension_content)
-    merged_document["hooks"] = json.loads(generated_content)["hooks"]
-    return _encode_json(merged_document)
-
-
-def _harness_manifest(pack: Pack, version: str, added_manifest_fields: dict[str, Any]) -> dict[str, Any]:
+def harness_manifest(pack: Pack, version: str, added_manifest_fields: dict[str, Any]) -> dict[str, Any]:
     """Return the manifest of a pack for one harness: the shared fields, then what its overlay adds."""
     manifest: dict[str, Any] = {"name": pack.name, "version": version}
     for field_name in COPIED_MANIFEST_FIELDS:
@@ -583,441 +483,3 @@ def _harness_manifest(pack: Pack, version: str, added_manifest_fields: dict[str,
 
     manifest.update(added_manifest_fields)
     return manifest
-
-
-def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
-    """Generate a Claude Code marketplace and the standalone skills."""
-    harness = dialect.harness
-    harness_packs = packs_of(repository, harness)
-    artifacts: dict[str, bytes] = {}
-    # Command and description of every skill only the user can start, in generation order.
-    user_invoked_skills: list[tuple[str, str]] = []
-    for pack in harness_packs:
-        pack_artifacts: dict[str, bytes] = {}
-        for skill in pack.skills:
-            frontmatter = dict(skill.skill_document.fields)
-            frontmatter.update(_overlay_frontmatter(repository, harness, pack.name, "skills", skill.name))
-            pack_artifacts.update(generate_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
-            if _is_user_invoked(frontmatter):
-                user_invoked_skills.append((f"{pack.name}:{skill.name}", _one_line(frontmatter.get("description"))))
-
-        for role in pack.roles:
-            pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role, dialect)
-
-        pack_artifacts.update(generate_reference_files(pack, dialect))
-        for rule_path, rule_content in generate_rule_files(repository, pack, dialect).items():
-            rule_name = Path(rule_path).stem
-            scoped_paths = overlay_rule_paths(repository, harness, pack.name, rule_name)
-            if scoped_paths:
-                scoped_rule_path = f"{SCOPED_RULES_DIRECTORY}/{pack.name}/{rule_name}.md"
-                artifacts[scoped_rule_path] = _scoped_rule(pack.name, scoped_paths, rule_content)
-            else:
-                pack_artifacts[rule_path] = rule_content
-
-        pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=dialect))
-        harness_files = _harness_files(repository, harness, pack.name)
-        if HOOKS_FILE_PATH in harness_files:
-            harness_files[HOOKS_FILE_PATH] = _with_python_command(
-                harness_files[HOOKS_FILE_PATH],
-                dialect.python_command,
-            )
-
-        if HOOKS_FILE_PATH in pack_artifacts and HOOKS_FILE_PATH in harness_files:
-            harness_files[HOOKS_FILE_PATH] = _merged_hooks_file(
-                pack_artifacts[HOOKS_FILE_PATH],
-                harness_files[HOOKS_FILE_PATH],
-            )
-
-        pack_artifacts.update(harness_files)
-        added_manifest_fields = overlay_manifest(repository, harness, pack.name)
-        version = _hashed_version(pack, pack_artifacts, added_manifest_fields)
-        manifest = _harness_manifest(pack, version, added_manifest_fields)
-        pack_artifacts[".claude-plugin/plugin.json"] = _encode_json(manifest)
-        for relative_path, content in pack_artifacts.items():
-            artifacts[f"marketplace/plugins/{pack.name}/{relative_path}"] = content
-
-    artifacts["marketplace/.claude-plugin/marketplace.json"] = _encode_json(
-        {
-            "name": MARKETPLACE_NAME,
-            "description": _MARKETPLACE_DESCRIPTION,
-            "owner": {"name": MARKETPLACE_NAME},
-            "plugins": [{"name": pack.name, "source": f"./plugins/{pack.name}"} for pack in harness_packs],
-        }
-    )
-    for skill in repository.standalone_skills:
-        frontmatter = dict(skill.skill_document.fields)
-        frontmatter.update(_overlay_frontmatter(repository, harness, STANDALONE_OVERLAY_NAME, "skills", skill.name))
-        artifacts.update(generate_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
-        if _is_user_invoked(frontmatter):
-            user_invoked_skills.append((skill.name, _one_line(frontmatter.get("description"))))
-
-    if user_invoked_skills:
-        artifacts[USER_INVOKED_CATALOG_PATH] = _user_invoked_catalog(user_invoked_skills, dialect)
-
-    return GenerationResult(artifacts=artifacts, notes=())
-
-
-def _is_user_invoked(frontmatter: dict[str, FrontmatterValue]) -> bool:
-    """Return whether a skill's frontmatter keeps Claude Code sessions from starting it."""
-    return str(frontmatter.get(_DISABLE_MODEL_INVOCATION_FIELD, "")).lower() == _DISABLE_MODEL_INVOCATION_VALUE
-
-
-def _one_line(value: FrontmatterValue | None) -> str:
-    """Return a frontmatter value as one line, with its runs of white space joined by single spaces."""
-    return " ".join(str(value or "").split())
-
-
-def _user_invoked_catalog(user_invoked_skills: list[tuple[str, str]], dialect: Dialect) -> bytes:
-    """Return the catalog of the skills only the user can start, one line each with its command.
-
-    The command is written as the harness names the skill, the way a rule
-    that recommends it would name it.
-    """
-    catalog_lines = [_USER_INVOKED_CATALOG_HEADER]
-    for skill_reference, description in user_invoked_skills:
-        command = expand_placeholders(f"{{{{adf:skill {skill_reference}}}}}", dialect)
-        catalog_lines.append(f"- `{command}`: {description}")
-
-    return encode_text("\n".join(catalog_lines) + "\n")
-
-
-def _scoped_rule(pack_name: str, scoped_paths: tuple[str, ...], rule_content: bytes) -> bytes:
-    """Return a generated rule as a Claude Code rule that loads only with the files its paths match.
-
-    Each pattern is written as a JSON string, which YAML reads as a quoted
-    string, so that the braces and stars of a glob keep their meaning.
-    """
-    frontmatter_lines = ["---", "paths:", *(f"  - {json.dumps(path)}" for path in scoped_paths), "---"]
-    rule_text = rule_content.decode("utf-8").strip("\n")
-    notice = _SCOPED_RULE_NOTICE_FORMAT.format(pack=pack_name)
-    return encode_text("\n".join(frontmatter_lines) + f"\n\n{notice}\n\n{rule_text}\n")
-
-
-def _claude_role(repository: Repository, pack: Pack, role: Role, dialect: Dialect) -> bytes:
-    """Generate a Claude Code subagent definition from a neutral role."""
-    role_fields = role.role_document.fields
-    frontmatter: dict[str, FrontmatterValue] = {
-        "name": role.name,
-        "description": role_fields.get("description", ""),
-    }
-    if role_fields.get("access") == "read-only":
-        frontmatter["tools"] = _CLAUDE_READ_ONLY_TOOLS
-
-    model_tier = role_fields.get("model-tier")
-    if isinstance(model_tier, str) and model_tier in _CLAUDE_MODELS:
-        frontmatter["model"] = _CLAUDE_MODELS[model_tier]
-
-    if "max-turns" in role_fields:
-        frontmatter["maxTurns"] = role_fields["max-turns"]
-
-    frontmatter.update(_overlay_frontmatter(repository, dialect.harness, pack.name, "roles", role.name))
-    expanded_body = expand_document(role.role_document.body, dialect)
-    return encode_text(render_document(frontmatter, expanded_body))
-
-
-def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
-    """Generate a Codex marketplace, the custom agents and the standalone skills."""
-    harness_packs = packs_of(repository, dialect.harness)
-    artifacts: dict[str, bytes] = {}
-    notes: list[str] = []
-    for pack in harness_packs:
-        pack_artifacts: dict[str, bytes] = {}
-        for skill in pack.skills:
-            # Codex namespaces a plugin's skills as "<plugin>:<skill>" by itself, so the name stays as it is.
-            frontmatter = dict(skill.skill_document.fields)
-            pack_artifacts.update(generate_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
-
-        for role in pack.roles:
-            artifacts[f"agents/{pack.name}-{role.name}.toml"] = _codex_role(pack, role, dialect)
-            dropped_fields = [
-                field_name
-                for field_name in ("model-tier", "max-turns")
-                if field_name in role.role_document.fields
-            ]
-            role_label = f"{pack.name}/{role.name}"
-            if dropped_fields:
-                notes.append(f"codex: role {role_label}: {dropped_fields} have no counterpart and were dropped")
-
-            if role.role_document.fields.get("access") == "read-only":
-                # Measured: a custom agent's read-only sandbox does not hold when the parent session
-                # runs without a sandbox. The instructions in the role are then the only restraint.
-                notes.append(
-                    f"codex: role {role_label}: read-only access is advisory when the parent session is unsandboxed"
-                )
-
-        # Codex ties the trust of a plugin's hooks to a hash of the whole plugin, so any change to
-        # a skill would silently disable them. Hooks therefore have to be registered at user level.
-        pack_artifacts.update(generate_reference_files(pack, dialect))
-        pack_artifacts.update(generate_rule_files(repository, pack, dialect))
-        pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=None))
-        pack_artifacts.update(_harness_files(repository, dialect.harness, pack.name))
-        added_manifest_fields = overlay_manifest(repository, dialect.harness, pack.name)
-        version = _hashed_version(pack, pack_artifacts, added_manifest_fields)
-        manifest = _harness_manifest(pack, version, added_manifest_fields)
-        if pack.skills:
-            manifest["skills"] = "./skills/"
-
-        registered_hooks = hooks_of(dialect.harness, pack)
-        if registered_hooks:
-            hook_names = [hook.name for hook in registered_hooks]
-            notes.append(
-                f"codex: pack {pack.name}: hooks {hook_names} are registered at user level, not bundled; "
-                "Codex asks to trust each of them once"
-            )
-
-        left_out_note = left_out_hooks_note(dialect.harness, pack)
-        if left_out_note is not None:
-            notes.append(left_out_note)
-
-        pack_artifacts[".codex-plugin/plugin.json"] = _encode_json(manifest)
-        for relative_path, content in pack_artifacts.items():
-            artifacts[f"marketplace/plugins/{pack.name}/{relative_path}"] = content
-
-        if pack.manifest.get("extensions", {}).get(EXTENSION_NAMESPACE, {}).get("roles"):
-            notes.append(f"codex: pack {pack.name}: roles are installed as custom agents outside the plugin")
-
-    artifacts["marketplace/.agents/plugins/marketplace.json"] = _encode_json(
-        {
-            "name": MARKETPLACE_NAME,
-            "interface": {"displayName": MARKETPLACE_NAME},
-            "plugins": [
-                {
-                    "name": pack.name,
-                    "source": {"source": "local", "path": f"./plugins/{pack.name}"},
-                    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
-                    "category": "Developer Tools",
-                }
-                for pack in harness_packs
-            ],
-        }
-    )
-    for skill in repository.standalone_skills:
-        frontmatter = dict(skill.skill_document.fields)
-        artifacts.update(generate_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
-
-    return GenerationResult(artifacts=artifacts, notes=tuple(notes))
-
-
-def _codex_role(pack: Pack, role: Role, dialect: Dialect) -> bytes:
-    """Generate a Codex custom agent definition (TOML) from a neutral role."""
-    role_fields = role.role_document.fields
-    expanded_body = expand_document(role.role_document.body, dialect).strip("\n")
-
-    # A TOML basic string accepts the same escapes as a JSON string.
-    lines = [
-        f"# Generated by the ADF deploy tool from plugins/{pack.name}/roles/{role.name}.md. Do not edit.",
-        f"name = {json.dumps(f'{pack.name}-{role.name}', ensure_ascii=False)}",
-        f"description = {json.dumps(str(role_fields.get('description', '')), ensure_ascii=False)}",
-    ]
-    if role_fields.get("access") == "read-only":
-        lines.append('sandbox_mode = "read-only"')
-
-    # In a multi-line basic string only backslashes and runs of three quotes need escaping.
-    escaped_body = expanded_body.replace("\\", "\\\\").replace('"""', '""\\"')
-    lines.append(f'developer_instructions = """\n{escaped_body}\n"""')
-    return encode_text("\n".join(lines) + "\n")
-
-
-# Directory of the Muse custom skills, relative to the Muse home directory. Muse
-# lists the skills it finds there; a skill is one folder holding SKILL.md and skill.yaml.
-_MUSE_CUSTOM_SKILLS_DIRECTORY: Final = "workspace/custom-skills"
-
-# File that describes a Muse custom skill to the listing, beside its SKILL.md.
-_MUSE_SKILL_DESCRIPTOR_FILE: Final = "skill.yaml"
-
-# Category a generated Muse skill is listed under when its overlay names none.
-_MUSE_DEFAULT_CATEGORY: Final = "Work and knowledge"
-
-
-def _muse_skill_name(pack_name: str, skill_name: str) -> str:
-    """Return the folder name of a generated Muse custom skill."""
-    parts = [part.replace("-", "_").replace(".", "_") for part in (pack_name, skill_name) if part]
-    return "adf_" + "_".join(parts)
-
-
-def _muse_skill_files(
-    repository: Repository,
-    owner_name: str,
-    pack_name: str,
-    skill: Skill,
-    dialect: Dialect,
-) -> dict[str, bytes]:
-    """Generate one Muse custom skill: SKILL.md without frontmatter, plus skill.yaml.
-
-    Muse reads the instructions from SKILL.md as they are and the listing entry
-    from skill.yaml, so the neutral frontmatter is split between the two: the
-    description goes to the descriptor, and an overlay may set the title, the
-    category and whether the skill is listed in every conversation.
-    """
-    overlay = _overlay_frontmatter(repository, dialect.harness, owner_name, "skills", skill.name)
-    skill_name = _muse_skill_name(pack_name, skill.name)
-    output_prefix = f"{_MUSE_CUSTOM_SKILLS_DIRECTORY}/{skill_name}"
-    skill_files: dict[str, bytes] = {}
-    for file_path in sorted(skill.directory.rglob("*")):
-        if not file_path.is_file() or "__pycache__" in file_path.parts:
-            continue
-
-        relative_path = file_path.relative_to(skill.directory).as_posix()
-        if relative_path == SKILL_FILE_NAME:
-            continue
-
-        if relative_path.split("/", 1)[0].casefold() == _MUSE_SKILL_DESCRIPTOR_FILE:
-            origin = (
-                f"pack '{pack_name}' skill '{skill.name}'"
-                if pack_name
-                else f"standalone skill '{skill.name}'"
-            )
-            raise RepositoryError(
-                f"muse: {origin} carries a '{relative_path}' file, but "
-                f"'{_MUSE_SKILL_DESCRIPTOR_FILE}' is generated from the skill frontmatter and the "
-                "overlay; rename the bundled file so it is not overwritten"
-            )
-
-        if file_path.suffix == ".md":
-            skill_files[f"{output_prefix}/{relative_path}"] = encode_text(
-                expand_placeholders(file_path.read_text(encoding="utf-8"), dialect)
-            )
-        else:
-            skill_files[f"{output_prefix}/{relative_path}"] = file_path.read_bytes()
-
-    notice = (
-        f"<!-- Generated by the ADF deploy tool from "
-        f"{'plugins/' + pack_name if pack_name else 'skills'}/skills/{skill.name}/SKILL.md. "
-        f"Change the pack, not this file. -->\n\n"
-    )
-    skill_files[f"{output_prefix}/{SKILL_FILE_NAME}"] = encode_text(
-        notice + expand_document(skill.skill_document.body, dialect)
-    )
-    description = _one_line(skill.skill_document.fields.get("description"))
-    title = str(overlay.get("title") or (f"{pack_name}: {skill.name}" if pack_name else skill.name))
-    category = str(overlay.get("category") or _MUSE_DEFAULT_CATEGORY)
-    should_include_in_prompt = str(overlay.get("include_in_prompt", "false")).lower() == "true"
-    descriptor_lines = [
-        f"name: {json.dumps(skill_name, ensure_ascii=False)}",
-        f"title: {json.dumps(title, ensure_ascii=False)}",
-        f"description: {json.dumps(description, ensure_ascii=False)}",
-        f"category: {json.dumps(category, ensure_ascii=False)}",
-        f"include_in_prompt: {'true' if should_include_in_prompt else 'false'}",
-    ]
-    skill_files[f"{output_prefix}/{_MUSE_SKILL_DESCRIPTOR_FILE}"] = encode_text(
-        "\n".join(descriptor_lines) + "\n"
-    )
-    return skill_files
-
-
-def _muse_role(pack: Pack, role: Role, dialect: Dialect) -> bytes:
-    """Generate the instruction text a Muse parent agent hands to a spawned subagent.
-
-    Muse has no registry of named subagents, so the role is a file: the skill
-    that needs it reads the file and passes its text as the subagent's task,
-    together with the inputs the role names. The neutral attributes are kept
-    at the top as guidance for that hand-off; read-only access is an
-    instruction to the subagent, not a sandbox.
-    """
-    role_fields = role.role_document.fields
-    header_lines = [
-        f"<!-- Generated by the ADF deploy tool from plugins/{pack.name}/roles/{role.name}.md. "
-        "Change the pack, not this file. -->",
-        "",
-        f"# Role: {pack.name}:{role.name}",
-        "",
-        str(role_fields.get("description", "")),
-        "",
-        "この役割は、親エージェントがサブエージェントを起動するときに、"
-        "この文書の本文をそのままタスクとして渡して使う。",
-    ]
-    if role_fields.get("access") == "read-only":
-        header_lines.append("アクセスは読み取り専用。ファイルを作成・編集・削除しないこと。")
-
-    if role_fields.get("model-tier"):
-        header_lines.append(f"モデル階層の目安: {role_fields['model-tier']}（起動側が選ぶ）。")
-
-    if role_fields.get("max-turns"):
-        header_lines.append(f"ターン数の目安: 最大 {role_fields['max-turns']}。")
-
-    header_lines.append("")
-    expanded_body = expand_document(role.role_document.body, dialect)
-    return encode_text("\n".join(header_lines) + "\n" + expanded_body)
-
-
-def _build_muse(repository: Repository, dialect: Dialect) -> GenerationResult:
-    """Generate Muse custom skills and the pack files they refer to.
-
-    The skills land in the custom-skills directory Muse lists. Everything a
-    skill refers to by path (references, rules, role texts, scripts) keeps
-    the marketplace layout the other harnesses use, below dist/muse, so the
-    neutral reference placeholder resolves the same way. There is no
-    registration step: Muse picks the skills up from the directory, and
-    nothing here can add a panel to the app.
-    """
-    harness = dialect.harness
-    artifacts: dict[str, bytes] = {}
-    notes: list[str] = [
-        "muse: skills are installed as custom skills and picked up from the directory; "
-        "there is no registration step and no way to add a panel to the app"
-    ]
-    # The folder name folds "-" and "." to "_", so different skills can land
-    # in one folder (pack "a-b" skill "c" and pack "a" skill "b-c" both
-    # become "adf_a_b_c"). Refuse instead of letting one overwrite the other.
-    skill_origins: dict[str, str] = {}
-
-    def add_skill(owner_name: str, pack_name: str, skill: Skill) -> None:
-        """Generate one custom skill, refusing a folder another skill already took."""
-        folder_name = _muse_skill_name(pack_name, skill.name)
-        origin = (
-            f"pack '{pack_name}' skill '{skill.name}'"
-            if pack_name
-            else f"standalone skill '{skill.name}'"
-        )
-        if folder_name in skill_origins:
-            raise RepositoryError(
-                f"muse: {skill_origins[folder_name]} and {origin} both generate the custom skill "
-                f"'{folder_name}'; rename one of them"
-            )
-
-        skill_origins[folder_name] = origin
-        artifacts.update(_muse_skill_files(repository, owner_name, pack_name, skill, dialect))
-
-    for pack in packs_of(repository, harness):
-        pack_artifacts: dict[str, bytes] = {}
-        for skill in pack.skills:
-            add_skill(pack.name, pack.name, skill)
-
-        for role in pack.roles:
-            pack_artifacts[f"agents/{role.name}.md"] = _muse_role(pack, role, dialect)
-            if role.role_document.fields.get("access") == "read-only":
-                notes.append(
-                    f"muse: role {pack.name}/{role.name}: read-only access is an instruction "
-                    "to the subagent, not a sandbox"
-                )
-
-        pack_artifacts.update(generate_reference_files(pack, dialect))
-        pack_artifacts.update(generate_rule_files(repository, pack, dialect))
-        pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=None))
-        pack_artifacts.update(_harness_files(repository, harness, pack.name))
-        left_out_note = left_out_hooks_note(harness, pack)
-        if left_out_note is not None:
-            notes.append(left_out_note)
-
-        added_manifest_fields = overlay_manifest(repository, harness, pack.name)
-        version = _hashed_version(pack, pack_artifacts, added_manifest_fields)
-        pack_artifacts["pack.json"] = _encode_json(_harness_manifest(pack, version, added_manifest_fields))
-        for relative_path, content in pack_artifacts.items():
-            artifacts[f"marketplace/plugins/{pack.name}/{relative_path}"] = content
-
-    for skill in repository.standalone_skills:
-        add_skill(STANDALONE_OVERLAY_NAME, "", skill)
-
-    # A pack that holds only hooks (and their scripts) is not generated for
-    # Muse at all. Its hooks are still left out, so they are named here
-    # instead of disappearing with the pack.
-    generated_pack_names = {pack.name for pack in packs_of(repository, harness)}
-    for pack in repository.packs:
-        if pack.name in generated_pack_names:
-            continue
-
-        left_out_note = left_out_hooks_note(harness, pack)
-        if left_out_note is not None:
-            notes.append(left_out_note)
-
-    return GenerationResult(artifacts=artifacts, notes=tuple(notes))

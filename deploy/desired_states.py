@@ -25,13 +25,10 @@ from typing import Any, Final
 
 from environments import MusePanel, PaseoPlugin, content_identity, muse_panel_files, paseo_plugin_files
 from generators import (
-    HOOK_EVENTS,
     MARKETPLACE_NAME,
     build_artifacts,
     build_runtime_artifacts,
     USAGE_ANALYTICS_PACK,
-    hook_group_of,
-    hooks_of,
 )
 from harness_adapters import adapter_of
 from imports import PluginImport, missing_local_imports
@@ -61,10 +58,7 @@ from packs import (
     FACTS_RECORDS_DIRECTORY,
     FACTS_SESSION,
     RULES_DIRECTORY,
-    HookDefinition,
-    Pack,
     Repository,
-    packs_of,
 )
 from placeholders import ANTIGRAVITY_DIALECT, CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS, MUSE_DIALECT
 from python_commands import DEFAULT_PYTHON_COMMAND
@@ -123,19 +117,6 @@ _HARNESS_ROOTS: Final = {
     COPILOT_HARNESS: ROOT_COPILOT,
     MUSE_DIALECT.harness: ROOT_MUSE,
 }
-
-# Claude Code settings file, relative to its configuration directory.
-_CLAUDE_SETTINGS_FILE: Final = "settings.json"
-
-# Key of the Claude Code settings that enables plugins.
-_CLAUDE_ENABLED_PLUGINS_KEY: Final = "enabledPlugins"
-
-# Codex user-level hook definitions, relative to its home directory.
-_CODEX_HOOKS_FILE: Final = "hooks.json"
-
-# Seconds Codex waits for a hook. The value is part of what Codex asks the user to trust, so it is fixed.
-_CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
-_CODEX_SESSION_END_TIMEOUT_SECONDS: Final = 3
 
 # Key of the runtime facts file that names the command that starts Python on this machine.
 RUNTIME_PYTHON_KEY: Final = "python"
@@ -523,32 +504,11 @@ def _harness_state(
         if not repository.packs:
             continue
 
-        harness_adapter = adapter_of(harness)
-        if harness_adapter is not None:
-            contribution = harness_adapter.contribute(repository, generation_result, locations, python_command)
-            files.update(contribution.files)
-            json_keys.extend(contribution.json_keys)
-            json_list_items.extend(contribution.json_list_items)
-            registrations.extend(contribution.registrations)
-            continue
-
-        marketplace_directory = locations.adf_path(f"{DIST_DIRECTORY}/{harness}/{_MARKETPLACE_DIRECTORY}")
-        if harness == CLAUDE_DIALECT.harness:
-            registrations.append(
-                Registration(REGISTRATION_CLAUDE_MARKETPLACE, MARKETPLACE_NAME, str(marketplace_directory))
-            )
-            json_keys.extend(_claude_plugin_key(pack) for pack in packs_of(repository, harness))
-        elif harness == CODEX_DIALECT.harness:
-            registrations.append(
-                Registration(REGISTRATION_CODEX_MARKETPLACE, MARKETPLACE_NAME, str(marketplace_directory))
-            )
-            for pack in packs_of(repository, harness):
-                manifest_path = f"{_MARKETPLACE_PREFIX}plugins/{pack.name}/.codex-plugin/plugin.json"
-                version = json.loads(generation_result.artifacts[manifest_path])["version"]
-                registrations.append(Registration(REGISTRATION_CODEX_PLUGIN, plugin_selector(pack.name), version))
-                json_list_items.extend(
-                    _codex_hook_item(pack, hook, locations, python_command) for hook in hooks_of(harness, pack)
-                )
+        contribution = adapter_of(harness).contribute(repository, generation_result, locations, python_command)
+        files.update(contribution.files)
+        json_keys.extend(contribution.json_keys)
+        json_list_items.extend(contribution.json_list_items)
+        registrations.extend(contribution.registrations)
 
     return DesiredState(
         files=files,
@@ -702,6 +662,11 @@ def plugin_selector(pack_name: str) -> str:
     return f"{pack_name}@{MARKETPLACE_NAME}"
 
 
+def marketplace_directory(locations: Locations, harness: str) -> Path:
+    """Return the directory the generated marketplace of a harness is installed to."""
+    return locations.adf_path(f"{DIST_DIRECTORY}/{harness}/{_MARKETPLACE_DIRECTORY}")
+
+
 def launcher_command(
     locations: Locations,
     pack_name: str,
@@ -743,40 +708,3 @@ def _portable_path(locations: Locations, path: Path) -> str:
         return "$HOME/" + path.relative_to(locations.user_home).as_posix()
 
     return path.as_posix()
-
-
-def _claude_plugin_key(pack: Pack) -> JsonKey:
-    """Return the settings key that enables a generated plugin in Claude Code."""
-    return JsonKey(
-        root_key=ROOT_CLAUDE,
-        file_path=_CLAUDE_SETTINGS_FILE,
-        key_path=(_CLAUDE_ENABLED_PLUGINS_KEY, plugin_selector(pack.name)),
-        value=True,
-    )
-
-
-def _codex_hook_item(pack: Pack, hook: HookDefinition, locations: Locations, python_command: str) -> JsonListItem:
-    """Return the user-level Codex hook group for one neutral hook.
-
-    Codex ties its trust of a hook to the command text, the timeout, the
-    matcher and the position in the list. Everything but the position is
-    fixed here, and the script itself is reached through the launcher, so
-    updating a pack never asks the user to approve the hook again.
-    """
-    # Codex clamps SessionEnd to three seconds and emits a warning for larger values.
-    timeout_seconds = (
-        _CODEX_SESSION_END_TIMEOUT_SECONDS
-        if hook.event == "session-end"
-        else _CODEX_HOOK_TIMEOUT_SECONDS
-    )
-    handler = {
-        "type": "command",
-        "command": launcher_command(locations, pack.name, hook.script, python_command),
-        "timeout": timeout_seconds,
-    }
-    return JsonListItem(
-        root_key=ROOT_CODEX,
-        file_path=_CODEX_HOOKS_FILE,
-        list_path=("hooks", HOOK_EVENTS[hook.event]),
-        item=hook_group_of(CODEX_DIALECT.harness, hook, handler),
-    )

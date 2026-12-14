@@ -24,7 +24,6 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 from frontmatters import FrontmatterError, parse_document, render_document  # noqa: E402
 from generators import (  # noqa: E402
     HOOK_EVENTS,
-    USER_INVOKED_CATALOG_PATH,
     build_artifacts,
     compare_with_directory,
     hook_matcher,
@@ -34,6 +33,10 @@ from generators import (  # noqa: E402
 from packs import RepositoryError, load_repository  # noqa: E402
 from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, expand_document, expand_placeholders  # noqa: E402
 from validators import has_errors, validate_repository  # noqa: E402
+
+# Catalog of the Claude Code skills only the user can start, relative to the harness output directory.
+# The rules a session reads name this path, so the test pins it.
+USER_INVOKED_CATALOG_PATH: Final = "marketplace/user-invoked-skills.md"
 
 # Manifest of the pack the temporary repositories contain.
 _MANIFEST: Final = {

@@ -8,7 +8,7 @@ defines ADAPTER, an object that satisfies HarnessAdapter.
 The adapters are read from the deploy tool's own checkout, not from the
 repository being deployed: the repository holds the sources, and the code that
 turns them into artifacts belongs to the tool, as the rest of this folder does.
-A harness without an adapter is handled by the core itself until it moves.
+The tool generates for no harness that lacks an adapter.
 """
 
 from __future__ import annotations
@@ -90,9 +90,13 @@ class HarnessAdapter(Protocol):
         ...
 
 
-def adapter_of(harness: str) -> HarnessAdapter | None:
-    """Return the adapter of a harness, or None when the core still handles the harness itself."""
-    return _adapters().get(harness)
+def adapter_of(harness: str) -> HarnessAdapter:
+    """Return the adapter of a harness, refusing a harness that has none."""
+    harness_adapter = _adapters().get(harness)
+    if harness_adapter is None:
+        raise ValueError(f"unsupported harness: {harness}")
+
+    return harness_adapter
 
 
 @cache
