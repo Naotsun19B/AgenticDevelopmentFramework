@@ -4,6 +4,7 @@ import {
   type PluginButtonRegistration,
   type PluginClientContext,
   type PluginText,
+  openExternalUrl,
   useRpc,
 } from '@getpaseo/plugin/client';
 import { Icon, ScrollView, WorkspaceRowBadge } from '@getpaseo/plugin/client/ui';
@@ -25,6 +26,25 @@ const RUN_ICONS = {
   cancelled: ['CircleSlash', 'foregroundMuted'],
   neutral: ['CircleMinus', 'foregroundMuted'],
 } as const;
+
+/** Keep the external action separate from workspace and history selection. */
+function runLink(repository: string, runId: number, label: string, content: ReactElement): ReactElement {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`Open ${label} on GitHub`}
+      style={{ flexShrink: 1 }}
+      onPress={(event) => {
+        event.stopPropagation();
+        void openExternalUrl(`https://github.com/${repository}/actions/runs/${runId}`).catch((error) => {
+          console.warn('Failed to open GitHub Actions run', error);
+        });
+      }}
+    >
+      {content}
+    </Pressable>
+  );
+}
 
 function panel(target: Readonly<Target>, workflow: Readonly<Workflow>, isForm: boolean) {
   return function WorkflowPanel({ theme, layout }: PluginButtonContentProps): ReactElement {
@@ -118,29 +138,46 @@ function panel(target: Readonly<Target>, workflow: Readonly<Workflow>, isForm: b
             const timing = [new Date(entry.created_at).toLocaleString(), runDuration(entry)];
 
             return (
-              <Pressable
-                key={entry.id}
-                accessibilityRole="button"
-                style={{ ...field, flexDirection: 'row', gap: 8, paddingVertical: 10 }}
-                onPress={() => setSelected(entry.id)}
-              >
-                <Icon name={icon} color={colors[color]} size={18} />
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text numberOfLines={2} style={{ ...foreground, fontWeight: '600', lineHeight: 18 }}>
-                    {entry.subject}
-                  </Text>
-                  <Text numberOfLines={1} style={muted}>{metadata.filter(Boolean).join(' · ')}</Text>
-                  <Text style={muted}>
-                    <Text style={{ color: colors[color] }}>{status}</Text>
-                    {' · '}{timing.filter(Boolean).join(' · ')}
-                  </Text>
-                </View>
-              </Pressable>
+              <View key={entry.id} style={{ ...field, flexDirection: 'row', alignItems: 'center' }}>
+                <Pressable
+                  accessibilityRole="button"
+                  style={{ flex: 1, flexDirection: 'row', gap: 8, paddingVertical: 2 }}
+                  onPress={() => setSelected(entry.id)}
+                >
+                  <Icon name={icon} color={colors[color]} size={18} />
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text numberOfLines={2} style={{ ...foreground, fontWeight: '600', lineHeight: 18 }}>
+                      {entry.subject}
+                    </Text>
+                    <Text numberOfLines={1} style={muted}>{metadata.filter(Boolean).join(' · ')}</Text>
+                    <Text style={muted}>
+                      <Text style={{ color: colors[color] }}>{status}</Text>
+                      {' · '}{timing.filter(Boolean).join(' · ')}
+                    </Text>
+                  </View>
+                </Pressable>
+                {runLink(
+                  target.repository,
+                  entry.id,
+                  entry.subject,
+                  <View style={{ padding: 8 }}>
+                    <Icon name="ExternalLink" color={colors.foreground} size={16} />
+                  </View>,
+                )}
+              </View>
             );
           })}
         </>}
         {current && <>
-          <Pressable onPress={() => setSelected(undefined)}><Text style={foreground}>‹ All runs</Text></Pressable>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <Pressable onPress={() => setSelected(undefined)}><Text style={foreground}>‹ All runs</Text></Pressable>
+            {runLink(
+              target.repository,
+              current.id,
+              current.subject,
+              <Text style={{ ...foreground, textDecorationLine: 'underline' }}>Open on GitHub</Text>,
+            )}
+          </View>
           <Text selectable style={{ ...foreground, fontWeight: '600' }}>{current.subject}</Text>
           <Text style={foreground}>{describeRun(current, details.data ?? [])}</Text>
           {details.data?.map((job, index) => (
@@ -237,7 +274,9 @@ export default function contribute(client: PluginClientContext): () => void {
       const run = summary.current;
       const tone = (run.status !== 'completed' ? 'info' : (run.conclusion === 'success' ? 'success' : 'danger'));
 
-      return <WorkspaceRowBadge icon={ICON} label={describeRun(run, summary.jobs)} tone={tone} />;
+      const label = describeRun(run, summary.jobs);
+
+      return runLink(summary.repository, run.id, label, <WorkspaceRowBadge icon={ICON} label={label} tone={tone} />);
     },
   });
 
