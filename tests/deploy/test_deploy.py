@@ -176,7 +176,7 @@ class AntigravityGenerationTests(unittest.TestCase):
     """Verify that Antigravity's skill and custom agent names match expanded references."""
 
     def test_native_skill_and_role_names(self) -> None:
-        """Generate an invocable skill and a custom agent with a read-only tool list."""
+        """Generate an invocable skill and a read-only custom agent with sandboxed search tools."""
         with tempfile.TemporaryDirectory() as temporary_directory:
             repository_root = Path(temporary_directory)
             _write_repository(repository_root)
@@ -188,8 +188,56 @@ class AntigravityGenerationTests(unittest.TestCase):
         self.assertIn("`sample-checker`", skill.body)
         role_text = result.artifacts["config/agents/sample-checker.md"].decode("utf-8")
         self.assertIn("model: pro\n", role_text)
-        self.assertIn("commandExecutionPolicy: off\n", role_text)
+        self.assertIn("commandExecutionPolicy: sandbox\n", role_text)
+        self.assertIn("tools: [read_file, run_command, manage_task, search_web, send_message]\n", role_text)
+        self.assertNotIn("edit_file", role_text)
+        self.assertNotIn("write_file", role_text)
         self.assertIn("sample-checker: max-turns has no counterpart", result.notes[0])
+
+    def test_read_write_role_declares_explicit_tools_and_auto_policy(self) -> None:
+        """Read-write custom agents declare edit and command tools explicitly so Antigravity does not limit them."""
+        read_write_role_text = _ROLE_TEXT.replace("access: read-only", "access: read-write")
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            repository_root = Path(temporary_directory)
+            _write_repository(repository_root, role_text=read_write_role_text)
+            result = build_artifacts(load_repository(repository_root), "antigravity")
+
+        role_text = result.artifacts["config/agents/sample-checker.md"].decode("utf-8")
+        self.assertIn("commandExecutionPolicy: auto\n", role_text)
+        self.assertIn(
+            "tools: [read_file, edit_file, write_file, run_command, manage_task, search_web, send_message, "
+            "invoke_subagent]\n",
+            role_text,
+        )
+
+    def test_repository_roles_declare_explicit_antigravity_tools_and_policies(self) -> None:
+        """Every role in this repository renders explicit Antigravity tools and commandExecutionPolicy."""
+        repository = load_repository(REPOSITORY_ROOT)
+        result = build_artifacts(repository, "antigravity")
+        generated_roles = {
+            path: content.decode("utf-8")
+            for path, content in result.artifacts.items()
+            if path.startswith("config/agents/") and path.endswith(".md")
+        }
+        self.assertGreater(len(generated_roles), 0)
+
+        for pack in repository.packs:
+            for role in pack.roles:
+                role_path = f"config/agents/{pack.name}-{role.name}.md"
+                with self.subTest(role_path=role_path):
+                    self.assertIn(role_path, generated_roles)
+                    role_text = generated_roles[role_path]
+                    is_read_only = (role.role_document.fields.get("access") == "read-only")
+                    expected_policy = ("sandbox" if is_read_only else "auto")
+                    self.assertIn(f"commandExecutionPolicy: {expected_policy}\n", role_text)
+                    self.assertIn("tools: [", role_text)
+                    self.assertIn("run_command", role_text)
+                    if is_read_only:
+                        self.assertNotIn("edit_file", role_text)
+                        self.assertNotIn("write_file", role_text)
+                    else:
+                        self.assertIn("edit_file", role_text)
+                        self.assertIn("write_file", role_text)
 
 
 class ValidationTests(unittest.TestCase):

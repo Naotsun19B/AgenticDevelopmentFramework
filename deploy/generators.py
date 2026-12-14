@@ -96,6 +96,35 @@ _CLAUDE_MODELS: Final = {"high": "opus", "standard": "sonnet", "fast": "haiku"}
 # Claude Code tools granted to a role whose access is read-only.
 _CLAUDE_READ_ONLY_TOOLS: Final = "Read, Grep, Glob"
 
+# Antigravity model for each neutral model tier.
+_ANTIGRAVITY_MODELS: Final = {"high": "pro", "standard": "inherit", "fast": "flash"}
+
+# Antigravity CLI has no standalone Glob/Grep tool, and omitting "tools" restricts a custom
+# subagent to a small read-only default set. Read-only roles omit file-editing tools while
+# keeping sandboxed run_command so directory listing, text search, and read-only queries work.
+_ANTIGRAVITY_READ_ONLY_COMMAND_POLICY: Final = "sandbox"
+_ANTIGRAVITY_READ_ONLY_TOOLS: Final = (
+    "read_file",
+    "run_command",
+    "manage_task",
+    "search_web",
+    "send_message",
+)
+
+# Read-write roles declare editing, command execution, and subagent delegation explicitly so
+# Antigravity does not fall back to the read-only default tool set.
+_ANTIGRAVITY_READ_WRITE_COMMAND_POLICY: Final = "auto"
+_ANTIGRAVITY_READ_WRITE_TOOLS: Final = (
+    "read_file",
+    "edit_file",
+    "write_file",
+    "run_command",
+    "manage_task",
+    "search_web",
+    "send_message",
+    "invoke_subagent",
+)
+
 # Harness event name for each neutral hook event (the same in every harness that has the event).
 HOOK_EVENTS: Final = {
     "before-tool": "PreToolUse",
@@ -858,22 +887,36 @@ def _build_antigravity(repository: Repository, dialect: Dialect) -> GenerationRe
 
 
 def _antigravity_role(role: Role, role_name: str, dialect: Dialect) -> bytes:
-    """Render an Antigravity markdown agent with native read-only tool limits."""
+    """Render an Antigravity markdown agent with explicit tools and command execution policy."""
     role_fields = role.role_document.fields
+    is_read_only = (role_fields.get("access") == "read-only")
+    command_policy = (
+        _ANTIGRAVITY_READ_ONLY_COMMAND_POLICY
+        if is_read_only
+        else _ANTIGRAVITY_READ_WRITE_COMMAND_POLICY
+    )
+    allowed_tools = (
+        _ANTIGRAVITY_READ_ONLY_TOOLS
+        if is_read_only
+        else _ANTIGRAVITY_READ_WRITE_TOOLS
+    )
+    model_name = _ANTIGRAVITY_MODELS.get(str(role_fields.get("model-tier")), "inherit")
     lines = [
         "---",
         f"name: {role_name}",
         f"description: {json.dumps(role_fields.get('description', ''), ensure_ascii=False)}",
         "mainAgent: false",
         "subagent: true",
+        f"model: {model_name}",
+        f"commandExecutionPolicy: {command_policy}",
+        f"tools: [{', '.join(allowed_tools)}]",
+        "---",
+        "",
+        expand_document(role.role_document.body, dialect).strip("\n"),
     ]
-    model_tiers = {"high": "pro", "standard": "inherit", "fast": "flash"}
-    lines.append(f"model: {model_tiers.get(str(role_fields.get('model-tier')), 'inherit')}")
-    if role_fields.get("access") == "read-only":
-        lines.extend(("commandExecutionPolicy: off", "tools: [read_file, search_web, send_message]"))
-
-    lines.extend(("---", "", expand_document(role.role_document.body, dialect).strip("\n")))
     return _encode_text("\n".join(lines) + "\n")
+
+
 # Directory of the Muse custom skills, relative to the Muse home directory. Muse
 # lists the skills it finds there; a skill is one folder holding SKILL.md and skill.yaml.
 _MUSE_CUSTOM_SKILLS_DIRECTORY: Final = "workspace/custom-skills"
