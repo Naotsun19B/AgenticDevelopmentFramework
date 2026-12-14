@@ -7,15 +7,18 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from typing import Final
 from unittest.mock import patch
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_ROOT = REPOSITORY_ROOT / "deploy"
-HOOK_ADAPTER = DEPLOY_ROOT / "launchers" / "adf_antigravity_hook.py"
+# Antigravity hook bridge, which lives beside the Antigravity deploy adapter.
+HOOK_ADAPTER: Final = REPOSITORY_ROOT / "harnesses" / "antigravity" / "deploy" / "launchers" / "adf_antigravity_hook.py"
 sys.path.insert(0, str(DEPLOY_ROOT))
+sys.path.insert(0, str(HOOK_ADAPTER.parent))
 
+from adf_antigravity_hook import native_output  # noqa: E402
 from generators import DIALECTS, build_artifacts, build_runtime_artifacts  # noqa: E402
-from launchers.adf_antigravity_hook import native_output  # noqa: E402
 from packs import load_repository  # noqa: E402
 
 

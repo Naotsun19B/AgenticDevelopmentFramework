@@ -32,8 +32,8 @@ from generators import (
     USAGE_ANALYTICS_PACK,
     hook_group_of,
     hooks_of,
-    hook_matcher,
 )
+from harness_adapters import adapter_of
 from imports import PluginImport, missing_local_imports
 from knowledge_files import KnowledgeFile
 from locations import (
@@ -132,21 +132,6 @@ _CLAUDE_ENABLED_PLUGINS_KEY: Final = "enabledPlugins"
 
 # Codex user-level hook definitions, relative to its home directory.
 _CODEX_HOOKS_FILE: Final = "hooks.json"
-
-# The adapter translates the native hook protocol before invoking the shared pack script.
-_ANTIGRAVITY_HOOK_ADAPTER: Final = "bin/adf_antigravity_hook.py"
-_ANTIGRAVITY_HOOKS_FILE: Final = "config/hooks.json"
-
-# Name of the Antigravity hook that hands the model, before each call, the context tool hooks added.
-_ANTIGRAVITY_CONTEXT_HOOK: Final = "adf-context-bridge"
-
-# Antigravity events of the hooks that run before or after a tool.
-_TOOL_EVENTS: Final = (HOOK_EVENTS["before-tool"], HOOK_EVENTS["after-tool"])
-
-# Antigravity event of each neutral event Antigravity names differently. Antigravity has no event for a
-# submitted prompt; the hook adapter runs a prompt hook from the event before a model call, once for
-# each new input of the person.
-_ANTIGRAVITY_EVENT_NAMES: Final = {"prompt-submit": "PreInvocation"}
 
 # Seconds Codex waits for a hook. The value is part of what Codex asks the user to trust, so it is fixed.
 _CODEX_HOOK_TIMEOUT_SECONDS: Final = 30
@@ -538,6 +523,15 @@ def _harness_state(
         if not repository.packs:
             continue
 
+        harness_adapter = adapter_of(harness)
+        if harness_adapter is not None:
+            contribution = harness_adapter.contribute(repository, generation_result, locations, python_command)
+            files.update(contribution.files)
+            json_keys.extend(contribution.json_keys)
+            json_list_items.extend(contribution.json_list_items)
+            registrations.extend(contribution.registrations)
+            continue
+
         marketplace_directory = locations.adf_path(f"{DIST_DIRECTORY}/{harness}/{_MARKETPLACE_DIRECTORY}")
         if harness == CLAUDE_DIALECT.harness:
             registrations.append(
@@ -555,17 +549,6 @@ def _harness_state(
                 json_list_items.extend(
                     _codex_hook_item(pack, hook, locations, python_command) for hook in hooks_of(harness, pack)
                 )
-        elif harness == ANTIGRAVITY_DIALECT.harness:
-            adapter_source = Path(__file__).with_name("launchers") / "adf_antigravity_hook.py"
-            files[(ROOT_ADF, _ANTIGRAVITY_HOOK_ADAPTER)] = adapter_source.read_bytes()
-            antigravity_hook_keys = [
-                _antigravity_hook_key(pack, hook, locations, python_command)
-                for pack in packs_of(repository, harness)
-                for hook in hooks_of(harness, pack)
-            ]
-            json_keys.extend(antigravity_hook_keys)
-            if any(hook_key.value.get(event) for hook_key in antigravity_hook_keys for event in _TOOL_EVENTS):
-                json_keys.append(_antigravity_context_key(locations, python_command))
 
     return DesiredState(
         files=files,
@@ -796,42 +779,4 @@ def _codex_hook_item(pack: Pack, hook: HookDefinition, locations: Locations, pyt
         file_path=_CODEX_HOOKS_FILE,
         list_path=("hooks", HOOK_EVENTS[hook.event]),
         item=hook_group_of(CODEX_DIALECT.harness, hook, handler),
-    )
-
-
-def _antigravity_hook_key(pack: Pack, hook: HookDefinition, locations: Locations, python_command: str) -> JsonKey:
-    """Own one Antigravity hook group so independent user groups can coexist."""
-    adapter_path = locations.adf_path(_ANTIGRAVITY_HOOK_ADAPTER).as_posix()
-    command = f'{python_command} "{adapter_path}" {pack.name} {hook.script}'
-    if hook.server:
-        command += f" {hook.server}"
-
-    event = _ANTIGRAVITY_EVENT_NAMES.get(hook.event, HOOK_EVENTS[hook.event])
-    handler = {"type": "command", "command": command, "timeout": 30}
-    handlers = (
-        [{"matcher": hook_matcher(ANTIGRAVITY_DIALECT.harness, hook), "hooks": [handler]}]
-        if hook.event in ("before-tool", "after-tool")
-        else [handler]
-    )
-    return JsonKey(
-        root_key=ROOT_ANTIGRAVITY,
-        file_path=_ANTIGRAVITY_HOOKS_FILE,
-        key_path=(f"adf-{pack.name}-{hook.name}",),
-        value={"enabled": True, event: handlers},
-    )
-
-
-def _antigravity_context_key(locations: Locations, python_command: str) -> JsonKey:
-    """Own the Antigravity hook that delivers what tool hooks added before the next model call.
-
-    Antigravity's tool hooks cannot add text the model reads, so the adapter keeps
-    their added context and this hook hands it over before each model call.
-    """
-    adapter_path = locations.adf_path(_ANTIGRAVITY_HOOK_ADAPTER).as_posix()
-    handler = {"type": "command", "command": f'{python_command} "{adapter_path}" --deliver-context', "timeout": 30}
-    return JsonKey(
-        root_key=ROOT_ANTIGRAVITY,
-        file_path=_ANTIGRAVITY_HOOKS_FILE,
-        key_path=(_ANTIGRAVITY_CONTEXT_HOOK,),
-        value={"enabled": True, "PreInvocation": [handler]},
     )

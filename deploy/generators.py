@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from frontmatters import FrontmatterValue, render_document
+from harness_adapters import adapter_of
 from imports import extension_imported_files
 from packs import (
     COPIED_MANIFEST_FIELDS,
@@ -95,35 +96,6 @@ _CLAUDE_MODELS: Final = {"high": "opus", "standard": "sonnet", "fast": "haiku"}
 
 # Claude Code tools granted to a role whose access is read-only.
 _CLAUDE_READ_ONLY_TOOLS: Final = "Read, Grep, Glob"
-
-# Antigravity model for each neutral model tier.
-_ANTIGRAVITY_MODELS: Final = {"high": "pro", "standard": "inherit", "fast": "flash"}
-
-# Antigravity CLI has no standalone Glob/Grep tool, and omitting "tools" restricts a custom
-# subagent to a small read-only default set. Read-only roles omit file-editing tools while
-# keeping sandboxed run_command so directory listing, text search, and read-only queries work.
-_ANTIGRAVITY_READ_ONLY_COMMAND_POLICY: Final = "sandbox"
-_ANTIGRAVITY_READ_ONLY_TOOLS: Final = (
-    "read_file",
-    "run_command",
-    "manage_task",
-    "search_web",
-    "send_message",
-)
-
-# Read-write roles declare editing, command execution, and subagent delegation explicitly so
-# Antigravity does not fall back to the read-only default tool set.
-_ANTIGRAVITY_READ_WRITE_COMMAND_POLICY: Final = "auto"
-_ANTIGRAVITY_READ_WRITE_TOOLS: Final = (
-    "read_file",
-    "edit_file",
-    "write_file",
-    "run_command",
-    "manage_task",
-    "search_web",
-    "send_message",
-    "invoke_subagent",
-)
 
 # Harness event name for each neutral hook event (the same in every harness that has the event).
 HOOK_EVENTS: Final = {
@@ -253,14 +225,16 @@ def build_artifacts(
         distribution_root=distribution_root,
         python_command=python_command,
     )
+    harness_adapter = adapter_of(harness)
+    if harness_adapter is not None:
+        return harness_adapter.build(repository, dialect)
+
     if harness == CLAUDE_DIALECT.harness:
         return _build_claude(repository, dialect)
 
     if harness == CODEX_DIALECT.harness:
         return _build_codex(repository, dialect)
 
-    if harness == ANTIGRAVITY_DIALECT.harness:
-        return _build_antigravity(repository, dialect)
     if harness == MUSE_DIALECT.harness:
         return _build_muse(repository, dialect)
 
@@ -348,14 +322,14 @@ def write_artifacts(artifacts: dict[str, bytes], directory: Path) -> None:
     staging_directory.rename(directory)
 
 
-def _encode_text(text: str) -> bytes:
+def encode_text(text: str) -> bytes:
     """Encode generated text as UTF-8 with LF line endings."""
     return text.replace("\r\n", "\n").encode("utf-8")
 
 
 def _encode_json(content: dict[str, Any]) -> bytes:
     """Encode a generated JSON document."""
-    return _encode_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n")
+    return encode_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n")
 
 
 def _hashed_version(pack: Pack, pack_artifacts: dict[str, bytes], added_manifest_fields: dict[str, Any]) -> str:
@@ -392,7 +366,7 @@ def _overlay_frontmatter(
     return dict(overlay.get(section_name, {}).get(member_name, {}).get("frontmatter", {}))
 
 
-def _skill_files(
+def generate_skill_files(
     skill: Skill,
     dialect: Dialect,
     frontmatter: dict[str, FrontmatterValue],
@@ -412,16 +386,16 @@ def _skill_files(
         output_path = f"{output_prefix}/{relative_path}"
         if relative_path == SKILL_FILE_NAME:
             expanded_body = expand_document(skill.skill_document.body, dialect)
-            skill_files[output_path] = _encode_text(render_document(frontmatter, expanded_body))
+            skill_files[output_path] = encode_text(render_document(frontmatter, expanded_body))
         elif file_path.suffix == ".md":
-            skill_files[output_path] = _encode_text(expand_placeholders(file_path.read_text(encoding="utf-8"), dialect))
+            skill_files[output_path] = encode_text(expand_placeholders(file_path.read_text(encoding="utf-8"), dialect))
         else:
             skill_files[output_path] = file_path.read_bytes()
 
     return skill_files
 
 
-def _reference_files(pack: Pack, dialect: Dialect) -> dict[str, bytes]:
+def generate_reference_files(pack: Pack, dialect: Dialect) -> dict[str, bytes]:
     """Generate the documents several skills and roles of a pack read.
 
     They are written for one harness like a skill is: placeholders are
@@ -439,14 +413,14 @@ def _reference_files(pack: Pack, dialect: Dialect) -> dict[str, bytes]:
         output_path = file_path.relative_to(pack.directory).as_posix()
         if file_path.suffix == ".md":
             document_text = file_path.read_text(encoding="utf-8")
-            reference_files[output_path] = _encode_text(expand_document(document_text, dialect))
+            reference_files[output_path] = encode_text(expand_document(document_text, dialect))
         else:
             reference_files[output_path] = file_path.read_bytes()
 
     return reference_files
 
 
-def _rule_files(repository: Repository, pack: Pack, dialect: Dialect) -> dict[str, bytes]:
+def generate_rule_files(repository: Repository, pack: Pack, dialect: Dialect) -> dict[str, bytes]:
     """Generate the rules a pack wants every session to read, written for one harness.
 
     The files are what an instruction file of the harness imports or quotes. Only the
@@ -460,7 +434,7 @@ def _rule_files(repository: Repository, pack: Pack, dialect: Dialect) -> dict[st
         *extension_rule_paths(repository, dialect.harness, pack.name),
     ]
     return {
-        f"{RULES_DIRECTORY}/{rule_path.name}": _encode_text(
+        f"{RULES_DIRECTORY}/{rule_path.name}": encode_text(
             expand_document(rule_path.read_text(encoding="utf-8"), dialect)
         )
         for rule_path in rule_paths
@@ -481,7 +455,7 @@ def _has_matcher(harness: str, hook: HookDefinition) -> bool:
     return (not hook.tool) or hook.tool == HOOK_TOOL_MCP or hook.tool in HOOK_TOOL_MATCHERS[harness]
 
 
-def _left_out_hooks_note(harness: str, pack: Pack) -> str | None:
+def left_out_hooks_note(harness: str, pack: Pack) -> str | None:
     """Return the note about the hooks of a pack that a harness cannot run, or None when it runs them all."""
     # A hook written for other harnesses only is left out on purpose, so it is not worth a note.
     without_event = [
@@ -505,8 +479,9 @@ def _left_out_hooks_note(harness: str, pack: Pack) -> str | None:
 def hook_matcher(harness: str, hook: HookDefinition) -> str:
     """Return the tool matcher of a harness for a neutral hook, or an empty string for every tool."""
     if hook.tool == HOOK_TOOL_MCP:
-        if harness == ANTIGRAVITY_DIALECT.harness:
-            return "^(call_mcp_tool|mcp_.*)$"
+        harness_adapter = adapter_of(harness)
+        if harness_adapter is not None:
+            return harness_adapter.mcp_tool_matcher(hook.server)
 
         return _MCP_TOOL_MATCHER.format(server=hook.server)
 
@@ -622,15 +597,15 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
         for skill in pack.skills:
             frontmatter = dict(skill.skill_document.fields)
             frontmatter.update(_overlay_frontmatter(repository, harness, pack.name, "skills", skill.name))
-            pack_artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
+            pack_artifacts.update(generate_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
             if _is_user_invoked(frontmatter):
                 user_invoked_skills.append((f"{pack.name}:{skill.name}", _one_line(frontmatter.get("description"))))
 
         for role in pack.roles:
             pack_artifacts[f"agents/{role.name}.md"] = _claude_role(repository, pack, role, dialect)
 
-        pack_artifacts.update(_reference_files(pack, dialect))
-        for rule_path, rule_content in _rule_files(repository, pack, dialect).items():
+        pack_artifacts.update(generate_reference_files(pack, dialect))
+        for rule_path, rule_content in generate_rule_files(repository, pack, dialect).items():
             rule_name = Path(rule_path).stem
             scoped_paths = overlay_rule_paths(repository, harness, pack.name, rule_name)
             if scoped_paths:
@@ -672,7 +647,7 @@ def _build_claude(repository: Repository, dialect: Dialect) -> GenerationResult:
     for skill in repository.standalone_skills:
         frontmatter = dict(skill.skill_document.fields)
         frontmatter.update(_overlay_frontmatter(repository, harness, STANDALONE_OVERLAY_NAME, "skills", skill.name))
-        artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
+        artifacts.update(generate_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
         if _is_user_invoked(frontmatter):
             user_invoked_skills.append((skill.name, _one_line(frontmatter.get("description"))))
 
@@ -703,7 +678,7 @@ def _user_invoked_catalog(user_invoked_skills: list[tuple[str, str]], dialect: D
         command = expand_placeholders(f"{{{{adf:skill {skill_reference}}}}}", dialect)
         catalog_lines.append(f"- `{command}`: {description}")
 
-    return _encode_text("\n".join(catalog_lines) + "\n")
+    return encode_text("\n".join(catalog_lines) + "\n")
 
 
 def _scoped_rule(pack_name: str, scoped_paths: tuple[str, ...], rule_content: bytes) -> bytes:
@@ -715,7 +690,7 @@ def _scoped_rule(pack_name: str, scoped_paths: tuple[str, ...], rule_content: by
     frontmatter_lines = ["---", "paths:", *(f"  - {json.dumps(path)}" for path in scoped_paths), "---"]
     rule_text = rule_content.decode("utf-8").strip("\n")
     notice = _SCOPED_RULE_NOTICE_FORMAT.format(pack=pack_name)
-    return _encode_text("\n".join(frontmatter_lines) + f"\n\n{notice}\n\n{rule_text}\n")
+    return encode_text("\n".join(frontmatter_lines) + f"\n\n{notice}\n\n{rule_text}\n")
 
 
 def _claude_role(repository: Repository, pack: Pack, role: Role, dialect: Dialect) -> bytes:
@@ -737,7 +712,7 @@ def _claude_role(repository: Repository, pack: Pack, role: Role, dialect: Dialec
 
     frontmatter.update(_overlay_frontmatter(repository, dialect.harness, pack.name, "roles", role.name))
     expanded_body = expand_document(role.role_document.body, dialect)
-    return _encode_text(render_document(frontmatter, expanded_body))
+    return encode_text(render_document(frontmatter, expanded_body))
 
 
 def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
@@ -750,7 +725,7 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
         for skill in pack.skills:
             # Codex namespaces a plugin's skills as "<plugin>:<skill>" by itself, so the name stays as it is.
             frontmatter = dict(skill.skill_document.fields)
-            pack_artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
+            pack_artifacts.update(generate_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
 
         for role in pack.roles:
             artifacts[f"agents/{pack.name}-{role.name}.toml"] = _codex_role(pack, role, dialect)
@@ -772,8 +747,8 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
 
         # Codex ties the trust of a plugin's hooks to a hash of the whole plugin, so any change to
         # a skill would silently disable them. Hooks therefore have to be registered at user level.
-        pack_artifacts.update(_reference_files(pack, dialect))
-        pack_artifacts.update(_rule_files(repository, pack, dialect))
+        pack_artifacts.update(generate_reference_files(pack, dialect))
+        pack_artifacts.update(generate_rule_files(repository, pack, dialect))
         pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=None))
         pack_artifacts.update(_harness_files(repository, dialect.harness, pack.name))
         added_manifest_fields = overlay_manifest(repository, dialect.harness, pack.name)
@@ -790,7 +765,7 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
                 "Codex asks to trust each of them once"
             )
 
-        left_out_note = _left_out_hooks_note(dialect.harness, pack)
+        left_out_note = left_out_hooks_note(dialect.harness, pack)
         if left_out_note is not None:
             notes.append(left_out_note)
 
@@ -818,7 +793,7 @@ def _build_codex(repository: Repository, dialect: Dialect) -> GenerationResult:
     )
     for skill in repository.standalone_skills:
         frontmatter = dict(skill.skill_document.fields)
-        artifacts.update(_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
+        artifacts.update(generate_skill_files(skill, dialect, frontmatter, f"skills/{skill.name}"))
 
     return GenerationResult(artifacts=artifacts, notes=tuple(notes))
 
@@ -840,81 +815,7 @@ def _codex_role(pack: Pack, role: Role, dialect: Dialect) -> bytes:
     # In a multi-line basic string only backslashes and runs of three quotes need escaping.
     escaped_body = expanded_body.replace("\\", "\\\\").replace('"""', '""\\"')
     lines.append(f'developer_instructions = """\n{escaped_body}\n"""')
-    return _encode_text("\n".join(lines) + "\n")
-
-
-def _build_antigravity(repository: Repository, dialect: Dialect) -> GenerationResult:
-    """Generate skills and agents in the Antigravity personal discovery layout."""
-    artifacts: dict[str, bytes] = {}
-    notes: list[str] = []
-    for pack in packs_of(repository, dialect.harness):
-        for skill in pack.skills:
-            skill_name = dialect.pack_skill_format.format(pack=pack.name, skill=skill.name).removeprefix("/")
-            frontmatter = {**skill.skill_document.fields, "name": skill_name}
-            skill_artifacts = _skill_files(skill, dialect, frontmatter, f"config/skills/{skill_name}")
-            if artifacts.keys() & skill_artifacts.keys():
-                raise RepositoryError(f"antigravity: more than one skill generates {skill_name}")
-
-            artifacts.update(skill_artifacts)
-
-        for role in pack.roles:
-            role_name = dialect.role_format.format(pack=pack.name, role=role.name)
-            role_path = f"config/agents/{role_name}.md"
-            if role_path in artifacts:
-                raise RepositoryError(f"antigravity: more than one role generates {role_name}")
-
-            artifacts[role_path] = _antigravity_role(role, role_name, dialect)
-            if "max-turns" in role.role_document.fields:
-                notes.append(f"antigravity: role {role_name}: max-turns has no counterpart")
-
-        pack_documents = {**_reference_files(pack, dialect), **_rule_files(repository, pack, dialect)}
-        for relative_path, content in pack_documents.items():
-            artifacts[f"marketplace/plugins/{pack.name}/{relative_path}"] = content
-
-        left_out_note = _left_out_hooks_note(dialect.harness, pack)
-        if left_out_note is not None:
-            notes.append(left_out_note)
-
-    for skill in repository.standalone_skills:
-        frontmatter = dict(skill.skill_document.fields)
-        skill_artifacts = _skill_files(skill, dialect, frontmatter, f"config/skills/{skill.name}")
-        if artifacts.keys() & skill_artifacts.keys():
-            raise RepositoryError(f"antigravity: standalone skill {skill.name} conflicts with a pack skill")
-
-        artifacts.update(skill_artifacts)
-
-    return GenerationResult(artifacts=artifacts, notes=tuple(notes))
-
-
-def _antigravity_role(role: Role, role_name: str, dialect: Dialect) -> bytes:
-    """Render an Antigravity markdown agent with explicit tools and command execution policy."""
-    role_fields = role.role_document.fields
-    is_read_only = (role_fields.get("access") == "read-only")
-    command_policy = (
-        _ANTIGRAVITY_READ_ONLY_COMMAND_POLICY
-        if is_read_only
-        else _ANTIGRAVITY_READ_WRITE_COMMAND_POLICY
-    )
-    allowed_tools = (
-        _ANTIGRAVITY_READ_ONLY_TOOLS
-        if is_read_only
-        else _ANTIGRAVITY_READ_WRITE_TOOLS
-    )
-    model_name = _ANTIGRAVITY_MODELS.get(str(role_fields.get("model-tier")), "inherit")
-    lines = [
-        "---",
-        f"name: {role_name}",
-        f"description: {json.dumps(role_fields.get('description', ''), ensure_ascii=False)}",
-        "mainAgent: false",
-        "subagent: true",
-        f"model: {model_name}",
-        f"commandExecutionPolicy: {command_policy}",
-        f"tools: [{', '.join(allowed_tools)}]",
-        "---",
-        "",
-        expand_document(role.role_document.body, dialect).strip("\n"),
-    ]
-    return _encode_text("\n".join(lines) + "\n")
+    return encode_text("\n".join(lines) + "\n")
 
 
 # Directory of the Muse custom skills, relative to the Muse home directory. Muse
@@ -973,7 +874,7 @@ def _muse_skill_files(
             )
 
         if file_path.suffix == ".md":
-            skill_files[f"{output_prefix}/{relative_path}"] = _encode_text(
+            skill_files[f"{output_prefix}/{relative_path}"] = encode_text(
                 expand_placeholders(file_path.read_text(encoding="utf-8"), dialect)
             )
         else:
@@ -984,7 +885,7 @@ def _muse_skill_files(
         f"{'plugins/' + pack_name if pack_name else 'skills'}/skills/{skill.name}/SKILL.md. "
         f"Change the pack, not this file. -->\n\n"
     )
-    skill_files[f"{output_prefix}/{SKILL_FILE_NAME}"] = _encode_text(
+    skill_files[f"{output_prefix}/{SKILL_FILE_NAME}"] = encode_text(
         notice + expand_document(skill.skill_document.body, dialect)
     )
     description = _one_line(skill.skill_document.fields.get("description"))
@@ -998,7 +899,7 @@ def _muse_skill_files(
         f"category: {json.dumps(category, ensure_ascii=False)}",
         f"include_in_prompt: {'true' if should_include_in_prompt else 'false'}",
     ]
-    skill_files[f"{output_prefix}/{_MUSE_SKILL_DESCRIPTOR_FILE}"] = _encode_text(
+    skill_files[f"{output_prefix}/{_MUSE_SKILL_DESCRIPTOR_FILE}"] = encode_text(
         "\n".join(descriptor_lines) + "\n"
     )
     return skill_files
@@ -1036,7 +937,7 @@ def _muse_role(pack: Pack, role: Role, dialect: Dialect) -> bytes:
 
     header_lines.append("")
     expanded_body = expand_document(role.role_document.body, dialect)
-    return _encode_text("\n".join(header_lines) + "\n" + expanded_body)
+    return encode_text("\n".join(header_lines) + "\n" + expanded_body)
 
 
 def _build_muse(repository: Repository, dialect: Dialect) -> GenerationResult:
@@ -1090,11 +991,11 @@ def _build_muse(repository: Repository, dialect: Dialect) -> GenerationResult:
                     "to the subagent, not a sandbox"
                 )
 
-        pack_artifacts.update(_reference_files(pack, dialect))
-        pack_artifacts.update(_rule_files(repository, pack, dialect))
+        pack_artifacts.update(generate_reference_files(pack, dialect))
+        pack_artifacts.update(generate_rule_files(repository, pack, dialect))
         pack_artifacts.update(_support_files(pack, bundled_hooks_dialect=None))
         pack_artifacts.update(_harness_files(repository, harness, pack.name))
-        left_out_note = _left_out_hooks_note(harness, pack)
+        left_out_note = left_out_hooks_note(harness, pack)
         if left_out_note is not None:
             notes.append(left_out_note)
 
@@ -1115,7 +1016,7 @@ def _build_muse(repository: Repository, dialect: Dialect) -> GenerationResult:
         if pack.name in generated_pack_names:
             continue
 
-        left_out_note = _left_out_hooks_note(harness, pack)
+        left_out_note = left_out_hooks_note(harness, pack)
         if left_out_note is not None:
             notes.append(left_out_note)
 

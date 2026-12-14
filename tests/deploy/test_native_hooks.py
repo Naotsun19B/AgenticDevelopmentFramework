@@ -18,8 +18,10 @@ from typing import Any, Final
 
 REPOSITORY_ROOT: Final = Path(__file__).resolve().parents[2]
 DEPLOY_ROOT: Final = REPOSITORY_ROOT / "deploy"
+ANTIGRAVITY_LAUNCHERS: Final = REPOSITORY_ROOT / "harnesses" / "antigravity" / "deploy" / "launchers"
 sys.path.insert(0, str(DEPLOY_ROOT))
 sys.path.insert(0, str(DEPLOY_ROOT / "launchers"))
+sys.path.insert(0, str(ANTIGRAVITY_LAUNCHERS))
 
 from adf_antigravity_hook import (  # noqa: E402
     is_new_prompt,
@@ -342,7 +344,7 @@ class AntigravityAdapterTests(unittest.TestCase):
             adf_home = Path(temporary_directory)
             adapter_path = adf_home / "bin" / "adf_antigravity_hook.py"
             adapter_path.parent.mkdir()
-            adapter_path.write_bytes((DEPLOY_ROOT / "launchers" / "adf_antigravity_hook.py").read_bytes())
+            adapter_path.write_bytes((ANTIGRAVITY_LAUNCHERS / "adf_antigravity_hook.py").read_bytes())
             queue_context(adf_home, "conversation-1", "first")
             completed_process = subprocess.run(
                 [sys.executable, str(adapter_path), "--deliver-context"],

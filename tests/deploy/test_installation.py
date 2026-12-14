@@ -28,6 +28,7 @@ REPOSITORY_ROOT: Final = Path(__file__).resolve().parent.parent.parent
 # The deploy modules import each other as top-level modules, as they do when run as a script.
 sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 sys.path.insert(0, str(REPOSITORY_ROOT / "deploy" / "launchers"))
+sys.path.insert(0, str(REPOSITORY_ROOT / "harnesses" / "antigravity" / "deploy" / "launchers"))
 
 import adf_deploy  # noqa: E402
 import adf_antigravity_hook  # noqa: E402
