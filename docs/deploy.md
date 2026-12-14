@@ -84,7 +84,7 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
 }
 ```
 
-- `harnesses` に書けるのは `claude`、`codex`、`antigravity`、`muse`、`copilot`。`muse` はハーネスと開発環境を兼ねる。スキルは `~/workspace/custom-skills/adf_<pack>_<skill>/`（`SKILL.md` と `skill.yaml`）へ生成し、登録の手順は無い。役割は名前で起動できる仕組みが無いので、指示文のファイル（`dist/muse/marketplace/plugins/<pack>/agents/<role>.md`）として出し、親エージェントがサブエージェントへ渡す。フックは登録手段が無いので、ツール指定の無いもの（全ツール対象の `before-tool`、ターン終了の `stop`）も含めて一切出さず、生成時の note に名前を残す。`copilot`（GitHub Copilot CLI）は利用者の知識（§4.3.1）だけを受け取るハーネスで、パックは届かない（生成物も、ルールも、フックも作らない）。パックを 1 つも選ばなくても知識は出す。
+- `harnesses` に書けるのは `claude`、`codex`、`antigravity`、`muse`、`copilot`（アダプター（§7）を持つハーネス）。`muse` はハーネスと開発環境を兼ねる。スキルは `~/workspace/custom-skills/adf_<pack>_<skill>/`（`SKILL.md` と `skill.yaml`）へ生成し、登録の手順は無い。役割は名前で起動できる仕組みが無いので、指示文のファイル（`dist/muse/marketplace/plugins/<pack>/agents/<role>.md`）として出し、親エージェントがサブエージェントへ渡す。フックは登録手段が無いので、ツール指定の無いもの（全ツール対象の `before-tool`、ターン終了の `stop`）も含めて一切出さず、生成時の note に名前を残す。`copilot`（GitHub Copilot CLI）は利用者の知識（§4.3.1）だけを受け取るハーネスで、パックは届かない（生成物も、ルールも、フックも作らない）。パックを 1 つも選ばなくても知識は出す。
 - `packs` と `skills` から外したものは、次の `apply` で生成物と登録が消える。
 - `commands` は、ツールが呼ぶコマンド（ハーネスの `claude` / `codex`、Paseo の `paseo`、パッケージ管理の `npm`、VS Code の `code`、拡張をパッケージする `vsce`）の起動方法。書かなければ `PATH` から探す。`PATH` 上のコマンドがラッパーで、プラグイン操作のたびに余計な処理が走る場合は、ここに実体を書く。`paseo` は、`PATH` に無ければデスクトップアプリに同梱のものを使う。
 - `environments.paseo.plugins` は、導入する Paseo プラグインの ID。`init` は、Paseo のホームがある PC でだけ全プラグインを初期値にする。
@@ -190,7 +190,7 @@ Codex と Copilot CLI へ出す、教訓の索引を指す 1 行は次のとお�
 
 - 索引を指す 1 行にするのは、Codex の指示の大きさを抑えるため。Codex は、指示ファイルとプロジェクトの `AGENTS.md` の合計が `project_doc_max_bytes`（既定で 32 KiB）を超えると、セッションのたびに警告を出す（§4.3）。パックのルールがその多くを占めるうえ、索引は、作業がどれかの行に当たるときにだけ要る。Copilot CLI にも同じ形で出し、2 つのハーネスで知識の渡し方をそろえる。
 - Claude Code には、今までどおり索引を読み込む行を出す（セッションの文脈に索引の本文が入る）。この上限は Codex のもので、Claude Code の指示の大きさは別の仕組みで決まるため。
-- どのハーネスに本文を、どのハーネスに 1 行を出すかは、`deploy/desired_states.py`（読み込む行を使うのは Claude Code だけ）と `deploy/knowledge_files.py`（作業のときに読めばよいファイルは索引だけ）で決めている。指示ファイルの名前や読み込みの書き方と同じく、指示ファイルへの出し方はデプロイのコードが持つ（`harness.json` は、ランチャーがパックのスクリプトへ渡す事実の置き場所で、指示ファイルの書き方は持たない）。
+- どのハーネスに本文を、どのハーネスに 1 行を出すかは、各ハーネスのアダプター（§7）の `can_import_files`（読み込む行を使えるのは Claude Code だけ）と `deploy/knowledge_files.py`（作業のときに読めばよいファイルは索引だけ）で決めている。指示ファイルの名前や読み込みの書き方と同じく、指示ファイルへの出し方はデプロイのコードが持つ（`harness.json` は、ランチャーがパックのスクリプトへ渡す事実の置き場所で、指示ファイルの書き方は持たない）。
 
 - **`knowledge/` のファイルは利用者のもので、ツールは読むだけ。** 書かない、動かさない、`uninstall` でも消さない。
 - 出すのは、存在して、中身が空でないファイルだけ。どちらも無ければブロックを作らず、あったブロックは消す。ファイルを初めて作ったときは、Claude Code でも `apply` が 1 回要る（読み込む行を足すため）。
@@ -325,3 +325,70 @@ Python を起動するコマンドの名前は PC によって違う。Windows �
 - フックをプラグインに同梱しない。Codex は、プラグインに同梱したフックの信頼をプラグイン全体の内容と結び付けるので、スキルを 1 つ直すだけでフックが実行されなくなる。
 - ユーザースコープに登録したフックは、初回に Codex の画面で信頼を承認する必要がある。ツールはこの承認を代行しない。
 - Codex はフックをリスト内の位置でも識別する。ツールは必ず末尾に足す。あとから手で先頭に足したり、ツールが途中の項目を外したりすると、後ろの項目の承認がやり直しになる。
+
+## 7. ハーネスを足す
+
+デプロイのコア（`deploy/`）は、ハーネスの名前を知らない。1 つのハーネスだけが必要とすること（生成物の並べ方、指示ファイルの場所、ハーネスへの登録、そのハーネスに固有の検査）は、そのハーネスのフォルダの中のアダプターが持つ。**ハーネスを足すときは `harnesses/<harness>/` を 1 つ足し、コアは変えない。**
+
+```text
+harnesses/<harness>/
+├── deploy/adapter.py      # アダプター（必須）。デプロイの時だけ使い、利用者の環境へは配らない
+├── deploy/launchers/      # そのハーネスのためにユーザーデータ領域へ配るスクリプト（要るときだけ）
+├── harness.json           # パックのスクリプトへ渡すハーネスの事実（§5.1、conventions.md §6。要るときだけ）
+├── overlays/  extensions/  packs/  core/   # 正本の層（conventions.md §3）
+└── tests/                 # 層のモジュールのテスト（conventions.md §7）
+```
+
+- コアは `harnesses/*/deploy/adapter.py` をパスから読み込み、モジュールが定義する `ADAPTER` を、フォルダの名前をハーネスの名前として表にする（`deploy/harness_adapters.py`）。アダプターのあるフォルダが、そのまま選択の `harnesses` に書ける名前になる。並びはハーネスの名前の順。
+- アダプターは、デプロイのツール自身のチェックアウトから読む（適用する正本のリポジトリからではない）。
+- アダプターは、コアのモジュール（`generators`、`desired_states`、`placeholders`、`packs` など）を `from generators import ...` の形で import してよい。コアがアダプターを名前で import することはない。読み込みは最初に使うときに 1 回だけ行う（コアのモジュールの import の途中で読むと循環するため）。
+- `deploy/` という名前のフォルダにするのは、`core/`（利用者の環境へ配る実行時のコード）と混ぜないため。`packs.load_repository` も、配る側の処理も、`deploy/` を読まない。
+
+### 7.1 アダプターの契約
+
+契約は `deploy/harness_adapters.py` の 2 つの Protocol。ハーネスが受け取るものによって、どちらを満たすかが決まる。
+
+| 受け取るもの | 満たす Protocol | 例 |
+|---|---|---|
+| 利用者の知識（§4.3.1）だけ | `InstructionTarget`（`has_packs` を偽にする） | `harnesses/copilot/deploy/adapter.py` |
+| パック（生成物、ルール、フック、登録）と知識 | `HarnessAdapter`（`has_packs` を真にする） | `harnesses/claude/`、`codex/`、`antigravity/`、`muse/` |
+
+`InstructionTarget` の属性:
+
+| 属性 | 内容 |
+|---|---|
+| `has_packs` | パックを生成するか |
+| `root_key` | ハーネスのルートの名前（§2 の置き場所の 1 つになり、インストール記録のキーにもなる） |
+| `root_variable` | ルートを動かす環境変数。ハーネス自身が読む変数があればそれにする（ツールとハーネスが同じ場所を見るように）。無ければ `ADF_<HARNESS>_HOME` のようなツール独自の変数 |
+| `default_root_directory` | 変数が無いときの、ユーザーのホームの下のフォルダ。`init` は、このフォルダがある PC でそのハーネスを初期値に入れる |
+| `instruction_file` | セッションが毎回読む指示ファイル（ルートからの相対パス）。管理ブロック（§4.3）を書く先 |
+| `can_import_files` | 指示ファイルが別のファイルを読み込めるか。真なら管理ブロックにファイルを読み込む行を、偽なら本文を書く |
+
+`HarnessAdapter` は、それに次のものを足す。
+
+| 属性・メソッド | 内容 |
+|---|---|
+| `dialect` | 中立の表記（conventions.md §3.1）をそのハーネスの書き方へ置き換える規則（`placeholders.Dialect`） |
+| `hook_events` | フックを走らせられる中立のイベント。ほかのイベントのフックは、そのハーネスには出さず、生成時の note に名前を残す |
+| `hook_tool_matchers` | 固定のツールを名指す中立のツールの種類ごとの、そのハーネスの matcher。無い種類に限ったフックは出さない |
+| `has_path_scoped_rules` | 当たるファイルを読んだときだけ読み込むルールを持てるか（overlay の `rules` を許すか） |
+| `bundles_hook_file` | 生成したプラグインがフックのファイルを持つか（拡張がそのファイルへ足せるか） |
+| `specific_words` | そのハーネスに結び付く語。共通の正本（`plugins/`、`skills/`）に書くと `validate` が拒否する |
+| `project_settings_folder` | プロジェクトの中のハーネスの設定フォルダ（例: `.claude`）。共通の正本がその下のパスを書くと `validate` が拒否する。見張らないなら `None` |
+| `build(repository, dialect)` | そのハーネスの生成物をすべてメモリ上で作る。共通の部品（スキル・ルール・参照文書のファイル、版のハッシュ、フックの共通処理）は `generators` の公開の関数を使う |
+| `mcp_tool_matcher(server)` | 名前があるテキストで始まる MCP サーバーのツールに当たる matcher |
+| `contribute(...)` | 生成物と指示ファイルのほかに、適用が残すもの（ファイル、共有の JSON のキーとリストの項目、ハーネスへの登録）。パックがあるときだけ呼ばれる |
+| `registrars(locations, harness_command)` | `contribute` が返す登録の種類ごとの、登録を確かめ・足し・外す実装（`HarnessRegistrar`）。ハーネスの CLI は `harness_command` で呼ぶ（コマンドの探し方と失敗のときのエラーは共通）。登録の手段が無いハーネスは空の辞書 |
+| `find_duplicates(desired_state, locations)` | 適用すると同じ名前のものが 2 つになるもの（§4.1）を 1 文ずつ返す。共通の文は `duplicates.plugin_duplicates` |
+| `plan_notes(plan, desired_state, locations)` | 計画に添える note（例: Codex の指示ファイルの大きさ、§4.3） |
+
+アダプターが無いハーネスの名前を選択に書くと、`apply` と `status` はエラーにする（`the selection names an unknown harness`）。
+
+### 7.2 足すときの手順
+
+1. `harnesses/<harness>/deploy/adapter.py` を書く。知識だけなら `harnesses/copilot/deploy/adapter.py` を、パックを受け取るなら、書き方の近いハーネス（ファイルを読み込める指示ファイルなら Claude Code、本文を埋め込むなら Codex か Muse）のアダプターを手本にする。コードは Python の規約（`.agents/code-style/rules/`）に従う。
+2. パックのスクリプトがハーネスの事実（プロセス名、セッションの記録の場所など）を使うなら、`harnesses/<harness>/harness.json` を書く（conventions.md §6）。
+3. そのハーネスでだけ要る overlay・拡張・パックを、`harnesses/<harness>/` の下に置く（conventions.md §3.2〜§3.5）。
+4. `tests/deploy` にテストを足す。最低限、そのハーネスの生成物の形と、望む状態（指示ファイルの管理ブロック、登録）を確かめる。
+5. `python deploy/adf_deploy.py validate`、`python -m unittest discover -s tests/deploy`、`python -m unittest discover -s tests/repository` を通し、一時フォルダへ向けた置き場所（§2 の環境変数）で `apply --dry-run` と `apply` を試す。
+6. この文書の §2（置き場所）・§3（選択に書ける名前）・§4.3（指示ファイル）の表と、`docs/setup.md` に、そのハーネスの行を足す。

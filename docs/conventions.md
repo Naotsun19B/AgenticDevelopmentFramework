@@ -8,11 +8,13 @@ ADF の正本（`plugins/`、`skills/`、`harnesses/`、`environments/`）の書
 |---|---|---|
 | `plugins/<pack>/` | 機能パック。ハーネスにも開発環境にも依存しない | なし |
 | `skills/<skill>/` | パックにしない単体スキル（例外） | なし |
-| `harnesses/<harness>/` | そのハーネスでしか意味を持たないもの（overlay、固有の拡張、そのハーネスに結び付くパック） | `plugins/`、`skills/` |
+| `harnesses/<harness>/` | そのハーネスでしか意味を持たないもの（overlay、固有の拡張、そのハーネスに結び付くパック、デプロイのアダプター `deploy/adapter.py`） | `plugins/`、`skills/`。アダプターは `deploy/` のモジュール |
 | `environments/<environment>/` | 開発環境（ADE / IDE）固有の表示と接続 | `plugins/`、`skills/`。特定のハーネスの状態を表示するものに限り、`harnesses/<harness>/core/`（§8.3 に宣言する） |
-| `deploy/` | 検証・生成・適用 | すべて（読むだけ） |
+| `deploy/` | 検証・生成・適用のコア。ハーネスの名前を知らず、ハーネスに固有のことは `harnesses/*/deploy/adapter.py` に聞く | すべて（読むだけ） |
 
-`plugins/` と `skills/` には、特定のハーネスの名前が付いたもの（ツール名、環境変数、設定ディレクトリのパス、変数の記法）を書かない。利用者のホームディレクトリ配下の絶対パスも書かない。検査対象の語は `deploy/validators.py` にある。
+ハーネスを足すときは `harnesses/<harness>/` を 1 つ足し、そこにアダプターを置く。`deploy/` のコアは変えない（`deploy.md` §7）。
+
+`plugins/` と `skills/` には、特定のハーネスの名前が付いたもの（ツール名、環境変数、設定ディレクトリのパス、変数の記法）を書かない。利用者のホームディレクトリ配下の絶対パスも書かない。検査対象の語は、各ハーネスのアダプターの `specific_words` にある（`deploy.md` §7.1）。
 
 パックがプロジェクトの中に置くファイル（生成物、キャッシュ、プロジェクトごとの設定、記録）は、プロジェクトルートの `.agents/<pack>/` に置く（例: `.agents/code-style/`、`.agents/unreal-toolbox/ue-project-cache.json`）。どのハーネスの名前も持たないフォルダなので、どのハーネスから使っても同じ場所になる。ハーネスの設定フォルダ（`.claude/` など）は、ハーネスの設定の置き場所で、パックのファイルを置かない。
 
