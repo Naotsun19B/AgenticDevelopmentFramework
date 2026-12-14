@@ -12,7 +12,7 @@ import { type ReactElement, useEffect, useRef, useState, useSyncExternalStore } 
 import { Text, View } from 'react-native';
 
 import { draftFor } from './client/drafts';
-import { useFileTargets } from './client/file-targets';
+import { useWorkspaceTargets } from './client/workspace-targets';
 import { Button, Categories, Field, identityColor, useBoard } from './client/vendored-modules/todo/controls';
 import { PROJECT_KEYS } from './shared/project-keys';
 import { localDeadline, resolveProject } from './shared/vendored-modules/todo/model';
@@ -27,7 +27,7 @@ function TodoList(props: Pick<PluginScreenProps, 'host' | 'theme' | 'navigation'
 }): ReactElement {
   const { theme, host, client, workspaceId } = props;
   const { state, run, isBusy, message } = useBoard(host.id);
-  const { open, dialog } = useFileTargets(client, props, workspaceId);
+  const { open, dialog, isStarting } = useWorkspaceTargets(client, props, workspaceId);
   const draft = draftFor(host.id);
   const snapshot = useSyncExternalStore(draft.subscribe, draft.snapshot);
   const { text, links, uploads, selected, projects, deadline, shouldNotify, error } = snapshot;
@@ -269,9 +269,11 @@ function TodoList(props: Pick<PluginScreenProps, 'host' | 'theme' | 'navigation'
                 {item.files.map((file, index) => (
                   <Button key={index} theme={theme}
                     label={(file.isCopy ? 'Attachment · ' + file.name : 'Link · ' + file.path)}
-                    onPress={() => open(item, file.path)} />
+                    onPress={() => open({ kind: 'file', item, path: file.path })} />
                 ))}
                 <View style={ROW}>
+                  <Button theme={theme} label="Open chat" isDisabled={isStarting}
+                    onPress={() => open({ kind: 'chat', item })} />
                   <Button theme={theme} tone="success" label={(item.isDone ? '✓ Reopen' : 'Complete')}
                     onPress={() => run({ kind: 'done', id: item.id, isDone: !item.isDone })} />
                   <Button theme={theme} tone="danger" label={(removing === item.id ? 'Confirm delete' : 'Delete')} onPress={() => {

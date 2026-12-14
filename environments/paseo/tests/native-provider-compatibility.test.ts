@@ -11,7 +11,7 @@ import { readAntigravityServers } from '../../../harnesses/antigravity/core/mcp-
 import { findRecommendation, formatCommandLine } from '../../../plugins/command-buttons/core/command-lines';
 import { endsWithQuestionMark } from '../../../plugins/lightweight-router/core/turn-ending';
 import { summarizeNativeAnswers } from '../../../plugins/question-assist/core/answer-summary';
-import { commandForProvider } from '../plugins/features-panel/client/chat-starter';
+import { commandForProvider } from '../shared/chat-starter/chat-starter';
 import type { WorkflowCommand } from '../plugins/work-item-title/server/title-script';
 
 /** The repository root, three levels above this file's folder. */

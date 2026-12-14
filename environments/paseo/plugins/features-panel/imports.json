@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "client/vendored-modules/chat-starter",
+      "from": "shared:chat-starter"
+    },
+    {
       "to": "server/vendored-modules/ai-work-parser.js",
       "from": "pack:workflow/scripts/ai_work_parser.js"
     },

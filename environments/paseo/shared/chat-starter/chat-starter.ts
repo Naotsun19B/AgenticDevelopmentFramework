@@ -1,8 +1,4 @@
-// Starts a new chat in a workspace with a slash command waiting in its composer.
-// Paseo gives plugins no way to open the New agent draft or to reach a draft's
-// composer, so this creates the agent first, without a prompt, opens its tab and
-// puts the command in the composer. Nothing is sent: the person can still change
-// the model, mode or effort, and sends the command with Enter.
+// Create the agent without a prompt. Only the user submits the text in the new tab.
 
 import type { PluginAgentSnapshot } from '@getpaseo/plugin';
 import type {
@@ -44,6 +40,9 @@ export interface ChatStarterHost {
 
   /** The panes and tabs of the workspace the chat starts in. */
   workspaceLayout: PluginWorkspaceLayout;
+
+  /** Bring a different workspace to the front only once creation succeeds. */
+  revealWorkspace?(): void;
 
   /** Reads the mode and effort chosen for a provider's new chats, as `useRpc(newChatDefaultRead)` returns it. */
   readNewChatDefault(input: { provider: string }): Promise<{ modeId: string | null; thinkingOptionId: string | null }>;
@@ -172,19 +171,30 @@ export async function startChatWithCommand(
   template: ChatTemplate | null,
   command: string,
 ): Promise<void> {
+  const provider = template?.provider ?? DEFAULT_PROVIDER;
+  await startChatWithText(host, workspaceId, directory, template, commandForProvider(command, provider));
+}
+
+/** Leave arbitrary text unchanged, including anything resembling a workflow invocation. */
+export async function startChatWithText(
+  host: ChatStarterHost,
+  workspaceId: string,
+  directory: string,
+  template: ChatTemplate | null,
+  text: string,
+): Promise<void> {
   const config = (
     template !== null ?
     await configFromTemplate(host.paseo, template, directory) :
     await defaultConfig(host, directory)
   );
   const agent = await host.paseo.workspaces.ref(workspaceId).agents.create({ config });
+  host.revealWorkspace?.();
   host.workspaceLayout.open({ panelId: 'paseo/agent', params: { agentId: agent.id } });
 
   const composer = await waitForComposer(host, agent.id);
-  const provider = template?.provider ?? DEFAULT_PROVIDER;
-  const providerCommand = commandForProvider(command, provider);
-  composer.setPrompt(providerCommand);
-  await composer.focus({ selection: { start: providerCommand.length, end: providerCommand.length } });
+  composer.setPrompt(text);
+  await composer.focus({ selection: { start: text.length, end: text.length } });
 }
 
 /** Translate the panel's workflow invocation into the selected provider's notation. */

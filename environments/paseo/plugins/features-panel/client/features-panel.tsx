@@ -2,8 +2,6 @@ import {
   type PluginComposer,
   type PluginComposerSelector,
   type PluginWorkspacePanelProps,
-  useAgent,
-  useAgents,
   usePaseo,
   useRpc,
   useSubscription,
@@ -20,7 +18,8 @@ import { z } from 'zod';
 import { featuresWatch, newChatDefaultRead } from '../shared/contracts';
 import type { FeaturesSnapshot } from '../shared/feature-model';
 import { AttentionView } from './attention-view';
-import { type ChatTemplate, isTemplateCandidate, startChatWithCommand, templateOf } from './chat-starter';
+import { startChatWithCommand } from './vendored-modules/chat-starter/chat-starter';
+import { useLatestChatTemplate } from './vendored-modules/chat-starter/latest-template';
 import { Notice } from './common-parts';
 import { useDocumentOpener } from './document-reader';
 import { FeatureListView } from './feature-list-view';
@@ -72,27 +71,9 @@ interface FeaturesPanelBodyProps extends PluginWorkspacePanelProps {
   composers: ResolveComposers;
 }
 
-/**
- * The template a new chat copies: the workspace's agent with the latest activity,
- * or null when the workspace has none. Selected field by field, so the panel
- * re-renders only when the template changes, not on every turn of the agent.
- */
-function useLatestChatTemplate(workspaceId: string): ChatTemplate | null {
-  const query = useMemo(
-    () => ({
-      where: (agent: Parameters<typeof isTemplateCandidate>[0]) => isTemplateCandidate(agent, workspaceId),
-      orderBy: ['lastActivityAt', 'desc'] as const,
-    }),
-    [workspaceId],
-  );
-  const [latestAgent] = useAgents(query);
-
-  // An empty ID names no agent, so the hook keeps its place in the order while there is none.
-  return useAgent(latestAgent ?? '', templateOf);
-}
-
 /** The panel once the workspace directory is known: subscribes and draws the chosen view. */
 function FeaturesPanelBody({
+  host,
   theme,
   layout,
   tab,
@@ -111,7 +92,7 @@ function FeaturesPanelBody({
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const subscription = useSubscription(featuresWatch, { directory }, setSnapshot);
   const styles = useMemo(() => createPanelStyles(theme.colors, layout.compact), [theme, layout.compact]);
-  const chatTemplate = useLatestChatTemplate(workspaceId);
+  const chatTemplate = useLatestChatTemplate(workspaceId, host.id);
 
   // Set while a next-step button is creating its chat, so a second press does not create another.
   const isStartingChatRef = useRef(false);

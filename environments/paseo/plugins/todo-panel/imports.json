@@ -1,6 +1,14 @@
 {
   "imports": [
     {
+      "to": "client/vendored-modules/chat-starter",
+      "from": "shared:chat-starter"
+    },
+    {
+      "to": "server/vendored-modules/new-chat-defaults",
+      "from": "shared:new-chat-defaults"
+    },
+    {
       "to": "server/vendored-modules/todo",
       "from": "pack:todo/core"
     },
