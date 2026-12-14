@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "client/vendored-modules/agent-pills",
+      "from": "shared:agent-pills"
+    },
+    {
       "to": "server/vendored-modules/lightweight-router/session-status.ts",
       "from": "pack:lightweight-router/core/session-status.ts"
     }

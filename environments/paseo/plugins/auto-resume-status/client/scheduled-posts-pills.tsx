@@ -24,6 +24,7 @@ import {
 } from '../shared/contracts';
 import { dueLabelOf } from './schedule-time';
 import { messages } from './translations';
+import { createAgentPills } from './vendored-modules/agent-pills/agent-pills';
 
 /** The theme colours the popover draws with. */
 type ThemeColors = PluginHostProps['theme']['colors'];
@@ -86,8 +87,8 @@ function createPostsStore(): PostsStore {
 }
 
 /** The pill's label, such as "Scheduled 2". */
-function pillLabelOf(count: number): PluginText {
-  return messages.message('scheduledPill.label', { count });
+function pillLabelOf(client: PluginClientContext, count: number): string {
+  return client.i18n.t(messages, 'scheduledPill.label', { count });
 }
 
 /** Props of {@link PostRow}. */
@@ -200,6 +201,7 @@ function popoverOf(client: PluginClientContext, store: PostsStore): ComponentTyp
 export function registerScheduledPostsPills(client: PluginClientContext): () => void {
   // The pill of each agent, by agent ID.
   const pills = new Map<string, ShownPill>();
+  const group = createAgentPills(client, 'scheduled', messages.message('scheduledPill.title'));
   const store = createPostsStore();
   const behavior = { kind: 'popover' as const, Content: popoverOf(client, store) };
 
@@ -213,20 +215,20 @@ export function registerScheduledPostsPills(client: PluginClientContext): () => 
       const count = agent.posts.length;
       const shown = pills.get(agent.agentId);
       if (shown === undefined) {
-        const registration = client.addComposerPill({
+        const registration = group.add({
           id: `auto-resume-scheduled-${agent.agentId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`,
           workspaceId: agent.workspaceId,
           agentId: agent.agentId,
           button: {
-            title: messages.message('scheduledPill.title'),
-            label: pillLabelOf(count),
+            title: client.i18n.t(messages, 'scheduledPill.title'),
+            label: pillLabelOf(client, count),
             icon: PILL_ICON,
             behavior,
           },
         });
         pills.set(agent.agentId, { registration, count });
       } else if (shown.count !== count) {
-        shown.registration.update({ label: pillLabelOf(count) });
+        shown.registration.update({ label: pillLabelOf(client, count) });
         shown.count = count;
       }
     }
@@ -245,5 +247,6 @@ export function registerScheduledPostsPills(client: PluginClientContext): () => 
       shown.registration.remove();
     }
     pills.clear();
+    group.dispose();
   };
 }

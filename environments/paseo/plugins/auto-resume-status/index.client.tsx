@@ -13,6 +13,7 @@ import { registerScheduleCommand } from './client/schedule-command';
 import { registerScheduledPostsPills } from './client/scheduled-posts-pills';
 import { StatusView, pillLabelOf } from './client/status-view';
 import { messages } from './client/translations';
+import { createAgentPills } from './client/vendored-modules/agent-pills/agent-pills';
 import { type ResumeAgentStatus, resumeCancel, resumeStatusWatch } from './shared/contracts';
 
 /** The pill's Lucide icon while waiting, and once given up. */
@@ -45,6 +46,7 @@ export default function contribute(client: PluginClientContext): () => void {
 
   // The pill of each agent, by agent ID.
   const pills = new Map<string, ShownPill>();
+  const group = createAgentPills(client, 'auto-resume-status', messages.message('resumePill.title'));
 
   // Asks the daemon to drop the pending resume; resolves to null when dropped, or why it was not.
   const cancelOf = (agentId: string) => async (): Promise<string | null> => {
@@ -65,8 +67,8 @@ export default function contribute(client: PluginClientContext): () => void {
   };
 
   const buttonOf = (status: ResumeAgentStatus) => ({
-    title: messages.message('resumePill.title'),
-    label: pillLabelOf(status, client.i18n.locale),
+    title: client.i18n.t(messages, 'resumePill.title'),
+    label: pillLabelOf(status, client.i18n),
     icon: (status.phase === 'waiting' ? WAITING_ICON : GAVE_UP_ICON),
     behavior: { kind: 'popover' as const, Content: popoverOf(status) },
   });
@@ -78,7 +80,7 @@ export default function contribute(client: PluginClientContext): () => void {
       const key = JSON.stringify(status);
       const shown = pills.get(status.agentId);
       if (shown === undefined) {
-        const registration = client.addComposerPill({
+        const registration = group.add({
           id: `auto-resume-status-${status.agentId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`,
           workspaceId: status.workspaceId,
           agentId: status.agentId,
@@ -105,6 +107,7 @@ export default function contribute(client: PluginClientContext): () => void {
       shown.registration.remove();
     }
     pills.clear();
+    group.dispose();
     stopScheduledPills();
     stopScheduleCommand();
     stopScheduleButton();

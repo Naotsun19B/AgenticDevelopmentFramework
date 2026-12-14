@@ -20,6 +20,7 @@ import {
 } from './client/answer-row';
 import { antigravityQuestions } from './shared/antigravity';
 import { messages } from './client/translations';
+import { createAgentPills } from './client/vendored-modules/agent-pills/agent-pills';
 import { QuestionBackgroundView } from './client/vendored-modules/question-background/question-background-view';
 import { pendingQuestionsWatch, type PendingQuestion } from './shared/contracts';
 
@@ -135,6 +136,7 @@ export default function contribute(client: PluginClientContext): () => void {
 
   // The pill of each waiting agent, by agent ID.
   const pills = new Map<string, ShownPill>();
+  const group = createAgentPills(client, 'question-assist', messages.message('pill.title'));
 
   const subscription = client.subscribe(pendingQuestionsWatch, {}, (event) => {
     const waitingAgents = new Set<string>();
@@ -143,11 +145,11 @@ export default function contribute(client: PluginClientContext): () => void {
       const behavior = { kind: 'popover', Content: backgroundPopover(pending) } as const;
       const shown = pills.get(pending.agentId);
       if (shown === undefined) {
-        const registration = client.addComposerPill({
+        const registration = group.add({
           id: `question-background-${pending.agentId}`,
           workspaceId: pending.workspaceId,
           agentId: pending.agentId,
-          button: { title: PILL_TITLE, label: PILL_TITLE, icon: PILL_ICON, behavior },
+          button: { title: PILL_TITLE, label: client.i18n.t(messages, 'pill.title'), icon: PILL_ICON, behavior },
         });
         pills.set(pending.agentId, { registration, requestId: pending.requestId });
       } else if (shown.requestId !== pending.requestId) {
@@ -173,5 +175,6 @@ export default function contribute(client: PluginClientContext): () => void {
       shown.registration.remove();
     }
     pills.clear();
+    group.dispose();
   };
 }

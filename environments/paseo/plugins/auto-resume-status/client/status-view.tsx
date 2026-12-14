@@ -1,7 +1,7 @@
 // The pill's label and its popover: what the resume is doing for the agent,
 // and a button that drops a pending resume.
 
-import { type PluginHostProps, type PluginText, useTranslation } from '@getpaseo/plugin/client';
+import { type PluginClientContext, type PluginHostProps, useTranslation } from '@getpaseo/plugin/client';
 import { type ReactElement, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -25,14 +25,16 @@ function clockOf(isoTime: string | null, locale: string): string {
  * The pill's short label, such as "Auto-resume 14:05 (1/3)". The clock is written
  * in `locale`, the app's language when the label is made.
  */
-export function pillLabelOf(status: ResumeAgentStatus, locale: string): PluginText {
+export function pillLabelOf(status: ResumeAgentStatus, i18n: PluginClientContext['i18n']): string {
+  const { locale } = i18n;
   return (
     status.phase === 'waiting' ?
-    messages.message(
+    i18n.t(
+      messages,
       'resumePill.waitingLabel',
       { clock: clockOf(status.dueAt, locale), attempt: status.attempt, maxConsecutive: status.maxConsecutive },
     ) :
-    messages.message('resumePill.stoppedLabel')
+    i18n.t(messages, 'resumePill.stoppedLabel')
   );
 }
 

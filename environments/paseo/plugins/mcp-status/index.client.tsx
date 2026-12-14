@@ -2,6 +2,7 @@ import type { PluginButtonRegistration, PluginClientContext, PluginText } from '
 
 import { mcpPopoverOf } from './client/mcp-popover';
 import { messages } from './client/translations';
+import { createAgentPills } from './client/vendored-modules/agent-pills/agent-pills';
 import { mcpPillAgentsWatch } from './shared/contracts';
 
 /** The pill's Lucide icon. */
@@ -20,6 +21,7 @@ function pillIdOf(agentId: string): string {
 export default function contribute(client: PluginClientContext): () => void {
   // The pill of each agent, by agent ID.
   const pills = new Map<string, PluginButtonRegistration<PluginText>>();
+  const group = createAgentPills(client, 'mcp-status', messages.message('pill.title'));
 
   const subscription = client.subscribe(mcpPillAgentsWatch, {}, (event) => {
     const listed = new Set<string>();
@@ -29,13 +31,13 @@ export default function contribute(client: PluginClientContext): () => void {
         continue;
       }
 
-      pills.set(agentId, client.addComposerPill({
+      pills.set(agentId, group.add({
         id: pillIdOf(agentId),
         workspaceId,
         agentId,
         button: {
-          title: messages.message('pill.title'),
-          label: messages.message('pill.label'),
+          title: client.i18n.t(messages, 'pill.title'),
+          label: client.i18n.t(messages, 'pill.label'),
           icon: PILL_ICON,
           behavior: { kind: 'popover', Content: mcpPopoverOf(client, agentId) },
         },
@@ -56,5 +58,6 @@ export default function contribute(client: PluginClientContext): () => void {
       registration.remove();
     }
     pills.clear();
+    group.dispose();
   };
 }

@@ -10,6 +10,7 @@ import { View } from 'react-native';
 
 import { StatusView, pillLabelOf } from './client/status-view';
 import { messages } from './client/translations';
+import { createAgentPills } from './client/vendored-modules/agent-pills/agent-pills';
 import { type LrAgentStatus, lrStatusWatch } from './shared/contracts';
 
 /** The pill's Lucide icon. */
@@ -45,14 +46,14 @@ function statusPopover(status: LrAgentStatus): ComponentType<PluginButtonContent
 }
 
 /** The pill's look and popover for one agent's status. */
-function buttonOf(status: LrAgentStatus): {
+function buttonOf(client: PluginClientContext, status: LrAgentStatus): {
   title: PluginText;
   label: string;
   icon: string;
   behavior: { kind: 'popover'; Content: ComponentType<PluginButtonContentProps> };
 } {
   return {
-    title: messages.message('pill.title'),
+    title: client.i18n.t(messages, 'pill.title'),
     label: pillLabelOf(status),
     icon: PILL_ICON,
     behavior: { kind: 'popover', Content: statusPopover(status) },
@@ -65,6 +66,7 @@ function buttonOf(status: LrAgentStatus): {
 export default function contribute(client: PluginClientContext): () => void {
   // The pill of each agent, by agent ID.
   const pills = new Map<string, ShownPill>();
+  const group = createAgentPills(client, 'lr-status', messages.message('pill.title'));
 
   const subscription = client.subscribe(lrStatusWatch, {}, (event) => {
     const listed = new Set<string>();
@@ -73,15 +75,15 @@ export default function contribute(client: PluginClientContext): () => void {
       const key = JSON.stringify(status);
       const shown = pills.get(status.agentId);
       if (shown === undefined) {
-        const registration = client.addComposerPill({
+        const registration = group.add({
           id: `lr-status-${status.agentId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`,
           workspaceId: status.workspaceId,
           agentId: status.agentId,
-          button: buttonOf(status),
+          button: buttonOf(client, status),
         });
         pills.set(status.agentId, { registration, key });
       } else if (shown.key !== key) {
-        shown.registration.update(buttonOf(status));
+        shown.registration.update(buttonOf(client, status));
         shown.key = key;
       }
     }
@@ -100,5 +102,6 @@ export default function contribute(client: PluginClientContext): () => void {
       shown.registration.remove();
     }
     pills.clear();
+    group.dispose();
   };
 }

@@ -11,6 +11,7 @@ import { View } from 'react-native';
 import { createClearPills } from './client/clear-pill';
 import { OfferList } from './client/offer-list';
 import { messages } from './client/translations';
+import { createAgentPills } from './client/vendored-modules/agent-pills/agent-pills';
 import { applyPressRouting } from './client/workflow-switch';
 import { type AgentCommandOffers, type CommandOffer, commandOfferRun, commandOffersWatch } from './shared/contracts';
 import { EMPTY_ROUTING, type WorkflowRouting } from './shared/vendored-modules/workflow-routing/routing';
@@ -62,6 +63,7 @@ export default function contribute(client: PluginClientContext): () => void {
 
   // The pill of each agent, by agent ID.
   const pills = new Map<string, ShownPill>();
+  const group = createAgentPills(client, 'command-buttons', messages.message('offerList.heading'));
 
   // The model of each workflow skill, as the latest event said.
   let workflowRouting: WorkflowRouting = EMPTY_ROUTING;
@@ -123,12 +125,12 @@ export default function contribute(client: PluginClientContext): () => void {
       } :
       {
         title: agent.offers.map((offer) => offer.label).join('\n'),
-        label: messages.message('pill.listLabel', { offerCount: agent.offers.length }),
+        label: client.i18n.t(messages, 'pill.listLabel', { offerCount: agent.offers.length }),
         icon: LIST_ICON,
         behavior: { kind: 'popover' as const, Content: popoverOf(agent) },
       }
     );
-    const registration = client.addComposerPill({
+    const registration = group.add({
       id: pillIdOf(agent.agentId),
       workspaceId: agent.workspaceId,
       agentId: agent.agentId,
@@ -165,5 +167,6 @@ export default function contribute(client: PluginClientContext): () => void {
     }
 
     clearPills.dispose();
+    group.dispose();
   };
 }
