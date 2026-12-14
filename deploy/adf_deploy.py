@@ -47,7 +47,8 @@ from environments import (
     validate_muse_panels,
     validate_paseo_plugins,
 )
-from generators import SUPPORTED_HARNESSES, build_artifacts, compare_with_directory, write_artifacts
+from generators import build_artifacts, compare_with_directory, write_artifacts
+from harness_adapters import pack_harnesses
 from instruction_sizes import codex_instruction_notes
 from json_documents import JsonDocumentError
 from knowledge_files import KnowledgeError, load_knowledge_files
@@ -203,7 +204,7 @@ def _build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("validate", help="check the neutral sources")
     generate_parser = commands.add_parser("generate", help="generate harness artifacts into a directory")
-    generate_parser.add_argument("--target", choices=(*SUPPORTED_HARNESSES, _ALL_TARGETS), default=_ALL_TARGETS)
+    generate_parser.add_argument("--target", choices=(*pack_harnesses(), _ALL_TARGETS), default=_ALL_TARGETS)
     generate_parser.add_argument(
         "--output",
         required=True,
@@ -226,7 +227,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _run_generate(repository: Repository, parsed_arguments: argparse.Namespace) -> int:
     """Generate the artifacts of the requested harnesses into the output directory."""
-    harnesses = (SUPPORTED_HARNESSES if parsed_arguments.target == _ALL_TARGETS else (parsed_arguments.target,))
+    harnesses = (pack_harnesses() if parsed_arguments.target == _ALL_TARGETS else (parsed_arguments.target,))
     output_root = Path(parsed_arguments.output).resolve()
     if _is_inside(output_root, repository.root):
         print("error: the output directory must be outside the repository", file=sys.stderr)

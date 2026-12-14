@@ -31,8 +31,15 @@ from generators import (  # noqa: E402
     write_artifacts,
 )
 from packs import RepositoryError, load_repository  # noqa: E402
-from placeholders import CLAUDE_DIALECT, CODEX_DIALECT, expand_document, expand_placeholders  # noqa: E402
+from harness_adapters import adapter_of  # noqa: E402
+from placeholders import expand_document, expand_placeholders  # noqa: E402
 from validators import has_errors, validate_repository  # noqa: E402
+
+# How Claude Code writes what a neutral text refers to.
+CLAUDE_DIALECT: Final = adapter_of("claude").dialect
+
+# How Codex writes what a neutral text refers to.
+CODEX_DIALECT: Final = adapter_of("codex").dialect
 
 # Catalog of the Claude Code skills only the user can start, relative to the harness output directory.
 # The rules a session reads name this path, so the test pins it.

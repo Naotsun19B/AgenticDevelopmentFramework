@@ -8,7 +8,6 @@ import sys
 import unittest
 from pathlib import Path
 from typing import Final
-from unittest.mock import patch
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_ROOT = REPOSITORY_ROOT / "deploy"
@@ -18,7 +17,7 @@ sys.path.insert(0, str(DEPLOY_ROOT))
 sys.path.insert(0, str(HOOK_ADAPTER.parent))
 
 from adf_antigravity_hook import native_output  # noqa: E402
-from generators import DIALECTS, build_artifacts, build_runtime_artifacts  # noqa: E402
+from generators import build_artifacts, build_runtime_artifacts  # noqa: E402
 from packs import load_repository  # noqa: E402
 
 
@@ -52,10 +51,12 @@ class AntigravityReviewTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(result.stderr, "")
 
-    def test_an_unimplemented_dialect_is_not_generated_as_antigravity(self) -> None:
+    def test_a_harness_without_a_pack_adapter_is_not_generated(self) -> None:
+        """A harness that has no adapter, or one that builds no pack, gets no artifacts."""
         repository = load_repository(REPOSITORY_ROOT)
-        for name in ("unknown", "future"):
-            with self.subTest(name=name), patch.dict(DIALECTS, {"future": DIALECTS["antigravity"]}):
+        # "copilot" has an adapter, but one that only receives the user's knowledge.
+        for name in ("unknown", "copilot"):
+            with self.subTest(name=name):
                 with self.assertRaisesRegex(ValueError, f"unsupported harness: {name}"):
                     build_artifacts(repository, name)
 

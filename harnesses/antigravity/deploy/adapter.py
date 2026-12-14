@@ -31,7 +31,37 @@ from generators import (
 from harness_adapters import HarnessContribution
 from locations import ROOT_ADF, ROOT_ANTIGRAVITY, Locations
 from packs import HookDefinition, Pack, Repository, RepositoryError, Role, packs_of
-from placeholders import ANTIGRAVITY_DIALECT, Dialect, expand_document
+from placeholders import Dialect, expand_document
+
+# Antigravity: a pack skill is found in the discovery folder under "<pack>-<skill>", and so is a role.
+_DIALECT: Final = Dialect(
+    harness="antigravity",
+    arguments_text="スキル起動時に渡された引数",
+    pack_skill_format="/{pack}-{skill}",
+    standalone_skill_format="/{skill}",
+    role_format="{pack}-{role}",
+    ask_text="ask_question",
+    ask_note=(
+        "## ユーザーへの質問について\n\n"
+        "`ask_question` が使える場合は選択肢を提示する。使えない場合は応答本文に選択肢を示し、"
+        "ユーザーの回答を待つ。\n"
+    ),
+)
+
+# Instruction file every Antigravity session reads, relative to the Antigravity home.
+_INSTRUCTION_FILE: Final = "AGENTS.md"
+
+# Neutral hook events Antigravity runs no hook on: when a turn dies on an API error, when a session
+# ends, and when a subagent starts.
+_MISSING_HOOK_EVENTS: Final = frozenset(("turn-failure", "session-end", "subagent-start"))
+
+# Tool matcher of Antigravity for each neutral kind of tool.
+_HOOK_TOOL_MATCHERS: Final = {
+    "shell": "^run_command$",
+    "edit": "^(edit_file|write_file|apply_patch)$",
+    "question": "^ask_question$",
+    "subagent": "^invoke_subagent$",
+}
 
 # Antigravity model for each neutral model tier.
 _MODELS: Final = {"high": "pro", "standard": "inherit", "fast": "flash"}
@@ -113,6 +143,32 @@ _EVENT_NAMES: Final = {"prompt-submit": _PRE_INVOCATION_EVENT}
 class AntigravityAdapter:
     """The part of a deploy that only Antigravity needs."""
 
+    # Packs are built for Antigravity.
+    has_packs: bool = True
+
+    # The Antigravity home.
+    root_key: str = ROOT_ANTIGRAVITY
+
+    # Instruction file every session reads.
+    instruction_file: str = _INSTRUCTION_FILE
+
+    # Antigravity reads its instruction file as it is, without importing other files.
+    can_import_files: bool = False
+
+    # How Antigravity writes what a neutral text refers to.
+    dialect: Dialect = _DIALECT
+
+    # Neutral hook events Antigravity runs hooks on. It has no event for a submitted prompt; its hook
+    # before a model call stands in for one (the hook bridge runs a prompt hook once for each new
+    # input of the person).
+    hook_events: frozenset[str] = frozenset(HOOK_EVENTS) - _MISSING_HOOK_EVENTS
+
+    # Tool matcher for each neutral kind of tool.
+    hook_tool_matchers: dict[str, str] = _HOOK_TOOL_MATCHERS
+
+    # Antigravity finds what a deploy writes by itself, so nothing is registered.
+    registration_kinds: tuple[str, ...] = ()
+
     def build(self, repository: Repository, dialect: Dialect) -> GenerationResult:
         """Generate skills and agents in the Antigravity personal discovery layout."""
         artifacts: dict[str, bytes] = {}
@@ -176,7 +232,7 @@ class AntigravityAdapter:
         and agents by their folders.
         """
         del generation_result
-        harness = ANTIGRAVITY_DIALECT.harness
+        harness = _DIALECT.harness
         hook_keys = [
             _hook_key(pack, hook, locations, python_command)
             for pack in packs_of(repository, harness)
@@ -225,7 +281,7 @@ def _hook_key(pack: Pack, hook: HookDefinition, locations: Locations, python_com
     event = _EVENT_NAMES.get(hook.event, HOOK_EVENTS[hook.event])
     handler = {"type": "command", "command": command, "timeout": _HOOK_TIMEOUT_SECONDS}
     handlers = (
-        [{"matcher": hook_matcher(ANTIGRAVITY_DIALECT.harness, hook), "hooks": [handler]}]
+        [{"matcher": hook_matcher(_DIALECT.harness, hook), "hooks": [handler]}]
         if hook.event in _NEUTRAL_TOOL_EVENTS
         else [handler]
     )

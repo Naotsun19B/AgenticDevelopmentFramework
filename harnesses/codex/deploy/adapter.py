@@ -43,7 +43,36 @@ from generators import (
 from harness_adapters import HarnessContribution
 from locations import ROOT_CODEX, Locations
 from packs import EXTENSION_NAMESPACE, HookDefinition, Pack, Repository, Role, overlay_manifest, packs_of
-from placeholders import CODEX_DIALECT, Dialect, expand_document
+from placeholders import Dialect, expand_document
+
+# Codex: a plugin's skill is listed and started as "<plugin>:<skill>". Custom agents live in one
+# flat directory outside the plugin, so a role carries the pack name as a prefix.
+_DIALECT: Final = Dialect(
+    harness="codex",
+    arguments_text="スキル起動時に渡された引数",
+    pack_skill_format="${pack}:{skill}",
+    standalone_skill_format="${skill}",
+    role_format="{pack}-{role}",
+    ask_text="ユーザーへの質問",
+    ask_note=(
+        "## ユーザーへの質問について\n\n"
+        "この文書の「ユーザーへの質問」は、選択肢と推奨案（先頭に置いて「(推奨)」を付ける）を応答の本文に示し、"
+        "ユーザーの回答を待つことを指す。質問用のツール `request_user_input` は計画モードでしか動かないので、"
+        "通常のモードでは呼ばない。回答が得られるまで、質問の先の手順には進まない。\n"
+    ),
+)
+
+# Instruction file every Codex session reads, relative to its home directory.
+_INSTRUCTION_FILE: Final = "AGENTS.md"
+
+# Neutral hook events Codex runs no hook on: it runs none when a turn dies on an API error.
+_MISSING_HOOK_EVENTS: Final = frozenset(("turn-failure",))
+
+# Tool matcher of Codex for each neutral kind of tool. Codex has a question tool only in its planning
+# mode, and no hook was seen to run for it. The subagent kind is the tool that brings a subagent's
+# report back: Codex returns reports from waiting for subagents, under a name that may carry the
+# tool's namespace in front ("multi_agent_v1wait_agent"), so its matcher only anchors the end.
+_HOOK_TOOL_MATCHERS: Final = {"shell": "Bash", "edit": "apply_patch", "subagent": "wait_agent$"}
 
 # Tool matcher for the tools of the MCP servers whose names start with a given text.
 _MCP_TOOL_MATCHER_FORMAT: Final = "mcp__{server}.*"
@@ -64,6 +93,30 @@ _SESSION_END_TIMEOUT_SECONDS: Final = 3
 
 class CodexAdapter:
     """The part of a deploy that only Codex needs."""
+
+    # Packs are built for Codex.
+    has_packs: bool = True
+
+    # Codex's home directory.
+    root_key: str = ROOT_CODEX
+
+    # Instruction file every session reads.
+    instruction_file: str = _INSTRUCTION_FILE
+
+    # Codex reads its instruction file as it is, without importing other files.
+    can_import_files: bool = False
+
+    # How Codex writes what a neutral text refers to.
+    dialect: Dialect = _DIALECT
+
+    # Neutral hook events Codex runs hooks on.
+    hook_events: frozenset[str] = frozenset(HOOK_EVENTS) - _MISSING_HOOK_EVENTS
+
+    # Tool matcher for each neutral kind of tool.
+    hook_tool_matchers: dict[str, str] = _HOOK_TOOL_MATCHERS
+
+    # Codex registers the generated marketplace and installs each plugin through its command line.
+    registration_kinds: tuple[str, ...] = (REGISTRATION_CODEX_MARKETPLACE, REGISTRATION_CODEX_PLUGIN)
 
     def build(self, repository: Repository, dialect: Dialect) -> GenerationResult:
         """Generate a Codex marketplace, the custom agents and the standalone skills."""
@@ -159,7 +212,7 @@ class CodexAdapter:
         python_command: str,
     ) -> HarnessContribution:
         """Return the registration of the marketplace, the installation of each plugin and the user-level hooks."""
-        harness = CODEX_DIALECT.harness
+        harness = _DIALECT.harness
         registrations = [
             Registration(
                 REGISTRATION_CODEX_MARKETPLACE,
@@ -222,7 +275,7 @@ def _hook_item(pack: Pack, hook: HookDefinition, locations: Locations, python_co
         root_key=ROOT_CODEX,
         file_path=_HOOKS_FILE,
         list_path=("hooks", HOOK_EVENTS[hook.event]),
-        item=hook_group_of(CODEX_DIALECT.harness, hook, handler),
+        item=hook_group_of(_DIALECT.harness, hook, handler),
     )
 
 

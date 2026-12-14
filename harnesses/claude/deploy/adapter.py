@@ -24,6 +24,7 @@ from desired_states import (
 )
 from frontmatters import FrontmatterValue, render_document
 from generators import (
+    HOOK_EVENTS,
     MARKETPLACE_NAME,
     GenerationResult,
     encode_json,
@@ -51,8 +52,29 @@ from packs import (
     overlay_rule_paths,
     packs_of,
 )
-from placeholders import CLAUDE_DIALECT, Dialect, expand_document, expand_placeholders
+from placeholders import Dialect, expand_document, expand_placeholders
 from python_commands import DEFAULT_PYTHON_COMMAND
+
+# Claude Code: skills are namespaced by plugin and receive their arguments through a variable.
+_DIALECT: Final = Dialect(
+    harness="claude",
+    arguments_text="$ARGUMENTS",
+    pack_skill_format="/{pack}:{skill}",
+    standalone_skill_format="/{skill}",
+    role_format="{pack}:{role}",
+    ask_text="AskUserQuestion",
+)
+
+# Instruction file every Claude Code session reads, relative to its configuration directory.
+_INSTRUCTION_FILE: Final = "CLAUDE.md"
+
+# Tool matcher of Claude Code for each neutral kind of tool.
+_HOOK_TOOL_MATCHERS: Final = {
+    "shell": "Bash",
+    "edit": "Edit|Write|NotebookEdit",
+    "question": "AskUserQuestion",
+    "subagent": "Agent",
+}
 
 # Claude Code model for each neutral model tier.
 _MODELS: Final = {"high": "opus", "standard": "sonnet", "fast": "haiku"}
@@ -104,6 +126,30 @@ _ENABLED_PLUGINS_KEY: Final = "enabledPlugins"
 
 class ClaudeAdapter:
     """The part of a deploy that only Claude Code needs."""
+
+    # Packs are built for Claude Code.
+    has_packs: bool = True
+
+    # Claude Code's configuration directory.
+    root_key: str = ROOT_CLAUDE
+
+    # Instruction file every session reads.
+    instruction_file: str = _INSTRUCTION_FILE
+
+    # Claude Code imports a file named on a line of its own that starts with "@".
+    can_import_files: bool = True
+
+    # How Claude Code writes what a neutral text refers to.
+    dialect: Dialect = _DIALECT
+
+    # Claude Code runs hooks on every neutral event.
+    hook_events: frozenset[str] = frozenset(HOOK_EVENTS)
+
+    # Tool matcher for each neutral kind of tool.
+    hook_tool_matchers: dict[str, str] = _HOOK_TOOL_MATCHERS
+
+    # Claude Code registers the generated marketplace through its command line.
+    registration_kinds: tuple[str, ...] = (REGISTRATION_CLAUDE_MARKETPLACE,)
 
     def build(self, repository: Repository, dialect: Dialect) -> GenerationResult:
         """Generate a Claude Code marketplace and the standalone skills."""
@@ -194,7 +240,7 @@ class ClaudeAdapter:
         The hooks travel inside the plugins, so nothing else is registered.
         """
         del generation_result, python_command
-        harness = CLAUDE_DIALECT.harness
+        harness = _DIALECT.harness
         registration = Registration(
             REGISTRATION_CLAUDE_MARKETPLACE,
             MARKETPLACE_NAME,

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from frontmatters import Document, FrontmatterError, parse_document
+from harness_adapters import adapter_of
 
 # Directory of feature packs, relative to the repository root.
 PACKS_DIRECTORY: Final = "plugins"
@@ -89,24 +90,6 @@ MEMORY_DIRECTORY_WILDCARD: Final = "*"
 
 # Kind of tool of a hook that applies to the tools of MCP servers.
 HOOK_TOOL_MCP: Final = "mcp"
-
-# Harnesses that have each neutral hook event only some harnesses have. An event that is not listed
-# exists in every harness. A hook on an event a harness lacks is left out for it. Codex runs no hook
-# when a turn dies on an API error, and Antigravity runs none when a subagent starts. Antigravity has
-# no event for a submitted prompt either; its hook before a model call stands in for one (the
-# hook adapter runs a prompt hook once for each new input of the person).
-HOOK_EVENT_HARNESSES: Final = {
-    "turn-failure": ("claude",),
-    "session-end": ("claude", "codex"),
-    "prompt-submit": ("claude", "codex", "antigravity"),
-    "subagent-start": ("claude", "codex"),
-}
-
-# Harnesses with no hook registration a deploy can write. Every hook is left
-# out for them, whatever its event or tool, and the generation note says so:
-# a hook without a tool limit ("before-tool" for every tool, the turn-ending
-# "stop") is left out just the same, never silently.
-HOOKLESS_HARNESSES: Final = ("muse",)
 
 # Directory of the files only one harness can use, below the harness directory, one folder per pack.
 HARNESS_EXTENSIONS_DIRECTORY: Final = "extensions"
@@ -427,11 +410,15 @@ def _load_extensions(harnesses_root: Path) -> dict[str, dict[str, Path]]:
 
 
 def has_hook_event(harness: str, hook: HookDefinition) -> bool:
-    """Return whether a harness has the event a hook runs on."""
+    """Return whether a harness has the event a hook runs on, and the hook is written for that harness.
+
+    A harness with no hook registration a deploy can write has no event at
+    all, so every hook is left out for it and the generation note says so,
+    a hook without a tool limit just the same.
+    """
     return (
-        harness not in HOOKLESS_HARNESSES and
         (not hook.harnesses or harness in hook.harnesses) and
-        harness in HOOK_EVENT_HARNESSES.get(hook.event, (harness,))
+        hook.event in adapter_of(harness).hook_events
     )
 
 

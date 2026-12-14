@@ -29,7 +29,7 @@ from generators import (
     support_files,
 )
 from harness_adapters import HarnessContribution
-from locations import Locations
+from locations import ROOT_MUSE, Locations
 from packs import (
     SKILL_FILE_NAME,
     STANDALONE_OVERLAY_NAME,
@@ -42,6 +42,30 @@ from packs import (
     packs_of,
 )
 from placeholders import Dialect, expand_document, expand_placeholders
+
+# Muse: a custom skill is a folder under "~/workspace/custom-skills" whose name is
+# snake_case, so a pack skill is generated as "adf_<pack>_<skill>". There is no
+# registry of named subagents, so a role is named by the file that holds its
+# instructions; the parent agent reads it and hands the text to a subagent it
+# spawns. Asking the user goes through the options widget of the chat.
+_DIALECT: Final = Dialect(
+    harness="muse",
+    arguments_text="スキル起動時に渡された引数",
+    pack_skill_format="adf_{pack}_{skill}",
+    standalone_skill_format="adf_{skill}",
+    role_format="{distribution_root}/muse/marketplace/plugins/{pack}/agents/{role}.md",
+    ask_text="選択肢UI（muse.create_options）",
+    ask_note=(
+        "## ユーザーへの質問について\n\n"
+        "この文書の「選択肢UI（muse.create_options）」は、`muse.create_options` で選択肢を作り、"
+        "返ってきた embed_token を質問文と一緒に返信へ入れて、ユーザーの回答を待つことを指す。"
+        "選択肢はユーザーがそのまま送れる短い返信文にする。回答が得られるまで、質問の先の手順には進まない。\n"
+    ),
+    snake_case_skill_names=True,
+)
+
+# Instruction file Muse injects into every conversation, relative to its home directory.
+_INSTRUCTION_FILE: Final = "AGENTS.md"
 
 # Directory of the Muse custom skills, relative to the Muse home directory. Muse
 # lists the skills it finds there; a skill is one folder holding SKILL.md and skill.yaml.
@@ -60,6 +84,30 @@ _MCP_TOOL_MATCHER_FORMAT: Final = "mcp__{server}.*"
 
 class MuseAdapter:
     """The part of a deploy that only Muse as a harness needs."""
+
+    # Packs are built for Muse.
+    has_packs: bool = True
+
+    # The Muse home directory.
+    root_key: str = ROOT_MUSE
+
+    # Instruction file every conversation gets.
+    instruction_file: str = _INSTRUCTION_FILE
+
+    # Muse injects its instruction file as it is, without importing other files.
+    can_import_files: bool = False
+
+    # How Muse writes what a neutral text refers to.
+    dialect: Dialect = _DIALECT
+
+    # Muse has no hook registration a deploy can write, so no hook runs there, whatever its event.
+    hook_events: frozenset[str] = frozenset()
+
+    # Muse runs no hook, so it limits none to a kind of tool.
+    hook_tool_matchers: dict[str, str] = {}
+
+    # Muse picks the generated skills up from its folder, so nothing is registered.
+    registration_kinds: tuple[str, ...] = ()
 
     def build(self, repository: Repository, dialect: Dialect) -> GenerationResult:
         """Generate Muse custom skills and the pack files they refer to.

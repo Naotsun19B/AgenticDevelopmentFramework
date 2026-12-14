@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from frontmatters import FrontmatterValue, render_document
-from harness_adapters import adapter_of
+from harness_adapters import adapter_of, pack_harnesses
 from imports import extension_imported_files
 from packs import (
     COPIED_MANIFEST_FIELDS,
@@ -36,13 +36,8 @@ from packs import (
     has_hook_event,
 )
 from placeholders import (
-    ANTIGRAVITY_DIALECT,
-    CLAUDE_DIALECT,
-    CODEX_DIALECT,
-    MUSE_DIALECT,
     DEFAULT_DISTRIBUTION_ROOT,
     DEFAULT_LAUNCHER_COMMAND,
-    DIALECTS,
     Dialect,
     expand_document,
     expand_placeholders,
@@ -78,9 +73,6 @@ _RUNTIME_CORE_MODULES: Final = {
     "question-assist": ("question-assist/core/question-lint.ts",),
 }
 
-# Harnesses the tool can generate for.
-SUPPORTED_HARNESSES: Final = tuple(DIALECTS)
-
 # Harness event name for each neutral hook event (the same in every harness that has the event).
 HOOK_EVENTS: Final = {
     "before-tool": "PreToolUse",
@@ -91,30 +83,6 @@ HOOK_EVENTS: Final = {
     "stop": "Stop",
     "turn-failure": "StopFailure",
     "subagent-start": "SubagentStart",
-}
-
-# Tool matcher of each harness for each neutral kind of tool that names fixed tools. A harness that
-# lacks a kind runs no hook before or after such a tool, so a hook limited to that kind is left out
-# for it. Codex has a question tool only in its planning mode, and no hook was seen to run for it.
-# The subagent kind is the tool that brings a subagent's report back to the agent that started it:
-# Codex returns reports from waiting for subagents, under a name that may carry the tool's namespace
-# in front ("multi_agent_v1wait_agent"), so its matcher only anchors the end.
-HOOK_TOOL_MATCHERS: Final = {
-    CLAUDE_DIALECT.harness: {
-        "shell": "Bash",
-        "edit": "Edit|Write|NotebookEdit",
-        "question": "AskUserQuestion",
-        "subagent": "Agent",
-    },
-    CODEX_DIALECT.harness: {"shell": "Bash", "edit": "apply_patch", "subagent": "wait_agent$"},
-    ANTIGRAVITY_DIALECT.harness: {
-        "shell": "^run_command$",
-        "edit": "^(edit_file|write_file|apply_patch)$",
-        "question": "^ask_question$",
-        "subagent": "^invoke_subagent$",
-    },
-    # Muse has no hook registration a deploy can write, so no hook runs there.
-    MUSE_DIALECT.harness: {},
 }
 
 # Suffix of the directory a new generation is written to before it replaces the old one.
@@ -167,16 +135,14 @@ def build_artifacts(
     The Python command starts the scripts a harness extension's own hooks name;
     it differs from the default on a machine where Python is not "python".
     """
-    if harness not in DIALECTS:
-        raise ValueError(f"unsupported harness: {harness}")
-
+    harness_adapter = adapter_of(harness)
     dialect = dataclasses.replace(
-        DIALECTS[harness],
+        harness_adapter.dialect,
         launcher_command=launcher_command,
         distribution_root=distribution_root,
         python_command=python_command,
     )
-    return adapter_of(harness).build(repository, dialect)
+    return harness_adapter.build(repository, dialect)
 
 
 def build_runtime_artifacts(
@@ -201,7 +167,7 @@ def build_runtime_artifacts(
                 runtime_artifacts[f"{pack.name}/core/{source.name}"] = source.read_bytes()
 
         if pack.name == USAGE_ANALYTICS_PACK:
-            for harness in SUPPORTED_HARNESSES:
+            for harness in pack_harnesses():
                 adapter = repository.root / "harnesses" / harness / "core" / pack.name / "usage_adapter.py"
                 if adapter.is_file():
                     destination = f"{pack.name}/scripts/adapters/{harness}.py"
@@ -390,7 +356,7 @@ def hooks_of(harness: str, pack: Pack) -> tuple[HookDefinition, ...]:
 
 def _has_matcher(harness: str, hook: HookDefinition) -> bool:
     """Return whether a harness can limit a hook to the kind of tool the hook names."""
-    return (not hook.tool) or hook.tool == HOOK_TOOL_MCP or hook.tool in HOOK_TOOL_MATCHERS[harness]
+    return (not hook.tool) or hook.tool == HOOK_TOOL_MCP or hook.tool in adapter_of(harness).hook_tool_matchers
 
 
 def left_out_hooks_note(harness: str, pack: Pack) -> str | None:
@@ -419,7 +385,7 @@ def hook_matcher(harness: str, hook: HookDefinition) -> str:
     if hook.tool == HOOK_TOOL_MCP:
         return adapter_of(harness).mcp_tool_matcher(hook.server)
 
-    return (HOOK_TOOL_MATCHERS[harness][hook.tool] if hook.tool else "")
+    return (adapter_of(harness).hook_tool_matchers[hook.tool] if hook.tool else "")
 
 
 def hook_group_of(harness: str, hook: HookDefinition, handler: dict[str, Any]) -> dict[str, Any]:

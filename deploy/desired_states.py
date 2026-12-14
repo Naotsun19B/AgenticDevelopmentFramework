@@ -30,7 +30,7 @@ from generators import (
     build_runtime_artifacts,
     USAGE_ANALYTICS_PACK,
 )
-from harness_adapters import adapter_of
+from harness_adapters import adapter_of, instruction_target_of, knowledge_only_harnesses, pack_harnesses
 from imports import PluginImport, missing_local_imports
 from knowledge_files import KnowledgeFile
 from locations import (
@@ -42,11 +42,6 @@ from locations import (
     PASEO_PLUGINS_DIRECTORY,
     RUNTIME_FACTS_PATH,
     ROOT_ADF,
-    ROOT_ANTIGRAVITY,
-    ROOT_CLAUDE,
-    ROOT_CODEX,
-    ROOT_COPILOT,
-    ROOT_MUSE,
     ROOT_VSCODE,
     RUNTIME_PACKS_DIRECTORY,
     VSCODE_EXTENSIONS_DIRECTORY,
@@ -60,19 +55,8 @@ from packs import (
     RULES_DIRECTORY,
     Repository,
 )
-from placeholders import ANTIGRAVITY_DIALECT, CLAUDE_DIALECT, CODEX_DIALECT, DIALECTS, MUSE_DIALECT
 from python_commands import DEFAULT_PYTHON_COMMAND
 from vscode_sources import VscodeProfile, vscode_extension_files
-
-# Name of the GitHub Copilot CLI as a harness.
-COPILOT_HARNESS: Final = "copilot"
-
-# Harnesses that get only the user's knowledge. No pack is built for them, so neither the rules of the
-# packs nor their skills, roles and hooks reach them.
-KNOWLEDGE_ONLY_HARNESSES: Final = (COPILOT_HARNESS,)
-
-# Every harness a selection may name: those that get packs, then those that get only the user's knowledge.
-SELECTABLE_HARNESSES: Final = (*DIALECTS, *KNOWLEDGE_ONLY_HARNESSES)
 
 # Registration of the generated marketplace with Claude Code.
 REGISTRATION_CLAUDE_MARKETPLACE: Final = "claude-marketplace"
@@ -109,27 +93,8 @@ _MARKETPLACE_DIRECTORY: Final = "marketplace"
 # Prefix of the generated artifacts that form a marketplace.
 _MARKETPLACE_PREFIX: Final = _MARKETPLACE_DIRECTORY + "/"
 
-# Root that receives the artifacts of each harness that are not part of its marketplace.
-_HARNESS_ROOTS: Final = {
-    CLAUDE_DIALECT.harness: ROOT_CLAUDE,
-    CODEX_DIALECT.harness: ROOT_CODEX,
-    ANTIGRAVITY_DIALECT.harness: ROOT_ANTIGRAVITY,
-    COPILOT_HARNESS: ROOT_COPILOT,
-    MUSE_DIALECT.harness: ROOT_MUSE,
-}
-
 # Key of the runtime facts file that names the command that starts Python on this machine.
 RUNTIME_PYTHON_KEY: Final = "python"
-
-# Instruction file every session of a harness reads, relative to the harness's own directory.
-_INSTRUCTION_FILES: Final = {
-    CLAUDE_DIALECT.harness: "CLAUDE.md",
-    CODEX_DIALECT.harness: "AGENTS.md",
-    ANTIGRAVITY_DIALECT.harness: "AGENTS.md",
-    COPILOT_HARNESS: "copilot-instructions.md",
-    # Muse injects the AGENTS.md of its home directory into every conversation.
-    MUSE_DIALECT.harness: "AGENTS.md",
-}
 
 # Name of the block the tool owns in an instruction file.
 _RULES_BLOCK_NAME: Final = "RULES"
@@ -149,8 +114,8 @@ _KNOWLEDGE_BLOCK_NOTICE: Final = (
     "Change the files there, not this block. -->"
 )
 
-# Start of a line with which the Claude Code instruction file imports another file.
-_CLAUDE_IMPORT_PREFIX: Final = "@"
+# Start of a line with which an instruction file that can import files imports another file.
+_IMPORT_PREFIX: Final = "@"
 
 # What a harness that gets the text of the knowledge gets in place of the index of lessons, the one
 # knowledge file a session reads on demand. It is in Japanese, as the knowledge itself is written.
@@ -304,8 +269,8 @@ def build_desired_state(
     The Python command is what every generated command starts Python with,
     and it is recorded for the code that starts Python later on its own.
     """
-    pack_harnesses = tuple(harness for harness in harnesses if harness in DIALECTS)
-    has_harness_content = bool(pack_harnesses) and bool(repository.packs or repository.standalone_skills)
+    selected_pack_harnesses = tuple(harness for harness in harnesses if harness in pack_harnesses())
+    has_harness_content = bool(selected_pack_harnesses) and bool(repository.packs or repository.standalone_skills)
     has_usage_runtime = any(pack.name == USAGE_ANALYTICS_PACK for pack in repository.packs)
     knowledge_only_blocks = _knowledge_only_blocks(harnesses, knowledge_files, locations)
     if (
@@ -319,7 +284,7 @@ def build_desired_state(
         return EMPTY_STATE
 
     pack_harness_state = (
-        _harness_state(repository, pack_harnesses, locations, launcher_source, knowledge_files, python_command)
+        _harness_state(repository, selected_pack_harnesses, locations, launcher_source, knowledge_files, python_command)
         if has_harness_content
         else EMPTY_STATE
     )
@@ -485,7 +450,7 @@ def _harness_state(
             python_command,
         )
         notes.extend(generation_result.notes)
-        root_key = _HARNESS_ROOTS[harness]
+        root_key = instruction_target_of(harness).root_key
         for relative_path, content in generation_result.artifacts.items():
             if not relative_path.startswith(_MARKETPLACE_PREFIX):
                 files[(root_key, relative_path)] = content
@@ -523,25 +488,27 @@ def _harness_state(
 def _rules_block(harness: str, artifacts: dict[str, bytes], locations: Locations) -> TextBlock | None:
     """Return the block that makes every session of a harness read the rules of the installed packs.
 
-    Claude Code imports files from its instruction file, so the block lists the
-    generated rule files. Codex and Muse read their instruction file as it is,
-    so the block carries the rules themselves. Without rules there is no block.
+    A harness whose instruction file can import files gets the list of the
+    generated rule files. Any other harness reads its instruction file as it
+    is, so the block carries the rules themselves. Without rules there is no
+    block.
     """
     rule_paths = sorted(relative_path for relative_path in artifacts if _is_rule_path(relative_path))
     if not rule_paths:
         return None
 
+    instruction_target = instruction_target_of(harness)
     block_lines = [_RULES_BLOCK_NOTICE]
     for rule_path in rule_paths:
-        if harness == CLAUDE_DIALECT.harness:
+        if instruction_target.can_import_files:
             installed_path = locations.adf_path(f"{DIST_DIRECTORY}/{harness}/{rule_path}")
-            block_lines.append(_CLAUDE_IMPORT_PREFIX + _home_relative_path(locations, installed_path))
+            block_lines.append(_IMPORT_PREFIX + _home_relative_path(locations, installed_path))
         else:
             block_lines.extend(("", artifacts[rule_path].decode("utf-8").strip("\n")))
 
     return TextBlock(
-        root_key=_HARNESS_ROOTS[harness],
-        file_path=_INSTRUCTION_FILES[harness],
+        root_key=instruction_target.root_key,
+        file_path=instruction_target.instruction_file,
         name=_RULES_BLOCK_NAME,
         content="\n".join(block_lines),
     )
@@ -554,35 +521,37 @@ def _knowledge_block(
 ) -> TextBlock | None:
     """Return the block that makes every session of a harness read the knowledge the user keeps.
 
-    Claude Code imports the user's files, so what they say can change without
-    another deploy. Every other harness gets the text of the files that always
-    apply, so a change reaches it with the next deploy, and only a line that
-    points to a file a session reads on demand. Without knowledge there is no
+    A harness whose instruction file can import files imports the user's
+    files, so what they say can change without another deploy. Every other
+    harness gets the text of the files that always apply, so a change
+    reaches it with the next deploy, and only a line that points to a file a
+    session reads on demand. Without knowledge there is no
     block.
 
     Codex warns at the start of every session once its instruction file,
     together with the project's, outgrows project_doc_max_bytes, and the
     rules of the packs already take much of that room; the index of lessons
-    is the part a session can do without until its work needs it. Claude
-    Code keeps importing every file: the limit is Codex's own, and the
-    size of Claude Code's instructions is bounded differently.
+    is the part a session can do without until its work needs it. A harness
+    that imports keeps importing every file: the limit is Codex's own, and
+    the size of imported instructions is bounded differently.
     """
     if not knowledge_files:
         return None
 
+    instruction_target = instruction_target_of(harness)
     block_lines = [_KNOWLEDGE_BLOCK_NOTICE]
     for knowledge_file in knowledge_files:
         knowledge_path = _home_relative_path(locations, locations.adf_path(knowledge_file.relative_path))
-        if harness == CLAUDE_DIALECT.harness:
-            block_lines.append(_CLAUDE_IMPORT_PREFIX + knowledge_path)
+        if instruction_target.can_import_files:
+            block_lines.append(_IMPORT_PREFIX + knowledge_path)
         elif knowledge_file.can_be_read_on_demand:
             block_lines.extend(("", _ON_DEMAND_KNOWLEDGE_FORMAT.format(path=knowledge_path)))
         else:
             block_lines.extend(("", knowledge_file.text))
 
     return TextBlock(
-        root_key=_HARNESS_ROOTS[harness],
-        file_path=_INSTRUCTION_FILES[harness],
+        root_key=instruction_target.root_key,
+        file_path=instruction_target.instruction_file,
         name=_KNOWLEDGE_BLOCK_NAME,
         content="\n".join(block_lines),
     )
@@ -602,7 +571,7 @@ def _knowledge_only_blocks(
     knowledge_blocks = (
         _knowledge_block(harness, knowledge_files, locations)
         for harness in harnesses
-        if harness in KNOWLEDGE_ONLY_HARNESSES
+        if harness in knowledge_only_harnesses()
     )
     return tuple(knowledge_block for knowledge_block in knowledge_blocks if knowledge_block is not None)
 
@@ -639,16 +608,17 @@ def _harness_facts_file(repository: Repository, harnesses: tuple[str, ...], loca
         if harness not in repository.harness_facts:
             continue
 
+        root_key = instruction_target_of(harness).root_key
         harness_facts = json.loads(json.dumps(repository.harness_facts[harness]))
         session_facts = harness_facts.get(FACTS_SESSION)
         if isinstance(session_facts, dict) and session_facts.get(FACTS_RECORDS_DIRECTORY):
-            records_directory = locations.path_of(_HARNESS_ROOTS[harness], session_facts[FACTS_RECORDS_DIRECTORY])
+            records_directory = locations.path_of(root_key, session_facts[FACTS_RECORDS_DIRECTORY])
             session_facts[FACTS_RECORDS_DIRECTORY] = records_directory.as_posix()
 
         memory_facts = harness_facts.get(FACTS_MEMORY)
         if isinstance(memory_facts, dict) and memory_facts.get(FACTS_MEMORY_DIRECTORIES):
             memory_facts[FACTS_MEMORY_DIRECTORIES] = [
-                locations.path_of(_HARNESS_ROOTS[harness], memory_directory).as_posix()
+                locations.path_of(root_key, memory_directory).as_posix()
                 for memory_directory in memory_facts[FACTS_MEMORY_DIRECTORIES]
             ]
 

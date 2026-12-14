@@ -13,8 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from desired_states import SELECTABLE_HARNESSES, VscodeTarget
+from desired_states import VscodeTarget
 from environments import MUSE_ENVIRONMENT, PASEO_ENVIRONMENT, VSCODE_ENVIRONMENT, MusePanel, PaseoPlugin
+from harness_adapters import instruction_target_of, selectable_harnesses
 from locations import ROOT_PASEO, ROOT_VSCODE, VSCODE_USER_LAYERS_DIRECTORY, Locations
 from packs import Repository, RepositoryError
 from registrars import read_json_object
@@ -118,12 +119,12 @@ def default_selection(
         if harness == MUSE_ENVIRONMENT:
             return False
 
-        return locations.roots[harness].is_dir()
+        return locations.roots[instruction_target_of(harness).root_key].is_dir()
 
     return Selection(
         paseo_plugin_names=tuple(plugin.plugin_id for plugin in paseo_plugins if has_paseo),
         muse_panel_names=(),
-        harnesses=tuple(harness for harness in SELECTABLE_HARNESSES if is_present(harness)),
+        harnesses=tuple(harness for harness in selectable_harnesses() if is_present(harness)),
         pack_names=tuple(pack.name for pack in repository.packs),
         skill_names=tuple(skill.name for skill in repository.standalone_skills),
         commands={},
@@ -187,7 +188,7 @@ def problems_of(
     known_packs = {pack.name for pack in repository.packs}
     known_skills = {skill.name for skill in repository.standalone_skills}
     checked_names = (
-        ("harness", selection.harnesses, set(SELECTABLE_HARNESSES)),
+        ("harness", selection.harnesses, set(selectable_harnesses())),
         ("pack", selection.pack_names, known_packs),
         ("standalone skill", selection.skill_names, known_skills),
         ("Paseo plugin", selection.paseo_plugin_names, {plugin.plugin_id for plugin in paseo_plugins}),

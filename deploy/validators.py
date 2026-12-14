@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
+from harness_adapters import pack_harnesses
 from imports import HARNESS_EXTENSION_ORIGINS, PluginImport, extension_imports, import_problems
 from packs import (
     COPIED_MANIFEST_FIELDS,
@@ -53,8 +54,6 @@ from packs import (
     read_json,
 )
 from placeholders import (
-    CLAUDE_DIALECT,
-    DIALECTS,
     KIND_ARGUMENTS,
     KIND_ASK,
     KIND_HARNESS,
@@ -210,7 +209,7 @@ _OVERLAY_PROTECTED_MANIFEST_FIELDS: Final = ("name", "version", "skills", *COPIE
 _OVERLAY_KEYS: Final = ("skills", "roles", OVERLAY_MANIFEST_KEY, OVERLAY_RULES_KEY)
 
 # Harnesses that load a rule only when a session reads a file its paths match.
-_PATH_SCOPED_RULE_HARNESSES: Final = (CLAUDE_DIALECT.harness,)
+_PATH_SCOPED_RULE_HARNESSES: Final = ("claude",)
 
 # Folders of a generated plugin that are filled from the neutral sources. A harness extension
 # may not put files there, so that a neutral file is never replaced by a harness-specific one.
@@ -457,7 +456,7 @@ def _validate_hooks(repository: Repository, pack: Pack) -> list[Finding]:
             message = f"hook '{hook_label}': 'server' is only for the tool '{HOOK_TOOL_MCP}'"
             findings.append(_error(location, message))
 
-        if any(harness not in DIALECTS for harness in hook.harnesses):
+        if any(harness not in pack_harnesses() for harness in hook.harnesses):
             findings.append(_error(location, f"hook '{hook.name}' names an unsupported harness"))
 
         if hook.runtime not in HOOK_RUNTIMES:

@@ -3,7 +3,8 @@
 The deploy core does not name the harnesses. What only one harness needs (how
 its artifacts are laid out, and what a deploy registers with it) lives beside
 that harness's data, in "harnesses/<name>/deploy/adapter.py". That module
-defines ADAPTER, an object that satisfies HarnessAdapter.
+defines ADAPTER, an object that satisfies HarnessAdapter, or only
+InstructionTarget for a harness that gets the user's knowledge and no packs.
 
 The adapters are read from the deploy tool's own checkout, not from the
 repository being deployed: the repository holds the sources, and the code that
@@ -18,7 +19,7 @@ import sys
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol, cast
 
 # The adapters import the modules below themselves, and those modules import this one to find the
 # adapters, so the names are imported for the type annotations only.
@@ -60,8 +61,38 @@ class HarnessContribution:
     registrations: tuple[Registration, ...] = ()
 
 
-class HarnessAdapter(Protocol):
+class InstructionTarget(Protocol):
+    """Where a harness reads the instructions every session starts with."""
+
+    # Whether packs are built for the harness. A harness without them gets only the user's knowledge.
+    has_packs: bool
+
+    # Root that receives the harness's instruction file and the artifacts outside its marketplace.
+    root_key: str
+
+    # Instruction file every session of the harness reads, relative to the root.
+    instruction_file: str
+
+    # Whether the instruction file can import other files. When it can, the blocks the tool writes
+    # there name the files; when it cannot, they carry the text of the files.
+    can_import_files: bool
+
+
+class HarnessAdapter(InstructionTarget, Protocol):
     """The part of a deploy that only one harness needs."""
+
+    # How the harness writes what a neutral text refers to, with the defaults of a deploy.
+    dialect: Dialect
+
+    # Neutral hook events the harness runs hooks on. A hook on any other event is left out for it.
+    hook_events: frozenset[str]
+
+    # Tool matcher of the harness for each neutral kind of tool that names fixed tools. A hook limited
+    # to a kind the harness lacks is left out for it.
+    hook_tool_matchers: dict[str, str]
+
+    # Kinds of registration the harness's own command line makes.
+    registration_kinds: tuple[str, ...]
 
     def build(self, repository: Repository, dialect: Dialect) -> GenerationResult:
         """Generate every artifact for the harness in memory.
@@ -91,18 +122,42 @@ class HarnessAdapter(Protocol):
 
 
 def adapter_of(harness: str) -> HarnessAdapter:
-    """Return the adapter of a harness, refusing a harness that has none."""
-    harness_adapter = _adapters().get(harness)
-    if harness_adapter is None:
+    """Return the adapter of a harness packs are built for, refusing any other harness."""
+    instruction_target = _adapters().get(harness)
+    if instruction_target is None or not instruction_target.has_packs:
         raise ValueError(f"unsupported harness: {harness}")
 
-    return harness_adapter
+    return cast("HarnessAdapter", instruction_target)
+
+
+def instruction_target_of(harness: str) -> InstructionTarget:
+    """Return where a harness reads its instructions, refusing a harness that has no adapter."""
+    instruction_target = _adapters().get(harness)
+    if instruction_target is None:
+        raise ValueError(f"unsupported harness: {harness}")
+
+    return instruction_target
+
+
+def pack_harnesses() -> tuple[str, ...]:
+    """Return every harness packs are built for, in order of name."""
+    return tuple(harness for harness, adapter in _adapters().items() if adapter.has_packs)
+
+
+def knowledge_only_harnesses() -> tuple[str, ...]:
+    """Return every harness that gets only the user's knowledge, in order of name."""
+    return tuple(harness for harness, adapter in _adapters().items() if not adapter.has_packs)
+
+
+def selectable_harnesses() -> tuple[str, ...]:
+    """Return every harness a selection may name: those that get packs, then those that get only knowledge."""
+    return (*pack_harnesses(), *knowledge_only_harnesses())
 
 
 @cache
-def _adapters() -> dict[str, HarnessAdapter]:
-    """Load every adapter once, keyed by harness name."""
-    adapters: dict[str, HarnessAdapter] = {}
+def _adapters() -> dict[str, InstructionTarget]:
+    """Load every adapter once, keyed by harness name in order of name."""
+    adapters: dict[str, InstructionTarget] = {}
     for adapter_path in sorted(_HARNESSES_DIRECTORY.glob(f"*/{_ADAPTER_MODULE_PATH}")):
         harness = adapter_path.parent.parent.name
         adapters[harness] = _load_adapter(harness, adapter_path)
@@ -110,7 +165,7 @@ def _adapters() -> dict[str, HarnessAdapter]:
     return adapters
 
 
-def _load_adapter(harness: str, adapter_path: Path) -> HarnessAdapter:
+def _load_adapter(harness: str, adapter_path: Path) -> InstructionTarget:
     """Load one adapter module and return the adapter it defines."""
     module_name = _ADAPTER_MODULE_NAME_FORMAT.format(harness=harness.replace("-", "_"))
     module_spec = importlib.util.spec_from_file_location(module_name, adapter_path)
@@ -121,5 +176,5 @@ def _load_adapter(harness: str, adapter_path: Path) -> HarnessAdapter:
     # A dataclass in the module looks its module up by name while it is being defined.
     sys.modules[module_name] = adapter_module
     module_spec.loader.exec_module(adapter_module)
-    harness_adapter: HarnessAdapter = getattr(adapter_module, _ADAPTER_ATTRIBUTE)
-    return harness_adapter
+    instruction_target: InstructionTarget = getattr(adapter_module, _ADAPTER_ATTRIBUTE)
+    return instruction_target

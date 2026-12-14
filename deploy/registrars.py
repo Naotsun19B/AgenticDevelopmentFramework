@@ -23,8 +23,8 @@ from desired_states import (
     REGISTRATION_CODEX_PLUGIN,
     Registration,
 )
+from harness_adapters import adapter_of, pack_harnesses
 from locations import ROOT_CLAUDE, ROOT_CODEX, Locations
-from placeholders import CLAUDE_DIALECT, CODEX_DIALECT
 
 # Marketplaces Claude Code knows, relative to its configuration directory.
 _CLAUDE_KNOWN_MARKETPLACES_FILE: Final = "plugins/known_marketplaces.json"
@@ -37,13 +37,6 @@ _CODEX_PLUGIN_CACHE_DIRECTORY: Final = "plugins/cache"
 
 # Prefix Windows puts in front of a path to lift its length limit. Codex stores marketplace paths with it.
 _EXTENDED_PATH_PREFIX: Final = "\\\\?\\"
-
-# Harness whose command line makes each kind of registration.
-_HARNESS_OF_KIND: Final = {
-    REGISTRATION_CLAUDE_MARKETPLACE: CLAUDE_DIALECT.harness,
-    REGISTRATION_CODEX_MARKETPLACE: CODEX_DIALECT.harness,
-    REGISTRATION_CODEX_PLUGIN: CODEX_DIALECT.harness,
-}
 
 # Runs a command line, in a folder when one is given as ``working_directory``, and returns its exit code
 # and combined output.
@@ -142,7 +135,7 @@ class Registrar:
 
     def _run(self, registration: Registration, harness_arguments: list[str]) -> None:
         """Run a harness command and raise when it fails."""
-        harness = _HARNESS_OF_KIND[registration.kind]
+        harness = _harness_of_kind(registration.kind)
         command = self._commands.get(harness)
         if command is None:
             executable_path = shutil.which(harness)
@@ -204,6 +197,15 @@ class RoutedRegistrar:
     def _registrar_of(self, registration: Registration) -> Any:
         """Return the registrar that handles a registration."""
         return self._registrars_by_kind.get(registration.kind, self._default_registrar)
+
+
+def _harness_of_kind(registration_kind: str) -> str:
+    """Return the harness whose command line makes a kind of registration."""
+    for harness in pack_harnesses():
+        if registration_kind in adapter_of(harness).registration_kinds:
+            return harness
+
+    raise RegistrationError(f"no harness makes the registration kind '{registration_kind}'")
 
 
 def codex_config(locations: Locations) -> dict[str, Any]:
