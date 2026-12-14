@@ -49,12 +49,12 @@ from environments import (
 )
 from generators import build_artifacts, compare_with_directory, write_artifacts
 from harness_adapters import pack_harnesses
-from instruction_sizes import codex_instruction_notes
 from json_documents import JsonDocumentError
 from knowledge_files import KnowledgeError, load_knowledge_files
-from locations import PENDING_RECORD_PATH, RECORD_PATH, ROOT_KEYS, SELECTION_PATH, Locations, resolve_locations
+from locations import PENDING_RECORD_PATH, RECORD_PATH, SELECTION_PATH, Locations, resolve_locations, root_keys
 from packs import Repository, RepositoryError, load_repository
 from paseo_registrars import PaseoRegistrar
+from plan_notes import harness_plan_notes
 from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan
 from python_commands import MINIMUM_PYTHON_VERSION, PYTHON_CANDIDATES, find_python_command
 from records import RecordError, load_record, merged_record
@@ -259,7 +259,7 @@ def _run_init(sources: _Sources, locations: Locations) -> int:
 
 def _run_status(sources: _Sources, locations: Locations) -> int:
     """Show the locations, what is installed and whether the selection is fully applied."""
-    for root_key in ROOT_KEYS:
+    for root_key in root_keys():
         print(f"{root_key:<8}{locations.roots[root_key]}")
 
     committed_record = load_record(locations.adf_path(RECORD_PATH))
@@ -462,7 +462,7 @@ def _print_plan(plan: Plan, desired_state: DesiredState, locations: Locations) -
     _print_lines("conflict", plan.conflicts)
     _print_lines("warning", plan.warnings)
     _print_lines("note", desired_state.notes)
-    _print_lines("note", codex_instruction_notes(plan, desired_state, locations))
+    _print_lines("note", harness_plan_notes(plan, desired_state, locations))
 
 
 def _print_lines(label: str, lines: tuple[str, ...] | list[str]) -> None:

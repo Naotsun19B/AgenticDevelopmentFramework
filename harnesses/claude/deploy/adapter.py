@@ -16,12 +16,13 @@ from pathlib import Path
 from typing import Any, Final
 
 from desired_states import (
-    REGISTRATION_CLAUDE_MARKETPLACE,
+    DesiredState,
     JsonKey,
     Registration,
     marketplace_directory,
     plugin_selector,
 )
+from duplicates import plugin_duplicates
 from frontmatters import FrontmatterValue, render_document
 from generators import (
     HOOK_EVENTS,
@@ -39,8 +40,9 @@ from generators import (
     overlay_frontmatter,
     support_files,
 )
-from harness_adapters import HarnessContribution
-from locations import ROOT_CLAUDE, Locations
+from harness_adapters import HarnessContribution, HarnessRegistrar
+from json_documents import JsonDocumentError, load_json_document
+from locations import Locations
 from packs import (
     HOOKS_FILE_PATH,
     RULES_DIRECTORY,
@@ -53,7 +55,39 @@ from packs import (
     packs_of,
 )
 from placeholders import Dialect, expand_document, expand_placeholders
+from planners import Plan
 from python_commands import DEFAULT_PYTHON_COMMAND
+from registrars import HarnessCommand, is_same_path
+
+# Root key of the Claude Code configuration directory.
+_ROOT_KEY: Final = "claude"
+
+# Environment variable with which Claude Code itself moves its configuration directory.
+_ROOT_VARIABLE: Final = "CLAUDE_CONFIG_DIR"
+
+# Configuration directory below the user home when nothing moves it.
+_DEFAULT_ROOT_DIRECTORY: Final = ".claude"
+
+# Folder of a project in which Claude Code keeps the project's settings, skills and rules.
+_PROJECT_SETTINGS_FOLDER: Final = ".claude"
+
+# Registration of the generated marketplace with Claude Code.
+_REGISTRATION_MARKETPLACE: Final = "claude-marketplace"
+
+# Marketplaces Claude Code knows, relative to its configuration directory.
+_KNOWN_MARKETPLACES_FILE: Final = "plugins/known_marketplaces.json"
+
+# Words that tie a text to Claude Code: its question tool, its tool option for background runs, the
+# variables and folders of its plugins, and the prefix of the MCP tool names.
+_SPECIFIC_WORDS: Final = (
+    "AskUserQuestion",
+    "CLAUDE_PLUGIN_ROOT",
+    "$ARGUMENTS",
+    "~/.claude",
+    ".claude-plugin",
+    "run_in_background",
+    "mcp__",
+)
 
 # Claude Code: skills are namespaced by plugin and receive their arguments through a variable.
 _DIALECT: Final = Dialect(
@@ -131,7 +165,13 @@ class ClaudeAdapter:
     has_packs: bool = True
 
     # Claude Code's configuration directory.
-    root_key: str = ROOT_CLAUDE
+    root_key: str = _ROOT_KEY
+
+    # Variable that moves the configuration directory.
+    root_variable: str = _ROOT_VARIABLE
+
+    # Configuration directory below the user home.
+    default_root_directory: str = _DEFAULT_ROOT_DIRECTORY
 
     # Instruction file every session reads.
     instruction_file: str = _INSTRUCTION_FILE
@@ -148,8 +188,17 @@ class ClaudeAdapter:
     # Tool matcher for each neutral kind of tool.
     hook_tool_matchers: dict[str, str] = _HOOK_TOOL_MATCHERS
 
-    # Claude Code registers the generated marketplace through its command line.
-    registration_kinds: tuple[str, ...] = (REGISTRATION_CLAUDE_MARKETPLACE,)
+    # Claude Code loads a rule outside a plugin only once a session reads a file its paths match.
+    has_path_scoped_rules: bool = True
+
+    # A Claude Code plugin carries its hook file.
+    bundles_hook_file: bool = True
+
+    # Words that tie a text to Claude Code.
+    specific_words: tuple[str, ...] = _SPECIFIC_WORDS
+
+    # Folder in which Claude Code keeps the settings of a project.
+    project_settings_folder: str | None = _PROJECT_SETTINGS_FOLDER
 
     def build(self, repository: Repository, dialect: Dialect) -> GenerationResult:
         """Generate a Claude Code marketplace and the standalone skills."""
@@ -242,7 +291,7 @@ class ClaudeAdapter:
         del generation_result, python_command
         harness = _DIALECT.harness
         registration = Registration(
-            REGISTRATION_CLAUDE_MARKETPLACE,
+            _REGISTRATION_MARKETPLACE,
             MARKETPLACE_NAME,
             str(marketplace_directory(locations, harness)),
         )
@@ -251,6 +300,77 @@ class ClaudeAdapter:
             json_keys=tuple(_plugin_key(pack) for pack in packs_of(repository, harness)),
             registrations=(registration,),
         )
+
+    def registrars(self, locations: Locations, harness_command: HarnessCommand) -> dict[str, HarnessRegistrar]:
+        """Return the registrar of the marketplace."""
+        return {_REGISTRATION_MARKETPLACE: _MarketplaceRegistrar(locations, harness_command)}
+
+    def find_duplicates(self, desired_state: DesiredState, locations: Locations) -> list[str]:
+        """Return the plugins Claude Code would have enabled from two marketplaces."""
+        desired_selectors = {
+            json_key.key_path[1]
+            for json_key in desired_state.json_keys
+            if json_key.root_key == _ROOT_KEY and json_key.key_path[0] == _ENABLED_PLUGINS_KEY
+        }
+        try:
+            settings = load_json_document(locations.path_of(_ROOT_KEY, _SETTINGS_FILE))
+        except JsonDocumentError:
+            # The planner reports the unreadable file itself.
+            return []
+
+        _is_found, enabled_plugins = settings.value_at((_ENABLED_PLUGINS_KEY,))
+        if not isinstance(enabled_plugins, dict):
+            return []
+
+        enabled_selectors = [selector for selector, is_enabled in enabled_plugins.items() if is_enabled is True]
+        return plugin_duplicates("Claude Code", desired_selectors, enabled_selectors)
+
+    def plan_notes(self, plan: Plan, desired_state: DesiredState, locations: Locations) -> tuple[str, ...]:
+        """Return nothing: Claude Code takes every planned result as it is."""
+        del plan, desired_state, locations
+        return ()
+
+
+class _MarketplaceRegistrar:
+    """Registers the generated marketplace through the Claude Code command line."""
+
+    def __init__(self, locations: Locations, harness_command: HarnessCommand) -> None:
+        # Where the Claude Code configuration directory is.
+        self._locations = locations
+
+        # Runs the Claude Code command line.
+        self._harness_command = harness_command
+
+    def is_current(self, registration: Registration) -> bool:
+        """Return whether the marketplace is registered from the described directory."""
+        marketplace = self._known_marketplaces().get(registration.name, {})
+        return is_same_path(marketplace.get("installLocation", ""), registration.detail)
+
+    def is_present(self, registration: Registration) -> bool:
+        """Return whether a marketplace of the registration's name is registered."""
+        return registration.name in self._known_marketplaces()
+
+    def add(self, registration: Registration) -> None:
+        """Register the marketplace, removing one of the same name from another place first."""
+        if self.is_present(registration):
+            self._harness_command.run(["plugin", "marketplace", "remove", registration.name])
+
+        self._harness_command.run(["plugin", "marketplace", "add", registration.detail])
+
+    def remove(self, registration: Registration) -> None:
+        """Remove the marketplace."""
+        self._harness_command.run(["plugin", "marketplace", "remove", registration.name])
+
+    def _known_marketplaces(self) -> dict[str, Any]:
+        """Return the marketplaces Claude Code knows, keyed by name."""
+        marketplaces_path = self._locations.path_of(_ROOT_KEY, _KNOWN_MARKETPLACES_FILE)
+        try:
+            marketplaces = json.loads(marketplaces_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            # Nothing readable means nothing registered; the harness command reports real damage itself.
+            return {}
+
+        return (marketplaces if isinstance(marketplaces, dict) else {})
 
 
 def _is_user_invoked(frontmatter: dict[str, FrontmatterValue]) -> bool:
@@ -348,7 +468,7 @@ def _merged_hooks_file(generated_content: bytes, extension_content: bytes) -> by
 def _plugin_key(pack: Pack) -> JsonKey:
     """Return the settings key that enables a generated plugin in Claude Code."""
     return JsonKey(
-        root_key=ROOT_CLAUDE,
+        root_key=_ROOT_KEY,
         file_path=_SETTINGS_FILE,
         key_path=(_ENABLED_PLUGINS_KEY, plugin_selector(pack.name)),
         value=True,

@@ -43,7 +43,6 @@ from desired_states import (  # noqa: E402
     launcher_command,
 )
 from duplicates import find_duplicates  # noqa: E402
-from instruction_sizes import codex_instruction_notes  # noqa: E402
 from json_documents import JsonDocumentError, load_json_document  # noqa: E402
 from knowledge_files import KnowledgeError, load_knowledge_files  # noqa: E402
 from locations import (  # noqa: E402
@@ -59,6 +58,7 @@ from locations import (  # noqa: E402
     resolve_locations,
 )
 from packs import load_repository  # noqa: E402
+from plan_notes import harness_plan_notes  # noqa: E402
 from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan  # noqa: E402
 from python_commands import PYTHON_CANDIDATES, find_python_command  # noqa: E402
 from records import (  # noqa: E402
@@ -753,11 +753,11 @@ class RuleBlockTests(InstallationTestCase):
     def test_large_rules_are_pointed_out_for_codex(self) -> None:
         """Rules count towards the size of the Codex instruction file; small ones produce no note."""
         desired_state = self.desired()
-        self.assertEqual(codex_instruction_notes(self.plan(desired_state), desired_state, self.locations), ())
+        self.assertEqual(harness_plan_notes(self.plan(desired_state), desired_state, self.locations), ())
         self.rule_path.write_text("# Conduct\n\n" + "Be brief. " * 3500, encoding="utf-8")
         self.repository = load_repository(self.sandbox / "repository")
         desired_state = self.desired()
-        size_notes = codex_instruction_notes(self.plan(desired_state), desired_state, self.locations)
+        size_notes = harness_plan_notes(self.plan(desired_state), desired_state, self.locations)
         self.assertEqual(len(size_notes), 1)
         self.assertTrue(size_notes[0].startswith("codex: "))
         self.assertIn("bytes over the 32768 bytes", size_notes[0])
@@ -1062,7 +1062,7 @@ class CodexInstructionSizeTests(InstallationTestCase):
         """Return the notes the plan gives, then the trimmed size of the instruction file the deploy writes."""
         desired_state = self.desired()
         plan = self.plan(desired_state)
-        notes = codex_instruction_notes(plan, desired_state, self.locations)
+        notes = harness_plan_notes(plan, desired_state, self.locations)
         committed_record = load_record(self.locations.adf_path(RECORD_PATH))
         apply_plan(plan, desired_state, committed_record, self.locations, self.registrar)
         return (notes, len(self.codex_file.read_text(encoding="utf-8").strip().encode("utf-8")))
@@ -1129,7 +1129,7 @@ class CodexInstructionSizeTests(InstallationTestCase):
             _LAUNCHER_SOURCE,
             knowledge_files=load_knowledge_files(self.locations),
         )
-        self.assertEqual(codex_instruction_notes(self.plan(desired_state), desired_state, self.locations), ())
+        self.assertEqual(harness_plan_notes(self.plan(desired_state), desired_state, self.locations), ())
 
 
 class KnowledgeOnlyHarnessTests(InstallationTestCase):

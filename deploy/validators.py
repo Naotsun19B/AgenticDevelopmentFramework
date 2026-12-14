@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from harness_adapters import pack_harnesses
+from harness_adapters import adapter_of, bundles_hook_file, has_path_scoped_rules, pack_harnesses
 from imports import HARNESS_EXTENSION_ORIGINS, PluginImport, extension_imports, import_problems
 from packs import (
     COPIED_MANIFEST_FIELDS,
@@ -118,9 +118,6 @@ HOOK_TOOLS: Final = ("", "shell", "edit", "question", "subagent", HOOK_TOOL_MCP)
 # What the start of an MCP server name in a hook may consist of.
 _MCP_SERVER_PATTERN: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
-# Harnesses whose generated plugin carries the hook file, so that an extension can add to that file.
-_HOOK_BUNDLING_HARNESSES: Final = ("claude",)
-
 # Keys the session facts of a harness may have.
 _SESSION_FACT_KEYS: Final = (
     FACTS_PROCESS_NAMES,
@@ -149,32 +146,17 @@ _MAXIMUM_NAME_LENGTH: Final = 64
 # write into a folder a harness reads.
 _RESERVED_PACK_NAMES: Final = ("skills", "plugins")
 
-# Words that tie a text to one harness. Common packs must not contain them.
-_HARNESS_SPECIFIC_TOKENS: Final = (
-    "AskUserQuestion",
-    "request_user_input",
-    "CLAUDE_PLUGIN_ROOT",
-    "$ARGUMENTS",
-    "~/.claude",
-    ".claude-plugin",
-    "~/.codex",
-    "CODEX_HOME",
-    "run_in_background",
-    "mcp__",
-    "muse.create_options",
-    "custom-skills",
-)
-
 # A path inside a user's home directory, on Windows, macOS or Linux.
 _USER_PATH_PATTERN: Final = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]|/Users/[A-Za-z0-9]|/home/[A-Za-z0-9]")
 
-# A path into a project's ".claude" folder, the settings folder of one harness: ".claude/<name>", or
-# ".claude" as the first part of a joined path (`join(".claude", "x")`, `Path(".claude") / "x"`). A
-# pack writes its project files under ".agents/<pack>/" instead. The folder named on its own (in an
-# exclusion list) is not a path into it, and "~/.claude" is one of the harness-specific words above.
-_PROJECT_HARNESS_FOLDER_PATTERN: Final = re.compile(
-    r"(?<!~/)(?<![\w.-])\.claude[/\\][\w.*-]"
-    r"|['\"]\.claude['\"](?:[ \t]*[,/][ \t]*|\)[ \t]*/[ \t]*)['\"]"
+# A path into a project's settings folder of one harness, with "{folder}" standing for the escaped folder
+# name: "<folder>/<name>", or the folder as the first part of a joined path (`join(".x", "y")`,
+# `Path(".x") / "y"`). A pack writes its project files under ".agents/<pack>/" instead. The folder named
+# on its own (in an exclusion list) is not a path into it, and one below the user home ("~/<folder>") is
+# left to the harness-specific words.
+_PROJECT_HARNESS_FOLDER_PATTERN_FORMAT: Final = (
+    r"(?<!~/)(?<![\w.-]){folder}[/\\][\w.*-]"
+    r"|['\"]{folder}['\"](?:[ \t]*[,/][ \t]*|\)[ \t]*/[ \t]*)['\"]"
 )
 
 # Words that let a line name a path into that folder: the line reads, moves or removes what a pack
@@ -207,9 +189,6 @@ _OVERLAY_PROTECTED_MANIFEST_FIELDS: Final = ("name", "version", "skills", *COPIE
 
 # Top-level keys of an overlay.
 _OVERLAY_KEYS: Final = ("skills", "roles", OVERLAY_MANIFEST_KEY, OVERLAY_RULES_KEY)
-
-# Harnesses that load a rule only when a session reads a file its paths match.
-_PATH_SCOPED_RULE_HARNESSES: Final = ("claude",)
 
 # Folders of a generated plugin that are filled from the neutral sources. A harness extension
 # may not put files there, so that a neutral file is never replaced by a harness-specific one.
@@ -575,7 +554,7 @@ def _validate_overlay_rules(
     if owner_name == STANDALONE_OVERLAY_NAME:
         return [_error(location, f"'{OVERLAY_RULES_KEY}' has no meaning for standalone skills")]
 
-    if harness_name not in _PATH_SCOPED_RULE_HARNESSES:
+    if not has_path_scoped_rules(harness_name):
         return [_error(location, f"'{OVERLAY_RULES_KEY}' has no meaning for {harness_name}, which loads every rule")]
 
     rules_section = overlay[OVERLAY_RULES_KEY]
@@ -646,7 +625,7 @@ def _validate_extensions(repository: Repository) -> list[Finding]:
             for relative_path in extension_files(repository, harness_name, pack_name):
                 top_folder = relative_path.split("/")[0]
                 is_shared_hooks_file = (relative_path == HOOKS_FILE_PATH and bool(pack.hooks))
-                if is_shared_hooks_file and harness_name in _HOOK_BUNDLING_HARNESSES:
+                if is_shared_hooks_file and bundles_hook_file(harness_name):
                     findings.extend(_validate_added_hooks_file(location, extension_directory / relative_path))
                     continue
 
@@ -864,11 +843,13 @@ def _validate_boundary(repository: Repository) -> list[Finding]:
 
     # A pack bound to one harness may name that harness's tools; what it may not hold is a machine's paths.
     harness_bound_roots = {pack.directory for pack in repository.packs if pack.harness is not None}
+    harness_specific_words = _harness_specific_words()
+    project_folder_patterns = _project_harness_folder_patterns()
     for scanned_root in scanned_roots:
         if not scanned_root.is_dir():
             continue
 
-        forbidden_tokens = (() if scanned_root in harness_bound_roots else _HARNESS_SPECIFIC_TOKENS)
+        forbidden_tokens = (() if scanned_root in harness_bound_roots else harness_specific_words)
 
         for file_path in sorted(scanned_root.rglob("*")):
             if not file_path.is_file() or file_path.suffix not in _TEXT_SUFFIXES or "__pycache__" in file_path.parts:
@@ -887,16 +868,47 @@ def _validate_boundary(repository: Repository) -> list[Finding]:
                 scanned_root not in harness_bound_roots and
                 file_path.relative_to(scanned_root).parts[0] != _PACK_TESTS_DIRECTORY
             )
-            line_number = (_project_harness_folder_line(text) if is_checked_for_harness_folder else None)
-            if line_number is not None:
-                message = (
-                    f"line {line_number}: a path into a project's '.claude' folder in a common source; a pack "
-                    "keeps its project files under '.agents/<pack>/' (a line that only reads or removes the "
-                    "legacy location says 'legacy' on it)"
-                )
-                findings.append(_error(location, message))
+            if not is_checked_for_harness_folder:
+                continue
+
+            for project_folder, folder_pattern in project_folder_patterns:
+                line_number = _project_harness_folder_line(text, folder_pattern)
+                if line_number is not None:
+                    message = (
+                        f"line {line_number}: a path into a project's '{project_folder}' folder in a common source; "
+                        "a pack keeps its project files under '.agents/<pack>/' (a line that only reads or removes "
+                        "the legacy location says 'legacy' on it)"
+                    )
+                    findings.append(_error(location, message))
 
     return findings
+
+
+def _harness_specific_words() -> tuple[str, ...]:
+    """Return the words that tie a text to one harness, each once, in order of harness name."""
+    return tuple(
+        dict.fromkeys(
+            specific_word
+            for harness in pack_harnesses()
+            for specific_word in adapter_of(harness).specific_words
+        )
+    )
+
+
+def _project_harness_folder_patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """Return each project settings folder the scan watches, with the pattern of a path into it."""
+    project_folders = dict.fromkeys(
+        project_folder
+        for harness in pack_harnesses()
+        if (project_folder := adapter_of(harness).project_settings_folder) is not None
+    )
+    return tuple(
+        (
+            project_folder,
+            re.compile(_PROJECT_HARNESS_FOLDER_PATTERN_FORMAT.format(folder=re.escape(project_folder))),
+        )
+        for project_folder in project_folders
+    )
 
 
 def _validate_script_calls(repository: Repository) -> list[Finding]:
@@ -930,10 +942,10 @@ def _validate_script_calls(repository: Repository) -> list[Finding]:
     return findings
 
 
-def _project_harness_folder_line(text: str) -> int | None:
+def _project_harness_folder_line(text: str, folder_pattern: re.Pattern[str]) -> int | None:
     """Return the first line number that names a path into a project's harness folder without a legacy marker."""
     for line_number, line in enumerate(text.splitlines(), start=1):
-        if _PROJECT_HARNESS_FOLDER_PATTERN.search(line) is None:
+        if folder_pattern.search(line) is None:
             continue
 
         folded_line = line.casefold()

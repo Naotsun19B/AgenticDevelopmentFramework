@@ -25,12 +25,15 @@ from desired_states import build_desired_state  # noqa: E402
 from environments import load_muse_panels, validate_muse_panels  # noqa: E402
 from generators import build_artifacts  # noqa: E402
 from packs import RepositoryError  # noqa: E402
-from locations import ROOT_ADF, ROOT_MUSE, Locations, resolve_locations  # noqa: E402
+from locations import ROOT_ADF, Locations, resolve_locations  # noqa: E402
 from packs import load_repository  # noqa: E402
 from selections import Selection, default_selection, load_selection, problems_of, render_selection  # noqa: E402
 
 # Stand-in for the launcher source.
 _LAUNCHER_SOURCE: Final = b"# launcher\n"
+
+# Root key the Muse adapter declares for the Muse home directory.
+_ROOT_MUSE: Final = "muse"
 
 
 def _write_repository(root: Path) -> None:
@@ -156,7 +159,7 @@ class MuseLayerTest(unittest.TestCase):
             muse_panels=panels,
         )
         self.assertIn(
-            (ROOT_MUSE, "workspace/custom-skills/adf_note_taker_take_note/SKILL.md"), state.files
+            (_ROOT_MUSE, "workspace/custom-skills/adf_note_taker_take_note/SKILL.md"), state.files
         )
         self.assertIn((ROOT_ADF, "dist/muse/environment/notes/README.md"), state.files)
         self.assertEqual(state.registrations, ())

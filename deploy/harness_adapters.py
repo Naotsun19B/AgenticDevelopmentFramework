@@ -24,11 +24,13 @@ from typing import TYPE_CHECKING, Final, Protocol, cast
 # The adapters import the modules below themselves, and those modules import this one to find the
 # adapters, so the names are imported for the type annotations only.
 if TYPE_CHECKING:
-    from desired_states import JsonKey, JsonListItem, Registration
+    from desired_states import DesiredState, JsonKey, JsonListItem, Registration
     from generators import GenerationResult
     from locations import Locations
     from packs import Repository
     from placeholders import Dialect
+    from planners import Plan
+    from registrars import HarnessCommand
 
 # Directory that holds a folder for each harness, two levels above this file.
 _HARNESSES_DIRECTORY: Final = Path(__file__).resolve().parent.parent / "harnesses"
@@ -61,6 +63,26 @@ class HarnessContribution:
     registrations: tuple[Registration, ...] = ()
 
 
+class HarnessRegistrar(Protocol):
+    """Inspects and changes the registrations of some kinds with one harness."""
+
+    def is_current(self, registration: Registration) -> bool:
+        """Return whether the registration exists exactly as described."""
+        ...
+
+    def is_present(self, registration: Registration) -> bool:
+        """Return whether something is registered under the registration's name."""
+        ...
+
+    def add(self, registration: Registration) -> None:
+        """Make or refresh a registration. Whether it took effect is checked by the caller."""
+        ...
+
+    def remove(self, registration: Registration) -> None:
+        """Undo a registration."""
+        ...
+
+
 class InstructionTarget(Protocol):
     """Where a harness reads the instructions every session starts with."""
 
@@ -69,6 +91,13 @@ class InstructionTarget(Protocol):
 
     # Root that receives the harness's instruction file and the artifacts outside its marketplace.
     root_key: str
+
+    # Environment variable that redirects the root. It is the one the harness itself honours where
+    # the harness has one, so that the tool and the harness look at the same place.
+    root_variable: str
+
+    # Directory of the root below the user home when nothing redirects it.
+    default_root_directory: str
 
     # Instruction file every session of the harness reads, relative to the root.
     instruction_file: str
@@ -91,8 +120,19 @@ class HarnessAdapter(InstructionTarget, Protocol):
     # to a kind the harness lacks is left out for it.
     hook_tool_matchers: dict[str, str]
 
-    # Kinds of registration the harness's own command line makes.
-    registration_kinds: tuple[str, ...]
+    # Whether the harness loads a rule only when a session reads a file its paths match, so that an
+    # overlay may limit a rule to some files.
+    has_path_scoped_rules: bool
+
+    # Whether the generated plugin carries the hook file, so that an extension can add to that file.
+    bundles_hook_file: bool
+
+    # Words that tie a text to the harness. A common source must not contain them.
+    specific_words: tuple[str, ...]
+
+    # Folder of a project in which the harness keeps its settings, or None when the deploy does not
+    # watch for paths into it. A common source keeps its project files elsewhere.
+    project_settings_folder: str | None
 
     def build(self, repository: Repository, dialect: Dialect) -> GenerationResult:
         """Generate every artifact for the harness in memory.
@@ -118,6 +158,23 @@ class HarnessAdapter(InstructionTarget, Protocol):
         It is asked only when the repository has packs. The generation result
         is the one build returned for this deploy.
         """
+        ...
+
+    def registrars(self, locations: Locations, harness_command: HarnessCommand) -> dict[str, HarnessRegistrar]:
+        """Return the registrar of each kind of registration the harness's own command line makes."""
+        ...
+
+    def find_duplicates(self, desired_state: DesiredState, locations: Locations) -> list[str]:
+        """Return what the harness would find twice once the desired state is applied, one sentence each.
+
+        A harness lists both copies of a duplicate without failing, and
+        explicit invocation quietly stops working, so each one is reported as
+        a conflict before anything is written.
+        """
+        ...
+
+    def plan_notes(self, plan: Plan, desired_state: DesiredState, locations: Locations) -> tuple[str, ...]:
+        """Return what the user should know about how the harness will take the planned result."""
         ...
 
 
@@ -152,6 +209,21 @@ def knowledge_only_harnesses() -> tuple[str, ...]:
 def selectable_harnesses() -> tuple[str, ...]:
     """Return every harness a selection may name: those that get packs, then those that get only knowledge."""
     return (*pack_harnesses(), *knowledge_only_harnesses())
+
+
+def instruction_targets() -> tuple[InstructionTarget, ...]:
+    """Return the adapter of every harness, in order of harness name."""
+    return tuple(_adapters().values())
+
+
+def has_path_scoped_rules(harness: str) -> bool:
+    """Return whether a harness loads a rule only with the files its paths match. An unknown harness does not."""
+    return (harness in pack_harnesses() and adapter_of(harness).has_path_scoped_rules)
+
+
+def bundles_hook_file(harness: str) -> bool:
+    """Return whether a harness's generated plugin carries the hook file. An unknown harness's does not."""
+    return (harness in pack_harnesses() and adapter_of(harness).bundles_hook_file)
 
 
 @cache

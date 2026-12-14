@@ -28,8 +28,9 @@ from generators import (
     overlay_frontmatter,
     support_files,
 )
-from harness_adapters import HarnessContribution
-from locations import ROOT_MUSE, Locations
+from desired_states import DesiredState
+from harness_adapters import HarnessContribution, HarnessRegistrar
+from locations import Locations
 from packs import (
     SKILL_FILE_NAME,
     STANDALONE_OVERLAY_NAME,
@@ -42,6 +43,23 @@ from packs import (
     packs_of,
 )
 from placeholders import Dialect, expand_document, expand_placeholders
+from planners import Plan
+from registrars import HarnessCommand
+
+# Root key of the home directory a Muse agent works in. Its workspace, custom skills and instruction file
+# all hang below this one directory.
+_ROOT_KEY: Final = "muse"
+
+# Environment variable that moves the Muse home. It is the tool's own: Muse does not read it, it only
+# redirects a test deploy.
+_ROOT_VARIABLE: Final = "ADF_MUSE_HOME"
+
+# Muse keeps its workspace and instruction file directly below the home directory, so the root is the
+# home directory itself.
+_DEFAULT_ROOT_DIRECTORY: Final = "."
+
+# Words that tie a text to Muse: its options widget and the folder of its custom skills.
+_SPECIFIC_WORDS: Final = ("muse.create_options", "custom-skills")
 
 # Muse: a custom skill is a folder under "~/workspace/custom-skills" whose name is
 # snake_case, so a pack skill is generated as "adf_<pack>_<skill>". There is no
@@ -89,7 +107,13 @@ class MuseAdapter:
     has_packs: bool = True
 
     # The Muse home directory.
-    root_key: str = ROOT_MUSE
+    root_key: str = _ROOT_KEY
+
+    # Variable that moves the home directory.
+    root_variable: str = _ROOT_VARIABLE
+
+    # Home directory below the user home.
+    default_root_directory: str = _DEFAULT_ROOT_DIRECTORY
 
     # Instruction file every conversation gets.
     instruction_file: str = _INSTRUCTION_FILE
@@ -106,8 +130,32 @@ class MuseAdapter:
     # Muse runs no hook, so it limits none to a kind of tool.
     hook_tool_matchers: dict[str, str] = {}
 
-    # Muse picks the generated skills up from its folder, so nothing is registered.
-    registration_kinds: tuple[str, ...] = ()
+    # Muse lists every skill it finds; rules reach it through the skills.
+    has_path_scoped_rules: bool = False
+
+    # Muse runs no hook, so no hook file is bundled.
+    bundles_hook_file: bool = False
+
+    # Words that tie a text to Muse.
+    specific_words: tuple[str, ...] = _SPECIFIC_WORDS
+
+    # The deploy does not watch for paths into a project's Muse folder.
+    project_settings_folder: str | None = None
+
+    def registrars(self, locations: Locations, harness_command: HarnessCommand) -> dict[str, HarnessRegistrar]:
+        """Return no registrar: Muse picks the generated skills up from its folder."""
+        del locations, harness_command
+        return {}
+
+    def find_duplicates(self, desired_state: DesiredState, locations: Locations) -> list[str]:
+        """Return no duplicate: the skills are written to one folder by name."""
+        del desired_state, locations
+        return []
+
+    def plan_notes(self, plan: Plan, desired_state: DesiredState, locations: Locations) -> tuple[str, ...]:
+        """Return no note."""
+        del plan, desired_state, locations
+        return ()
 
     def build(self, repository: Repository, dialect: Dialect) -> GenerationResult:
         """Generate Muse custom skills and the pack files they refer to.

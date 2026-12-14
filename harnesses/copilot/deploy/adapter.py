@@ -12,7 +12,14 @@ from __future__ import annotations
 
 from typing import Final
 
-from locations import ROOT_COPILOT
+# Root key of the GitHub Copilot CLI home directory.
+_ROOT_KEY: Final = "copilot"
+
+# Environment variable with which the Copilot CLI itself moves its home directory.
+_ROOT_VARIABLE: Final = "COPILOT_HOME"
+
+# Home directory below the user home when nothing moves it.
+_DEFAULT_ROOT_DIRECTORY: Final = ".copilot"
 
 # Instruction file every Copilot CLI session reads, relative to its home directory.
 _INSTRUCTION_FILE: Final = "copilot-instructions.md"
@@ -25,7 +32,13 @@ class CopilotTarget:
     has_packs: bool = False
 
     # The Copilot CLI's home directory.
-    root_key: str = ROOT_COPILOT
+    root_key: str = _ROOT_KEY
+
+    # Variable that moves the home directory.
+    root_variable: str = _ROOT_VARIABLE
+
+    # Home directory below the user home.
+    default_root_directory: str = _DEFAULT_ROOT_DIRECTORY
 
     # Instruction file every session reads.
     instruction_file: str = _INSTRUCTION_FILE

@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
 from desired_states import DesiredState, JsonKey, JsonListItem, Registration, TextBlock
-from locations import ROOT_KEYS
+from locations import root_keys
 
 # Version of the record format.
 _SCHEMA_VERSION: Final = 1
@@ -157,7 +157,7 @@ def load_record(path: Path) -> InstallRecord:
 
 def _checked_location(root_key: object, relative_path: object) -> tuple[str, str]:
     """Return a root key and a path below that root, refusing whatever could point elsewhere."""
-    if root_key not in ROOT_KEYS:
+    if root_key not in root_keys():
         raise ValueError(f"unknown root {root_key!r}")
 
     if not isinstance(relative_path, str) or relative_path == "":

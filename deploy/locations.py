@@ -6,10 +6,11 @@ same code can target a real home or a throw-away one in a test.
 
 Each root can be redirected with the environment variable the owning product
 itself honours, which keeps the tool and the product looking at the same place.
-The Antigravity override only redirects deployment, for staging and tests.
-Paseo and VS Code are the exceptions: they take their directory as a
-command-line option, so the tool hands a redirected root to every command of
-theirs it runs. The variable that redirects the VS Code root is the tool's own.
+The root of each harness, with its variable and its default, is declared by the
+harness's adapter. Paseo and VS Code are the exceptions: they take their
+directory as a command-line option, so the tool hands a redirected root to
+every command of theirs it runs. The variable that redirects the VS Code root
+is the tool's own.
 """
 
 from __future__ import annotations
@@ -20,20 +21,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from harness_adapters import instruction_targets
+
 # Root key of the framework's own user data area.
 ROOT_ADF: Final = "adf"
-
-# Root key of the Claude Code configuration directory.
-ROOT_CLAUDE: Final = "claude"
-
-# Root key of the Codex home directory.
-ROOT_CODEX: Final = "codex"
-
-# Root key of the Google Antigravity home directory.
-ROOT_ANTIGRAVITY: Final = "antigravity"
-
-# Root key of the GitHub Copilot CLI home directory.
-ROOT_COPILOT: Final = "copilot"
 
 # Root key of the Paseo home directory.
 ROOT_PASEO: Final = "paseo"
@@ -41,27 +32,11 @@ ROOT_PASEO: Final = "paseo"
 # Root key of the directory in which VS Code keeps the settings of its user and of its profiles.
 ROOT_VSCODE: Final = "vscode"
 
-# Root key of the home directory a Muse agent works in. Its workspace, custom
-# skills and instruction file all hang below this one directory.
-ROOT_MUSE: Final = "muse"
-
-# Every root key, in the order they are reported.
-ROOT_KEYS: Final = (
-    ROOT_ADF, ROOT_CLAUDE, ROOT_CODEX, ROOT_ANTIGRAVITY, ROOT_COPILOT, ROOT_PASEO, ROOT_VSCODE, ROOT_MUSE
-)
-
-# Environment variable that redirects each root, and the directory under the user home it defaults to.
+# Environment variable that redirects each root that is not a harness's, and the directory under the
+# user home it defaults to.
 _ROOT_SOURCES: Final = {
     ROOT_ADF: ("ADF_HOME", ".adf"),
-    ROOT_CLAUDE: ("CLAUDE_CONFIG_DIR", ".claude"),
-    ROOT_CODEX: ("CODEX_HOME", ".codex"),
-    ROOT_ANTIGRAVITY: ("ADF_ANTIGRAVITY_HOME", ".gemini"),
-    ROOT_COPILOT: ("COPILOT_HOME", ".copilot"),
     ROOT_PASEO: ("PASEO_HOME", ".paseo"),
-    # Muse keeps its workspace and instruction file directly below the home
-    # directory, so the root is the home directory itself. The variable is the
-    # tool's own: Muse does not read it, it only redirects a test deploy.
-    ROOT_MUSE: ("ADF_MUSE_HOME", "."),
 }
 
 # Environment variable that redirects the VS Code root. Its default depends on the platform.
@@ -163,17 +138,30 @@ class Locations:
         return self.roots[root_key] == self.default_roots[root_key]
 
 
+def root_keys() -> tuple[str, ...]:
+    """Return every root key, in the order they are reported: the framework's, the harnesses', then the others."""
+    harness_root_keys = tuple(instruction_target.root_key for instruction_target in instruction_targets())
+    return (ROOT_ADF, *harness_root_keys, ROOT_PASEO, ROOT_VSCODE)
+
+
 def resolve_locations(environment: Mapping[str, str], user_home: Path) -> Locations:
     """Resolve every root from the environment, falling back to the user home."""
+    root_sources = dict(_ROOT_SOURCES)
+    for instruction_target in instruction_targets():
+        root_sources[instruction_target.root_key] = (
+            instruction_target.root_variable,
+            instruction_target.default_root_directory,
+        )
+
     default_roots = {
         root_key: user_home / default_directory
-        for root_key, (_variable_name, default_directory) in _ROOT_SOURCES.items()
+        for root_key, (_variable_name, default_directory) in root_sources.items()
     }
     default_roots[ROOT_VSCODE] = _settings_directory(environment, user_home) / _VSCODE_USER_DIRECTORY
-    variable_names = {root_key: variable_name for root_key, (variable_name, _directory) in _ROOT_SOURCES.items()}
+    variable_names = {root_key: variable_name for root_key, (variable_name, _directory) in root_sources.items()}
     variable_names[ROOT_VSCODE] = _VSCODE_VARIABLE
     roots: dict[str, Path] = {}
-    for root_key in ROOT_KEYS:
+    for root_key in root_keys():
         configured_directory = environment.get(variable_names[root_key], "")
         roots[root_key] = (Path(configured_directory) if configured_directory else default_roots[root_key])
 

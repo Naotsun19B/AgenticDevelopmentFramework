@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 from typing import Final
 
-from desired_states import JsonKey
+from desired_states import DesiredState, JsonKey
 from generators import (
     HOOK_EVENTS,
     GenerationResult,
@@ -28,10 +28,22 @@ from generators import (
     hooks_of,
     left_out_hooks_note,
 )
-from harness_adapters import HarnessContribution
-from locations import ROOT_ADF, ROOT_ANTIGRAVITY, Locations
+from harness_adapters import HarnessContribution, HarnessRegistrar
+from locations import ROOT_ADF, Locations
 from packs import HookDefinition, Pack, Repository, RepositoryError, Role, packs_of
 from placeholders import Dialect, expand_document
+from planners import Plan
+from registrars import HarnessCommand
+
+# Root key of the Google Antigravity home directory.
+_ROOT_KEY: Final = "antigravity"
+
+# Environment variable that moves the Antigravity home. It is the tool's own and only redirects the
+# deployment, for staging and tests.
+_ROOT_VARIABLE: Final = "ADF_ANTIGRAVITY_HOME"
+
+# Home directory below the user home when nothing moves it.
+_DEFAULT_ROOT_DIRECTORY: Final = ".gemini"
 
 # Antigravity: a pack skill is found in the discovery folder under "<pack>-<skill>", and so is a role.
 _DIALECT: Final = Dialect(
@@ -147,7 +159,13 @@ class AntigravityAdapter:
     has_packs: bool = True
 
     # The Antigravity home.
-    root_key: str = ROOT_ANTIGRAVITY
+    root_key: str = _ROOT_KEY
+
+    # Variable that moves the home directory.
+    root_variable: str = _ROOT_VARIABLE
+
+    # Home directory below the user home.
+    default_root_directory: str = _DEFAULT_ROOT_DIRECTORY
 
     # Instruction file every session reads.
     instruction_file: str = _INSTRUCTION_FILE
@@ -166,8 +184,32 @@ class AntigravityAdapter:
     # Tool matcher for each neutral kind of tool.
     hook_tool_matchers: dict[str, str] = _HOOK_TOOL_MATCHERS
 
-    # Antigravity finds what a deploy writes by itself, so nothing is registered.
-    registration_kinds: tuple[str, ...] = ()
+    # Antigravity loads every rule a deploy writes.
+    has_path_scoped_rules: bool = False
+
+    # Antigravity's hooks are written to its own hook file, not bundled with a pack.
+    bundles_hook_file: bool = False
+
+    # The common sources are not checked for words of Antigravity.
+    specific_words: tuple[str, ...] = ()
+
+    # The deploy does not watch for paths into a project's Antigravity folder.
+    project_settings_folder: str | None = None
+
+    def registrars(self, locations: Locations, harness_command: HarnessCommand) -> dict[str, HarnessRegistrar]:
+        """Return no registrar: Antigravity finds what a deploy writes by itself."""
+        del locations, harness_command
+        return {}
+
+    def find_duplicates(self, desired_state: DesiredState, locations: Locations) -> list[str]:
+        """Return no duplicate: skills and agents are written to one place by name."""
+        del desired_state, locations
+        return []
+
+    def plan_notes(self, plan: Plan, desired_state: DesiredState, locations: Locations) -> tuple[str, ...]:
+        """Return no note."""
+        del plan, desired_state, locations
+        return ()
 
     def build(self, repository: Repository, dialect: Dialect) -> GenerationResult:
         """Generate skills and agents in the Antigravity personal discovery layout."""
@@ -286,7 +328,7 @@ def _hook_key(pack: Pack, hook: HookDefinition, locations: Locations, python_com
         else [handler]
     )
     return JsonKey(
-        root_key=ROOT_ANTIGRAVITY,
+        root_key=_ROOT_KEY,
         file_path=_HOOKS_FILE,
         key_path=(f"adf-{pack.name}-{hook.name}",),
         value={"enabled": True, event: handlers},
@@ -306,7 +348,7 @@ def _context_key(locations: Locations, python_command: str) -> JsonKey:
         "timeout": _HOOK_TIMEOUT_SECONDS,
     }
     return JsonKey(
-        root_key=ROOT_ANTIGRAVITY,
+        root_key=_ROOT_KEY,
         file_path=_HOOKS_FILE,
         key_path=(_CONTEXT_HOOK,),
         value={"enabled": True, _PRE_INVOCATION_EVENT: [handler]},

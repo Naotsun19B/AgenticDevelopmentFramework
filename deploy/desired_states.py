@@ -58,15 +58,6 @@ from packs import (
 from python_commands import DEFAULT_PYTHON_COMMAND
 from vscode_sources import VscodeProfile, vscode_extension_files
 
-# Registration of the generated marketplace with Claude Code.
-REGISTRATION_CLAUDE_MARKETPLACE: Final = "claude-marketplace"
-
-# Registration of the generated marketplace with Codex.
-REGISTRATION_CODEX_MARKETPLACE: Final = "codex-marketplace"
-
-# Installation of one generated plugin into Codex.
-REGISTRATION_CODEX_PLUGIN: Final = "codex-plugin"
-
 # A generated Paseo plugin that the Paseo daemon runs. The detail is the hash of its content.
 REGISTRATION_PASEO_PLUGIN: Final = "paseo-plugin"
 
