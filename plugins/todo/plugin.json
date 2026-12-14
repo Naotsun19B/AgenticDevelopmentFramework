@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "todo",
+  "version": "0.1.0",
+  "description": "TODO、添付ファイル、カテゴリと期日通知の管理",
+  "license": "MIT",
+  "keywords": ["todo"]
+}
