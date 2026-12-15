@@ -5,6 +5,8 @@ description: |
   トリガー: "ドラフト作成", "discuss-draft", "仕様を検討したい", "新機能の設計を始めたい"
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Discuss Draft
 
 新機能の要求を出発点に調査を行い、規模に応じたルートを決めて最初の文書を作る。ルートの基準・記録・文書の形式は `{{adf:reference workflow:routes.md}}` が正本。

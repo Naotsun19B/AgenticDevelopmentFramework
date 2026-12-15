@@ -412,6 +412,11 @@ def support_files(pack: Pack, bundled_hooks_dialect: Dialect | None) -> dict[str
             if file_path.is_file() and "__pycache__" not in file_path.parts:
                 pack_support_files[file_path.relative_to(pack.directory).as_posix()] = file_path.read_bytes()
 
+    # The document validator runs both in the launcher and in a self-contained plugin.
+    parser_module = pack.directory / "core" / "ai-work-parser.js"
+    if pack.name == "workflow" and parser_module.is_file():
+        pack_support_files["core/ai-work-parser.js"] = parser_module.read_bytes()
+
     if not pack.hooks or bundled_hooks_dialect is None:
         return pack_support_files
 

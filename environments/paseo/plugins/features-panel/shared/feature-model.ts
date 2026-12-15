@@ -1,4 +1,4 @@
-// The shapes the workflow plugin's ai_work_parser.js returns, as the panel reads
+// The shapes the workflow plugin's core/ai-work-parser.js returns, as the panel reads
 // them. The parser is plain JavaScript shared with the VS Code panel, so these
 // types describe its output rather than being checked against it: when the parser
 // gains a field, add it here before the panel reads it.
@@ -53,6 +53,9 @@ export interface ChecklistGroup {
 
 /** Tasks.md or Checks.md (or their legacy names) of one feature. */
 export interface ChecklistSection {
+  /** Rounded progress against in-scope items. */
+  progress: number;
+
   /** True when the document exists and parsed. */
   present: true;
 
@@ -155,6 +158,9 @@ export interface BehaviorSection {
 
 /** A workflow skill whose call condition the feature currently meets. */
 export interface SkillBadge {
+  /** Command for this feature and workspace. */
+  command: string;
+
   /** The skill name under /workflow:, such as implement. */
   skill: string;
 
@@ -162,8 +168,50 @@ export interface SkillBadge {
   target: 'root' | 'dir';
 }
 
-/** One directory under .ai-work/Features. */
+/** Why a row of the attention view waits for a person. */
+export type AttentionReason = 'held' | 'fail' | 'manual';
+
+/** One row of the attention view: something waiting for a person. */
+export interface AttentionItem {
+  /** The feature it belongs to. */
+  feature: string;
+
+  /** Why it waits: on hold, failing, or waiting for a check by hand. */
+  reason: AttentionReason;
+
+  /** The item's ID. */
+  identifier: string | null;
+
+  /** The item's text. */
+  text: string;
+
+  /** The item's body as Markdown. */
+  detail: string;
+
+  /** The document that holds it. */
+  file: string;
+
+  /** The zero-based line of the item in that document. */
+  line: number;
+
+  /** A folding key unique across the panel. */
+  key: string;
+}
+
+/** Where a feature stands among the phases of its Tasks.md. */
+export type PhaseProgress = (
+  { kind: 'phase'; current: number; total: number } |
+  { kind: 'allDone'; total: number }
+);
+
+/** One workflow feature directory. */
 export interface Feature {
+  /** User review items in display order. */
+  attention: readonly AttentionItem[];
+
+  /** Localizable representation of the current stage. */
+  phase: PhaseProgress | null;
+
   /** The directory name. */
   name: string;
 

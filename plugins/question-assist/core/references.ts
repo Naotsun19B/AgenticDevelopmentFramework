@@ -25,9 +25,9 @@ export const BACKLOG_FILE = `${AI_WORK_DIR}/Knowledge/Backlog.md`;
 export const FEATURES_DIR = `${AI_WORK_DIR}/Features`;
 
 /** Candidate file names per feature document, current name first. */
-const TASK_FILES = ['Tasks.md', 'ImplPlan.md'] as const;
-const CHECK_FILES = ['Checks.md', 'TestPlan.md'] as const;
-const DECISION_FILES = ['Decisions.md'] as const;
+const TASK_FILES = ['Tasks.md', 'tasks.md', 'ImplPlan.md', 'impl-plan.md', 'notes.md', 'Notes.md'] as const;
+const CHECK_FILES = ['Checks.md', 'checks.md', 'TestPlan.md', 'test-plan.md', 'notes.md', 'Notes.md'] as const;
+const DECISION_FILES = ['Decisions.md', 'decisions.md', 'notes.md', 'Notes.md'] as const;
 
 /** At most this many references are kept per question. */
 export const MAX_REFERENCES = 6;
@@ -214,11 +214,12 @@ export function matchFeatures(text: string, featureNames: readonly string[]): st
 /** Reads the first of `names` that exists in the feature folder. */
 async function readFeatureFile(
   reader: DocumentReader,
+  featureDirectory: string,
   feature: string,
   names: readonly string[],
 ): Promise<{ file: string; text: string } | undefined> {
   for (const name of names) {
-    const file = `${FEATURES_DIR}/${feature}/${name}`;
+    const file = `${featureDirectory}/${feature}/${name}`;
     const text = await reader.readText(file);
     if (text !== undefined) {
       return { file, text };
@@ -231,6 +232,7 @@ async function readFeatureFile(
 /** Feature folders in the order to search an id: named ones, then the most recently worked on. */
 async function searchOrder(
   reader: DocumentReader,
+  featureDirectory: string,
   featureNames: readonly string[],
   matched: readonly string[],
 ): Promise<string[]> {
@@ -238,8 +240,10 @@ async function searchOrder(
   const withTimes = await Promise.all(rest.map(async (name) => ({
     name,
     modifiedMs: Math.max(
-      await reader.modifiedMs(`${FEATURES_DIR}/${name}/${TASK_FILES[0]}`),
-      await reader.modifiedMs(`${FEATURES_DIR}/${name}/${CHECK_FILES[0]}`),
+      await reader.modifiedMs(`${featureDirectory}/${name}/tasks.md`),
+      await reader.modifiedMs(`${featureDirectory}/${name}/checks.md`),
+      await reader.modifiedMs(`${featureDirectory}/${name}/${TASK_FILES[0]}`),
+      await reader.modifiedMs(`${featureDirectory}/${name}/${CHECK_FILES[0]}`),
     ),
   })));
   withTimes.sort((left, right) => right.modifiedMs - left.modifiedMs);
@@ -250,6 +254,7 @@ async function searchOrder(
 /** Looks one id up in the ledgers or the feature documents. */
 async function resolveId(
   reader: DocumentReader,
+  featureDirectory: string,
   id: string,
   order: readonly string[],
   readLedger: (file: string) => Promise<string | undefined>,
@@ -257,8 +262,19 @@ async function resolveId(
   const kind = referenceKindOf(id);
 
   if (kind === 'tbd' || kind === 'backlog') {
-    const file = (kind === 'tbd' ? TBD_FILE : BACKLOG_FILE);
-    const text = await readLedger(file);
+    const legacy = (kind === 'tbd' ? TBD_FILE : BACKLOG_FILE);
+    const modern = (kind === 'tbd' ? 'decisions-tbd.md' : 'backlog.md');
+    const folders = ['.agents/workflow/knowledge', '.agents/workflow/Knowledge', '.ai-work/Knowledge', '.ai-work/knowledge'];
+    const files = folders.flatMap((folder) => [`${folder}/${modern}`, `${folder}/${legacy.split('/').pop()}`]);
+    let file = legacy;
+    let text: string | undefined;
+    for (const candidate of files) {
+      text = await readLedger(candidate);
+      if (text !== undefined) {
+        file = candidate;
+        break;
+      }
+    }
     const found = (text === undefined ? undefined : findLedgerEntry(text, id));
     if (found === undefined) {
       const ledgerName = (kind === 'tbd' ? 'DecisionsTbd.md' : 'Backlog.md');
@@ -279,7 +295,7 @@ async function resolveId(
   const names = (kind === 'task' ? TASK_FILES : (kind === 'check' ? CHECK_FILES : DECISION_FILES));
   const find = (kind === 'decision' ? findDecisionEntry : findChecklistItem);
   for (const feature of order) {
-    const document = await readFeatureFile(reader, feature, names);
+    const document = await readFeatureFile(reader, featureDirectory, feature, names);
     const found = (document === undefined ? undefined : find(document.text, id));
     if (document !== undefined && found !== undefined) {
       return { id, kind, title: found.title, detail: found.detail, file: document.file, line: found.line, feature };
@@ -298,10 +314,20 @@ export async function resolveReferences(
   primaryText: string,
   secondaryText: string,
 ): Promise<ResolvedReferences> {
-  const featureNames = await reader.listDirectories(FEATURES_DIR);
+  let featureDirectory = FEATURES_DIR;
+  let featureNames: string[] = [];
+  for (const folder of ['.agents/workflow/features', '.agents/workflow/Features', FEATURES_DIR, '.ai-work/features']) {
+    const children = await reader.listDirectories(folder);
+    if (children.length > 0) {
+      featureDirectory = folder;
+      featureNames = children;
+      break;
+    }
+  }
+
   const matched = matchFeatures(primaryText, featureNames);
   const matchedInLead = matchFeatures(secondaryText, featureNames).filter((name) => !matched.includes(name));
-  const order = await searchOrder(reader, featureNames, [...matched, ...matchedInLead]);
+  const order = await searchOrder(reader, featureDirectory, featureNames, [...matched, ...matchedInLead]);
 
   const ledgers = new Map<string, Promise<string | undefined>>();
   const readLedger = (file: string): Promise<string | undefined> => {
@@ -324,7 +350,7 @@ export async function resolveReferences(
       break;
     }
 
-    const reference = await resolveId(reader, id, order, readLedger);
+    const reference = await resolveId(reader, featureDirectory, id, order, readLedger);
     if (reference !== undefined) {
       references.push(reference);
     }
@@ -333,7 +359,7 @@ export async function resolveReferences(
   // A feature the question names, or one a B-### id names as its folder prefix.
   const byBacklog = ids
     .filter((id) => id.startsWith('B-'))
-    .flatMap((id) => featureNames.filter((name) => name.startsWith(`${id}-`)));
+    .flatMap((id) => featureNames.filter((name) => name.toUpperCase().startsWith(`${id}-`)));
   const namedFeatures = [...new Set([...matched, ...byBacklog, ...matchedInLead])];
   for (const name of namedFeatures) {
     if (references.length >= MAX_REFERENCES) {
@@ -345,7 +371,7 @@ export async function resolveReferences(
       kind: 'feature',
       title: '機能フォルダ',
       detail: [],
-      file: `${FEATURES_DIR}/${name}`,
+      file: `${featureDirectory}/${name}`,
       line: 0,
       feature: name,
     });

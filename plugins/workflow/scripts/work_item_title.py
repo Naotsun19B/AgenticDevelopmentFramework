@@ -31,6 +31,8 @@ import sys
 from pathlib import Path
 from typing import Final
 
+from workflow_paths import workflow_path
+
 # Skills whose arguments name one work item or one feature. Skills that take free
 # text (plan-work-order) or no item at all (init, status) are left out.
 TITLED_SKILLS: Final = frozenset({
@@ -48,17 +50,17 @@ TITLED_SKILLS: Final = frozenset({
 })
 
 # B-### or D-### standing alone or at the head of a feature name (B-015-Name).
-ITEM_ID_PATTERN: Final = re.compile(r"(?<![A-Za-z0-9])(?P<item_id>[BD]-\d+)(?![0-9])")
+ITEM_ID_PATTERN: Final = re.compile(r"(?<![A-Za-z0-9])(?P<item_id>[BDbd]-\d+)(?![0-9])")
 
 # A further item right after the previous one, separated by a slash, comma, ampersand,
 # plus sign or only whitespace (`B-078 / B-082`, `B-078, B-082`, `B-078 B-082`).
-NEXT_ITEM_ID_PATTERN: Final = re.compile(r"\s*[/,、&+]?\s*(?P<item_id>[BD]-\d+)(?![0-9A-Za-z])")
+NEXT_ITEM_ID_PATTERN: Final = re.compile(r"\s*[/,、&+]?\s*(?P<item_id>[BDbd]-\d+)(?![0-9A-Za-z])")
 
 # Text placed between item numbers in a title.
 ITEM_ID_SEPARATOR: Final = " / "
 
 # A feature directory written as a path anywhere in the arguments.
-FEATURE_PATH_PATTERN: Final = re.compile(r"\.ai-work[\\/]+Features[\\/]+(?P<feature_name>[^\\/\s\"']+)")
+FEATURE_PATH_PATTERN: Final = re.compile(r"(?:\.ai-work|\.agents[\\/]+workflow)[\\/]+[Ff]eatures[\\/]+(?P<feature_name>[^\\/\s\"']+)")
 
 # Characters allowed in a feature name used as a title. A title is passed on to
 # command lines and shown in narrow places, so it stays short and plain.
@@ -66,9 +68,6 @@ SAFE_NAME_PATTERN: Final = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 
 # A whole title: safe names joined by the item separator, at most 80 characters.
 SAFE_TITLE_PATTERN: Final = re.compile(r"^(?=.{1,80}$)[A-Za-z0-9._-]+(?: / [A-Za-z0-9._-]+)*$")
-
-# Location of the feature directories relative to a project root.
-FEATURES_DIRECTORY: Final = Path(".ai-work") / "Features"
 
 # Quotes a user may put around a path argument.
 QUOTE_CHARACTERS: Final = "\"'"
@@ -84,11 +83,11 @@ def find_item_ids(arguments: str) -> str | None:
     if not first_match:
         return None
 
-    item_ids = [first_match.group("item_id")]
+    item_ids = [first_match.group("item_id").upper()]
     position = first_match.end()
     while next_match := NEXT_ITEM_ID_PATTERN.match(arguments, position):
-        if next_match.group("item_id") not in item_ids:
-            item_ids.append(next_match.group("item_id"))
+        if next_match.group("item_id").upper() not in item_ids:
+            item_ids.append(next_match.group("item_id").upper())
 
         position = next_match.end()
 
@@ -131,7 +130,7 @@ def find_feature_name(arguments: str, session_directory: Path | None) -> str | N
         if not SAFE_NAME_PATTERN.match(candidate_name):
             continue
 
-        if any((project_root / FEATURES_DIRECTORY / candidate_name).is_dir() for project_root in project_roots):
+        if any((workflow_path(project_root, "Features") / candidate_name).is_dir() for project_root in project_roots):
             return candidate_name
 
     return None

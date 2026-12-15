@@ -5,10 +5,7 @@ import type { FeaturesSnapshot, QaFeatureCount, QaSummary, WorkOrder } from '../
 import { AI_WORK_PARSER, type QaLog } from './ai-work-parser';
 
 /** The question-assist Mod's log folders, relative to the workspace directory: the current one and the legacy one. */
-export const QA_LOG_FOLDERS = [
-  join('.agents', 'question-assist', 'log'),
-  join('.claude', 'question-assist', 'log'),
-] as const;
+export const QA_LOG_FOLDERS = AI_WORK_PARSER.QA_LOG_DIRS;
 
 /** What a workspace without a WorkOrder.md reports. */
 const MISSING_WORK_ORDER: WorkOrder = { present: false };
@@ -70,12 +67,19 @@ export function readQaSummary(directory: string): QaSummary {
  */
 export function readSnapshot(directory: string): FeaturesSnapshot {
   const errors: string[] = [];
-  const hasAiWork = existsSync(join(directory, '.ai-work'));
+  const hasAiWork = AI_WORK_PARSER.WORKFLOW_ROOTS.some((root) => existsSync(join(directory, root)));
 
   let features: FeaturesSnapshot['features'] = [];
   try {
     if (AI_WORK_PARSER.hasFeaturesDir(directory)) {
       features = AI_WORK_PARSER.readFeatures(directory);
+      for (const feature of features) {
+        for (const section of [feature.tasks, feature.checks, feature.decisions]) {
+          if (!section.present && section.error) {
+            errors.push(`${feature.name}/${section.source}: ${section.error}`);
+          }
+        }
+      }
     }
   } catch (error) {
     errors.push(`Could not read Features: ${describeError(error)}`);

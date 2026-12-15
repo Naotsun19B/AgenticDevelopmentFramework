@@ -5,6 +5,8 @@ description: |
   トリガー: "実装して", "implement", "実装ラウンド開始"
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Implement
 
 実装ラウンドの **lead** として動く。実行モデル・判断ログ仕様・完了報告は `{{adf:reference workflow:round-model.md}}`、ドキュメントの役割と連鎖更新は `{{adf:reference workflow:behavior-doc.md}}` に従う。

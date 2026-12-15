@@ -3,6 +3,8 @@ name: plan-checks
 description: 設計書からテストチェックリスト Checks.md を作成する
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Plan Checks
 
 このスキルの処理は **必ず** `{{adf:role workflow:check-planner}}` をサブエージェントとして起動し、そこへ委譲すること。

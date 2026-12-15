@@ -6,7 +6,7 @@
 パックの共通部分（`core/`）は、質問の検査、参照の抽出、解説のプロンプト、Q&A ログの形、回答の読み取りを持つ。
 質問を受け取って検査し、ペインを描き、ログを書く部分は、ハーネスごとの拡張が持つ（今あるのは Claude Code の拡張だけ）。
 Antigravity では、質問ツールの実行前のフック（`scripts/native-question-check.ts`）が同じ検査を行う（下の「Antigravity の質問の検査」）。Codex は通常のモードで質問ツールを使えないので、検査は無い。
-開発環境の表示のうち、Paseo の質問の背景と、チャットで答え終わった質問の行の描き直しは、同じ `core/` を取り込んで使う。VS Code の Features パネルの Q&A タブは `core/` を取り込まず、`workflow` パックの `ai_work_parser.js` で Q&A ログを読む。
+開発環境の表示のうち、Paseo の質問の背景と、チャットで答え終わった質問の行の描き直しは、同じ `core/` を取り込んで使う。VS Code と Paseo の Features パネルは共に `core/qa-reader.js` で Q&A ログを読む。
 
 ## 構成
 

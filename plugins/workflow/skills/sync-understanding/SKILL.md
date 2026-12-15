@@ -5,6 +5,8 @@ description: |
   トリガー: "sync-understanding", "認識同期", "理解確認に答える", "Understanding Sync"
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Sync Understanding
 
 **通常のフローではこのスキルを呼ぶ必要はない。** `implement` の完了処理と `test` の開始ゲート・完了処理が同じ手順を実行する。

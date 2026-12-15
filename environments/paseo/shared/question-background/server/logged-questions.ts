@@ -8,15 +8,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 
-import * as vendoredParser from '../ai-work-parser.js';
+import * as vendoredParser from '../question-assist/qa-reader.js';
 import { annotateRecord, type QaLogAnnotation } from '../question-assist/qa-log';
 
 /** The folders, relative to the workspace, that a log file may be rewritten in: the current one and two older ones. */
-const LOG_DIRECTORIES = [
-  ['.agents', 'question-assist', 'log'],
-  ['.claude', 'question-assist', 'log'],
-  ['.ai-work', 'QaLog'],
-] as const;
+const LOG_DIRECTORIES: readonly string[] = vendoredParser.QA_LOG_DIRS;
 
 /** One option of a logged question. */
 export interface LoggedOption {
@@ -160,7 +156,7 @@ export function findLoggedCall(
 /** True when `file` lies in one of the workspace's log folders, so a client cannot steer a write elsewhere. */
 function isLogFile(directory: string, file: string): boolean {
   return LOG_DIRECTORIES.some((segments) => {
-    const fromRoot = relative(resolve(directory, ...segments), resolve(file));
+    const fromRoot = relative(resolve(directory, segments), resolve(file));
     return fromRoot !== '' && !fromRoot.startsWith('..') && !isAbsolute(fromRoot);
   });
 }

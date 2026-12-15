@@ -5,7 +5,7 @@
 // next entry of the same rank starts.
 
 import { readFileSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { containsDocument, itemEndOf } from '../ai-work-parser.js';
 
 /** The most lines one excerpt keeps. */
 const MAX_EXCERPT_LINES = 60;
@@ -22,61 +22,10 @@ export interface SectionExcerpt {
   isTruncated: boolean;
 }
 
-/** True when `file` lies inside the workspace's .ai-work folder; nothing else is read. */
-function isInsideAiWork(directory: string, file: string): boolean {
-  const fromRoot = relative(resolve(directory, '.ai-work'), resolve(file));
-  return fromRoot !== '' && !fromRoot.startsWith('..') && !isAbsolute(fromRoot);
-}
-
-/** The heading rank of `line` (1 for "#"), or 0 when it is not a heading. */
-function headingRank(line: string): number {
-  const match = /^(#{1,6})\s/.exec(line);
-  return (match === null ? 0 : (match[1] ?? '').length);
-}
-
 /** How far `line` is indented, tabs counted as two spaces. */
 function indentOf(line: string): number {
   const leading = /^[ \t]*/.exec(line)?.[0] ?? '';
   return leading.replace(/\t/g, '  ').length;
-}
-
-/** The last index (exclusive) of the section that starts at `startIndex`. */
-function sectionEnd(lines: readonly string[], startIndex: number): number {
-  const first = lines[startIndex] ?? '';
-  const rank = headingRank(first);
-  if (rank > 0) {
-    let index = startIndex + 1;
-    while (index < lines.length) {
-      const nextRank = headingRank(lines[index] ?? '');
-      if (nextRank > 0 && nextRank <= rank) {
-        break;
-      }
-      index++;
-    }
-    return index;
-  }
-
-  // A list item owns the lines indented deeper than its bullet; blank lines inside
-  // the notes do not end it, a line back at its own depth does.
-  if (/^\s*[-*]\s/.test(first)) {
-    const indent = indentOf(first);
-    let index = startIndex + 1;
-    while (index < lines.length) {
-      const line = lines[index] ?? '';
-      if (line.trim() !== '' && indentOf(line) <= indent) {
-        break;
-      }
-      index++;
-    }
-    return index;
-  }
-
-  // Anything else: the paragraph it starts.
-  let index = startIndex + 1;
-  while (index < lines.length && (lines[index] ?? '').trim() !== '') {
-    index++;
-  }
-  return index;
 }
 
 /**
@@ -84,7 +33,7 @@ function sectionEnd(lines: readonly string[], startIndex: number): number {
  * give an empty excerpt rather than an error: the rest of the view still helps.
  */
 export function readSectionExcerpt(directory: string, file: string, line: number): SectionExcerpt {
-  if (file === '' || line < 0 || !isInsideAiWork(directory, file)) {
+  if (file === '' || line < 0 || !containsDocument(directory, file)) {
     return { text: '', isTruncated: false };
   }
 
@@ -98,7 +47,7 @@ export function readSectionExcerpt(directory: string, file: string, line: number
     return { text: '', isTruncated: false };
   }
 
-  const end = sectionEnd(lines, line);
+  const end = itemEndOf(lines, line) + 1;
   const section = lines.slice(line, end);
   while (section.length > 0 && (section[section.length - 1] ?? '').trim() === '') {
     section.pop();

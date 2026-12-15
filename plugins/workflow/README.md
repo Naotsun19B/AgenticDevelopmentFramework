@@ -1,29 +1,34 @@
 # workflow
 
-設計 → 実装 → テスト → 完了処理を、プロジェクトの `.ai-work/` に置く文書で進めるパック。進み具合はチェックボックス（`Tasks.md` / `Checks.md`）で、判断は判断ログ（`Decisions.md`）と ADR で、まだ決めていないこととこれからやることは台帳（`DecisionsTbd.md` / `Backlog.md`）と作業順（`WorkOrder.md`）で管理する。会話ではなくファイルが状態を持つので、スキルの間で会話を空にしても続きから進められる。
+設計 → 実装 → テスト → 完了処理を、プロジェクトの `.agents/workflow/` に置く文書で進めるパック。進み具合はチェックボックス（`tasks.md` / `checks.md`）で、判断は判断ログ（`decisions.md`）と ADR で、まだ決めていないこととこれからやることは台帳（`decisions-tbd.md` / `backlog.md`）と作業順（`work-order.md`）で管理する。会話ではなくファイルが状態を持つので、スキルの間で会話を空にしても続きから進められる。
+
+旧 `.ai-work/` と PascalCase は読み書きとも維持する。配置と版は独立している。新規の状態文書は [文書形式](references/document-format.md) の v2 に従い、項目直下の `status` で判定する。版指定なしは v1 のまま扱う。
+
+移行と復元（`--restore`）は既定でプレビューし、`--apply` で適用する。原典の内部構造を保持し、Git 除外・名前の衝突・リンク・外部参照を検査する。Git ではバックアップを Git 管理ディレクトリ内に保存する。詳しくは [移行と復元](references/document-format.md#明示的な移行) を参照。
 
 ## 1. 構成
 
 | スキル | 内容 |
 |---|---|
-| `init` | プロジェクトに `AGENTS.md` と `.ai-work/` の骨格を展開する |
+| `migrate` | 文書と外部参照の移行・復元、追加編集の競合検査、復元後の LFS 確認 |
+| `init` | プロジェクトに `AGENTS.md` と `.agents/workflow/` の骨格を展開する |
 | `discuss-draft` | 要求を整理して調査し、規模のルート（Full / Lite / Direct）を決めて最初の文書を作る |
-| `finalize-draft` | ドラフトと回答を統合し、設計書（`Architecture.md`）と振る舞い仕様書（`Behavior.md`）を作る |
-| `plan-tasks` / `plan-checks` | 設計書から、実装タスク（`Tasks.md`）とテスト項目（`Checks.md`）を作る |
+| `finalize-draft` | ドラフトと回答を統合し、設計書（`architecture.md`）と振る舞い仕様書（`behavior.md`）を作る |
+| `plan-tasks` / `plan-checks` | 設計書から、実装タスク（`tasks.md`）とテスト項目（`checks.md`）を作る |
 | `implement` | lead として worker にタスクを委譲し、ビルドとスタイルを確かめながら実装する |
-| `test` | `Checks.md` に沿ってテストし、失敗は原因を調べてから直す |
+| `test` | `checks.md` に沿ってテストし、失敗は原因を調べてから直す |
 | `sync-understanding` | 合意した内容と人の認識を、短い確認でそろえる |
 | `make-report` | 完了処理（ADR への昇格、台帳と作業順の更新、中間文書の削除） |
-| `quick-fix` | 小さな修正を、`Notes.md` 1 枚で実装からテストまで 1 回で行う |
+| `quick-fix` | 小さな修正を、`notes.md` 1 枚で実装からテストまで 1 回で行う |
 | `decide` | 未決事項（D-###）を、実装を伴わずに決めて ADR に固定する |
-| `draft-spec` | 横断仕様（`.ai-work/Specs/`）を起草・改訂する |
-| `plan-work-order` | 作業順（`WorkOrder.md`）を組む・組み直す |
+| `draft-spec` | 横断仕様（`.agents/workflow/specs/`）を起草・改訂する |
+| `plan-work-order` | 作業順（`work-order.md`）を組む・組み直す |
 | `status` | 進行中の機能の現在地を表示する（読み取りのみ） |
 | `set-delegation` | 作業を外部の作業者へ渡すかを表示・変更する（§3） |
 | `promote-memory` | エージェントのメモリ機能に溜まった知識を、承認されたものだけ長く読まれる場所へ移す（§4） |
 
-- 役割: `task-planner`（`Tasks.md` の作成）、`check-planner`（`Checks.md` の作成）、`impl-worker`（担当タスクの実装と、判断の記録）。
-- スクリプト: `decisions_registry.py`（台帳と作業順の読み書き。`work_order.py` と `markdown_regions.py` を使う）、`understanding_sync.py`（認識同期の記録）、`render_behavior_html.py`（`Behavior.md` の HTML 化）、`delegation.py`（§3）、`memory_inventory.py`（§4）、`work_item_title.py`（セッションの題名。§6）、`ai_work_parser.js`（`.ai-work/` を読んで一覧にする。表示側の拡張が使う）。
+- 役割: `task-planner`（`tasks.md` の作成）、`check-planner`（`checks.md` の作成）、`impl-worker`（担当タスクの実装と、判断の記録）。
+- スクリプト: `decisions_registry.py`（台帳と作業順の読み書き。`work_order.py` と `markdown_regions.py` を使う）、`understanding_sync.py`（認識同期の記録）、`render_behavior_html.py`（`behavior.md` の HTML 化）、`delegation.py`（§3）、`memory_inventory.py`（§4）、`work_item_title.py`（セッションの題名。§6）、`core/ai-work-parser.js`（`.agents/workflow/` を読んで一覧にする。表示側の拡張が使う）。
 - 参照文書（`references/`）: `round-model.md`（ラウンドの進め方、停止の基準、完了報告の書式）、`behavior-doc.md`（文書の役割と連鎖更新）、`understanding-sync.md`、`routes.md`（規模のルート）、`grilling.md`（質問の組み立て方）、`delegation.md`（§3）。`templates/` は `init` が展開するテンプレートで、`draft-spec` と `plan-work-order` も読む。
 
 ## 2. このパックが置くファイル
@@ -31,16 +36,16 @@
 | 場所 | 内容 |
 |---|---|
 | `<プロジェクト>/AGENTS.md` | プロジェクト指示ファイル（`init` が作る。既存の指示ファイルがあれば並置しない） |
-| `<プロジェクト>/.ai-work/Knowledge/` | 概要、用語、台帳（`DecisionsTbd.md` / `Backlog.md`）、作業順、アーカイブ |
-| `<プロジェクト>/.ai-work/ADRs/` | 決定の記録 |
-| `<プロジェクト>/.ai-work/Features/<機能名>/` | 進行中の機能の文書。完了処理で削除する |
-| `<プロジェクト>/.ai-work/Specs/` | 横断仕様（選んだプロジェクトだけ） |
+| `<プロジェクト>/.agents/workflow/knowledge/` | 概要、用語、台帳（`decisions-tbd.md` / `backlog.md`）、作業順、アーカイブ |
+| `<プロジェクト>/.agents/workflow/adrs/` | 決定の記録 |
+| `<プロジェクト>/.agents/workflow/features/<機能名>/` | 進行中の機能の文書。完了処理で削除する |
+| `<プロジェクト>/.agents/workflow/specs/` | 横断仕様（選んだプロジェクトだけ） |
 
 外部への移譲の設定（§3）は、このパックではなく peer パックの設定ファイルに置かれる。
 
 ユーザーデータ領域は、環境変数 `ADF_HOME` が指すディレクトリ。既定ではホームディレクトリの `.adf`。
 
-台帳と `Understanding.md` は、スクリプト経由でだけ書き換える（番号の採番と整合の検査をスクリプトが行うため）。
+台帳と `understanding.md` は、スクリプト経由でだけ書き換える（番号の採番と整合の検査をスクリプトが行うため）。
 
 ## 3. 外部への移譲
 
@@ -68,7 +73,7 @@
 |---|---|
 | 個人のルール（毎回守られないと困るもの） | `<ユーザーデータ領域>/knowledge/rules.md`。ある場面でだけ要るものは `knowledge/rules/<slug>.md` と、`rules.md` の「場面のルール」の 1 行 |
 | 個人の教訓（必要なときに読めばよいもの） | `<ユーザーデータ領域>/knowledge/lessons/<カテゴリ>/<slug>.md` と、そのカテゴリの目次 `<カテゴリ>/index.md` の 1 行（ルートの索引 `lessons/index.md` にはカテゴリだけを書く） |
-| プロジェクト固有 | そのプロジェクトの指示ファイルと `.ai-work/Knowledge/`（いま開いているプロジェクトの分だけ書く） |
+| プロジェクト固有 | そのプロジェクトの指示ファイルと `.agents/workflow/knowledge/`（いま開いているプロジェクトの分だけ書く） |
 | エージェント固有のもの、利用者個人のこと（決まりでも教訓でもないもの） | そのまま |
 | 古くなったもの、行き先にすでにあるもの | 削除 |
 
@@ -88,7 +93,7 @@
 | code-style | 実装とテストのあとの、スタイルの機械判定と監査 | 判定を飛ばし、未検証と報告する |
 | git-workflow | 完了処理のあとのコミットの案内 | 案内だけが意味を持たなくなる |
 | unreal-toolbox | UE プロジェクトのビルド、AutomationTest、エンジンソースの調査 | UE プロジェクトのビルド検証とテストを委譲できない |
-| unreal-plugin-release | `VersioningPolicy.md` を読むスキルの案内 | 案内だけが意味を持たなくなる |
+| unreal-plugin-release | `versioning-policy.md` を読むスキルの案内 | 案内だけが意味を持たなくなる |
 
 UE プロジェクトでエディタを操作する作業（`手段: UAIP` のタスク、UAIP を使うテスト項目）は、UAIP の MCP サーバーが接続されている場合だけ行う。
 
@@ -104,7 +109,7 @@ UE プロジェクトでエディタを操作する作業（`手段: UAIP` の�
     python work_item_title.py --skill=decide --cwd=<セッションの作業ディレクトリ> --arguments="D-034"
     ```
 
-    答えは 1 行の JSON で、`{"title": "D-034"}` か、名前を変えないときの `{"title": null}`。番号の無い機能名は、その機能のフォルダ（`.ai-work/Features/<機能名>/`）があるときだけ題名になる。
+    答えは 1 行の JSON で、`{"title": "D-034"}` か、名前を変えないときの `{"title": null}`。番号の無い機能名は、その機能のフォルダ（`.agents/workflow/features/<機能名>/`）があるときだけ題名になる。
   - Claude Code では、プロンプトの送信時のフック（`harnesses/claude/extensions/workflow/`）が、Claude Code だけが持つ出力でセッションの題名にする。ほかのハーネスのセッションの題名は変わらない。
   - Paseo では、Paseo プラグイン `work-item-title`（`environments/paseo/plugins/work-item-title/`）が、どの種類のエージェントでも、エージェントの名前を変える。Claude Code のフックは Paseo のエージェントの名前を変えない（二重に変えないため）。プラグインを止めれば、Paseo の名前は変わらない。
 - 次は Claude Code だけが持つ仕組みに頼るので、Claude Code の層（`harnesses/claude/extensions/workflow/`）にある。ほかのハーネスでは働かない。

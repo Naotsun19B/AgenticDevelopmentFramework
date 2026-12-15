@@ -347,12 +347,25 @@ class CodexAdapter:
         instruction_files = sorted(
             {text_block.file_path for text_block in desired_state.text_blocks if text_block.root_key == _ROOT_KEY}
         )
+        notes: list[str] = []
+        if (_ROOT_KEY, "marketplace/plugins/workflow/scripts/documents.py") in desired_state.files:
+            configuration = _config(locations)
+            profile = configuration.get("default_permissions")
+            permissions = configuration.get("permissions", {})
+            selected = (permissions.get(profile, {}) if isinstance(permissions, dict) and isinstance(profile, str) else {})
+            filesystem = (selected.get("filesystem", {}) if isinstance(selected, dict) else {})
+            roots = (filesystem.get(":workspace_roots", {}) if isinstance(filesystem, dict) else {})
+            if not isinstance(roots, dict) or roots.get(".agents/workflow") != "write":
+                notes.append(
+                    "codex: no explicit .agents/workflow write grant in the default profile. "
+                    "Check workspace permissions before migration (docs/setup.md)."
+                )
+
         if not instruction_files:
-            return ()
+            return tuple(notes)
 
         warning_limit = _warning_limit(locations)
         limit_label = f"{warning_limit.byte_count} bytes of {_PROJECT_DOC_MAX_BYTES_KEY} ({warning_limit.source})"
-        notes: list[str] = []
         for instruction_file in instruction_files:
             instruction_path = locations.path_of(_ROOT_KEY, instruction_file)
             try:

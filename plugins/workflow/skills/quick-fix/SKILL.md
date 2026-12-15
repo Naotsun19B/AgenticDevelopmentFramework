@@ -5,6 +5,8 @@ description: |
   トリガー: "quick-fix", "直接直して", "小さい修正をして", "Direct で"
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Quick Fix
 
 Direct ルートの実装とテストを 1 ラウンドで行う。ルートの基準・Notes.md の形式・格上げは `{{adf:reference workflow:routes.md}}`、

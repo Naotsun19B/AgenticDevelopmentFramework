@@ -115,7 +115,7 @@ python deploy/adf_deploy.py apply            # 導入する
 | [unreal-plugin-release](plugins/unreal-plugin-release/README.md) | UE プラグインを複数のエンジン版でビルドし、zip 化・アップロード・版の更新を行う |
 | [unreal-toolbox](plugins/unreal-toolbox/README.md) | UE の開発支援（ビルド、AutomationTest、エンジンソースの調査、API の履歴、Clang 向けの検査） |
 | [video-edit](plugins/video-edit/README.md) | 台本から公開準備までの動画編集のパイプライン |
-| [workflow](plugins/workflow/README.md) | 設計 → 実装 → テスト → 完了処理を、プロジェクトの `.ai-work/` の文書で進める |
+| [workflow](plugins/workflow/README.md) | 設計 → 実装 → テスト → 完了処理を、プロジェクトの `.agents/workflow/`（旧 `.ai-work/`）の文書で進める |
 
 Claude Code の画面に結び付くパック: [subagent-monitor](harnesses/claude/packs/subagent-monitor/README.md)、[work-status-band](harnesses/claude/packs/work-status-band/README.md)。
 単体スキル `systematic-debugging` は第三者の成果物で、出典とライセンスは [`skills/systematic-debugging/ORIGIN.md`](skills/systematic-debugging/ORIGIN.md) にあります。

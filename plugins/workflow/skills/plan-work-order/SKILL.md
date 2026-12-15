@@ -5,11 +5,13 @@ description: |
   トリガー: "作業順", "plan-work-order", "WorkOrder を作って", "順番を決めたい", "未配置を並べて"
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Plan Work Order
 
 `Knowledge/WorkOrder.md` に、**未完了の D-### / B-### をどの順で決め・作るか**を組む。成果物は WorkOrder.md だけで、台帳（`DecisionsTbd.md` / `Backlog.md` とアーカイブ）には触れない。
 
-書式と不変条件は WorkOrder.md 冒頭の運用ルールが正（テンプレート: `{{adf:reference workflow:templates/common/.ai-work/Knowledge/WorkOrder.md.template}}`）。要点:
+書式と不変条件は WorkOrder.md 冒頭の運用ルールが正（テンプレート: `{{adf:reference workflow:templates/common/.agents/workflow/knowledge/work-order.md.template}}`）。要点:
 
 - `## 作業順` は段階（`###`）の並びで、各段階はチェックボックスの行と「次へ進む条件」を持つ
 - 行は先頭に書いた ID を持つ。`/` か `+` でつないだ行は 1 回の `{{adf:skill workflow:discuss-draft}}` で扱う束

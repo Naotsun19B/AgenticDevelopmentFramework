@@ -3,6 +3,7 @@
 const path = require('path');
 const vscode = require('vscode');
 const parser = require('./vendored-modules/parser');
+const qaReader = require('./vendored-modules/qa-reader');
 const manifest = require('./package.json');
 
 const CONTEXT_KEY = 'aiWorkFeaturesPanel.hasFeatures';
@@ -41,6 +42,12 @@ function collect() {
     const roots = [];
     folders.forEach((folder) => {
         const root = folder.uri.fsPath;
+        try {
+            parser.workflowRoot(root);
+        } catch (error) {
+            vscode.window.showErrorMessage('Features Panel: ' + root + ': ' + error.message);
+            return;
+        }
         if (!parser.hasFeaturesDir(root)) {
             return;
         }
@@ -58,7 +65,7 @@ function collect() {
         }
         let qa = { present: false, records: [], open: 0 };
         try {
-            qa = parser.readQaLog(root);
+            qa = qaReader.readQaLog(root);
         } catch (error) {
             log('readQaLog failed for ' + root + ': ' + error.message);
         }
@@ -263,7 +270,7 @@ function activate(context) {
     }
 
     // Features drives the grid; Knowledge/ADRs drive the header strip.
-    const watcher = vscode.workspace.createFileSystemWatcher('**/.ai-work/**');
+    const watcher = vscode.workspace.createFileSystemWatcher(`**/{${parser.WORKFLOW_ROOTS.join(',')}}/**`);
     watcher.onDidChange(scheduleRefresh, undefined, context.subscriptions);
     watcher.onDidCreate(() => {
         refreshContext();
@@ -277,7 +284,8 @@ function activate(context) {
 
     // The question-assist log, behind each feature's Q&A count, lives outside .ai-work
     // (in .agents, and in the legacy .claude for logs written before the move).
-    const qaWatcher = vscode.workspace.createFileSystemWatcher('**/{.agents,.claude}/question-assist/log/*.jsonl');
+    const logRoots = qaReader.QA_LOG_DIRS.map((dir) => dir.split(path.sep).join('/'));
+    const qaWatcher = vscode.workspace.createFileSystemWatcher(`**/{${logRoots.join(',')}}/*.jsonl`);
     qaWatcher.onDidChange(scheduleRefresh, undefined, context.subscriptions);
     qaWatcher.onDidCreate(scheduleRefresh, undefined, context.subscriptions);
     qaWatcher.onDidDelete(scheduleRefresh, undefined, context.subscriptions);

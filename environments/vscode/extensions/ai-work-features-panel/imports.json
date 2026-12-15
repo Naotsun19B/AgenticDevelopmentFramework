@@ -1,8 +1,12 @@
 {
   "imports": [
     {
+      "to": "vendored-modules/qa-reader.js",
+      "from": "pack:question-assist/core/qa-reader.js"
+    },
+    {
       "to": "vendored-modules/parser.js",
-      "from": "pack:workflow/scripts/ai_work_parser.js"
+      "from": "pack:workflow/core/ai-work-parser.js"
     }
   ]
 }

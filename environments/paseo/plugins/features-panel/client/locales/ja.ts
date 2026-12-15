@@ -35,7 +35,7 @@ export const JA_MESSAGES = {
     workOrderWithUnplaced: '作業順（未配置 {{count}} 件）',
   },
   featuresPanel: {
-    noAiWork: 'このワークスペースには .ai-work がありません。/workflow:init で作成してください。',
+    noAiWork: 'このワークスペースには workflow 文書がありません。/workflow:init で作成してください。',
   },
   knowledge: {
     openDecisions: '未決事項 D：{{total}} 件',
@@ -45,7 +45,7 @@ export const JA_MESSAGES = {
     adr: 'ADR：{{count}} 件 · 最新 {{name}}',
   },
   featureList: {
-    noFeatures: '.ai-work/Features/ に機能フォルダがありません。',
+    noFeatures: 'features/ に機能フォルダがありません。',
     routeLite: 'Lite',
     routeDirect: 'Direct',
     oldFormat: '旧形式',
@@ -75,7 +75,7 @@ export const JA_MESSAGES = {
     noDocument: '機能一覧か Q&A のパネルで文書を選ぶと、ここに表示されます。',
   },
   workOrder: {
-    missing: '.ai-work/Knowledge/WorkOrder.md がありません。/workflow:plan-work-order で D-### / B-### の作業順を決めると、ここに表示されます。',
+    missing: 'work-order.md がありません。/workflow:plan-work-order で D-### / B-### の作業順を決めると、ここに表示されます。',
     nextStep: '次の作業',
     allStagesDone: 'すべての段階が完了しました。',
     parallel: '並行可',

@@ -94,7 +94,13 @@ Direct のうち、Notes.md の冒頭メタに `**仕様書**:` 行があるも�
 Phase は 1 つ、ゲートは置かない（ビルド検証は implement の Step 5 が必ず行う）。Features パネルが読める形式を守る。
 UAIP でエディタを操作して作る成果物（アセット・グラフ・設定）のタスクには `- 手段: UAIP` を付ける。implement がビルドの後に実行する（Step 5.4）。
 
+新規 v2 用。既存 v1 の追記ではヘッダーと専用行を加えず、その文書の書式を維持する。
+
 ````markdown
+---
+schema-version: 2
+document-type: tasks
+---
 # Tasks: <機能名>
 
 **ルート**: Lite
@@ -102,15 +108,23 @@ UAIP でエディタを操作して作る成果物（アセット・グラフ・
 ## Phase 1: 実装
 
 - [ ] T-101: <タスク>
+  - status: todo
   - ファイル: `<パス>`
 - [ ] T-102: ...
+  - status: todo
 ````
 
 ### Checks.md（軽量）— implement がラウンドの最後に書く
 
 Architecture §2 の完了条件を 1 条件 1 項目にする。実装中に気づいた確認点は足してよいが、**完了条件から消してはいけない**。
 
+新規 v2 用。既存 v1 の追記ではヘッダーと専用行を加えず、その文書の書式を維持する。
+
 ````markdown
+---
+schema-version: 2
+document-type: checks
+---
 # Checks: <機能名>
 
 **ルート**: Lite
@@ -118,12 +132,19 @@ Architecture §2 の完了条件を 1 条件 1 項目にする。実装中に気
 ## 確認
 
 - [ ] C-101: <AC-1 を確かめる手順と期待結果>（AC-1）
+  - status: not-run
   - 結果: （未実行）
 ````
 
 ## 5. Direct の文書（Notes.md）
 
+新規 v2 用。既存 v1 の追記ではヘッダーと専用行を加えず、その文書の書式を維持する。
+
 ````markdown
+---
+schema-version: 2
+document-type: notes
+---
 # Notes: <機能名>
 
 **作成日**: YYYY-MM-DD
@@ -137,9 +158,11 @@ Architecture §2 の完了条件を 1 条件 1 項目にする。実装中に気
 
 ## 作業
 - [ ] T-101: <変更内容>（`<ファイル>`）
+  - status: todo
 
 ## 確認
 - [ ] C-101: <AC-1 を確かめる手順と期待結果>（AC-1）
+  - status: not-run
   - 結果: （未実行）
 
 ## 判断
@@ -162,7 +185,13 @@ B-### が無いまま起動されたら、Notes.md を書く前に起票する:
    - 改訂: `- **成果物**: \`.ai-work/Specs/<番号>-<名前>.md\`（改訂。対象: S<番号>/R-## …）`
 3. 機能名は `B-###-<PascalCase の名前>`（例: `B-264-SecretValuesSpec`）。B 番号の無い機能名（`Spec-…`）は使わない
 
+新規 v2 用。既存 v1 の追記ではヘッダーと専用行を加えず、その文書の書式を維持する。
+
 ````markdown
+---
+schema-version: 2
+document-type: notes
+---
 # Notes: <機能名>
 
 **作成日**: YYYY-MM-DD
@@ -183,23 +212,35 @@ B-### が無いまま起動されたら、Notes.md を書く前に起票する:
 
 ## 作業
 - [ ] T-101: 現状の数え直し（観点ごとの横断調査）
+  - status: todo
 - [ ] T-102: 論点を並べ、選択が要るものを質問し、決めきれないものを D-### に切り出す
+  - status: todo
 - [ ] T-103: 仕様書の初稿（用語・規定・適用範囲と例外）
+  - status: todo
 - [ ] T-104: 既知の逸脱の台帳と、直すものの B-### 起票
+  - status: todo
 - [ ] T-105: 規定ごとの強制手段の対応と、足りない監査の B-### 起票
+  - status: todo
 - [ ] T-106: README への手直しの反映と、用語集への 1 行の参照の追加
+  - status: todo
 - [ ] T-107: ユーザーの承認と状態の更新
+  - status: todo
 
 ## 確認
 - [ ] C-101: 仕様書の節を README §4 と突き合わせる（AC-1）
+  - status: not-run
   - 結果: （未実行）
 - [ ] C-102: 規定と強制手段の対応表に空欄が無いことを確かめる（AC-2）
+  - status: not-run
   - 結果: （未実行）
 - [ ] C-103: 逸脱の台帳の全行に件数・扱い・ID があり、ID が台帳に実在することを `decisions_registry.py audit` で確かめる（AC-3, AC-4）
+  - status: not-run
   - 結果: （未実行）
 - [ ] C-104: ユーザーの承認を得て状態行を更新する（AC-5）
+  - status: not-run
   - 結果: （未実行）
 - [ ] C-105: README の差分を確かめる（AC-6）
+  - status: not-run
   - 結果: （未実行）
 
 ## 判断

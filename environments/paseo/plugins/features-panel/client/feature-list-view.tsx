@@ -22,7 +22,7 @@ import {
   ProgressBar,
   useFold,
 } from './common-parts';
-import { ITEM_MARKS, commandForBadge, formatMonthDay, phaseProgressOf, progressPercent } from './feature-queries';
+import { ITEM_MARKS, formatMonthDay } from './feature-queries';
 import { usePanelServices } from './panel-context';
 import { type Translate, messages } from './translations';
 
@@ -48,7 +48,7 @@ function ledgerLabel(registry: keyof typeof LEDGER_KEYS, ledger: Ledger, t: Tran
 
 /** "Phase 3 / 11" or "All 11 phases done" for a feature, or null when it has no phases. */
 function phaseText(feature: Feature, t: Translate): string | null {
-  const progress = phaseProgressOf(feature);
+  const progress = feature.phase;
   if (progress === null) {
     return null;
   }
@@ -133,7 +133,7 @@ function ChecklistCell({ feature, sectionKey, label }: ChecklistCellProps): Reac
   }
 
   const isCountOnly = section.kind === 'countOnly';
-  const percent = progressPercent(section);
+  const percent = section.progress;
   return (
     <View style={styles.sectionCell}>
       <FoldHeader foldKey={foldKey}>
@@ -248,7 +248,7 @@ interface FeatureCardProps {
 
 /** One feature: its name, where it stands, the next skills, and its three documents. */
 function FeatureCard({ feature, qaCount }: FeatureCardProps): ReactElement {
-  const { styles, directory, openDocument, showQa } = usePanelServices();
+  const { styles, openDocument, showQa } = usePanelServices();
   const { t } = useTranslation(messages);
   const behaviorFile = feature.behavior.present ? feature.behavior.file : undefined;
   const facts: string[] = [];
@@ -295,7 +295,7 @@ function FeatureCard({ feature, qaCount }: FeatureCardProps): ReactElement {
             {feature.badges.map((badge) => (
               <CommandButton
                 key={badge.skill}
-                command={commandForBadge(badge, feature, directory)}
+                command={badge.command}
                 label={badge.skill}
               />
             ))}

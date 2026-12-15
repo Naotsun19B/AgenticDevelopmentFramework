@@ -42,35 +42,35 @@
 |---|---|
 | 踏んだ罠と、その避け方 | このファイルの「よくある落とし穴」 |
 | 必ず守る決まり | このファイルの「絶対に守ること」 |
-| 設計の決定と理由 | `.ai-work/ADRs/` |
-| まだ決めていない論点 / 決まっているが未着手の作業 | `.ai-work/Knowledge/DecisionsTbd.md` / `.ai-work/Knowledge/Backlog.md` |
-| 用語、構成、手順、運用 | `.ai-work/Knowledge/` の該当する文書 |
+| 設計の決定と理由 | `.agents/workflow/adrs/` |
+| まだ決めていない論点 / 決まっているが未着手の作業 | `.agents/workflow/knowledge/decisions-tbd.md` / `.agents/workflow/knowledge/backlog.md` |
+| 用語、構成、手順、運用 | `.agents/workflow/knowledge/` の該当する文書 |
 
 メモリに残してよいのは、そのエージェントに固有の癖と対策、利用者個人の好み。
 
 ## 作業開始プロトコル
 新しいタスクを始める前に必ず確認する:
-1. `.ai-work/Knowledge/Overview.md` を読む（全体像を把握）
-2. `.ai-work/Knowledge/ModuleMap.md` を読む（存在する場合。責務・依存方向を確認）
-3. `.ai-work/Features/` に進行中の関連ドキュメントがないか確認する
-   - 機能の現在の仕様は `Behavior.md`、初期設計の経緯は `Architecture.md`
-   - 記述が食い違う場合の優先順位: `Behavior.md` > `Tasks.md` / `Checks.md` > `Architecture.md`
-4. `.ai-work/Knowledge/DecisionsTbd.md` で関連する未確定事項（D-###）を、`.ai-work/Knowledge/Backlog.md` で関連する未着手の作業（B-###）を確認する
+1. `.agents/workflow/knowledge/overview.md` を読む（全体像を把握）
+2. `.agents/workflow/knowledge/module-map.md` を読む（存在する場合。責務・依存方向を確認）
+3. `.agents/workflow/features/` に進行中の関連ドキュメントがないか確認する
+   - 機能の現在の仕様は `behavior.md`、初期設計の経緯は `architecture.md`
+   - 記述が食い違う場合の優先順位: `behavior.md` > `tasks.md` / `checks.md` > `architecture.md`
+4. `.agents/workflow/knowledge/decisions-tbd.md` で関連する未確定事項（D-###）を、`.agents/workflow/knowledge/backlog.md` で関連する未着手の作業（B-###）を確認する
 
 ## リリース前チェック
-リリース・公開前に `.ai-work/Knowledge/ReleaseChecklist.md` を全項目通すこと。
+リリース・公開前に `.agents/workflow/knowledge/release-checklist.md` を全項目通すこと。
 
 ---
 
 ## ドキュメント（作業前に読む）
 **必須（毎回）**
-- 全体フロー → `.ai-work/Knowledge/Overview.md`
-- 全体構成 → `.ai-work/Knowledge/ModuleMap.md`（存在する場合）
+- 全体フロー → `.agents/workflow/knowledge/overview.md`
+- 全体構成 → `.agents/workflow/knowledge/module-map.md`（存在する場合）
 
 **状況に応じて**
-- 用語に迷ったとき → `.ai-work/Knowledge/Terminology.md`
-- 設計判断が必要なとき（未確定の論点 D-###） → `.ai-work/Knowledge/DecisionsTbd.md`（決めるときは `workflow:decide D-###`）
-- やることは決まっているが未着手の作業（B-###） → `.ai-work/Knowledge/Backlog.md`
-- 過去の決定の確認（決定済み一覧） → `.ai-work/Knowledge/Archives/DecisionsArchive.md`
-- ファイル配置の確認 → `.ai-work/Knowledge/RepositoryLayout.md`
-- 設計決定記録 → `.ai-work/ADRs/*.md`
+- 用語に迷ったとき → `.agents/workflow/knowledge/terminology.md`
+- 設計判断が必要なとき（未確定の論点 D-###） → `.agents/workflow/knowledge/decisions-tbd.md`（決めるときは `workflow:decide D-###`）
+- やることは決まっているが未着手の作業（B-###） → `.agents/workflow/knowledge/backlog.md`
+- 過去の決定の確認（決定済み一覧） → `.agents/workflow/knowledge/archives/decisions-archive.md`
+- ファイル配置の確認 → `.agents/workflow/knowledge/repository-layout.md`
+- 設計決定記録 → `.agents/workflow/adrs/*.md`

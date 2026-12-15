@@ -5,6 +5,8 @@ description: |
   トリガー: "設計を確定", "finalize-draft", "ドラフトを確定して"
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Finalize Draft
 
 `Draft.md` の内容と未確定事項へのユーザー回答を統合し、2 つの正式ドキュメントを確定する:

@@ -1,0 +1,54 @@
+# repository-layout.md
+> 状態: 初期化
+
+本ファイルは、リポジトリ内の主要ディレクトリと役割の対応を固定する。
+将来のモジュール追加・テスト追加で迷わないための地図。
+
+---
+
+## 1. ドキュメント
+- `AGENTS.md`（プロジェクト指示ファイル。複数のハーネスが共通で読む）
+    - ルート憲法（目的・ゴール・スコープ境界・絶対ルール・作業プロトコル）
+- `.agents/workflow/knowledge/`
+    - 常設の知識ベース
+    - `overview.md`（全体フローと"正"の概念）
+    - `module-map.md`（モジュール地図・依存方向。UE プロジェクトのみ）
+    - `terminology.md`（用語集）
+    - `decisions-tbd.md`（未確定事項の台帳。D-###）
+    - `backlog.md`（未着手の作業の台帳。B-###）
+    - `repository-layout.md`（このファイル）
+    - `release-checklist.md`（リリース前チェックリスト）
+    - `modules/`（各モジュールの仕様。UE プロジェクトのみ）
+    - `archives/`
+        - `decisions-archive.md`（決定済みの設計判断一覧）
+        - `backlog-archive.md`（完了・中止した作業の一覧）
+- `.agents/workflow/adrs/`
+    - 完了済みの設計判断・実装判断を固定する Architecture Decision Records
+    - 命名規則: `YYYY-MM-DD-<DecisionTitle>.md`
+- `.agents/workflow/features/`
+    - 進行中の機能ごとの作業ドキュメント
+    - `Draft.md` / `behavior.md` / `Behavior.html` / `architecture.md` / `tasks.md` / `checks.md` / `decisions.md` / `understanding.md` / `journals/`（Full ルート。Lite は軽量の `architecture.md` / `tasks.md` / `checks.md` と `understanding.md`、Direct は `notes.md` 1 枚）
+    - `behavior.md` = ユーザーから見た振る舞いの最新仕様（真実の単一ソース）
+    - `Behavior.html` = behavior.md から自動生成される人間向けレビュービュー（手で編集しない）
+    - `architecture.md` = 初期設計時点のスナップショット（原則不変）
+    - 矛盾検知時の優先順位: `behavior.md` > `tasks.md` / `checks.md` > `architecture.md`
+
+---
+
+## 2. ソースコード
+<!-- TODO: ソースツリーの主要ディレクトリを記述する -->
+```
+TODO: ディレクトリ構成
+```
+
+---
+
+## 3. 成果物 / 出力先
+<!-- TODO: ビルド成果物・生成ファイルの出力先を明記する -->
+- TODO
+
+---
+
+## 4. テスト資産
+<!-- TODO: テストコードの配置ルールを明記する -->
+- TODO

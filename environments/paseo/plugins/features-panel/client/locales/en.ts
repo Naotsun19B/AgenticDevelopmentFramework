@@ -31,7 +31,7 @@ export const EN_MESSAGES = {
     workOrderWithUnplaced: 'Work order ({{count}} unplaced)',
   },
   featuresPanel: {
-    noAiWork: 'This workspace has no .ai-work. Create one with /workflow:init.',
+    noAiWork: 'This workspace has no workflow documents. Create one with /workflow:init.',
   },
   knowledge: {
     openDecisions: 'Open D: {{total}}',
@@ -41,7 +41,7 @@ export const EN_MESSAGES = {
     adr: 'ADR: {{count}} · latest {{name}}',
   },
   featureList: {
-    noFeatures: '.ai-work/Features/ has no feature folders.',
+    noFeatures: 'features/ has no feature folders.',
     routeLite: 'Lite',
     routeDirect: 'Direct',
     oldFormat: 'Old format',
@@ -73,7 +73,7 @@ export const EN_MESSAGES = {
     noDocument: 'Choose a document in the Features or Q&A panel to show it here.',
   },
   workOrder: {
-    missing: '.ai-work/Knowledge/WorkOrder.md is missing. Order the D-### / B-### items with /workflow:plan-work-order to see the work order here.',
+    missing: 'work-order.md is missing. Order the D-### / B-### items with /workflow:plan-work-order to see the work order here.',
     nextStep: 'Next step',
     allStagesDone: 'Every stage of the work order is done.',
     parallel: 'Parallel OK',

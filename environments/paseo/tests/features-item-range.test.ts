@@ -4,12 +4,41 @@
 //   node --import ./tests/support/resolve-ts.mjs --test environments/paseo/tests/features-item-range.test.ts
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
-import { itemRangeOf, readItemRange } from '../plugins/features-panel/server/item-range';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// The shared parser is installed by the deploy tool, so test the generated adapter.
+const GENERATED = mkdtempSync(path.join(tmpdir(), 'workflow-panel-'));
+after(() => rmSync(GENERATED, { recursive: true, force: true }));
+const TOOL = fileURLToPath(new URL('../tools/lay_out_plugins.py', import.meta.url));
+execFileSync(process.env.ADF_TEST_PYTHON || 'python', [TOOL, GENERATED]);
+const SERVER = path.join(GENERATED, 'features-panel', 'server');
+const { itemRangeOf, readItemRange } = await import(pathToFileURL(path.join(SERVER, 'item-range.ts')).href);
+const { readSnapshot } = await import(pathToFileURL(path.join(SERVER, 'snapshot-reader.ts')).href);
+const EXCERPT = path.join(SERVER, 'vendored-modules', 'question-background', 'section-excerpt.ts');
+const { readSectionExcerpt } = await import(pathToFileURL(EXCERPT).href);
+
+test('the deployed panel reads v2 and reports invalid status fields', () => {
+  const directory = path.join(GENERATED, 'workspace');
+  const feature = path.join(directory, '.agents/workflow/features/demo');
+  mkdirSync(feature, { recursive: true });
+  const file = path.join(feature, 'checks.md');
+  const text = '---\nschema-version: 2\ndocument-type: checks\n---\n## Test\n- [ ] C-001: Try\n  - status: not-run';
+  writeFileSync(file, text);
+  assert.equal(readSnapshot(directory).features[0].checks.total, 1);
+  assert.equal(readItemRange({ directory, file, line: 5 }).lineEnd, 7);
+  assert.deepEqual(readSectionExcerpt(directory, file, 5), {
+    text: '- [ ] C-001: Try\n  - status: not-run',
+    isTruncated: false,
+  });
+  writeFileSync(file, text.replace('not-run', 'invalid'));
+  assert.match(readSnapshot(directory).errors[0], /status/);
+});
 
 /** A Tasks.md-like document: a phase heading, items with bodies, a nested list and a code fence. */
 const TASKS = [

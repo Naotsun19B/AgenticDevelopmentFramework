@@ -5,6 +5,8 @@ description: |
   トリガー: "draft-spec", "横断仕様を起草", "仕様書を書きたい", "Specs を起草", "仕様書を改訂", "規定を変えたい"
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Draft Spec
 
 横断仕様は、**複数のモジュールが同じ形で守るべき振る舞い**を概念ごとに 1 本にまとめた「今の正しい形」の正本である。
@@ -32,7 +34,7 @@ Draft.md を作ると、仮の規定が Draft と仕様書の 2 か所に書か�
 
 - **ある** → Step 1 へ
 - **無い** → このプロジェクトは横断仕様を使っていない。勝手に作らず、{{adf:ask}} で確かめる:
-  - 「README の雛形を置いて始める」: `{{adf:reference workflow:templates/optional/specs/.ai-work/Specs/README.md.template}}` を `{{PROJECT_NAME}}` を置換して `.ai-work/Specs/README.md` に置き、§5 の目次に今回の仕様書の行を足してから Step 1 へ
+  - 「README の雛形を置いて始める」: `{{adf:reference workflow:templates/optional/specs/.agents/workflow/specs/README.md.template}}` を `{{PROJECT_NAME}}` を置換して `.ai-work/Specs/README.md` に置き、§5 の目次に今回の仕様書の行を足してから Step 1 へ
   - 「中止する」: 小さなプロジェクトは Specs 無しで運用してよい。機能ごとの設計（`{{adf:skill workflow:discuss-draft}}`）と ADR で足りるなら、その旨を報告して終了
 
 ## Step 1: 解決と Notes.md

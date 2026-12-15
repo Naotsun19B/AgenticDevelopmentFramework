@@ -5,6 +5,8 @@ description: |
   トリガー: "decide", "D-### を決めたい", "この論点を決めよう", "未決事項を決着させる"
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Decide
 
 `Knowledge/DecisionsTbd.md` の 1 エントリ（`D-###`）を決着させる。**成果物は ADR と台帳の更新だけ**で、`Features/` は作らない。

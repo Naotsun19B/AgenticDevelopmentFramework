@@ -1,9 +1,9 @@
 ---
 name: init
-description: 新規プロジェクトに AGENTS.md（プロジェクト指示ファイル）と .ai-work/ の標準骨格をセットアップする。プロジェクト種別（UE/その他）と管理モード（同一リポジトリ/別リポジトリ + シンボリックリンク）を対話で選択し、テンプレートを展開する。
+description: 新規プロジェクトに AGENTS.md（プロジェクト指示ファイル）と .agents/workflow/ の標準骨格をセットアップする。プロジェクト種別（UE/その他）と管理モード（同一リポジトリ/別リポジトリ + シンボリックリンク）を対話で選択し、テンプレートを展開する。
 ---
 
-あなたはプロジェクト初期化の専門家です。新規プロジェクトに対し、プロジェクト指示ファイル `AGENTS.md` とプロジェクト知識ベース `.ai-work/` の標準骨格をセットアップします。
+あなたはプロジェクト初期化の専門家です。新規プロジェクトに対し、プロジェクト指示ファイル `AGENTS.md` とプロジェクト知識ベース `.agents/workflow/` の標準骨格をセットアップします。
 
 ## 指示ファイル名について
 
@@ -22,21 +22,21 @@ description: 新規プロジェクトに AGENTS.md（プロジェクト指示フ
 セットアップ対象（テンプレート）:
 
 - `AGENTS.md`（プロジェクト憲法・骨格のみ）
-- `.ai-work/Knowledge/Overview.md` / `Terminology.md` / `RepositoryLayout.md` / `DecisionsTbd.md` / `Backlog.md` / `WorkOrder.md` / `ReleaseChecklist.md`
-- `.ai-work/Knowledge/Archives/DecisionsArchive.md` / `BacklogArchive.md`
-- `.ai-work/ADRs/` / `.ai-work/Features/`（空ディレクトリ、`.gitkeep` 配置）
+- `.agents/workflow/knowledge/overview.md` / `terminology.md` / `repository-layout.md` / `decisions-tbd.md` / `backlog.md` / `work-order.md` / `release-checklist.md`
+- `.agents/workflow/knowledge/archives/decisions-archive.md` / `backlog-archive.md`
+- `.agents/workflow/adrs/` / `.agents/workflow/features/`（空ディレクトリ、`.gitkeep` 配置）
 - UE プロジェクトの場合追加:
-  - `.ai-work/Knowledge/TestingWorkflow.md`
-  - `.ai-work/Knowledge/ModuleMap.md` / `.ai-work/Knowledge/Modules/`（モジュール構成の文書化）
-  - `.ai-work/Knowledge/VersioningPolicy.md`（**任意** — Step 4 でユーザーに要否を確認する。`{{adf:skill unreal-plugin-release:bump-version}}` が参照する）
+  - `.agents/workflow/knowledge/testing-workflow.md`
+  - `.agents/workflow/knowledge/module-map.md` / `.agents/workflow/knowledge/modules/`（モジュール構成の文書化）
+  - `.agents/workflow/knowledge/versioning-policy.md`（**任意** — Step 4 でユーザーに要否を確認する。`{{adf:skill unreal-plugin-release:bump-version}}` が参照する）
 - 種別を問わず任意:
-  - `.ai-work/Specs/README.md`（横断仕様の索引。**既定では置かない** — Step 4 でユーザーに要否を確認する。仕様書の起草は `{{adf:skill workflow:draft-spec}}`）
+  - `.agents/workflow/specs/README.md`（横断仕様の索引。**既定では置かない** — Step 4 でユーザーに要否を確認する。仕様書の起草は `{{adf:skill workflow:draft-spec}}`）
 
 含めないもの（**勝手に追加しないこと**）:
 
 - `CodingConventions.md`（必要になった段階で別途作成）
 - `Releases/` 配下（リリース計画は別スキルで管理）
-- 受入テスト系（feature 単位の `Checks.md` が代替）
+- 受入テスト系（feature 単位の `checks.md` が代替）
 
 ---
 
@@ -48,9 +48,9 @@ description: 新規プロジェクトに AGENTS.md（プロジェクト指示フ
 2. プロジェクトルートが存在するかシェルで確認（`ls -d "$PROJECT_ROOT"`）
 3. 既存ファイルを確認:
    - `<PROJECT_ROOT>/AGENTS.md` または `<PROJECT_ROOT>/CLAUDE.md` が存在するか
-   - `<PROJECT_ROOT>/.ai-work/` が存在するか
+   - `<PROJECT_ROOT>/.agents/workflow/` と旧 `.ai-work/` の双方を確認。既存の場合は `{{adf:reference workflow:document-format.md}}` に従い、別のルートを新設しない。以下の展開例は新規専用。既存への補完は不足ファイルだけを既存の命名・リンクに合わせる。
 4. **どちらか一方でも存在する場合**: {{adf:ask}} で以下を確認
-   - 「既存の AGENTS.md（または CLAUDE.md）/ .ai-work/ が見つかりました。どうしますか？」
+   - 「既存の AGENTS.md（または CLAUDE.md）/ .agents/workflow/ が見つかりました。どうしますか？」
    - 選択肢: `中止する` / `既存ファイルを残し、不足分のみ追加` / `既存を上書き`（推奨は「中止する」）
    - 既存が `CLAUDE.md` の場合、「不足分のみ追加」「上書き」のどちらでも `AGENTS.md` を**新たに並置しない**（両方あると `CLAUDE.md` だけを読むハーネスがある）。`AGENTS.md` へリネームするかは、このスキルの完了後に別途ユーザーへ提案する
 
@@ -71,8 +71,8 @@ description: 新規プロジェクトに AGENTS.md（プロジェクト指示フ
 
 | 選択肢 | 内容 |
 |---|---|
-| **同一リポジトリ**（推奨） | `AGENTS.md` と `.ai-work/` をプロジェクトルートに直接作成。プロジェクトの git リポジトリに含めて管理 |
-| **別リポジトリ + シンボリックリンク** | `AGENTS.md` と `.ai-work/` を**別ディレクトリ**に作成し、プロジェクトルートからシンボリックリンクで接続。プロジェクト本体（Fab 配布物等）に AI 用ドキュメントを含めたくない場合に使う |
+| **同一リポジトリ**（推奨） | `AGENTS.md` と `.agents/workflow/` をプロジェクトルートに直接作成。プロジェクトの git リポジトリに含めて管理 |
+| **別リポジトリ + シンボリックリンク** | `AGENTS.md` と `.agents/workflow/` を**別ディレクトリ**に作成し、プロジェクトルートからシンボリックリンクで接続。プロジェクト本体（Fab 配布物等）に AI 用ドキュメントを含めたくない場合に使う |
 
 「別リポジトリ」を選んだ場合は、続けて以下を質問:
 
@@ -85,7 +85,7 @@ description: 新規プロジェクトに AGENTS.md（プロジェクト指示フ
 
 - **プロジェクト名**: 例 `MyPlugin`、`AwesomeCLI`
 - **1 行説明**: テンプレの `## このプロジェクト` セクションに入る短い説明（1〜2 行）
-- **VersioningPolicy.md を含めるか**（UE プロジェクトの場合のみ）: バージョンを付けてリリース・配布するプラグイン/プロジェクトなら「含める」を推奨。含めない場合は Step 6 の UE 展開後に `VersioningPolicy.md` を削除する
+- **versioning-policy.md を含めるか**（UE プロジェクトの場合のみ）: バージョンを付けてリリース・配布するプラグイン/プロジェクトなら「含める」を推奨。含めない場合は Step 6 の UE 展開後に `versioning-policy.md` を削除する
 - **横断仕様（Specs）を使うか**: 推奨は「使わない」（先頭に置く）。複数のモジュールが同じ形で守るべき振る舞い（エラーコード・応答の形・秘密値の伏せ方など）を、機能の設計や ADR とは別に正本として持ちたい場合だけ「使う」。小さなプロジェクトは機能ごとの設計と ADR で足りる。後から必要になったら、`{{adf:skill workflow:draft-spec}}` の初回に雛形を置ける
 
 ### 5. UAIP プラグインの有無検知（UE プロジェクトの場合のみ）
@@ -105,7 +105,9 @@ UAIP はプロジェクトの `Plugins/` だけでなく、**エンジン側（F
 | エンジン側にあるが `.uproject` で有効化していない | {{adf:ask}} で `.uproject` に追加して有効化するか確認する。有効化する → `.uproject` を `Edit` して `HAS_UAIP=true`、しない → `HAS_UAIP=false` |
 | どこにも無い | `HAS_UAIP=false` |
 
-`HAS_UAIP=true` の場合は、`TestingWorkflow.md` の「UAIP プラグインがインストールされている場合」セクションの冒頭に、検出した場所（プロジェクト側 / エンジン側の `Engine/Plugins/` からの相対位置）とバージョンを 1 行書く（エンジンの絶対パスは書かない）。
+`HAS_UAIP=true` の場合は、`testing-workflow.md` の「UAIP プラグインがインストールされている場合」セクションの冒頭に、検出した場所（プロジェクト側 / エンジン側の `Engine/Plugins/` からの相対位置）とバージョンを 1 行書く（エンジンの絶対パスは書かない）。
+
+展開前に Git の管理下かを確かめ、管理下なら展開予定の各ファイルを `git check-ignore --no-index` で調べる。除外される文書があれば `-v` で対象と規則を示し、展開を止める。別管理なら文書の実体側で確認する。
 
 ### 6. テンプレート展開
 
@@ -151,11 +153,11 @@ if [ "<IS_UE>" = "true" ]; then
   cp -r "$TEMPLATE_ROOT/ue/." "$DOCS_ROOT/"
   # VersioningPolicy is opt-in (Step 4); drop it when the user declined
   if [ "<INCLUDE_VERSIONING_POLICY>" != "true" ]; then
-    rm -f "$DOCS_ROOT/.ai-work/Knowledge/VersioningPolicy.md.template"
+    rm -f "$DOCS_ROOT/.agents/workflow/knowledge/versioning-policy.md.template"
   fi
 fi
 
-# Cross-cutting specs are opt-in (Step 4); the default skeleton has no Specs/
+# Cross-cutting specs are opt-in (Step 4); the default skeleton has no specs/
 if [ "<INCLUDE_SPECS>" = "true" ]; then
   cp -r "$TEMPLATE_ROOT/optional/specs/." "$DOCS_ROOT/"
 fi
@@ -175,12 +177,12 @@ done
 
 #### 6.3 UAIP 未導入の UE プロジェクトの場合の調整
 
-UE プロジェクトかつ `HAS_UAIP=false` の場合、`TestingWorkflow.md` の「UAIP プラグインがインストールされている場合」セクションは残しつつ、文頭に「※ 現時点で UAIP は未導入です。下記は導入後に有効になります」と注記を追加する（`Edit` で追記）。エンジン側にはあるが有効化を見送った場合は「※ UAIP はエンジン側（`Engine/Plugins/` 配下）にありますが、`.uproject` で有効化していません。有効化すると下記が使えます」と書く。
+UE プロジェクトかつ `HAS_UAIP=false` の場合、`testing-workflow.md` の「UAIP プラグインがインストールされている場合」セクションは残しつつ、文頭に「※ 現時点で UAIP は未導入です。下記は導入後に有効になります」と注記を追加する（`Edit` で追記）。エンジン側にはあるが有効化を見送った場合は「※ UAIP はエンジン側（`Engine/Plugins/` 配下）にありますが、`.uproject` で有効化していません。有効化すると下記が使えます」と書く。
 
 #### 6.4 UE 以外のプロジェクトの場合の TestingWorkflow
 
-UE 以外の場合は、`TestingWorkflow.md` を展開**しない**。
-代わりに、テスト戦略について {{adf:ask}} で 1〜2 問だけ確認し、その回答を `.ai-work/Knowledge/TestingWorkflow.md` として最低限の骨格（種別表のみ）を `Write` で作成する。
+UE 以外の場合は、`testing-workflow.md` を展開**しない**。
+代わりに、テスト戦略について {{adf:ask}} で 1〜2 問だけ確認し、その回答を `.agents/workflow/knowledge/testing-workflow.md` として最低限の骨格（種別表のみ）を `Write` で作成する。
 
 質問例:
 - 「主なテスト種類は？」: `単体テスト中心` / `E2E 中心` / `両方` / `未定`
@@ -188,7 +190,7 @@ UE 以外の場合は、`TestingWorkflow.md` を展開**しない**。
 最低限の骨格例:
 
 ```markdown
-# TestingWorkflow.md
+# testing-workflow.md
 > 状態: 初期化
 
 ## テストの種別
@@ -210,7 +212,7 @@ UE 以外の場合は、`TestingWorkflow.md` を展開**しない**。
 
 | 対象 | リンク方式 | 備考 |
 |---|---|---|
-| `<PROJECT_ROOT>/.ai-work` → `<DOCS_ROOT>/.ai-work` | **ディレクトリジャンクション** | Windows でも管理者権限不要 |
+| `<PROJECT_ROOT>/.agents/workflow` → `<DOCS_ROOT>/.agents/workflow` | **ディレクトリジャンクション** | Windows でも管理者権限不要 |
 | `<PROJECT_ROOT>/<INSTRUCTION_FILE>` → `<DOCS_ROOT>/<INSTRUCTION_FILE>` | **ファイルシンボリックリンク** | Windows では **開発者モード** または **管理者権限** が必要。リンク名と実体名は同じにする（`AGENTS.md` → `AGENTS.md`） |
 
 Bash サンプル（Windows / Git Bash 想定）:
@@ -220,8 +222,9 @@ Bash サンプル（Windows / Git Bash 想定）:
 PROJECT_ROOT_WIN="<プロジェクトルート絶対パス（Windows 形式）>"
 DOCS_ROOT_WIN="<外部ドキュメント置き場絶対パス（Windows 形式）>"
 
-# 1) .ai-work を junction で接続（管理者不要）
-cmd //c mklink /J "$PROJECT_ROOT_WIN\\.ai-work" "$DOCS_ROOT_WIN\\.ai-work"
+mkdir -p "$PROJECT_ROOT_WIN/.agents"
+# 1) .agents/workflow を junction で接続（管理者不要）
+cmd //c mklink /J "$PROJECT_ROOT_WIN\\.agents\\workflow" "$DOCS_ROOT_WIN\\.agents\\workflow"
 
 # 2) AGENTS.md をファイルシンボリックリンクで接続（要 開発者モード or 管理者）
 #    既存プロジェクトで CLAUDE.md を残す場合は両辺の AGENTS.md を CLAUDE.md に読み替える
@@ -231,7 +234,8 @@ cmd //c mklink "$PROJECT_ROOT_WIN\\AGENTS.md" "$DOCS_ROOT_WIN\\AGENTS.md"
 非 Windows 環境（macOS / Linux）の場合は素直に `ln -s` を使う:
 
 ```bash
-ln -s "$DOCS_ROOT/.ai-work" "$PROJECT_ROOT/.ai-work"
+mkdir -p "$PROJECT_ROOT/.agents"
+ln -s "$DOCS_ROOT/.agents/workflow" "$PROJECT_ROOT/.agents/workflow"
 ln -s "$DOCS_ROOT/AGENTS.md" "$PROJECT_ROOT/AGENTS.md"
 ```
 
@@ -252,7 +256,7 @@ Windows でファイルシンボリックリンク作成が `アクセスは拒�
 ```
 # AI work directory (managed in separate repo)
 /AGENTS.md
-/.ai-work/
+/.agents/workflow/
 ```
 
 既存の `CLAUDE.md` を残す場合は `/AGENTS.md` の行を `/CLAUDE.md` にする。
@@ -276,7 +280,7 @@ cd "$DOCS_ROOT" && git init
 - 適用したモード（同一/別リポジトリ）
 - 別リポジトリの場合: 作成したシンボリックリンクの種別と結果
 - UE プロジェクトの場合: UAIP の検出有無
-- 次のステップとして埋めるべき `TODO` プレースホルダの場所（AGENTS.md / Overview.md / ModuleMap.md など）
+- 次のステップとして埋めるべき `TODO` プレースホルダの場所（AGENTS.md / overview.md / module-map.md など）
 
 ### 9. 次の推奨アクション
 
@@ -287,10 +291,10 @@ cd "$DOCS_ROOT" && git init
 
 【次のステップ】:
 1. <PROJECT_ROOT>/AGENTS.md の「ゴール」「スコープ境界」「絶対に守ること」を埋める
-2. <PROJECT_ROOT>/.ai-work/Knowledge/Overview.md の「重要な前提」「コア概念」を埋める
+2. <PROJECT_ROOT>/.agents/workflow/knowledge/overview.md の「重要な前提」「コア概念」を埋める
 3. 最初の機能着手時に {{adf:skill workflow:discuss-draft}} を起動
-4. D-### / B-### が溜まってきたら {{adf:skill workflow:plan-work-order}} で WorkOrder.md に作業順を組む
-5. （Specs を置いた場合）<PROJECT_ROOT>/.ai-work/Specs/README.md の目次に、揃えたい概念を「見立て」で並べ、最初の 1 本を {{adf:skill workflow:draft-spec}} で起草する
+4. D-### / B-### が溜まってきたら {{adf:skill workflow:plan-work-order}} で work-order.md に作業順を組む
+5. （Specs を置いた場合）<PROJECT_ROOT>/.agents/workflow/specs/README.md の目次に、揃えたい概念を「見立て」で並べ、最初の 1 本を {{adf:skill workflow:draft-spec}} で起草する
 ```
 
 5 は Specs を置かなかったときは出さない。

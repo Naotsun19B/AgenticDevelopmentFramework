@@ -62,7 +62,8 @@ if (!titleEntry.group.startsWith('navigation@') || !Number.isFinite(order)) {
 // 4. the parser, against a fixture that exercises both document generations.
 // Its source of truth is the workflow pack; the deploy copies it into the
 // extension, so the test reads the source.
-const parser = require(path.join(REPOSITORY_ROOT, 'plugins', 'workflow', 'scripts', 'ai_work_parser.js'));
+const qaReader = require(path.join(REPOSITORY_ROOT, 'plugins', 'question-assist', 'core', 'qa-reader.js'));
+const parser = require(path.join(REPOSITORY_ROOT, 'plugins', 'workflow', 'core', 'ai-work-parser.js'));
 const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'features-panel-'));
 const featuresRoot = path.join(sandbox, '.ai-work', 'Features');
 
@@ -300,7 +301,7 @@ if (!failures) ok('parser handles current and legacy documents');
             fail(`${label}: got ${JSON.stringify(actual)}, wanted ${JSON.stringify(wanted)}`);
         }
     };
-    expectQa('missing log', parser.readQaLog(qaRoot), { present: false, records: [], open: 0 });
+    expectQa('missing log', qaReader.readQaLog(qaRoot), { present: false, records: [], open: 0 });
 
     const legacyDir = path.join(qaRoot, '.ai-work', 'QaLog');
     const claudeDir = path.join(qaRoot, '.claude', 'question-assist', 'log');
@@ -335,7 +336,7 @@ if (!failures) ok('parser handles current and legacy documents');
         line('waiting', '2026-10-05T11:30:00Z', 'answered'),
     ].join('\n'));
 
-    const qa = parser.readQaLog(qaRoot, now);
+    const qa = qaReader.readQaLog(qaRoot, now);
     expectQa('record order', qa.records.map((r) => r.id), ['waiting', 'answered', 'from-claude', 'old-open']);
     expectQa('statuses', qa.records.map((r) => r.status), ['open', 'answered', 'answered', 'stale']);
     expectQa('open count', qa.open, 1);
@@ -496,8 +497,9 @@ const progressOnTotal = [
 ].filter((pattern) => pattern.test(panelJs));
 if (progressOnTotal.length > 0) {
     fail('progress must be measured against inScope, not total: ' + progressOnTotal.join(', '));
-} else if (!/function ratio\(unit\)/.test(panelJs) || !/unit\.inScope > 0/.test(panelJs)) {
-    fail('panel.js no longer derives its ratio from inScope');
+} else if (parser.progressPercent({ total: 2, done: 1, inScope: 1 }) !== 100 ||
+        parser.progressPercent({ total: 1, done: 0, inScope: 0 }) !== 100 || !panelJs.includes('section.progress')) {
+    fail('panel must use the core ratio measured against inScope');
 } else {
     ok('progress ratios are measured against inScope, so 対象外 does not hold them short');
 }

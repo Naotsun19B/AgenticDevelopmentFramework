@@ -56,21 +56,8 @@
         return node;
     }
 
-    // Progress is measured against `inScope`, not `total`: an item ruled 対象外 is a
-    // settled decision rather than outstanding work (round-model.md), and its
-    // checkbox deliberately stays `- [ ]` because it was never actually done. Left
-    // in the denominator it would hold every ratio one short of full for good.
-    // `total` still counts it, so the ⊘ pill can say how many there were.
-    function ratio(unit) {
-        if (unit.inScope > 0) {
-            return Math.round((unit.done / unit.inScope) * 100);
-        }
-        // Nothing left to do: finished if there were items at all, empty if not.
-        return unit.total > 0 ? 100 : 0;
-    }
-
     function bar(unit) {
-        const value = ratio(unit);
+        const value = unit.progress;
         const wrap = el('div', 'bar' + (value === 0 ? ' zero' : value >= 100 ? '' : ' part'));
         const fill = el('span');
         // Keep a sliver visible at 0% so the row still reads as a progress bar.
@@ -89,7 +76,7 @@
 
     function checklistCell(section, feature, sectionKey) {
         const cell = el('div', 'cell');
-        if (!section.present) {
+        if (!section.present && !section.error) {
             cell.className = 'cell empty';
             cell.textContent = '—';
             return cell;
@@ -114,7 +101,7 @@
             summary.appendChild(line);
         } else {
             line.appendChild(el('span', 'num', section.done + ' / ' + section.inScope));
-            line.appendChild(el('span', 'pct', ratio(section) + '%'));
+            line.appendChild(el('span', 'pct', section.progress + '%'));
             if (section.fail > 0) {
                 line.appendChild(el('span', 'pill err', '✗ ' + section.fail));
             }
@@ -184,7 +171,7 @@
             if (section.kind !== 'countOnly') {
                 const mini = el('div', 'minibar');
                 const fill = el('span');
-                fill.style.width = ratio(group) + '%';
+                fill.style.width = group.progress + '%';
                 mini.appendChild(fill);
                 grp.appendChild(mini);
             }
@@ -263,13 +250,6 @@
         return cell;
     }
 
-    function commandForBadge(badge, feature, rootData) {
-        const arg = badge.target === 'dir'
-            ? '"' + feature.dir + '"'
-            : '"' + rootData.root + '" ' + feature.name;
-        return '/workflow:' + badge.skill + ' ' + arg;
-    }
-
     function rowHead(feature, rootData) {
         const head = el('div', 'rowhd' + (flashSet.has(feature.dir) ? ' flash' : ''));
         const behavior = feature.behavior;
@@ -322,7 +302,7 @@
         if (feature.badges && feature.badges.length > 0) {
             const row = el('div', 'nextrow');
             feature.badges.forEach((badge) => {
-                const command = commandForBadge(badge, feature, rootData);
+                const command = badge.command;
                 const next = el('button', 'next');
                 next.type = 'button';
                 next.appendChild(el('span', null, '→ ' + badge.skill));
@@ -369,7 +349,7 @@
         }
 
         if (rootData.features.length === 0) {
-            wrap.appendChild(el('div', 'notice', 'No feature directories in .ai-work/Features/.'));
+            wrap.appendChild(el('div', 'notice', 'No feature directories in features/.'));
             return wrap;
         }
 
@@ -451,46 +431,10 @@
     // ---- attention view (held decisions + failing / waiting checks) ----
 
     function attentionRows(rootData) {
-        const rows = [];
-        rootData.features.forEach((feature) => {
-            if (feature.decisions.present) {
-                feature.decisions.entries.forEach((entry) => {
-                    if (entry.held) {
-                        rows.push({
-                            feature: feature.name, kind: '⏸ On hold', cls: 'held',
-                            id: entry.id, text: entry.title, detail: entry.detail,
-                            key: feature.dir + '|decisions|' + entry.line,
-                            file: feature.decisions.file, line: entry.line,
-                        });
-                    }
-                });
-            }
-            ['tasks', 'checks'].forEach((key) => {
-                const section = feature[key];
-                if (!section.present || section.kind !== 'checklist') {
-                    return;
-                }
-                section.groups.forEach((group) => {
-                    group.items.forEach((item) => {
-                        // 'skipped' (対象外) is deliberately absent: it is a
-                        // decision the user already made, so re-surfacing it here
-                        // would keep asking about settled work. Do not "fix" this
-                        // by adding it — see round-model.md 「自律判断の境界」.
-                        if (item.state === 'fail' || item.state === 'manual' || item.state === 'held') {
-                            rows.push({
-                                feature: feature.name,
-                                kind: item.state === 'fail' ? '✗ Fail' : item.state === 'manual' ? '👤 Manual check' : '⏸ On hold',
-                                cls: item.state,
-                                id: item.id, text: item.text, detail: item.detail,
-                                key: feature.dir + '|' + key + '|' + item.line,
-                                file: section.file, line: item.line,
-                            });
-                        }
-                    });
-                });
-            });
-        });
-        return rows;
+        const labels = { fail: '✗ Fail', manual: '👤 Manual check', held: '⏸ On hold' };
+        return rootData.features.flatMap((feature) => feature.attention.map((item) => ({
+            ...item, id: item.identifier, kind: labels[item.reason], cls: item.reason,
+        })));
     }
 
     function attentionCount() {
@@ -531,7 +475,7 @@
         return wrap;
     }
 
-    // ---- work order view: .ai-work/Knowledge/WorkOrder.md ----
+    // ---- work order view: work-order.md ----
     // The parser derives the next steps the way workflow's `decisions_registry.py
     // work-order` does; this view only draws them. Reordering stays with
     // /workflow:plan-work-order, so nothing here writes the file.
@@ -615,7 +559,7 @@
             }
             if (step.feature) {
                 const tag = el('span', 'tag wo-doing', 'In progress');
-                tag.title = '.ai-work/Features/' + step.feature;
+                tag.title = 'features/' + step.feature;
                 li.appendChild(tag);
             } else if (step.command) {
                 li.appendChild(copyButton(step.command));
@@ -724,7 +668,7 @@
         const order = workOrderOf(rootData);
         if (!order) {
             wrap.appendChild(el('div', 'notice',
-                'No .ai-work/Knowledge/WorkOrder.md. Order the D-### / B-### items with /workflow:plan-work-order and the work order shows up here.'));
+                'No work-order.md. Order the D-### / B-### items with /workflow:plan-work-order and the work order shows up here.'));
             return wrap;
         }
         const body = el('div', 'wo');
@@ -999,7 +943,7 @@
         if (data.roots.length === 0) {
             subtitle.textContent = '';
             content.appendChild(el('div', 'notice',
-                'This workspace has no .ai-work/Features/.'));
+                'This workspace has no features/.'));
             return;
         }
         const count = data.roots.reduce((sum, root) => sum + root.features.length, 0);

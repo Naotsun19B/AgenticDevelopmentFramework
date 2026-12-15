@@ -50,10 +50,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from workflow_paths import LEGACY_ROOT, MODERN_ROOT, child, workflow_path
+
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-
-FEATURES_DIRECTORY: Final = Path(".ai-work") / "Features"
 
 DOCUMENT_NAME: Final = "Understanding.md"
 
@@ -140,7 +140,7 @@ _SKIPPED_FIX_CHECK_REASON: Final = "修正の確認をスキップ（{identifier
 _DELETED_MARKER: Final = "deleted"
 
 # Workflow documents are not implementation; they change in every round.
-_DOCUMENT_DIRECTORY_NAME: Final = ".ai-work"
+_DOCUMENT_DIRECTORY_NAME: Final = LEGACY_ROOT.name
 
 
 class SyncError(Exception):
@@ -195,7 +195,7 @@ class Checkpoint:
 
 def _feature_directory(feature: str) -> Path:
     """Return the directory of a feature, which must exist."""
-    directory = Path.cwd() / FEATURES_DIRECTORY / feature
+    directory = workflow_path(Path.cwd(), "Features") / feature
     if not directory.is_dir():
         raise SyncError(f"feature directory not found: {directory}")
 
@@ -245,7 +245,7 @@ def _parse_checkpoint(identifier: str, section: str) -> Checkpoint:
 
 def _load_checkpoints(directory: Path) -> list[Checkpoint]:
     """Read every checkpoint of a feature, oldest first."""
-    text = _read_text(directory / DOCUMENT_NAME)
+    text = _read_text(child(directory, DOCUMENT_NAME))
     headings = list(_CHECKPOINT_PATTERN.finditer(text))
     checkpoints: list[Checkpoint] = []
     for index, heading in enumerate(headings):
@@ -286,7 +286,7 @@ def _save_checkpoints(directory: Path, checkpoints: list[Checkpoint]) -> None:
     """Rewrite Understanding.md from the given checkpoints."""
     sections = [_DOCUMENT_HEADER.format(feature=directory.name)]
     sections.extend(_render_checkpoint(checkpoint) for checkpoint in checkpoints)
-    with open(directory / DOCUMENT_NAME, "w", encoding="utf-8", newline="\n") as handle:
+    with open(child(directory, DOCUMENT_NAME), "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(sections))
 
 
@@ -324,7 +324,7 @@ def _git_toplevel() -> Path | None:
 
 def _is_implementation_path(relative_path: str) -> bool:
     """Tell whether a path can be implementation rather than a workflow document."""
-    return _DOCUMENT_DIRECTORY_NAME not in relative_path.split("/")
+    return _DOCUMENT_DIRECTORY_NAME not in relative_path.split("/") and not relative_path.startswith(f"{MODERN_ROOT.as_posix()}/")
 
 
 def _uncommitted_paths(repository_root: Path) -> set[str]:
@@ -358,13 +358,13 @@ def _hash_file(path: Path) -> str:
 
 def _finished_tasks(directory: Path) -> list[str]:
     """Return the checked tasks of the feature's task checklist."""
-    text = _read_text(directory / _TASKS_DOCUMENT_NAME)
+    text = _read_text(child(directory, _TASKS_DOCUMENT_NAME))
     return sorted({match["identifier"] for match in _FINISHED_TASK_PATTERN.finditer(text)})
 
 
 def _decisions(directory: Path) -> list[Decision]:
     """Return every entry of the feature's decision log."""
-    text = _read_text(directory / _DECISIONS_DOCUMENT_NAME)
+    text = _read_text(child(directory, _DECISIONS_DOCUMENT_NAME))
     headings = list(_DECISION_PATTERN.finditer(text))
     decisions: list[Decision] = []
     for index, heading in enumerate(headings):
@@ -386,7 +386,7 @@ def _decisions(directory: Path) -> list[Decision]:
 
 def _behavior_revisions(directory: Path) -> list[str]:
     """Return the data rows of the revision table in the feature's behavior document."""
-    text = _read_text(directory / _BEHAVIOR_DOCUMENT_NAME)
+    text = _read_text(child(directory, _BEHAVIOR_DOCUMENT_NAME))
     heading = _REVISION_HEADING_PATTERN.search(text)
     if heading is None:
         return []
@@ -401,7 +401,7 @@ def _behavior_revisions(directory: Path) -> list[str]:
 
 def _journal_names(directory: Path) -> list[str]:
     """Return the names of the worker journals."""
-    journals = directory / "Journals"
+    journals = child(directory, "Journals")
     return (sorted(path.name for path in journals.glob("*.md")) if journals.is_dir() else [])
 
 
@@ -587,7 +587,7 @@ def command_close(feature: str) -> int:
         open_checkpoint = next((item for item in checkpoints if item.state in _OPEN_STATES), None)
         if open_checkpoint is None:
             # A feature without checkpoints must not gain an empty document here.
-            if (directory / DOCUMENT_NAME).is_file():
+            if (child(directory, DOCUMENT_NAME)).is_file():
                 _save_checkpoints(directory, checkpoints)
 
             _print_json({"auto_passed": auto_passed, "checkpoint": None})
@@ -727,7 +727,7 @@ def command_set(feature: str, identifier: str, state: str, reason: str, route: s
 def command_gate(feature: str) -> int:
     """Report whether the test round may start. Writes nothing."""
     directory = _feature_directory(feature)
-    if (directory / "Notes.md").is_file():
+    if (child(directory, "Notes.md")).is_file():
         _print_json({"status": "ok", "note": "Direct route: Understanding Sync does not apply"})
         return 0
 

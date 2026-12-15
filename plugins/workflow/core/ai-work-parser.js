@@ -1,6 +1,6 @@
 'use strict';
 
-// Reads the documents this plugin's skills write under .ai-work/ and turns them
+// Reads workflow documents in both layouts and turns them
 // into the summary the Features views render. It lives here, next to the skills
 // that define the document format, so a format change and its reader change
 // together.
@@ -49,14 +49,99 @@ const SKIPPED_MARK = /(対象外|Out of scope|Skipped)/i;
 const LEGACY_ITEM_HEADING = /^#{3,5}\s+((?:テスト|Test)[\d\-.]+)\s*[:：]?\s*(.*)$/;
 
 function readLines(file) {
-    return fs.readFileSync(file, 'utf8').split(/\r?\n/);
+    return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
+}
+
+
+// Resolve real spellings even on case-insensitive filesystems. Never merge two trees.
+const WORKFLOW_ROOTS = ['.agents/workflow', '.ai-work'];
+
+function workflowRoot(workspace) {
+    const roots = WORKFLOW_ROOTS.map((name) => path.join(workspace, name)).filter(fs.existsSync);
+    if (roots.length > 1 && fs.realpathSync(roots[0]) !== fs.realpathSync(roots[1])) {
+        throw new Error('Conflicting workflow roots: .agents/workflow and .ai-work');
+    }
+    return roots[0] || path.join(workspace, WORKFLOW_ROOTS[0]);
+}
+
+function documentPath(directory, ...parts) {
+    return parts.reduce((parent, name) => {
+        const modern = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+        const names = fs.existsSync(parent) ? fs.readdirSync(parent) : [];
+        const matches = names.filter((entry) => entry === modern || entry === name);
+        if (matches.length > 1) {
+            throw new Error('Conflicting workflow names in ' + parent + ': ' + matches.join(', '));
+        }
+        return path.join(parent, matches[0] || name);
+    }, directory);
+}
+
+function workflowPath(workspace, ...parts) {
+    return documentPath(workflowRoot(workspace), ...parts);
+}
+
+// The status token is the only source of state. The checkbox is a human-readable cross-check.
+const STATUS = {
+    tasks: { todo: 'todo', 'in-progress': 'todo', done: 'done', 'on-hold': 'held', skipped: 'skipped' },
+    checks: { 'not-run': 'todo', 'in-progress': 'todo', passed: 'done', failed: 'fail',
+        'awaiting-manual': 'manual', 'on-hold': 'held', skipped: 'skipped', 'out-of-environment': 'skipped' },
+    decisions: { decided: 'done', 'on-hold': 'held', superseded: 'done' },
+};
+
+function documentVersion(lines, kind) {
+    if (lines[0] !== '---') {
+        return 1;
+    }
+    const end = lines.indexOf('---', 1);
+    const header = lines.slice(1, end < 0 ? undefined : end);
+    if (!header.some((line) => /^\s*(?:schema-version|document-type)\s*:/.test(line))) {
+        return 1;
+    }
+    if (end < 0 || header.filter((line) => /^schema-version\s*:/.test(line)).length !== 1 ||
+        !header.includes('schema-version: 2') || header.filter((line) => /^document-type\s*:/.test(line)).length !== 1 ||
+        !header.includes('document-type: ' + kind)) {
+        throw new Error('Invalid or unsupported schema-version / document-type for ' + kind);
+    }
+    const flags = exampleLineFlags(lines);
+    lines.forEach((line, index) => {
+        if (index <= end || flags[index]) {
+            lines[index] = '';
+        }
+    });
+    if (kind === 'notes' && (!lines.includes('## 作業') || !lines.includes('## 確認'))) {
+        throw new Error('Missing notes section: 作業 / 確認');
+    }
+    return 2;
+}
+
+function strictStatus(lines, index, end, kind, id, ids, done) {
+    const error = (reason) => new Error('Line ' + (index + 1) + ' (' + kind + '): ' + reason);
+    if (!id || ids.has(id)) {
+        throw error('missing or duplicate ID ' + id);
+    }
+    ids.add(id);
+    const prefix = kind === 'decisions' ? '- status: ' : '  - status: ';
+    const field = lines[index + 1] || '';
+    const token = field.slice(prefix.length);
+    if (!field.startsWith(prefix) || !Object.hasOwn(STATUS[kind], token)) {
+        throw error('expected ' + prefix + Object.keys(STATUS[kind]).join(' | '));
+    }
+    for (let i = index + 2; i < end && !/^#{1,6}\s/.test(lines[i]); i += 1) {
+        if (/^\s*-\s+status\s*:/i.test(lines[i])) {
+            throw error('duplicate status');
+        }
+    }
+    if (done !== undefined && done !== (STATUS[kind][token] === 'done')) {
+        throw error('checkbox disagrees with ' + token);
+    }
+    return token;
 }
 
 function firstExisting(dir, names) {
     for (const name of names) {
-        const candidate = path.join(dir, name);
+        const candidate = documentPath(dir, name);
         if (fs.existsSync(candidate)) {
-            return { name: name, file: candidate };
+            return { name: path.basename(candidate), file: candidate };
         }
     }
     return null;
@@ -147,15 +232,21 @@ function blockDetail(lines, from, to, maxLevel) {
  * nested sub-checklist never inflates the totals.
  */
 function parseChecklist(file) {
-    return parseChecklistLines(readLines(file));
+    const lines = readLines(file);
+    const kind = /^(checks|test-?plan)\./i.test(path.basename(file)) ? 'checks' : 'tasks';
+    return parseChecklistLines(lines, documentVersion(lines, kind), kind);
 }
 
-function parseChecklistLines(lines) {
+function parseChecklistLines(lines, version, kind) {
+    const ids = new Set();
     const raw = [];
     let minIndent = null;
 
     lines.forEach((line, index) => {
         const match = CHECKBOX.exec(line);
+        if (version === 2 && /^[-*+]\s+\[/.test(line) && !match) {
+            throw new Error('Line ' + (index + 1) + ': invalid checkbox');
+        }
         if (!match) {
             return;
         }
@@ -167,6 +258,9 @@ function parseChecklistLines(lines) {
     });
 
     const groups = [];
+    if (version === 2 && raw.length && !lines.slice(0, raw[0].index).some((line) => HEADING.test(line))) {
+        groups.push({ title: 'Items', line: -1, total: 0, inScope: 0, done: 0, held: 0, skipped: 0, items: [] });
+    }
     let current = null;
     const groupByLine = new Map();
 
@@ -202,6 +296,9 @@ function parseChecklistLines(lines) {
     const stale = lines.filter((line) => /<!--\s*(要追補|要実装)[:：]/.test(line)).length;
 
     const items = raw.filter((entry) => entry.indent === minIndent);
+    if (version === 2 && items.some((entry) => entry.indent !== 0)) {
+        throw new Error('Top-level items must start at column 1');
+    }
     let total = 0;
     // Everything still in scope: `total` minus the items ruled 対象外. Progress is
     // reported against this rather than against `total`, because round-model.md
@@ -220,7 +317,10 @@ function parseChecklistLines(lines) {
 
     items.forEach((entry, ordinal) => {
         const nextIndex = ordinal + 1 < items.length ? items[ordinal + 1].index : lines.length;
-        const idMatch = ITEM_ID.exec(entry.body);
+        const idMatch = version === 2 ? /^([TCG]-\d+)[:：]\s*(.+)$/.exec(entry.body) : ITEM_ID.exec(entry.body);
+        if (version === 2 && idMatch && (kind === 'checks') !== idMatch[1].startsWith('C-')) {
+            throw new Error('Line ' + (entry.index + 1) + ': unexpected item ID ' + idMatch[1]);
+        }
         const item = {
             id: idMatch ? idMatch[1] : '',
             text: stripMarkdown(idMatch ? idMatch[2] : entry.body),
@@ -228,11 +328,14 @@ function parseChecklistLines(lines) {
             state: 'todo',
             detail: blockDetail(lines, entry.index + 1, nextIndex, 6),
         };
+        if (version === 2) {
+            item.status = strictStatus(lines, entry.index, nextIndex, kind, item.id, ids, entry.done);
+        }
         if (entry.done) {
             item.state = 'done';
             done += 1;
         } else {
-            const state = blockState(lines, entry.index + 1, nextIndex);
+            const state = version === 2 ? STATUS[kind][item.status] : blockState(lines, entry.index + 1, nextIndex);
             if (state === 'skipped') {
                 item.state = 'skipped';
                 skipped += 1;
@@ -273,7 +376,7 @@ function parseChecklistLines(lines) {
 
     // Legacy TestPlan.md drives its items with headings instead of checkboxes.
     // There is no progress to report, but the item count is still worth showing.
-    if (total === 0) {
+    if (total === 0 && version !== 2) {
         const headingItems = [];
         lines.forEach((line, index) => {
             const match = LEGACY_ITEM_HEADING.exec(line);
@@ -313,17 +416,26 @@ function parseChecklistLines(lines) {
 
 /** Parse Decisions.md into DEC entries plus the "needs a human" count. */
 function parseDecisions(file) {
-    return parseDecisionLines(readLines(file));
+    const lines = readLines(file);
+    return parseDecisionLines(lines, documentVersion(lines, 'decisions'));
 }
 
-function parseDecisionLines(lines) {
+function parseDecisionLines(lines, version) {
+    const ids = new Set();
     const entries = [];
     let current = null;
 
     lines.forEach((line, index) => {
         const heading = DECISION_HEADING.exec(line);
+        if (version === 2 && /^#{2,3}\s+DEC\b/.test(line) && !heading) {
+            throw new Error('Line ' + (index + 1) + ': invalid decision ID');
+        }
         if (heading) {
             current = { id: heading[1], title: stripMarkdown(heading[2]), status: '', held: false, line: index };
+            if (version === 2) {
+                current.status = strictStatus(lines, index, lines.length, 'decisions', current.id, ids);
+                current.held = current.status === 'on-hold';
+            }
             entries.push(current);
             return;
         }
@@ -368,7 +480,7 @@ function readSection(dir, names, parse) {
         parsed.present = true;
         parsed.source = found.name;
         parsed.file = found.file;
-        parsed.legacy = names.indexOf(found.name) > 0;
+        parsed.legacy = names.slice(1).some((name) => documentPath(dir, name) === found.file);
         parsed.mtime = statSafe(found.file);
         return parsed;
     } catch (error) {
@@ -391,7 +503,7 @@ function readSection(dir, names, parse) {
  *                   かつ、どちらにも未処理のマーカーが残っていない
  */
 function computeBadges(featureDir, tasks, checks, route) {
-    const has = (name) => fs.existsSync(path.join(featureDir, name));
+    const has = (name) => fs.existsSync(documentPath(featureDir, name));
     const architecture = has('Architecture.md') || has('Design.md');
     const isList = (s) => s.present && s.kind === 'checklist';
     // done / held / manual / skipped are terminal; todo and fail still need a
@@ -505,11 +617,11 @@ function readLedger(file, heading) {
 
 /** Read the persistent Knowledge layer of one workspace root. */
 function readKnowledge(workspaceRoot) {
-    const knowledgeDir = path.join(workspaceRoot, '.ai-work', 'Knowledge');
-    const tbd = readLedger(path.join(knowledgeDir, 'DecisionsTbd.md'), TBD_HEADING);
-    const backlog = readLedger(path.join(knowledgeDir, 'Backlog.md'), BACKLOG_HEADING);
+    const knowledgeDir = workflowPath(workspaceRoot, 'Knowledge');
+    const tbd = readLedger(documentPath(knowledgeDir, 'DecisionsTbd.md'), TBD_HEADING);
+    const backlog = readLedger(documentPath(knowledgeDir, 'Backlog.md'), BACKLOG_HEADING);
 
-    const adrDir = path.join(workspaceRoot, '.ai-work', 'ADRs');
+    const adrDir = workflowPath(workspaceRoot, 'ADRs');
     let adr = { present: false, count: 0 };
     try {
         const names = fs.readdirSync(adrDir)
@@ -535,7 +647,7 @@ function readKnowledge(workspaceRoot) {
 // level-3 headings of the order section, and a line owning the IDs it starts with
 // ("B-128 / B-123 <name>" is a bundle taken up as one feature). Lines inside HTML
 // comments and fenced code are examples and are skipped.
-const WORK_ORDER_FILE = path.join('.ai-work', 'Knowledge', 'WorkOrder.md');
+
 const WORK_ORDER_SECTIONS = [['order', '作業順'], ['unplaced', '未配置'], ['outside', '順序の外']];
 const WORK_ORDER_SECTION_HEADING = /^##\s+(?:\d+\.\s*)?(.+?)\s*$/;
 const WORK_ORDER_STAGE_HEADING = /^###\s+(.+?)\s*$/;
@@ -606,16 +718,16 @@ function registryHeadings(file) {
 
 /** Which IDs are open (with their titles) and which are closed, across both registries. */
 function registryState(workspaceRoot) {
-    const knowledgeDir = path.join(workspaceRoot, '.ai-work', 'Knowledge');
+    const knowledgeDir = workflowPath(workspaceRoot, 'Knowledge');
     const open = new Map();
     const closed = new Set();
     ['DecisionsTbd.md', 'Backlog.md'].forEach((name) => {
-        registryHeadings(path.join(knowledgeDir, name)).forEach((heading) => {
+        registryHeadings(documentPath(knowledgeDir, name)).forEach((heading) => {
             open.set(heading.id, heading.title.replace(REGISTRY_PRIORITY_SUFFIX, '').trim());
         });
     });
     ['DecisionsArchive.md', 'BacklogArchive.md'].forEach((name) => {
-        registryHeadings(path.join(knowledgeDir, 'Archives', name)).forEach((heading) => {
+        registryHeadings(documentPath(knowledgeDir, 'Archives', name)).forEach((heading) => {
             if (!REGISTRY_TOMBSTONE.test(heading.title)) {
                 closed.add(heading.id);
             }
@@ -627,8 +739,8 @@ function registryState(workspaceRoot) {
 /** The feature directory implementing `id`, named "<ID>-<name>", if there is one. */
 function featureDirectoryOf(workspaceRoot, id) {
     try {
-        const names = fs.readdirSync(path.join(workspaceRoot, '.ai-work', 'Features'));
-        return names.sort().find((name) => name.startsWith(id + '-')) || null;
+        const names = fs.readdirSync(workflowPath(workspaceRoot, 'Features'));
+        return names.sort().find((name) => name.toUpperCase().startsWith(id + '-')) || null;
     } catch (error) {
         return null;
     }
@@ -653,7 +765,7 @@ function workOrderCommand(openIds) {
 
 /** Read .ai-work/Knowledge/WorkOrder.md into stages, parked entries and the steps to take up next. */
 function readWorkOrder(workspaceRoot) {
-    const file = path.join(workspaceRoot, WORK_ORDER_FILE);
+    const file = workflowPath(workspaceRoot, 'Knowledge', 'WorkOrder.md');
     if (!fs.existsSync(file)) {
         return { present: false };
     }
@@ -775,10 +887,10 @@ function readWorkOrder(workspaceRoot) {
  * Lite, and anything else is the full route.
  */
 function detectRoute(featureDir) {
-    if (fs.existsSync(path.join(featureDir, NOTES_FILE))) {
+    if (fs.existsSync(documentPath(featureDir, NOTES_FILE))) {
         return 'direct';
     }
-    const architecture = path.join(featureDir, 'Architecture.md');
+    const architecture = documentPath(featureDir, 'Architecture.md');
     if (!fs.existsSync(architecture)) {
         return 'full';
     }
@@ -811,9 +923,10 @@ function sectionLines(lines, title) {
 /** Read a section of a Direct feature's Notes.md as if it were its own document. */
 function readNotesSection(notesFile, parse) {
     try {
-        const parsed = parse(readLines(notesFile));
+        const lines = readLines(notesFile);
+        const parsed = parse(lines, documentVersion(lines, 'notes'));
         parsed.present = true;
-        parsed.source = NOTES_FILE;
+        parsed.source = path.basename(notesFile);
         parsed.file = notesFile;
         parsed.legacy = false;
         parsed.mtime = statSafe(notesFile);
@@ -823,16 +936,44 @@ function readNotesSection(notesFile, parse) {
     }
 }
 
+
+// Both clients present the same progress, commands and review queue.
+function progressPercent(unit) {
+    return unit.inScope > 0 ? Math.round(unit.done / unit.inScope * 100) : unit.total ? 100 : 0;
+}
+
+function attentionItems(feature) {
+    const result = [];
+    for (const key of ['decisions', 'tasks', 'checks']) {
+        const section = feature[key];
+        if (!section.present || section.kind === 'countOnly') {
+            continue;
+        }
+        const items = section.entries || section.groups.flatMap((group) => group.items);
+        for (const item of items) {
+            const reason = item.held ? 'held' : item.state;
+            if (['held', 'fail', 'manual'].includes(reason)) {
+                result.push({
+                    feature: feature.name, reason, identifier: item.id, text: item.title || item.text,
+                    detail: item.detail || '', file: section.file, line: item.line,
+                    key: feature.dir + '|' + key + '|' + item.line,
+                });
+            }
+        }
+    }
+    return result;
+}
+
 /** Read one .ai-work/Features/<name>/ directory. */
-function readFeature(featureDir) {
+function readFeature(featureDir, workspaceRoot) {
     const route = detectRoute(featureDir);
     let tasks;
     let checks;
     let decisions;
     if (route === 'direct') {
-        const notes = path.join(featureDir, NOTES_FILE);
-        tasks = readNotesSection(notes, (lines) => parseChecklistLines(sectionLines(lines, NOTES_TASK_SECTION)));
-        checks = readNotesSection(notes, (lines) => parseChecklistLines(sectionLines(lines, NOTES_CHECK_SECTION)));
+        const notes = documentPath(featureDir, NOTES_FILE);
+        tasks = readNotesSection(notes, (lines, version) => parseChecklistLines(sectionLines(lines, NOTES_TASK_SECTION), version, 'tasks'));
+        checks = readNotesSection(notes, (lines, version) => parseChecklistLines(sectionLines(lines, NOTES_CHECK_SECTION), version, 'checks'));
         decisions = readNotesSection(notes, parseDecisionLines);
         // A Notes.md without any decision entry should read like a missing Decisions.md.
         if (decisions.present && decisions.total === 0) {
@@ -855,16 +996,28 @@ function readFeature(featureDir) {
     // "Phase 3 / 11" — the first group that is not finished yet.
     // Notes.md has a single "作業" section, so a phase count says nothing there.
     let stage = '';
+    let phase = null;
     if (route !== 'direct' && tasks.present && tasks.kind === 'checklist' && tasks.groups.length > 0) {
         // Against inScope, so a phase whose remainder is all 対象外 does not stay
         // "the current phase" for the rest of the feature's life.
         const pending = tasks.groups.findIndex((group) => group.done < group.inScope);
+        phase = pending === -1 ? { kind: 'allDone', total: tasks.groups.length }
+            : { kind: 'phase', current: pending + 1, total: tasks.groups.length };
         stage = pending === -1
             ? 'All ' + tasks.groups.length + ' phases done'
             : 'Phase ' + (pending + 1) + ' / ' + tasks.groups.length;
     }
 
-    return {
+    for (const section of [tasks, checks]) {
+        if (section.present) {
+            section.progress = progressPercent(section);
+            for (const group of section.groups) {
+                group.progress = progressPercent(group);
+            }
+        }
+    }
+    const feature = {
+        phase,
         name: path.basename(featureDir),
         dir: featureDir,
         route: route,
@@ -875,13 +1028,21 @@ function readFeature(featureDir) {
         checks: checks,
         decisions: decisions,
         behavior: behavior,
-        badges: computeBadges(featureDir, tasks, checks, route),
+        badges: tasks.error || checks.error || decisions.error ? [] : computeBadges(featureDir, tasks, checks, route),
     };
+    feature.attention = attentionItems(feature);
+    const documentRoot = path.dirname(path.dirname(featureDir));
+    const root = workspaceRoot || path.resolve(documentRoot, path.basename(documentRoot) === 'workflow' ? '../..' : '..');
+    for (const badge of feature.badges) {
+        const argument = badge.target === 'dir' ? '"' + featureDir + '"' : '"' + root + '" ' + feature.name;
+        badge.command = '/workflow:' + badge.skill + ' ' + argument;
+    }
+    return feature;
 }
 
 /** List the feature directories of one workspace folder, newest documents last. */
 function readFeatures(workspaceRoot) {
-    const root = path.join(workspaceRoot, '.ai-work', 'Features');
+    const root = workflowPath(workspaceRoot, 'Features');
     let names;
     try {
         names = fs.readdirSync(root);
@@ -897,159 +1058,108 @@ function readFeatures(workspaceRoot) {
             }
         })
         .sort((left, right) => left.localeCompare(right, 'ja'))
-        .map((name) => readFeature(path.join(root, name)));
+        .map((name) => readFeature(path.join(root, name), workspaceRoot));
 }
 
-// The question-assist mod writes one JSON line per question asked to the user under the
-// project's .agents/question-assist/log/, one file per session and day
-// ("2026-10-05-e3cd3871.jsonl"), so a reverse name sort puts the newest days
-// first. A line is written when the question is asked (status "open") and
-// rewritten in place once it is answered. Older mods wrote to .ai-work/QaLog/
-// and then to the legacy .claude/question-assist/log/, which are still read;
-// listed oldest first, so a question in several is taken from the current folder.
-const QA_LOG_DIRS = [
-    path.join('.ai-work', 'QaLog'),
-    path.join('.claude', 'question-assist', 'log'), // legacy
-    path.join('.agents', 'question-assist', 'log'),
-];
-// The Q&A view lists the whole history, so the caps only guard against a runaway log.
-const QA_LOG_FILES = 1000;
-const QA_LOG_RECORDS = 5000;
-// The answer typed under the dialog's "Other"; the mod stores it under this key.
-const QA_FREEFORM_KEY = '(自由記述)';
-// An "open" line older than this belongs to a session that ended without an
-// answer; it is shown as abandoned, not as waiting.
-const QA_OPEN_TTL_MS = 6 * 60 * 60 * 1000;
+/** A heading: its hashes. */
+const BLOCK_HEADING = /^(#{1,6})\s/;
 
-/** Read the Q&A log of one workspace root, newest question first. */
-function readQaLog(workspaceRoot, nowMs) {
-    const now = typeof nowMs === 'number' ? nowMs : Date.now();
-    // Keyed by question id, so the current folder's copy replaces an older one.
-    const byId = new Map();
-    let presentDir = null;
-    QA_LOG_DIRS.forEach((relative) => {
-        const dir = path.join(workspaceRoot, relative);
-        let names;
-        try {
-            names = fs.readdirSync(dir)
-                .filter((name) => name.toLowerCase().endsWith('.jsonl'))
-                .sort()
-                .reverse()
-                .slice(0, QA_LOG_FILES);
-        } catch (error) {
-            return;
-        }
-        presentDir = dir;
-        readQaLogFiles(dir, names, workspaceRoot, now).forEach((record) => byId.set(record.id, record));
-    });
-    if (presentDir === null) {
-        return { present: false, records: [], open: 0 };
+/** A list item, with or without a checkbox: its indent. */
+const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s/;
+
+/** A code fence's opening or closing line. */
+const FENCE = /^\s*(```|~~~)/;
+
+/** The width of an indent, a tab counting as four spaces as the parser counts it. */
+function indentWidth(indent) {
+  return indent.replace(/\t/g, '    ').length;
+}
+
+/**
+ * The zero-based index of the last line of the item that starts at `start`: the line before the
+ * item's block ends, without trailing blank lines. A line that is neither a heading nor a list item
+ * is an item of its own.
+ */
+function itemEndOf(lines, start) {
+  const heading = BLOCK_HEADING.exec(lines[start]);
+  const listItem = (heading === null ? LIST_ITEM.exec(lines[start]) : null);
+  if (heading === null && listItem === null) {
+    return start;
+  }
+
+  let end = lines.length;
+  let isInFence = false;
+  for (let index = start + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (FENCE.test(line)) {
+      isInFence = !isInFence;
+      continue;
     }
 
-    const records = Array.from(byId.values());
-    records.sort((left, right) => right.askedMs - left.askedMs);
-    const kept = records.slice(0, QA_LOG_RECORDS);
-    return {
-        present: true,
-        dir: presentDir,
-        records: kept,
-        open: kept.filter((record) => record.status === 'open').length,
-    };
+    if (isInFence) {
+      continue;
+    }
+
+    const nextHeading = BLOCK_HEADING.exec(line);
+    if (heading !== null) {
+      if (nextHeading !== null && nextHeading[1].length <= heading[1].length) {
+        end = index;
+        break;
+      }
+
+      continue;
+    }
+
+    const nextListItem = LIST_ITEM.exec(line);
+    const isShallowerItem = (
+      nextListItem !== null &&
+      listItem !== null &&
+      indentWidth(nextListItem[1]) <= indentWidth(listItem[1])
+    );
+    if (nextHeading !== null || isShallowerItem) {
+      end = index;
+      break;
+    }
+  }
+
+  let last = end - 1;
+  while (last > start && lines[last].trim() === '') {
+    last--;
+  }
+
+  return last;
 }
 
-/** The records of the given log files in one folder, in file order. */
-function readQaLogFiles(dir, names, workspaceRoot, now) {
-    const records = [];
-    names.forEach((name) => {
-        const file = path.join(dir, name);
-        let lines;
-        try {
-            lines = readLines(file);
-        } catch (error) {
-            return;
-        }
-        lines.forEach((line, index) => {
-            if (!line.trim()) {
-                return;
-            }
-            let record;
-            try {
-                record = JSON.parse(line);
-            } catch (error) {
-                return;
-            }
-            if (!record || record.version !== 1 || !Array.isArray(record.questions)) {
-                return;
-            }
+/**
+ * The one-based lines to select for the item at a zero-based line: its block. A block of one line
+ * answers the same line twice, which the file tab shows as the cursor on it.
+ */
+function itemRangeOf(lines, line) {
+  const start = Math.min(Math.max(line, 0), Math.max(lines.length - 1, 0));
+  return { lineStart: start + 1, lineEnd: itemEndOf(lines, start) + 1 };
+}
 
-            const askedMs = Date.parse(record.askedAt) || 0;
-            const answers = record.answers && typeof record.answers === 'object' ? record.answers : {};
-            let status = record.status;
-            if (status === 'open' && now - askedMs > QA_OPEN_TTL_MS) {
-                status = 'stale';
-            }
-            records.push({
-                id: String(record.id || ''),
-                status: status,
-                kind: record.kind === 'approval' ? 'approval' : 'decision',
-                feature: typeof record.feature === 'string' ? record.feature : '',
-                askedMs: askedMs,
-                sessionId: typeof record.sessionId === 'string' ? record.sessionId : '',
-                lastPrompt: typeof record.lastPrompt === 'string' ? record.lastPrompt : '',
-                // The tail of what Claude wrote just before asking; empty in logs older than it.
-                lead: typeof record.lead === 'string' ? record.lead : '',
-                questions: record.questions.map((question) => ({
-                    header: String(question.header || ''),
-                    question: String(question.question || ''),
-                    multiSelect: question.multiSelect === true,
-                    options: (Array.isArray(question.options) ? question.options : []).map((option) => ({
-                        label: String(option.label || ''),
-                        description: String(option.description || ''),
-                    })),
-                    answer: typeof answers[question.question] === 'string' ? answers[question.question] : undefined,
-                })),
-                freeform: typeof answers[QA_FREEFORM_KEY] === 'string' ? answers[QA_FREEFORM_KEY] : undefined,
-                // Kept only when someone pressed the explain button for it.
-                explanation: typeof record.explanation === 'string' ? record.explanation : '',
-                // Questions the person typed to the small model about it, with the replies.
-                followUps: (Array.isArray(record.followUps) ? record.followUps : [])
-                    .filter((followUp) => followUp && typeof followUp.question === 'string')
-                    .map((followUp) => ({
-                        question: followUp.question,
-                        reply: typeof followUp.reply === 'string' ? followUp.reply : '',
-                        askedAt: typeof followUp.askedAt === 'string' ? followUp.askedAt : '',
-                        // The model that answered; absent in lines older than the field.
-                        ...(typeof followUp.model === 'string' && followUp.model !== '' ?
-                            { model: followUp.model } :
-                            {}),
-                    })),
-                // The log stores project-relative paths and 1-based lines; the
-                // panel opens absolute paths at 0-based lines.
-                references: (Array.isArray(record.references) ? record.references : []).map((reference) => ({
-                    id: String(reference.id || ''),
-                    kind: String(reference.kind || ''),
-                    title: String(reference.title || ''),
-                    file: reference.file ? path.join(workspaceRoot, reference.file) : '',
-                    line: reference.line > 0 ? reference.line - 1 : -1,
-                })),
-                file: file,
-                line: index,
-            });
-        });
-    });
-
-    return records;
+// Allow a linked workflow root but never a nested link escaping that root.
+function containsDocument(directory, file) {
+    const root = workflowRoot(path.resolve(directory));
+    const inside = (base, target) => {
+        const relative = path.relative(base, target);
+        return relative && !relative.startsWith('..') && !path.isAbsolute(relative);
+    };
+    return Boolean(inside(root, path.resolve(file)) && fs.existsSync(file) &&
+        inside(fs.realpathSync(root), fs.realpathSync(file)));
 }
 
 function hasFeaturesDir(workspaceRoot) {
     try {
-        return fs.statSync(path.join(workspaceRoot, '.ai-work', 'Features')).isDirectory();
+        return fs.statSync(workflowPath(workspaceRoot, 'Features')).isDirectory();
     } catch (error) {
         return false;
     }
 }
 
 module.exports = {
+    progressPercent, WORKFLOW_ROOTS, workflowRoot, workflowPath, STATUS, documentVersion,
     TASK_FILES: TASK_FILES,
     CHECK_FILES: CHECK_FILES,
     DECISION_FILES: DECISION_FILES,
@@ -1062,6 +1172,6 @@ module.exports = {
     readFeatures: readFeatures,
     readKnowledge: readKnowledge,
     readWorkOrder: readWorkOrder,
-    readQaLog: readQaLog,
+    containsDocument, itemRangeOf, itemEndOf,
     hasFeaturesDir: hasFeaturesDir,
 };

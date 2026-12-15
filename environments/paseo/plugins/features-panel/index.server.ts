@@ -11,6 +11,7 @@ import {
   qaSearch,
   qaWatch,
 } from './shared/contracts';
+import { AI_WORK_PARSER } from './server/ai-work-parser';
 import { readDocument } from './server/document-reader';
 import { readItemRange } from './server/item-range';
 import { watchFeatures, watchQa } from './server/features-watcher';
@@ -35,7 +36,7 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(qaSearch, searchQa);
   server.handle(newChatDefaultRead, ({ provider }) => newChatDefaultForStart(provider));
   server.handle(aiWorkPresence, ({ directories }) => ({
-    withAiWork: directories.filter((directory) => existsSync(join(directory, '.ai-work'))),
+    withAiWork: directories.filter((directory) => AI_WORK_PARSER.WORKFLOW_ROOTS.some((root) => existsSync(join(directory, root)))),
     withQaLog: directories.filter((directory) => QA_LOG_FOLDERS.some((folder) => existsSync(join(directory, folder)))),
   }));
   registerQuestionBackground(server);

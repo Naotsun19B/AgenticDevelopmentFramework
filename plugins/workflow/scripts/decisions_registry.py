@@ -71,10 +71,12 @@ import re
 import sys
 import tempfile
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Final
 
 import work_order
 from markdown_regions import example_line_flags
+from workflow_paths import LEGACY_ROOT, MODERN_ROOT, workflow_path
 
 # Titles are Japanese. The output is read by the skills through a shell tool that
 # decodes UTF-8, while Python on Windows defaults to the console code page (cp932
@@ -91,11 +93,18 @@ PROJECT_ROOT = os.getcwd()
 
 SEPARATOR: Final = "---"
 
+
+def _document_path(*parts: str, stem: str = "") -> str:
+    """Keep registry messages and links relative to the project root."""
+    segments = ((*parts, f"{stem}.md") if stem else parts)
+    return workflow_path(Path(PROJECT_ROOT), *segments).relative_to(PROJECT_ROOT).as_posix()
+
+
 # The optional order document checked against both registries.
-WORK_ORDER_PATH: Final = ".ai-work/Knowledge/WorkOrder.md"
+WORK_ORDER_PATH: Final = _document_path("Knowledge", stem="WorkOrder")
 
 # Where a feature that implements a B-### keeps its documents, as `B-###-<name>`.
-FEATURES_PATH: Final = ".ai-work/Features"
+FEATURES_PATH: Final = _document_path("Features")
 
 
 @dataclass(frozen=True)
@@ -118,8 +127,8 @@ class RegistryKind:
 DECISION = RegistryKind(
     name="decision",
     prefix="D",
-    ledger_path=".ai-work/Knowledge/DecisionsTbd.md",
-    archive_path=".ai-work/Knowledge/Archives/DecisionsArchive.md",
+    ledger_path=_document_path("Knowledge", stem="DecisionsTbd"),
+    archive_path=_document_path("Knowledge", "Archives", stem="DecisionsArchive"),
     ledger_label="TBD",
     closed_markers=("決定済み",),
     archive_preamble=(
@@ -138,8 +147,8 @@ DECISION = RegistryKind(
 BACKLOG = RegistryKind(
     name="backlog",
     prefix="B",
-    ledger_path=".ai-work/Knowledge/Backlog.md",
-    archive_path=".ai-work/Knowledge/Archives/BacklogArchive.md",
+    ledger_path=_document_path("Knowledge", stem="Backlog"),
+    archive_path=_document_path("Knowledge", "Archives", stem="BacklogArchive"),
     ledger_label="Backlog",
     closed_markers=("完了", "中止"),
     archive_preamble=(
@@ -836,7 +845,7 @@ def feature_directory_of(identifier: str) -> str | None:
         return None
 
     for name in sorted(os.listdir(features_directory)):
-        if name.startswith(f"{identifier}-") and os.path.isdir(os.path.join(features_directory, name)):
+        if name.upper().startswith(f"{identifier}-") and os.path.isdir(os.path.join(features_directory, name)):
             return name
 
     return None
@@ -851,7 +860,7 @@ def normalize_adr_paths(adr_paths: list[str]) -> list[str] | None:
     normalized_paths: list[str] = []
     for adr_path in adr_paths:
         normalized = adr_path.replace("\\", "/")
-        if not normalized.startswith(".ai-work/"):
+        if not normalized.startswith((f"{LEGACY_ROOT.as_posix()}/", f"{MODERN_ROOT.as_posix()}/")):
             normalized = os.path.relpath(os.path.abspath(adr_path), PROJECT_ROOT).replace("\\", "/")
 
         if not os.path.exists(os.path.join(PROJECT_ROOT, normalized)):

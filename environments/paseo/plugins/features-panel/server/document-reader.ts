@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
 
 import type { RpcInput, RpcOutput } from '@getpaseo/plugin';
 
+import { AI_WORK_PARSER } from './ai-work-parser';
 import type { documentRead } from '../shared/contracts';
 
 /** The largest document returned whole; a longer one is cut here and flagged. */
@@ -27,9 +28,7 @@ const HTML_ENTITIES: Readonly<Record<string, string>> = {
  * own documents and nothing else on the daemon machine.
  */
 export function isInsideAiWork(directory: string, file: string): boolean {
-  const root = resolve(directory, '.ai-work');
-  const fromRoot = relative(root, resolve(file));
-  return fromRoot !== '' && !fromRoot.startsWith('..') && !isAbsolute(fromRoot);
+  return AI_WORK_PARSER.containsDocument(directory, file);
 }
 
 /** Plain text of an HTML document: tags dropped, block ends kept as line breaks. */
@@ -60,7 +59,7 @@ export function readDocument(input: RpcInput<typeof documentRead>): RpcOutput<ty
   const extension = extname(file).toLowerCase();
 
   if (!isInsideAiWork(directory, file)) {
-    throw new Error('Files outside .ai-work cannot be opened.');
+    throw new Error('Files outside workflow roots cannot be opened.');
   }
 
   if (!(READABLE_EXTENSIONS as readonly string[]).includes(extension)) {

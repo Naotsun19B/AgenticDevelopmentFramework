@@ -107,6 +107,17 @@ function memoryReader(files: Record<string, string>, times: Record<string, numbe
 }
 
 describe('resolving', () => {
+  test('finds a kebab-case feature and registry', async () => {
+    const reader = memoryReader({
+      '.agents/workflow/features/b-001-demo/tasks.md': '- [ ] T-101: Title',
+      '.agents/workflow/knowledge/decisions-tbd.md': TBD,
+    });
+    const result = await resolveReferences(reader, 'D-140 B-001 T-101', '');
+    assert.equal(result.feature, 'b-001-demo');
+    assert.equal(result.references[0].file, '.agents/workflow/knowledge/decisions-tbd.md');
+    assert.equal(result.references[2].file, '.agents/workflow/features/b-001-demo/tasks.md');
+  });
+
   test('ids resolve across ledgers and the feature the question names', async () => {
     const reader = memoryReader({
       '.ai-work/Knowledge/DecisionsTbd.md': TBD,

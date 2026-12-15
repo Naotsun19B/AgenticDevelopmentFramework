@@ -5,6 +5,8 @@ description: |
   トリガー: "移譲の設定", "set-delegation", "外部の作業者を使う", "移譲をやめる", "移譲の状態"
 ---
 
+先に `{{adf:reference workflow:document-format.md}}` を読む。以下の旧パス・書式例は論理名として扱い、実際の読み書きと検証には同文書の配置・版別の規則を優先する。
+
 # Set Delegation
 
 workflow の各スキルが、作業を外部の作業者（別のエージェントを別プロセスで動かす）へ渡すかどうかを表示・変更する。
