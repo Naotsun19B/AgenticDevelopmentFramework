@@ -12,6 +12,7 @@ import { createHostClient } from '@getpaseo/client/node';
 
 import type { UsageReportView } from '../shared/contracts';
 import { activeCustomSources } from '../shared/vendored-modules/provider-aliases/providers';
+import { mergeAntigravityUsage } from './antigravity-usage';
 
 /** A client of the daemon, as the SDK's node entry makes it. */
 type DaemonClient = ReturnType<typeof createHostClient>;
@@ -175,7 +176,7 @@ export function createUsageReader(): UsageReader {
     try {
       const client = await connectedClient();
       const payload = await client.listUsageReports({ forceRefresh: shouldForceRefresh });
-      const reports = payload.reports.map(toReportView);
+      const reports = mergeAntigravityUsage(payload.reports.map(toReportView));
       if (reports.every((report) => report.isDefaultEnabled)) {
         return reports;
       }

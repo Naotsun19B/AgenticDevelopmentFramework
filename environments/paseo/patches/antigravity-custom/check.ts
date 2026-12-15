@@ -1,5 +1,6 @@
 import type { PluginServerContext } from '@getpaseo/plugin/server';
 import type { ProviderRegistration } from '@getpaseo/plugin/server/provider';
+import type { UsageSourceRegistration } from '@getpaseo/plugin/server/usage';
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,12 +21,27 @@ async function check(): Promise<void> {
   const logger = pino({ level: 'silent' });
   const registry = new PluginAgentClientRegistry(logger);
   const registrations: ProviderRegistration[] = [];
+  const sources: UsageSourceRegistration[] = [];
   const cleanup = evaluateBundle(serverBundle)({
+    registerUsageSource(source: UsageSourceRegistration) {
+      sources.push(source);
+    },
     registerProvider(provider: ProviderRegistration) {
       registrations.push(provider);
     },
   } as PluginServerContext);
   assert.equal(typeof cleanup, 'function', 'Plugin contribution must return a cleanup function');
+  assert.equal(sources.length, 1, 'Custom usage must work with the built-in provider disabled');
+  const source = sources[0];
+  assert.equal(source.id, 'antigravity-custom');
+  assert.equal(source.provider, source.id);
+  assert.equal(source.refresh, 'manual');
+  const launch = { command: 'agy', args: ['acp'], env: {} };
+  const accounts = await source.discover({ kind: 'global', launch });
+  assert.equal(accounts.length, 1);
+  const sessionScope = { kind: 'session', launch, env: {}, provider: source.id } as const;
+  assert.equal((await source.discover(sessionScope))[0].key, accounts[0].key);
+  assert.equal((await source.discover({ ...sessionScope, provider: 'antigravity' })).length, 0);
   const isLive = process.argv.includes('--live');
   if (isLive) {
     registrations.push(createAntigravityProvider());

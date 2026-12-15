@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { elapsedPercentOf, mobileRowsOf, resolvePinnedUsage } from '../plugins/provider-status/client/pinned';
+import { mergeAntigravityUsage } from '../plugins/provider-status/server/antigravity-usage';
 import type { UsageReportView } from '../plugins/provider-status/shared/contracts';
 
 test('the weekly marker includes hours and minutes across time zones', () => {
@@ -48,6 +49,20 @@ const ANTIGRAVITY_REPORT: UsageReportView = {
   successfulAt: null,
   isRetained: false,
 };
+
+test('custom-only usage keeps the existing Antigravity row and shared accounts appear once', () => {
+  const custom = { ...ANTIGRAVITY_REPORT, id: 'antigravity-custom:account', sourceId: 'antigravity-custom' };
+  const reports = mergeAntigravityUsage([custom]);
+  assert.equal(reports[0].sourceId, 'antigravity');
+  const [source] = resolvePinnedUsage(reports, [], { showClaudeFableWeekly: false }, () => '', 'en');
+  assert.deepEqual(source.windows.map((window) => window.percent), [37, 28]);
+  const disabled = { ...ANTIGRAVITY_REPORT, isDefaultEnabled: false };
+  assert.deepEqual(mergeAntigravityUsage([disabled, custom]), reports);
+  assert.deepEqual(mergeAntigravityUsage([custom, disabled]), reports);
+  const fresh = { ...custom, successfulAt: '2026-12-15T00:00:00Z' };
+  assert.deepEqual(mergeAntigravityUsage([ANTIGRAVITY_REPORT, fresh]), mergeAntigravityUsage([fresh]));
+  assert.equal(mergeAntigravityUsage([custom, { ...ANTIGRAVITY_REPORT, id: 'antigravity:other' }]).length, 2);
+});
 
 test('the Antigravity row shows Gemini 5h and Weekly in period order', () => {
   const [source] = resolvePinnedUsage([ANTIGRAVITY_REPORT], [], { showClaudeFableWeekly: false }, () => '', 'en');
