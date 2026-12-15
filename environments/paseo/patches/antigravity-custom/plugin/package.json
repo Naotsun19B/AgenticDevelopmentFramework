@@ -1,0 +1,7 @@
+{
+  "name": "antigravity-custom",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": { "typecheck": "node --check server/provider.js && tsc --noEmit" },
+  "devDependencies": { "@getpaseo/plugin": "0.21.3", "typescript": "^5.9.3" }
+}

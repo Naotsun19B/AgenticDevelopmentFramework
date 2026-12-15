@@ -16,7 +16,7 @@
 // next skill), so the block has to still be offered once the alternative's turn
 // ends.
 //
-// The clear pill sends /clear to Claude and patched Codex. Other supported
+// The clear pill sends /clear to Claude and patched providers. Other supported
 // providers get a fresh chat in the same workspace.
 //
 // The clear pill's wait and the model of each workflow skill are the person's
@@ -52,7 +52,7 @@ import { baseProviderId } from '../shared/vendored-modules/provider-aliases/prov
 import { newChatDefaultForStart } from './vendored-modules/new-chat-defaults/store';
 import { readRouting, watchRouting } from './vendored-modules/workflow-routing/store';
 import { readAntigravitySkillNames } from './antigravity-skills';
-import { canClearInPlace, hasCodexClear, promptsForOffer, shouldKeepClear } from './clear-routing';
+import { canClearInPlace, hasPatchedClear, promptsForOffer, shouldKeepClear } from './clear-routing';
 import {
   CLEAR_COMMAND_NAME,
   type CommandCandidate,
@@ -146,9 +146,9 @@ function narrowToRunnableSteps(
 ): CommandCandidate | null {
   const commandSteps = candidate.steps.filter((step) => step.name !== CLEAR_COMMAND_NAME);
 
-  // Never turn malformed or misplaced clear lines into a prompt for Codex.
+  // Never turn malformed or misplaced clear lines into a prompt for a patched provider.
   if (
-    hasCodexClear(provider) &&
+    hasPatchedClear(provider) &&
     candidate.steps.some((step, index) => (
       step.name === CLEAR_COMMAND_NAME && (index !== 0 || formatCommandLine(step) !== '/clear')
     ))
@@ -294,7 +294,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     }
 
     const names = new Set(listing.commands.map((command) => command.name));
-    if (provider === 'antigravity') {
+    if (baseProviderId(provider) === 'antigravity') {
       const skills = await readAntigravitySkillNames();
       for (const name of names) {
         if (!skills.has(name)) {

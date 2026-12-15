@@ -1,13 +1,15 @@
 /** Resolve the provider's session ID used in LR status filenames. */
 export function lrSessionId(provider: string, persistenceId: string | undefined): string | undefined {
   let sessionId: unknown = persistenceId;
-  if (provider === 'antigravity' && persistenceId?.startsWith('plugin:')) {
+  const isCustom = provider === 'antigravity-custom';
+  if ((provider === 'antigravity' || isCustom) && persistenceId?.startsWith('plugin:')) {
     try {
       const persistence = JSON.parse(persistenceId.slice('plugin:'.length)) as {
         version?: unknown;
-        data?: { sessionId?: unknown };
+        data?: { sessionId?: unknown; previous?: unknown };
       } | null;
-      sessionId = (persistence?.version === 1 ? persistence.data?.sessionId : undefined);
+      const hasHistory = isCustom && persistence?.version === 2 && Array.isArray(persistence.data?.previous);
+      sessionId = (persistence?.version === 1 || hasHistory ? persistence?.data?.sessionId : undefined);
     } catch {
       return undefined;
     }

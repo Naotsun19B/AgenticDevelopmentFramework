@@ -44,7 +44,7 @@ async function readAgentStatuses(paseo: PaseoClient): Promise<LrAgentStatus[]> {
   const listing = await paseo.agents.list();
   const statuses: LrAgentStatus[] = [];
   for (const { agent } of listing.entries) {
-    const provider = agent.provider;
+    const provider = (agent.provider === 'antigravity-custom' ? 'antigravity' : agent.provider);
     if (
       !agent.workspaceId || agent.background || agent.archivedAt ||
       (provider !== 'claude' && provider !== 'codex' && provider !== 'antigravity')
@@ -52,7 +52,7 @@ async function readAgentStatuses(paseo: PaseoClient): Promise<LrAgentStatus[]> {
       continue;
     }
 
-    const sessionId = lrSessionId(provider, agent.persistence?.sessionId ?? undefined);
+    const sessionId = lrSessionId(agent.provider, agent.persistence?.sessionId ?? undefined);
     const published = (sessionId === undefined ? undefined : await readPublished(sessionId));
     if (provider === 'claude' && published === undefined) {
       continue;

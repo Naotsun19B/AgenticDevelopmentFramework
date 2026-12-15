@@ -1,4 +1,4 @@
-// Claude and patched Codex clear in place. Stock Codex and Antigravity
+// Claude and patched providers clear in place. Stock Codex and Antigravity
 // open a fresh chat and keep the previous chat available in history.
 //
 // A press arms the pill and a second press within the set time clears the chat, so

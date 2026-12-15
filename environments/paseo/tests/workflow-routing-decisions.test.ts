@@ -59,6 +59,16 @@ after(() => {
 });
 
 describe('a command-buttons press', () => {
+  test('Antigravity Custom clears before the first skill in the same request', () => {
+    const provider = 'antigravity-custom';
+    assert.equal(clearRouting.canClearInPlace(provider), true);
+    assert.equal(clearRouting.shouldKeepClear(provider, new Set<string>()), true);
+    assert.deepEqual(clearRouting.promptsForOffer(provider, ['/clear', '/test', '/commit']), [
+      '/clear\n/test',
+      '/commit',
+    ]);
+  });
+
   test('patched Codex clears and starts the next skill in a single request on the current agent', () => {
     const lines = ['/clear', '$workflow:test B-001', '$git-workflow:commit'] as const;
     for (const provider of ['codex-custom', 'codex-custom-keep-history'] as const) {

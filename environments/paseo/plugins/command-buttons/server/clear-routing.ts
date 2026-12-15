@@ -1,24 +1,24 @@
 import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import { CLEAR_COMMAND_NAME } from './vendored-modules/command-buttons/command-lines';
 
-/** The patched provider exposes only skills in its command list. Keep its legacy ID for existing chats. */
-export function hasCodexClear(provider: string): boolean {
-  return provider === 'codex-custom' || provider === 'codex-custom-keep-history';
+/** Only known patches support a local clear. Keep the legacy Codex ID for existing chats. */
+export function hasPatchedClear(provider: string): boolean {
+  return provider === 'antigravity-custom' || provider === 'codex-custom' || provider === 'codex-custom-keep-history';
 }
 
 /** Whether the clear pill can keep the current Paseo agent. */
 export function canClearInPlace(provider: string): boolean {
-  return baseProviderId(provider) === 'claude' || hasCodexClear(provider);
+  return baseProviderId(provider) === 'claude' || hasPatchedClear(provider);
 }
 
-/** Claude advertises its own clear command. Other Codex variants may lack the patch. */
+/** Claude advertises its own clear command. Other variants may lack the patch. */
 export function shouldKeepClear(provider: string, names: ReadonlySet<string>): boolean {
-  return hasCodexClear(provider) || (baseProviderId(provider) === 'claude' && names.has(CLEAR_COMMAND_NAME));
+  return hasPatchedClear(provider) || (baseProviderId(provider) === 'claude' && names.has(CLEAR_COMMAND_NAME));
 }
 
-/** Let Codex persist the new thread before dispatching the first skill. Later skills still get separate turns. */
+/** Let the provider persist the new session before dispatching the first skill. Later skills still get separate turns. */
 export function promptsForOffer(provider: string, lines: readonly string[]): readonly string[] {
-  if (!hasCodexClear(provider) || lines[0] !== `/${CLEAR_COMMAND_NAME}` || lines.length < 2) {
+  if (!hasPatchedClear(provider) || lines[0] !== `/${CLEAR_COMMAND_NAME}` || lines.length < 2) {
     return lines;
   }
 

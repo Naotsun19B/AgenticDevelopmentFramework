@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { findAnswers } from './shared/antigravity';
+import { baseProviderId } from './shared/vendored-modules/provider-aliases/providers';
 import { readAntigravityAnswers } from './shared/contracts';
 import { logFileName } from './server/vendored-modules/question-assist/qa-log';
 import { registerPendingQuestions } from './server/pending-questions';
@@ -20,7 +21,7 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(readAntigravityAnswers, async ({ agentId, callId }, { paseo }) => {
     const handle = paseo.agents.ref(agentId);
     const agent = handle.current() ?? (await handle.refresh())?.agent;
-    if (agent?.provider !== 'antigravity') {
+    if (!agent || baseProviderId(agent.provider) !== 'antigravity') {
       return null;
     }
 

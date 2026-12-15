@@ -139,7 +139,7 @@ export const commandOfferHandOff = defineRpc({
 });
 
 /**
- * Clears Claude and patched Codex in place, or creates an empty chat for
+ * Clears Claude and patched providers in place, or creates an empty chat for
  * stock Codex or Antigravity and returns its ID so the client can open it.
  */
 export const commandClearRun = defineRpc({

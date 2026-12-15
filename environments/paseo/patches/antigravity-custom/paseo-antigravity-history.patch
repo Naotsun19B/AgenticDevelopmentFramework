@@ -1,0 +1,109 @@
+diff --git a/plugins/antigravity-provider/server/provider.ts b/plugins/antigravity-provider/server/provider.ts
+--- a/plugins/antigravity-provider/server/provider.ts
++++ b/plugins/antigravity-provider/server/provider.ts
+@@ -9,6 +9,7 @@
+   ProviderRegistration,
+ } from "@getpaseo/plugin/server/provider";
+ import { z } from "zod";
++import { withSessionDirectories } from "./history.js";
+ import { mapToolCall } from "./tool-calls.js";
+ 
+ const legacySession = z.object({
+@@ -285,6 +286,9 @@
+   });
+   return {
+     ...provider,
++    async connect(request) {
++      return withSessionDirectories(await provider.connect(request));
++    },
+     // An on-demand catalog is reused across Paseo upgrades with its modes as first discovered, so
+     // fold the mode metadata table into the cache key to invalidate stale catalogs automatically.
+     async getCatalogCacheKey(options) {
+diff --git a/plugins/antigravity-provider/server/provider.test.ts b/plugins/antigravity-provider/server/provider.test.ts
+--- a/plugins/antigravity-provider/server/provider.test.ts
++++ b/plugins/antigravity-provider/server/provider.test.ts
+@@ -2017,3 +2017,40 @@
+     await connection.close();
+   }
+ });
++
++it("converts agy Windows URL pathnames before exposing importable sessions", async () => {
++  const { launch } = await launchAgent(`
++    const { createInterface } = require("node:readline");
++    createInterface({ input: process.stdin }).on("line", (line) => {
++      const { id, method } = JSON.parse(line);
++      const paths = ["/D:/My%20Repo/%E7%8C%AB", "/C:/a%2520b", "D:\\\\plain%20path", "/work/a%20b", "/D:/bad%ZZ"];
++      const result = method === "initialize"
++        ? { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { list: {} } } }
++        : { sessions: paths.map((cwd, index) => ({ sessionId: String(index), cwd })) };
++      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");
++    });
++  `);
++  const connection = await createAntigravityProvider().connect({
++    launch,
++    versions: [1],
++    capabilities: ["session.list"],
++  });
++  try {
++    const listing = new Promise<string[]>((resolve, reject) => {
++      connection.onEvent((event) => {
++        if (event.type === "sessions") resolve(event.sessions.map((session) => session.cwd));
++        if (event.type === "request.failed") reject(new Error(event.error.message));
++      });
++    });
++    await connection.send({ type: "sessions", requestId: "list" });
++    expect(await listing).toEqual([
++      "D:\\My Repo\\猫",
++      "C:\\a%20b",
++      "D:\\plain%20path",
++      "/work/a%20b",
++      "/D:/bad%ZZ",
++    ]);
++  } finally {
++    await connection.close();
++  }
++});
+diff --git a/plugins/antigravity-provider/server/history.ts b/plugins/antigravity-provider/server/history.ts
+new file mode 100644
+--- /dev/null
++++ b/plugins/antigravity-provider/server/history.ts
+@@ -0,0 +1,39 @@
++import { fileURLToPath } from "node:url";
++import type { ProviderConnection } from "@getpaseo/plugin/server/provider";
++
++/** agy returns the pathname of a Windows file URL in session/list. Decode only that shape. */
++export function sessionDirectory(directory: string): string {
++  if (!/^\/[a-z]:\//iu.test(directory) || /[?#\\]/u.test(directory)) {
++    return directory;
++  }
++
++  try {
++    return fileURLToPath("file://" + directory, { windows: true });
++  } catch {
++    // An invalid escape must not hide the rest of the listing.
++    return directory;
++  }
++}
++
++/** Normalize at the provider boundary so both workspace matching and import use the same path. */
++export function withSessionDirectories(connection: ProviderConnection): ProviderConnection {
++  return {
++    ...connection,
++    onEvent(listener) {
++      return connection.onEvent((event) => {
++        if (event.type !== "sessions") {
++          listener(event);
++          return;
++        }
++
++        listener({
++          ...event,
++          sessions: event.sessions.map((session) => ({
++            ...session,
++            cwd: sessionDirectory(session.cwd),
++          })),
++        });
++      });
++    },
++  };
++}
