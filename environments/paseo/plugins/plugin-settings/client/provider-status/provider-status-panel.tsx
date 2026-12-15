@@ -14,6 +14,7 @@ import {
   providerStatusSettingsRead,
   providerStatusSettingsSave,
 } from '../../shared/settings-contracts';
+import { activeInstallations } from '../../shared/vendored-modules/provider-aliases/providers';
 import type { ProviderStatusSettings } from '../../shared/vendored-modules/provider-status-settings/settings';
 import type { PanelProps } from '../panel-props';
 import { messages } from './translations';
@@ -34,7 +35,7 @@ export function ProviderStatusPanel({ theme }: PanelProps): ReactElement {
     queryKey: [...SETTINGS_QUERY_KEY, 'providers'],
     queryFn: async () => {
       const snapshot = await paseo.providers.snapshot();
-      return snapshot.entries.filter((entry) => entry.enabled !== false && entry.status !== 'unavailable');
+      return activeInstallations(snapshot.entries);
     },
   });
   const readSettings = useRpc(providerStatusSettingsRead);

@@ -1,0 +1,9 @@
+{
+  "extends": "../packages/server/tsconfig.server.typecheck.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "typeRoots": ["../packages/server/node_modules/@types", "../node_modules/@types"],
+    "noEmit": true
+  },
+  "include": ["provider.ts", "check.ts", "../packages/server/src/executable-resolution/which.d.ts"]
+}

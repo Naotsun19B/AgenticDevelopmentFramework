@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { createHostClient } from '@getpaseo/client/node';
 
 import type { UsageReportView } from '../shared/contracts';
+import { activeCustomSources } from '../shared/vendored-modules/provider-aliases/providers';
 
 /** A client of the daemon, as the SDK's node entry makes it. */
 type DaemonClient = ReturnType<typeof createHostClient>;
@@ -174,7 +175,20 @@ export function createUsageReader(): UsageReader {
     try {
       const client = await connectedClient();
       const payload = await client.listUsageReports({ forceRefresh: shouldForceRefresh });
-      return payload.reports.map(toReportView);
+      const reports = payload.reports.map(toReportView);
+      if (reports.every((report) => report.isDefaultEnabled)) {
+        return reports;
+      }
+
+      // A failed provider lookup must not hide the usage readings we already have.
+      const snapshot = await client.getProvidersSnapshot().catch((error: unknown) => {
+        console.warn('[provider-status] provider lookup failed', error);
+        return null;
+      });
+      const sources = activeCustomSources(snapshot?.entries ?? []);
+      return reports.map((report) => (
+        sources.has(report.sourceId) ? { ...report, isDefaultEnabled: true } : report
+      ));
     } catch (error) {
       // A dropped connection is not retried here; the next read connects anew.
       await close();

@@ -38,6 +38,9 @@ SUPPORTED_ENVIRONMENTS: Final = (PASEO_ENVIRONMENT, VSCODE_ENVIRONMENT, MUSE_ENV
 # Folder of the Paseo plugin sources, relative to the repository root.
 PASEO_PLUGINS_SOURCE: Final = f"{ENVIRONMENTS_DIRECTORY}/{PASEO_ENVIRONMENT}/plugins"
 
+# Patched providers are local builds, selectable independently of the stock plugins.
+PASEO_PATCHES_SOURCE: Final = f"{ENVIRONMENTS_DIRECTORY}/{PASEO_ENVIRONMENT}/patches"
+
 # Manifest every Paseo plugin has.
 PASEO_MANIFEST_FILE: Final = "paseo-plugin.json"
 
@@ -85,6 +88,9 @@ class PaseoPlugin:
     # What the plugin takes from elsewhere, in the order it is copied in.
     imports: tuple[PluginImport, ...]
 
+    # A provider patch is installed only by an explicit selection.
+    is_patch: bool = False
+
 
 def load_paseo_plugins(repository_root: Path) -> tuple[PaseoPlugin, ...]:
     """Load every Paseo plugin of the repository, in the order of their folder names."""
@@ -106,6 +112,23 @@ def load_paseo_plugins(repository_root: Path) -> tuple[PaseoPlugin, ...]:
             )
         )
 
+    for manifest_path in sorted((repository_root / PASEO_PATCHES_SOURCE).glob("*/patch.json")):
+        directory = manifest_path.parent / "plugin"
+        if not (directory / "server" / "provider.js").is_file():
+            continue
+
+        plugin_manifest = directory / PASEO_MANIFEST_FILE
+        metadata = (read_json(plugin_manifest) if plugin_manifest.is_file() else {})
+        plugins.append(
+            PaseoPlugin(
+                folder_name=manifest_path.parent.name,
+                plugin_id=metadata.get("id", ""),
+                directory=directory,
+                imports=(),
+                is_patch=True,
+            )
+        )
+
     return tuple(plugins)
 
 
@@ -113,7 +136,10 @@ def validate_paseo_plugins(repository_root: Path, plugins: tuple[PaseoPlugin, ..
     """Return what is wrong with the Paseo plugin sources, one finding each."""
     findings: list[Finding] = []
     for plugin in plugins:
-        location = f"{PASEO_PLUGINS_SOURCE}/{plugin.folder_name}"
+        location = plugin.directory.relative_to(repository_root).as_posix()
+        if plugin.is_patch and (repository_root / PASEO_PLUGINS_SOURCE / plugin.folder_name).exists():
+            findings.append(source_error(location, "a patch must not replace an existing plugin ID"))
+
         if plugin.plugin_id != plugin.folder_name:
             manifest_location = f"{location}/{PASEO_MANIFEST_FILE}"
             findings.append(

@@ -48,6 +48,7 @@ import {
   writeCommandButtonsSettings,
 } from './vendored-modules/command-buttons-settings/store';
 import { EMPTY_ROUTING, type WorkflowRouting } from '../shared/vendored-modules/workflow-routing/routing';
+import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import { newChatDefaultForStart } from './vendored-modules/new-chat-defaults/store';
 import { readRouting, watchRouting } from './vendored-modules/workflow-routing/store';
 import { readAntigravitySkillNames } from './antigravity-skills';
@@ -324,7 +325,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
 
     const offers: CommandOffer[] = [];
     for (const candidate of offerChange.recommendation.candidates) {
-      const runnable = narrowToRunnableSteps(candidate, names, provider);
+      const runnable = narrowToRunnableSteps(candidate, names, baseProviderId(provider));
       if (runnable === null) {
         continue;
       }
@@ -346,7 +347,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     for (const { agent } of listing.entries) {
       listed.add(agent.id);
       const isCandidate = (
-        ['claude', 'codex', 'antigravity'].includes(agent.provider) &&
+        ['claude', 'codex', 'antigravity'].includes(baseProviderId(agent.provider)) &&
         agent.workspaceId !== undefined &&
         agent.background !== true &&
         !agent.archivedAt &&
@@ -357,7 +358,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       }
 
       const held = heldOffers.get(agent.id);
-      const opensNewChat = agent.provider !== 'claude';
+      const opensNewChat = baseProviderId(agent.provider) !== 'claude';
       // A fresh chat can be created for a closed native session without resuming it.
       if (
         agent.pendingPermissions.length === 0 &&
@@ -578,7 +579,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     return offer;
   };
 
-  server.handle(newChatDefaultRead, ({ provider }) => newChatDefaultForStart(provider));
+  server.handle(newChatDefaultRead, ({ provider }) => newChatDefaultForStart(baseProviderId(provider)));
 
   // The client ran the offer's skill in a new chat of another provider; the offer
   // is used up here as a press would use it, and nothing is sent to this agent.
@@ -636,7 +637,8 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
         return { isStarted: false, reason: 'The agent is no longer idle.' };
       }
 
-      if (agent.provider === 'claude') {
+      const native = baseProviderId(agent.provider);
+      if (native === 'claude') {
         const result = await paseo.agents.ref(agentId).run(`/${CLEAR_COMMAND_NAME}`);
         if (result.status !== 'idle') {
           return { isStarted: false, reason: result.error ?? `Clear stopped with status ${result.status}.` };
@@ -647,7 +649,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
         return { isStarted: true, reason: null };
       }
 
-      if (agent.provider !== 'codex' && agent.provider !== 'antigravity') {
+      if (native !== 'codex' && native !== 'antigravity') {
         return { isStarted: false, reason: 'The provider does not support this clear action.' };
       }
 

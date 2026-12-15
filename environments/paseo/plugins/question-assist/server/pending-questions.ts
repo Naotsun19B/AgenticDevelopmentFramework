@@ -7,12 +7,14 @@
 
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
+import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import { pendingQuestionsWatch, type PendingQuestion, type PendingQuestionsEvent } from '../shared/contracts';
 import { closeNativeQuestion, type NativeQuestionLog, openNativeQuestion } from './native-question-log';
 
 /** Claude has an existing writer. Codex and Antigravity use the native log bridge. */
 function usesNativeLog(provider: string): boolean {
-  return provider === 'codex' || provider === 'antigravity';
+  const native = baseProviderId(provider);
+  return native === 'codex' || native === 'antigravity';
 }
 
 /** The question texts of a Paseo question request, in order. */

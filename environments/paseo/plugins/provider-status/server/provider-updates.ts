@@ -1,5 +1,6 @@
 import type { PluginNotifications } from '@getpaseo/plugin/server';
 
+import { activeInstallations } from '../shared/vendored-modules/provider-aliases/providers';
 import type { createDaemonClient } from './usage-reader';
 import type { readSettings } from './vendored-modules/provider-status-settings/settings-store';
 import type { UpdatePreferences } from './vendored-modules/provider-status-settings/settings';
@@ -18,9 +19,9 @@ export async function checkUpdates(
   announced: Map<string, string>,
 ): Promise<void> {
   const snapshot = await client.getProvidersSnapshot();
-  for (const { provider, label, enabled, status } of snapshot.entries) {
+  for (const { provider, label } of activeInstallations(snapshot.entries)) {
     const choice = preferences(provider);
-    if (enabled === false || status === 'unavailable' || (!choice?.shouldNotify && !choice?.shouldAutoUpdate)) {
+    if (!choice?.shouldNotify && !choice?.shouldAutoUpdate) {
       continue;
     }
 

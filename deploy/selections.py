@@ -122,7 +122,7 @@ def default_selection(
         return locations.roots[instruction_target_of(harness).root_key].is_dir()
 
     return Selection(
-        paseo_plugin_names=tuple(plugin.plugin_id for plugin in paseo_plugins if has_paseo),
+        paseo_plugin_names=tuple(plugin.plugin_id for plugin in paseo_plugins if has_paseo and not plugin.is_patch),
         muse_panel_names=(),
         harnesses=tuple(harness for harness in selectable_harnesses() if is_present(harness)),
         pack_names=tuple(pack.name for pack in repository.packs),

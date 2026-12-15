@@ -21,6 +21,7 @@ import path from 'node:path';
 
 import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin/server';
 
+import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import { type AgentSnapshot, createDaemonLink, fetchAgentSnapshot, readAgentUsageWindows } from './daemon-link';
 import {
   pruneScheduledPostFiles,
@@ -367,7 +368,8 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
     readStatusFiles: readStatusTexts,
 
     async providerOf(agentId) {
-      return providers.get(agentId) ?? (await snapshotOf(agentId))?.provider;
+      const provider = providers.get(agentId) ?? (await snapshotOf(agentId))?.provider;
+      return (provider ? baseProviderId(provider) : provider);
     },
 
     readUsageWindows(agentId) {

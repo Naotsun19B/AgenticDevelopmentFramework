@@ -1,0 +1,342 @@
+diff --git a/docs/agent-lifecycle.md b/docs/agent-lifecycle.md
+index 2400f40..de88e88 100644
+--- a/docs/agent-lifecycle.md
++++ b/docs/agent-lifecycle.md
+@@ -429,6 +429,13 @@ These are two distinct concepts that used to be conflated:
+ 
+ Closing a tab on a **root agent** still archives — the tab is the agent's home, so closing it means "I'm done with this agent." A confirm dialog protects against archiving a running agent by accident.
+ 
++Set `PASEO_KEEP_CODEX_THREADS_ON_TAB_CLOSE=1` in the daemon environment to keep
++threads from the built-in Codex provider available in Codex and Import session.
++Closing one or more tabs still archives the agents in Paseo and releases their
++runtimes. An explicit archive still archives the native thread. The default
++behavior is unchanged. Use matching app and daemon builds for single-tab closes.
++Previously archived threads can be restored from Show archived.
++
+ Closing a tab on a **subagent** (any agent with `parentAgentId`) is **layout-only**. The app clears the current client's open-tab label before removing the tab. Another client's open tab remains protected. The agent stays unarchived and stays in its parent's track, so a later parent archive cascades to it when no client still has it open. The user can re-open the tab from the track at any time. Single and bulk tab close apply the same policy.
+ 
+ The asymmetry is intentional: a subagent's persistent relationship lives in the parent's track. Same-workspace subagents are not auto-opened as tabs; the user opens one from that track when needed. A cross-workspace subagent is also auto-opened as a tab in its own workspace so opening that workspace does not appear empty. It remains in the parent's track until it is actually detached.
+diff --git a/packages/app/src/hooks/use-archive-agent.ts b/packages/app/src/hooks/use-archive-agent.ts
+index 7462c4f..85ae1fb 100644
+--- a/packages/app/src/hooks/use-archive-agent.ts
++++ b/packages/app/src/hooks/use-archive-agent.ts
+@@ -17,6 +17,9 @@ const EMPTY_PENDING_ARCHIVE_AGENT_IDS = new Set<string>();
+ export interface ArchiveAgentInput {
+   serverId: string;
+   agentId: string;
++
++  /** Distinguish closing a tab from explicitly archiving a conversation. */
++  tabClose?: boolean;
+ }
+ 
+ export type ArchiveAgentPendingState = Record<string, true>;
+@@ -478,6 +481,10 @@ export async function archiveAgent(
+       if (!client) {
+         throw new Error(i18n.t("common.errors.daemonClientUnavailable"));
+       }
++      if (variables.tabClose) {
++        return await client.archiveAgent(variables.agentId, true);
++      }
++
+       return await client.archiveAgent(variables.agentId);
+     },
+     onMutate: (variables) => {
+diff --git a/packages/app/src/workspace-tabs/close/internal/command.test.ts b/packages/app/src/workspace-tabs/close/internal/command.test.ts
+index 6b9ef6d..4aab068 100644
+--- a/packages/app/src/workspace-tabs/close/internal/command.test.ts
++++ b/packages/app/src/workspace-tabs/close/internal/command.test.ts
+@@ -31,8 +31,8 @@ function createFakeDaemon() {
+       requests.push(["killTerminal", terminalId]);
+       return { terminalId, success: daemon.killSucceeds, requestId: "kill" };
+     },
+-    async archiveAgent(agentId: string) {
+-      requests.push(["archiveAgent", agentId]);
++    async archiveAgent(agentId: string, tabClose = false) {
++      requests.push(["archiveAgent", agentId, tabClose]);
+       if (daemon.archivePromiseFactory) {
+         await daemon.archivePromiseFactory([agentId]);
+       }
+@@ -410,7 +410,7 @@ describe("closing an agent tab", () => {
+ 
+     expect(openTabIds()).not.toContain(tabId);
+     expect(dialog.prompts).toEqual([]);
+-    await vi.waitFor(() => expect(daemon.requests).toEqual([["archiveAgent", "a1"]]));
++    await vi.waitFor(() => expect(daemon.requests).toEqual([["archiveAgent", "a1", true]]));
+   });
+ 
+   it("asks before archiving a running agent", async () => {
+@@ -423,7 +423,7 @@ describe("closing an agent tab", () => {
+ 
+     expect(openTabIds()).not.toContain(tabId);
+     expect(dialog.prompts).toHaveLength(1);
+-    await vi.waitFor(() => expect(daemon.requests).toEqual([["archiveAgent", "a1"]]));
++    await vi.waitFor(() => expect(daemon.requests).toEqual([["archiveAgent", "a1", true]]));
+   });
+ 
+   it("keeps a running agent and its tab when cancelled", async () => {
+diff --git a/packages/app/src/workspace-tabs/close/internal/command.ts b/packages/app/src/workspace-tabs/close/internal/command.ts
+index b722a12..0807e07 100644
+--- a/packages/app/src/workspace-tabs/close/internal/command.ts
++++ b/packages/app/src/workspace-tabs/close/internal/command.ts
+@@ -718,7 +718,7 @@ export function createWorkspaceTabClose(ports: WorkspaceTabClosePorts) {
+     if (closePolicy.kind === "archive-on-close") {
+       const batchId = `batch-${entryId}`;
+       const archivePromise = trackArchivePromise(
+-        archiveAgent(ports.queryClient, { serverId, agentId }),
++        archiveAgent(ports.queryClient, { serverId, agentId, tabClose: true }),
+         () => {
+           closedTabs.removeEntry(workspaceKey, entryId);
+           dismissActiveBatchToast(workspaceKey, batchId);
+@@ -965,7 +965,9 @@ export function createWorkspaceTabClose(ports: WorkspaceTabClosePorts) {
+           archivedAgentIds.add(agentId);
+           archivedAgentPromises.set(
+             agentId,
+-            trackArchivePromise(archiveAgent(ports.queryClient, { serverId, agentId })),
++            trackArchivePromise(
++              archiveAgent(ports.queryClient, { serverId, agentId, tabClose: true }),
++            ),
+           );
+         }
+       },
+diff --git a/packages/client/src/daemon-client-core.ts b/packages/client/src/daemon-client-core.ts
+index 4c0d03e..5a2bd1f 100644
+--- a/packages/client/src/daemon-client-core.ts
++++ b/packages/client/src/daemon-client-core.ts
+@@ -4180,11 +4180,12 @@ export class DaemonClientCore {
+     });
+   }
+ 
+-  async archiveAgent(agentId: string): Promise<{ archivedAt: string }> {
++  async archiveAgent(agentId: string, tabClose = false): Promise<{ archivedAt: string }> {
+     const requestId = this.createRequestId();
+     const message = this.codec.parseInbound({
+       type: "archive_agent_request",
+       agentId,
++      ...(tabClose ? { tabClose } : {}),
+       requestId,
+     });
+     const result = await this.sendRequest({
+diff --git a/packages/protocol/src/messages.ts b/packages/protocol/src/messages.ts
+index c3942b5..91267aa 100644
+--- a/packages/protocol/src/messages.ts
++++ b/packages/protocol/src/messages.ts
+@@ -1206,6 +1206,7 @@ export const DeleteAgentRequestMessageSchema = z.object({
+ export const ArchiveAgentRequestMessageSchema = z.object({
+   type: z.literal("archive_agent_request"),
+   agentId: z.string(),
++  tabClose: z.boolean().optional(),
+   requestId: z.string(),
+ });
+ 
+diff --git a/packages/server/src/server/agent/agent-manager.test.ts b/packages/server/src/server/agent/agent-manager.test.ts
+index 3f73852..d1dbecb 100644
+--- a/packages/server/src/server/agent/agent-manager.test.ts
++++ b/packages/server/src/server/agent/agent-manager.test.ts
+@@ -12030,6 +12030,38 @@ test("fires onAgentArchived for stored-only snapshot archives", async () => {
+   expect(archivedIds).toEqual([storedOnly.id]);
+ });
+ 
++test.each([
++  { enabled: true, tabClose: true, unloaded: false, expected: 0 },
++  { enabled: true, tabClose: true, unloaded: true, expected: 0 },
++  { enabled: false, tabClose: true, unloaded: false, expected: 1 },
++  { enabled: true, tabClose: false, unloaded: false, expected: 1 },
++])(
++  "Codex native archive on tab close (enabled=$enabled, tabClose=$tabClose, unloaded=$unloaded)",
++  async ({ enabled, tabClose, unloaded, expected }) => {
++    vi.stubEnv("PASEO_KEEP_CODEX_THREADS_ON_TAB_CLOSE", enabled ? "1" : undefined);
++    onTestFinished(() => vi.unstubAllEnvs());
++    const workdir = mkdtempSync(join(tmpdir(), "agent-codex-tab-close-"));
++    const storage = new AgentStorage(join(workdir, "agents"), logger);
++    const client = new NativeArchiveRecordingClient();
++    const manager = new AgentManager({ clients: { codex: client }, registry: storage, logger });
++
++    try {
++      const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
++        workspaceId: undefined,
++      });
++      if (unloaded) {
++        await manager.closeAgent(agent.id);
++      }
++
++      await manager.archiveAgentForClient(agent.id, tabClose);
++      expect((await storage.get(agent.id))?.archivedAt).toBeTruthy();
++      expect(client.archivedHandles).toHaveLength(expected);
++    } finally {
++      rmSync(workdir, { recursive: true, force: true });
++    }
++  },
++);
++
+ test("native archive and restore release the loaded session writer", async () => {
+   const workdir = mkdtempSync(join(tmpdir(), "agent-native-archive-writer-"));
+   class WriterClient extends NativeArchiveRecordingClient {
+diff --git a/packages/server/src/server/agent/agent-manager.ts b/packages/server/src/server/agent/agent-manager.ts
+index 4683f0f..dba5b22 100644
+--- a/packages/server/src/server/agent/agent-manager.ts
++++ b/packages/server/src/server/agent/agent-manager.ts
+@@ -3841,13 +3841,13 @@ export class AgentManager {
+     );
+   }
+ 
+-  async archiveAgentForClient(agentId: string): Promise<{ archivedAt: string }> {
++  async archiveAgentForClient(agentId: string, tabClose = false): Promise<{ archivedAt: string }> {
+     return this.runAgentArchive(agentId, undefined, async () => {
+       if (this.getAgent(agentId)) {
+         if (this.hasInFlightRun(agentId)) await this.cancelAgentRun(agentId);
+         await this.clearAgentAttentionUnlocked(agentId).catch(() => undefined);
+       }
+-      return this.archiveAgentUnlocked(agentId);
++      return this.archiveAgentUnlocked(agentId, undefined, tabClose);
+     });
+   }
+ 
+@@ -3869,6 +3869,7 @@ export class AgentManager {
+   private async archiveAgentUnlocked(
+     agentId: string,
+     requestedArchivedAt?: string,
++    tabClose = false,
+   ): Promise<{ archivedAt: string }> {
+     const agent = this.agents.get(agentId);
+     if (!agent) {
+@@ -3887,6 +3888,7 @@ export class AgentManager {
+           const archived = await this.archiveSnapshotUnlocked(
+             agentId,
+             requestedArchivedAt ?? new Date().toISOString(),
++            tabClose,
+           );
+           if (!archived.archivedAt) {
+             throw new Error(`Agent missing archivedAt after archive: ${agentId}`);
+@@ -3930,7 +3932,7 @@ export class AgentManager {
+     const { archivedAt } = archivedRecord;
+     agent.updatedAt = new Date(archivedRecord.updatedAt);
+     await this.closeAgentRuntime(agentId);
+-    await this.syncNativeArchiveState(stored.provider, stored.persistence, "archive");
++    await this.syncNativeArchiveState(stored.provider, stored.persistence, "archive", tabClose);
+     // The history and provider children stay: an archived chat reads them without its provider.
+     this.paseoToolPolicies.delete(agentId);
+ 
+@@ -4589,12 +4591,13 @@ export class AgentManager {
+   private async archiveSnapshotUnlocked(
+     agentId: string,
+     archivedAt: string,
++    tabClose = false,
+   ): Promise<StoredAgentRecord> {
+     const registry = this.requireRegistry();
+     // A stored-only archive can have waited behind a persisted resume. Reuse the
+     // live archive transition so its newly acquired runtime is closed as well.
+     if (this.agents.has(agentId)) {
+-      await this.archiveAgentUnlocked(agentId, archivedAt);
++      await this.archiveAgentUnlocked(agentId, archivedAt, tabClose);
+       const archivedRecord = await registry.get(agentId);
+       if (!archivedRecord) throw new Error(`Agent not found: ${agentId}`);
+       return archivedRecord;
+@@ -4611,7 +4614,7 @@ export class AgentManager {
+       updatedAt: archivedAt,
+     });
+ 
+-    await this.syncNativeArchiveState(record.provider, record.persistence, "archive");
++    await this.syncNativeArchiveState(record.provider, record.persistence, "archive", tabClose);
+ 
+     this.paseoToolPolicies.delete(agentId);
+     this.detachPluginTools(agentId);
+@@ -9291,8 +9294,20 @@ export class AgentManager {
+     provider: AgentProvider,
+     persistence: AgentPersistenceHandle | null | undefined,
+     state: "archive" | "restore",
++    tabClose = false,
+   ): Promise<void> {
+     if (!persistence) return;
++
++    // Keep the native thread discoverable by Import session after a local tab close.
++    if (
++      tabClose &&
++      state === "archive" &&
++      provider === "codex" &&
++      process.env.PASEO_KEEP_CODEX_THREADS_ON_TAB_CLOSE === "1"
++    ) {
++      return;
++    }
++
+     const client = this.clients.get(provider);
+     const sync =
+       state === "archive" ? client?.archiveNativeSession : client?.unarchiveNativeSession;
+diff --git a/packages/server/src/server/agent/lifecycle-command.ts b/packages/server/src/server/agent/lifecycle-command.ts
+index 04af0ee..e8b92c7 100644
+--- a/packages/server/src/server/agent/lifecycle-command.ts
++++ b/packages/server/src/server/agent/lifecycle-command.ts
+@@ -14,7 +14,7 @@ export interface LifecycleAgentManager {
+   getAgent(agentId: string): LifecycleAgentSnapshot | null;
+   hasInFlightRun(agentId: string): boolean;
+   cancelAgentRun(agentId: string): Promise<AgentRunCancellationResult>;
+-  archiveAgentForClient(agentId: string): Promise<{ archivedAt: string }>;
++  archiveAgentForClient(agentId: string, tabClose?: boolean): Promise<{ archivedAt: string }>;
+   closeAgent(agentId: string): Promise<void>;
+   setLabels(agentId: string, labels: Record<string, string>): Promise<void>;
+   detachAgent(agentId: string): Promise<{
+@@ -121,8 +121,9 @@ export interface ArchiveAgentResult {
+ export async function archiveAgentCommand(
+   dependencies: AgentLifecycleCommandDependencies,
+   agentId: string,
++  tabClose = false,
+ ): Promise<ArchiveAgentResult> {
+-  const { archivedAt } = await dependencies.agentManager.archiveAgentForClient(agentId);
++  const { archivedAt } = await dependencies.agentManager.archiveAgentForClient(agentId, tabClose);
+   const record = await dependencies.agentStorage.get(agentId);
+   return { agentId, archivedAt, record };
+ }
+diff --git a/packages/server/src/server/session.ts b/packages/server/src/server/session.ts
+index 575a242..1c15d07 100644
+--- a/packages/server/src/server/session.ts
++++ b/packages/server/src/server/session.ts
+@@ -3629,7 +3629,7 @@ export class Session {
+       case "delete_agent_request":
+         return this.handleDeleteAgentRequest(msg.agentId, msg.requestId);
+       case "archive_agent_request":
+-        return this.handleArchiveAgentRequest(msg.agentId, msg.requestId);
++        return this.handleArchiveAgentRequest(msg.agentId, msg.requestId, msg.tabClose);
+       case "close_items_request":
+         return this.handleCloseItemsRequest(msg);
+       case "update_agent_request":
+@@ -4203,10 +4203,14 @@ export class Session {
+     });
+   }
+ 
+-  private async handleArchiveAgentRequest(agentId: string, requestId: string): Promise<void> {
++  private async handleArchiveAgentRequest(
++    agentId: string,
++    requestId: string,
++    tabClose = false,
++  ): Promise<void> {
+     this.sessionLogger.info({ agentId }, `Archiving agent ${agentId}`);
+ 
+-    const { archivedAt } = await this.archiveAgentForClose(agentId);
++    const { archivedAt } = await this.archiveAgentForClose(agentId, tabClose);
+ 
+     this.emit({
+       type: "agent_archived",
+@@ -4220,6 +4224,7 @@ export class Session {
+ 
+   private async archiveAgentForClose(
+     agentId: string,
++    tabClose = false,
+   ): Promise<{ agentId: string; archivedAt: string }> {
+     const { archivedAt, record: archivedRecord } = await archiveAgentCommand(
+       {
+@@ -4228,6 +4233,7 @@ export class Session {
+         logger: this.sessionLogger,
+       },
+       agentId,
++      tabClose,
+     );
+ 
+     if (archivedRecord && this.agentUpdates.hasSubscription()) {
+@@ -4293,7 +4299,7 @@ export class Session {
+ 
+   private async handleCloseItemsRequest(msg: CloseItemsRequest): Promise<void> {
+     const archiveResults = await Promise.allSettled(
+-      msg.agentIds.map((agentId) => this.archiveAgentForClose(agentId)),
++      msg.agentIds.map((agentId) => this.archiveAgentForClose(agentId, true)),
+     );
+     const agents = [];
+     for (let i = 0; i < archiveResults.length; i += 1) {

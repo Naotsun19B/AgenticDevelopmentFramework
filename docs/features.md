@@ -220,6 +220,12 @@ Codex 向けの overlay は、いまは 1 つも無い。Codex 向けの拡張�
 `environments/paseo/shared/new-chat-defaults/` は、新しいチャットを始めるモードと Effort の提供者ごとの既定と、保存した文書の読み取り（`settings.ts`。画面でも使える）と、`~/.adf/config/new-chat-defaults.json` の読み書き（`store.ts`。デーモン側。知らないキーを残し、一時ファイルから置き換える）。Paseo 自体の既定（Antigravity は確かめずに何でも許す `full-access`）を使わないよう、`new-chat-defaults`・`workflow-routing`・`command-buttons`・`features-panel` が取り込む。Plugin Settings も取り込む。
 `environments/paseo/shared/workflow-routing/` は、`workflow` のスキルごとのモデルの設定の解釈（`routing.ts`。スキルの呼び出しの読み取り、提供者ごとの記法、切り替えか新しいチャットかの判定）と、`~/.adf/config/workflow-routing.json` の読み書きと変化の見張り（`store.ts`。デーモン側）。`workflow-routing`・`command-buttons`・Plugin Settings が取り込む。
 
+#### Paseo の暫定パッチ（`environments/paseo/patches/`）
+
+本家に提案する差分と、採用まで使うプラグインを修正ごとにまとめる。ビルドして明示的に選んだプラグインだけを配る。[codex-tab-close](../environments/paseo/patches/codex-tab-close/README.md) は、Paseo でタブを閉じても Codex の履歴を Import session に残す。
+
+同じ CLI とアカウントを使うプロバイダーには `<標準ID>-custom-<識別子>` という ID を付ける。たとえば `codex-custom-keep-history` を有効にすると、標準の `codex` を無効にしても provider-status は Codex の利用枠、障害情報、CLI の更新設定を使う。両方が有効でも更新確認は 1 回にまとめる。会話の送信先には各プロバイダーの ID を使う。
+
 ### 5.2 VS Code 拡張（`environments/vscode/extensions/`）
 
 | 拡張 | 何をするか | 取り込むもの・呼ぶもの | レイヤー |

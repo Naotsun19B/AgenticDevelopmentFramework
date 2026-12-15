@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "shared/vendored-modules/provider-aliases",
+      "from": "shared:provider-aliases"
+    },
+    {
       "to": "server/vendored-modules/todo",
       "from": "pack:todo/core"
     },

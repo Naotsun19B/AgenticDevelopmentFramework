@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
+import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import { arePaseoToolsEnabled, type PaseoToolsConfig } from './paseo-tools-setting';
 import { readAntigravityServers } from './vendored-modules/mcp-status/antigravity-servers';
 import { readClaudeServers } from './vendored-modules/mcp-status/claude-servers';
@@ -27,11 +28,12 @@ async function isPaseoMcpInjected(): Promise<boolean> {
 /** The MCP servers a session of `provider` started in `cwd` loads. */
 export async function readSessionServers(provider: string, cwd: string): Promise<SessionServers> {
   let servers: SessionServers;
-  if (provider === 'claude') {
+  const native = baseProviderId(provider);
+  if (native === 'claude') {
     servers = await readClaudeServers(cwd);
-  } else if (provider === 'codex') {
+  } else if (native === 'codex') {
     servers = await readCodexServers();
-  } else if (provider === 'antigravity') {
+  } else if (native === 'antigravity') {
     servers = await readAntigravityServers(cwd);
   } else {
     servers = { specs: [], notes: [`The MCP settings of ${provider} agents are not read yet.`] };

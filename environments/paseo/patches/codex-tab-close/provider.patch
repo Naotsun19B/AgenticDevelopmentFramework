@@ -1,0 +1,16 @@
+diff --git a/packages/server/src/server/agent/providers/codex-app-server-agent.ts b/packages/server/src/server/agent/providers/codex-app-server-agent.ts
+index b2e6245..e0ac461 100644
+--- a/packages/server/src/server/agent/providers/codex-app-server-agent.ts
++++ b/packages/server/src/server/agent/providers/codex-app-server-agent.ts
+@@ -9227,8 +9227,9 @@ export class CodexAppServerAgentClient implements AgentClient {
+     }
+   }
+ 
+-  async archiveNativeSession(handle: AgentPersistenceHandle): Promise<void> {
+-    await this.updateNativeThreadArchiveState(handle, "archive");
++  async archiveNativeSession(_handle: AgentPersistenceHandle): Promise<void> {
++    // The plugin API does not distinguish a closed tab from an explicit archive.
++    // Keep the native thread available to Codex and the session picker in both cases.
+   }
+ 
+   async unarchiveNativeSession(handle: AgentPersistenceHandle): Promise<void> {

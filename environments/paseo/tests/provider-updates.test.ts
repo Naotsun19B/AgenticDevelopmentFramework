@@ -1,15 +1,32 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { checkUpdates } from '../plugins/provider-status/server/provider-updates';
+import { activeCustomSources, activeInstallations, baseProviderId } from '../shared/provider-aliases/providers';
 import {
   readSettings,
   settingsPath,
   writeSettings,
 } from '../shared/provider-status-settings/settings-store';
+
+test('custom providers share native settings while session routing keeps its own ID', () => {
+  const custom = 'codex-custom-keep-history';
+  const native = { provider: 'codex', label: 'Codex', enabled: false };
+  const entries = [native, { provider: custom }, { provider: 'codex-custom-secondary' }];
+  assert.equal(baseProviderId(custom), 'codex');
+  assert.equal(baseProviderId('codex-custom-'), 'codex-custom-');
+  assert.equal(baseProviderId('my-cli-custom-variant'), 'my-cli');
+  assert.deepEqual(activeInstallations(entries), [{ provider: 'codex', label: 'Codex' }]);
+  assert.deepEqual(activeInstallations([{ ...native, enabled: true }, ...entries.slice(1)]), activeInstallations(entries));
+  assert.deepEqual([...activeCustomSources(entries)], ['codex']);
+  assert.equal(activeCustomSources([{ provider: custom, status: 'unavailable' }]).size, 0);
+  assert.equal(activeInstallations([native, { provider: custom, enabled: false }]).length, 0);
+  assert.equal(entries[1].provider, custom);
+});
 
 test('provider choices require explicit booleans and survive a settings round trip', () => {
   const previous = process.env.ADF_HOME;
@@ -40,7 +57,14 @@ test('provider choices require explicit booleans and survive a settings round tr
   }
 });
 
-test('only opted-in enabled providers act, and a release is announced once', async () => {
+test('only opted-in enabled providers act, and a release is announced once', async (context) => {
+  // Load the same vendored provider aliases as the deployed server.
+  const directory = mkdtempSync(join(tmpdir(), 'provider-update-layout-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const layout = fileURLToPath(new URL('../tools/lay_out_plugins.py', import.meta.url));
+  execFileSync(process.env.ADF_TEST_PYTHON ?? 'python', [layout, directory]);
+  const entry = pathToFileURL(join(directory, 'provider-status', 'server', 'provider-updates.ts'));
+  const { checkUpdates }: typeof import('../plugins/provider-status/server/provider-updates') = await import(entry.href);
   const checked: string[] = [];
   const updated: string[] = [];
   const notices: string[] = [];
