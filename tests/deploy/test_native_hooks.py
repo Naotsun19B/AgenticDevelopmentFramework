@@ -129,12 +129,26 @@ class LightweightRouterStopGuardTests(_RuntimeTestCase):
         self.assertIsNone(self._stop(_DECLARING_REPLY, stop_is_idle=False))
         self.assertIsNone(self._published_block())
 
-    def test_a_question_is_sent_back_only_where_a_question_tool_can_be_used(self) -> None:
-        """The harness that reports background work has a question tool; the other asks in prose."""
+    def test_a_question_is_sent_back_on_both_harnesses(self) -> None:
+        """Tool availability is independent of whether the host reports background work."""
         output = self._stop(_ASKING_REPLY, stop_is_idle=True)
         self.assertEqual(output["decision"], "block")
         self.assertEqual(self._published_block(), "ask")
-        self.assertIsNone(self._stop(_ASKING_REPLY))
+        self.assertIn("ask_question", output["reason"])
+        output = self._stop(_ASKING_REPLY)
+        self.assertEqual(output["decision"], "block")
+        self.assertEqual(self._published_block(), "ask")
+        self.assertIn("本文", output["reason"])
+        self.assertNotIn("ask_question", output["reason"])
+        self.assertIsNone(self._stop(_ASKING_REPLY, stop_hook_active=True))
+        self.assertIsNone(self._stop(_ASKING_REPLY, stop_is_idle=False))
+
+    def test_a_question_before_buttons_is_removed_even_without_a_question_tool(self) -> None:
+        """The buttons already offer the next step."""
+        reply = _ASKING_REPLY + "\n\n【次の推奨コマンド】\n```\n/clear\n```"
+        output = self._stop(reply)
+        self.assertIn("質問の文を消し", output["reason"])
+        self.assertEqual(self._published_block(), "ask")
 
     def test_a_declaration_before_the_recommendation_block_is_let_through(self) -> None:
         """The next step is the person's press, so nothing has to wake the session."""

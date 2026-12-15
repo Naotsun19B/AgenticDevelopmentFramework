@@ -4,8 +4,7 @@
 //
 // A stop is sent back once, for the first reason that applies:
 //   - the reply breaks the next-command form (when the settings say to block)
-//   - the reply ends in a question put to the person in prose, on a harness whose
-//     question tool can be called in its usual mode
+//   - the reply ends in a question put to the person in prose
 //   - the reply ends in a declaration of what the agent will do next, with nothing
 //     in flight that would wake the session to do it
 //
@@ -99,8 +98,8 @@ const KEEP_RECOMMENDATION_NOTE = (
 const ASK_MESSAGE = (
   'LR ガード: 最後の文で、利用者の判断を文章で尋ねています。\n' +
   '  「{sentence}」\n' +
-  '利用者の判断が必要な質問は ask_question を使ってください。推奨の選択肢を先頭に置いて「(推奨)」を付け、' +
-  'ほかに決めてほしいことも同じ呼び出しにまとめてください。質問でなかったなら、文末を言い切りの形に直してください。' +
+  '{questionAdvice}推奨の選択肢を先頭に置いて「(推奨)」を付け、' +
+  'ほかに決めてほしいこともまとめてください。質問でなかったなら、文末を言い切りの形に直してください。' +
   '次のコマンドを実行するかを尋ねているなら、尋ねずに【次の推奨コマンド】のブロックで終えてください。\n' +
   KEEP_RECOMMENDATION_NOTE
 );
@@ -197,14 +196,19 @@ async function classifiedLocally(
 }
 
 /** The message that sends a stop back for a turn-ending verdict. */
-function turnEndingReason(block: GuardBlock, sentence: string, endsWithRecommendation: boolean): string {
+function turnEndingReason(
+  block: GuardBlock,
+  sentence: string,
+  endsWithRecommendation: boolean,
+  questionAdvice: string,
+): string {
   const template = (
     block === 'ask' ?
     (endsWithRecommendation ? ASK_BEFORE_RECOMMENDATION_MESSAGE : ASK_MESSAGE) :
     DECLARE_MESSAGE
   );
 
-  return template.replace('{sentence}', sentence);
+  return template.replace('{questionAdvice}', questionAdvice).replace('{sentence}', () => sentence);
 }
 
 /**
@@ -248,8 +252,6 @@ async function judgeStop(payload: Readonly<StopPayload>, reply: string, config: 
     return { reason: null, block: null, line: allowedLine, source: 'regex' };
   }
 
-  // Only a harness that reports background work offers a question tool in its usual mode.
-  const reportsBackground = (typeof payload.stop_is_idle === 'boolean');
   const hasWakeSource = (payload.stop_is_idle === false);
   const classified = await classifiedLocally(config?.provider, settings, input);
   const decided = decideTurnEnding(
@@ -259,11 +261,11 @@ async function judgeStop(payload: Readonly<StopPayload>, reply: string, config: 
     classified?.confidenceMin ?? settings.confidenceMin,
   );
   let block = decided.block;
-  if (block === 'ask' && (!reportsBackground || hasWakeSource)) {
+  if (block === 'ask' && hasWakeSource) {
     block = null;
   }
 
-  if (block === null && reportsBackground && !hasWakeSource && !endsWithRecommendation && endsWithQuestionMark(reply)) {
+  if (block === null && !hasWakeSource && !endsWithRecommendation && endsWithQuestionMark(reply)) {
     block = 'ask';
   }
 
@@ -277,7 +279,13 @@ async function judgeStop(payload: Readonly<StopPayload>, reply: string, config: 
     return { reason: null, block: null, line, source: decided.source };
   }
 
-  const reason = turnEndingReason(block, input.closing_sentence, endsWithRecommendation);
+  // The native stop carries no tool list. A client without a question tool can still ask on the retry.
+  const questionAdvice = (
+    payload.stop_is_idle === true ?
+    '利用者の判断が必要な質問は ask_question を使ってください。' :
+    'このセッションの質問ツールを使ってください。利用できない場合だけ本文で質問してください。'
+  );
+  const reason = turnEndingReason(block, input.closing_sentence, endsWithRecommendation, questionAdvice);
   return { reason, block, line: statusLine(block, decidedBy), source: decided.source };
 }
 
