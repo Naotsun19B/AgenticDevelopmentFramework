@@ -42,7 +42,7 @@ function checkedColor(value?: string): string | undefined {
 }
 
 /** Only successful exclusive writes are eligible for rollback. */
-function createItem(state: Board, input: Draft, copies: string[]): Todo {
+function buildItem(state: Board, input: Draft, copies: string[], original?: Todo): Todo {
   const { due, reminder } = input;
   const text = input.text.trim();
   if (!text || (due !== null && !Number.isFinite(new Date(due).getTime()))) {
@@ -71,7 +71,8 @@ function createItem(state: Board, input: Draft, copies: string[]): Todo {
   const projects = [...uniqueProjects.values()];
   const files: Attachment[] = input.links.map((value) => {
     const path = absolute(value);
-    if (!statSync(path).isFile()) {
+    const isExisting = original?.files.some((file) => !file.isCopy && file.path === path);
+    if (!isExisting && !statSync(path).isFile()) {
       throw new Error('Link to a file on the daemon.');
     }
     return { path, name: basename(path), isCopy: false };
@@ -89,8 +90,10 @@ function createItem(state: Board, input: Draft, copies: string[]): Todo {
   }
 
   return {
-    id: randomUUID(), text, categories, projects, files, due, reminder,
-    isDone: false, isNotified: false, claimedUntil: 0,
+    id: original?.id ?? randomUUID(), text, categories, projects, files, due, reminder,
+    isDone: original?.isDone ?? false,
+    isNotified: (original?.reminder === reminder && original.due === due ? original.isNotified : false),
+    claimedUntil: (original?.reminder === reminder && original.due === due ? original.claimedUntil : 0),
   };
 }
 
@@ -136,8 +139,16 @@ function applyAction(state: Board, command: Action, copies: string[]): void {
       state.items = state.items.filter((row) => row.id !== command.id);
       return;
     case 'add':
-      state.items.unshift(createItem(state, command, copies));
+      state.items.unshift(buildItem(state, command, copies));
       return;
+    case 'edit': {
+      const original = findRow(state.items, command.id);
+      const updated = buildItem(state, command, copies, original);
+      const retained = original.files.filter((file) => file.isCopy && command.retainedCopies.includes(file.path));
+      updated.files.splice(command.links.length, 0, ...retained);
+      Object.assign(original, updated);
+      return;
+    }
   }
 }
 

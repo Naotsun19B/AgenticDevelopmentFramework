@@ -10,7 +10,7 @@ export type Category = {
   name: string;
 };
 
-/** Content is only transferred at creation time. */
+/** Only newly attached files transfer content. */
 export type Upload = {
   /** Display name. */
   name: string;
@@ -118,6 +118,10 @@ type Command<TKind extends string> = {
 export type Action =
   | Command<'read'>
   | (Command<'add'> & Draft)
+  | (Command<'edit'> & Draft & Pick<Todo, 'id'> & {
+      /** Paths of existing copies to keep on this task. */
+      retainedCopies: string[];
+    })
   | (Command<'folder'> & Pick<Board, 'folder'>)
   | (Command<'done'> & Pick<Todo, 'id' | 'isDone'>)
   | (Command<'category'> & Partial<Pick<Category, 'id'>> & Pick<Category, 'name' | 'color'>)

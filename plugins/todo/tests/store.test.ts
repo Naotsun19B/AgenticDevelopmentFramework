@@ -111,6 +111,51 @@ test('reminders ignore completed and silent tasks, retry rate limits and survive
   assert.deepEqual(deliveries, [pending.id]);
 });
 
+void test('edits preserve order, completion and retained copies across restarts', (context) => {
+  const { home, store, add } = fixture(context);
+  const upload = { name: 'one.txt', data: 'YQ==' };
+  const original = add({ uploads: [upload, upload] });
+  const latest = add({ text: 'Latest' });
+  store.dispatch({ kind: 'done', id: original.id, isDone: true });
+  const [removed, kept] = original.files;
+  const command = {
+    kind: 'edit' as const, id: original.id, text: ' Updated ', due: null, reminder: null,
+    categories: [], projects: ['Legacy'], links: [], uploads: [upload], retainedCopies: [kept.path],
+  };
+  assert.throws(() => store.dispatch({ ...command, text: ' ' }));
+  assert.throws(() => store.dispatch({ ...command, id: 'missing' }));
+  assert.deepEqual(store.dispatch({ kind: 'read' }).items[1], { ...original, isDone: true });
+  store.dispatch(command);
+  const { items } = createStore(home).dispatch({ kind: 'read' });
+  assert.equal(items.length, 2);
+  assert.deepEqual(items[0], latest);
+  assert.deepEqual(items[1].files[0], kept);
+  assert.equal(items[1].files.length, 2);
+  assert.equal(readFileSync(items[1].files[1].path, 'utf8'), 'a');
+  assert.equal(readFileSync(removed.path, 'utf8'), 'a');
+  assert.deepEqual(items[1], {
+    ...original, text: 'Updated', projects: ['Legacy'], isDone: true, files: items[1].files,
+  });
+});
+
+void test('only rescheduling re-arms a delivered reminder', async (context) => {
+  const { store, add } = fixture(context);
+  const original = add({ due: 100, reminder: 100 });
+  await store.remind(async () => true, 100);
+  const command = {
+    kind: 'edit' as const, id: original.id, text: 'Edited', due: 100, reminder: 100,
+    projects: [], categories: [], links: [], uploads: [], retainedCopies: [],
+  };
+  assert.equal(store.dispatch(command).items[0].isNotified, true);
+  assert.equal(store.dispatch({ ...command, due: 200, reminder: 200 }).items[0].isNotified, false);
+  const deliveries: string[] = [];
+  await store.remind(async (item) => {
+    deliveries.push(item.text);
+    return true;
+  }, 200);
+  assert.deepEqual(deliveries, ['Edited']);
+});
+
 test('local deadline rejects calendar rollover', () => {
   assert.equal(localDeadline(''), null);
   assert.equal(localDeadline('2028-02-29 12:30'), new Date(2028, 1, 29, 12, 30).getTime());

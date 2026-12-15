@@ -12,6 +12,8 @@ Paseo が保存済みの順序を使う場合は Settings の Sidebar で並べ�
   プロジェクトがない場合はテーマのアクセント色になる。
   カテゴリを削除すると、そのタグだけが全件から外れる。
 - 一覧は未完了の Open から始まる。Complete で Done に移り、Reopen で Open に戻る。
+  どちらのタブでも Edit でそのカードに New TODO と同じ入力欄が開く。Save で更新し、Cancel で変更を破棄する。
+  添付の × は TODO から添付を外す。保存済みのファイルは残る。
   本文・タグの文字検索に Project、Category、Due の条件を組み合わせられる。
   Due では登録済みの期日を端末の現地日付で選ぶか、No due date で期日なしに絞り込める。
   タブを切り替えても条件は残る。Clear filters で全条件を解除できる。

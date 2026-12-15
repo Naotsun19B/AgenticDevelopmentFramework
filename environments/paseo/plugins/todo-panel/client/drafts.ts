@@ -1,4 +1,4 @@
-import type { ProjectTag, Upload } from '../shared/vendored-modules/todo/model';
+import type { Attachment, Todo, Upload } from '../shared/vendored-modules/todo/model';
 
 /** Drafts live only in this client. Do not serialize file bytes to layout settings or the daemon. */
 function emptyDraft() {
@@ -6,7 +6,8 @@ function emptyDraft() {
     text: '',
     links: '',
     uploads: [] as Upload[],
-    projects: [] as ProjectTag[],
+    copies: [] as Attachment[],
+    projects: [] as Todo['projects'],
     selected: [] as string[],
     deadline: '',
     shouldNotify: false,
@@ -62,6 +63,33 @@ function createDraft() {
 }
 
 const DRAFTS = new Map<string, ReturnType<typeof createDraft>>();
+
+/** Format the same local wall time accepted by the deadline field. */
+export function deadlineText(due: number | null): string {
+  if (due === null) {
+    return '';
+  }
+
+  const date = new Date(due);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Snapshot once so board refreshes never overwrite typing or pending uploads. */
+export function editDraft(item: Todo): ReturnType<typeof createDraft> {
+  const draft = createDraft();
+  draft.update({
+    text: item.text,
+    links: item.files.filter((file) => !file.isCopy).map((file) => file.path).join('\n'),
+    copies: item.files.filter((file) => file.isCopy),
+    projects: item.projects,
+    selected: item.categories,
+    deadline: deadlineText(item.due),
+    shouldNotify: item.reminder !== null,
+  });
+  return draft;
+}
 
 /** All TODO views of the same host share a draft across unmounts. */
 export function draftFor(hostId: string): ReturnType<typeof createDraft> {
