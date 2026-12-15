@@ -33,48 +33,147 @@ interface SavedReport {
 
 type Theme = PluginScreenProps['theme'];
 
-/** Scale time within one reset window and keep the selected point readable on small screens. */
-function WeeklyChart({ theme, series }: {
-  // Current host colours.
+/** A section with the same padding, border and radius as the TODO cards. */
+function Section({ theme, title, children, initiallyOpen = false, hint }: {
+  // Host palette.
   theme: Theme;
 
-  // Measurements for one provider.
-  series: import('@getpaseo/plugin').RpcOutput<typeof weeklyUsage>[number];
+  // Header shown even when collapsed.
+  title: string;
+
+  // Section contents.
+  children: React.ReactNode;
+
+  // Initial disclosure state for this screen visit.
+  initiallyOpen?: boolean;
+
+  // Status that stays visible when collapsed.
+  hint?: string;
 }): ReactElement {
+  const [isOpen, setOpen] = useState(initiallyOpen);
+  const colors = theme.colors;
+  return (
+    <View style={{ padding: 14, gap: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }}
+        onPress={() => setOpen(!isOpen)} hitSlop={6}
+        style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <Text style={{ color: colors.foreground, fontWeight: '600', flex: 1 }}>{title}</Text>
+        {hint && <Text style={{ color: colors.foregroundMuted, flexShrink: 1 }}>{hint}</Text>}
+        <Icon name={(isOpen ? 'ChevronUp' : 'ChevronDown')} size={16} color={colors.foregroundMuted} />
+      </Pressable>
+      <View style={{ gap: 10, display: (isOpen ? 'flex' : 'none') }}>{children}</View>
+    </View>
+  );
+}
+
+type Series = import('@getpaseo/plugin').RpcOutput<typeof weeklyUsage>[number];
+
+/** Compare like-for-like windows. Only a complete four-week baseline gets a mean. */
+function WeeklyChart({ theme, series }: { theme: Theme; series: Series }): ReactElement {
+  const { t, locale } = useTranslation(messages);
+  const { foreground, foregroundMuted, accent } = theme.colors;
+  const date = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' });
+  const number = new Intl.NumberFormat(locale, { notation: 'compact', maximumSignificantDigits: 4 });
+  const percent = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  const change = new Intl.NumberFormat(locale, { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 1 });
+  const names: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity · Gemini' };
+  const title = [names[series.source] ?? series.source, series.plan].filter(Boolean).join(' · ');
+  const windows = [...series.windows].reverse();
+  const maximum = Math.max(1, ...windows.map((item) => item.capacity));
+  const valueAt = (offset: number): number | undefined => windows.find((item) => item.offset === offset)?.capacity;
+  const baseline = [1, 2, 3, 4].map(valueAt);
+  const mean = (baseline.every((value) => value !== undefined) ?
+    baseline.reduce((sum, value) => sum + value, 0) / 4 : undefined);
+  const comparison = (value: number | undefined): string => (
+    value && series.capacity !== null ? change.format(series.capacity / value - 1) : '—'
+  );
+  const coefficient = new Intl.NumberFormat(locale, { maximumSignificantDigits: 4 });
+  const basisLabel = {
+    raw: t('weeklyRaw', { count: series.intervals }),
+    claude: t('weeklyClaude'),
+    fitted: t('weeklyFitted', {
+      cached: coefficient.format(series.weights[1]),
+      output: coefficient.format(series.weights[2]),
+    }),
+  };
+
+  return (
+    <Section theme={theme} title={title} initiallyOpen={series.capacity !== null}
+      hint={(series.capacity ? number.format(series.capacity) : t('collecting'))}>
+      <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+        {[t('vsLast'), t('vsTwo'), t('vsFour')].map((label, index) => (
+          <View key={label} style={{ gap: 3, minWidth: 80, flexGrow: 1 }}>
+            <Text style={{ color: foregroundMuted, fontSize: 12 }}>{label}</Text>
+            <Text style={{ color: foreground, fontWeight: '600', fontSize: 17 }}>
+              {comparison([baseline[0], baseline[1], mean][index])}
+            </Text>
+          </View>
+        ))}
+      </View>
+      {series.capacity === null && <Text style={{ color: foregroundMuted }}>{t('weeklyWaiting')}</Text>}
+      {windows.map((item) => {
+        const status = (item.percent >= 99.999 ? t('actual') : (item.isCurrent ? t('projected') : t('converted')));
+        const week = (item.offset === 0 ? t('weeklyCurrent') :
+          (item.offset === 1 ? t('weeklyPrevious') : (item.offset === 2 ? t('twoWeeksAgo') : '')));
+        return (
+          <View key={item.at} style={{ gap: 5 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 5 }}>
+              <Text style={{ color: foreground }}>
+                {[week, date.format(item.start), item.plan !== series.plan && item.plan].filter(Boolean).join(' · ')}
+              </Text>
+              <Text selectable style={{ color: foreground, fontWeight: '600' }}>
+                {status} · {number.format(item.capacity)}
+              </Text>
+            </View>
+            <View style={{ height: 12, borderRadius: 4, backgroundColor: theme.colors.surface2, overflow: 'hidden' }}>
+              <View style={{ flexDirection: 'row', width: `${100 * item.capacity / maximum}%`, height: 12 }}>
+                <View style={{ flex: item.percent, backgroundColor: accent }} />
+                <View style={{ flex: Math.max(0, 100 - item.percent), backgroundColor: accent, opacity: 0.3 }} />
+              </View>
+            </View>
+            <Text style={{ color: foregroundMuted, fontSize: 12 }}>
+              {t('observedShare', { percent: percent.format(item.percent), tokens: number.format(item.used) })}
+              {item.percent < 10 && ' · ' + t('lowSample')}
+              {!item.isWeighted && ' · ' + t('rawCount')}
+              {item.isArchived && ' · ' + t('archived')}
+            </Text>
+            {item.boundary && <Text style={{ color: foregroundMuted }}>
+              {t((item.boundary === 'plan' ? 'planBoundary' : 'earlyReset'))}
+            </Text>}
+          </View>
+        );
+      })}
+      <Text style={{ color: foregroundMuted, fontSize: 12 }}>{basisLabel[series.basis]}</Text>
+      <Section theme={theme} title={t('trend')}>
+        <QuotaTrend theme={theme} series={series} />
+      </Section>
+    </Section>
+  );
+}
+
+/** Show how the running forecast converges as the quota is consumed. */
+function QuotaTrend({ theme, series }: { theme: Theme; series: Series }): ReactElement {
   const { t, locale } = useTranslation(messages);
   const [width, setWidth] = useState(0);
-  const [showPrevious, setPrevious] = useState<boolean>();
-  const isPrevious = showPrevious ?? (series.current === null && series.previous !== null);
   const [selectedAt, select] = useState<number>();
-  const points = series.points.filter((point) => point.previous === isPrevious);
+  const points = series.points.filter((point) => !point.previous);
   const selected = points.find((point) => point.at === selectedAt) ?? points.at(-1);
-  const maximum = Math.max(1, ...series.points.map((point) => point.value));
-  const week = 604800000;
-  const start = series.reset - (isPrevious ? 2 : 1) * week;
-  const date = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' });
-  const number = new Intl.NumberFormat(locale);
-  const name = ({ claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity · Gemini' } as const);
-  const label = (value: number | null): string => (value === null ? '—' : number.format(value));
+  const maximum = Math.max(1, ...points.map((point) => point.capacity));
+  const label = (value: number): string => new Intl.NumberFormat(locale).format(value);
   const color = theme.colors.foreground;
   const muted = theme.colors.foregroundMuted;
   const positions = points.map((point) => ({
     ...point,
-    left: 10 + (point.at - start) / week * Math.max(0, width - 20),
-    top: 110 - point.value / maximum * 100,
+    left: 10 + point.percent / 100 * Math.max(0, width - 20),
+    top: 110 - point.capacity / maximum * 100,
   }));
 
   return (
-    <View style={{ gap: 6, padding: 12, borderRadius: 8, backgroundColor: theme.colors.surface1 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <Text style={{ color, fontWeight: '600' }}>{name[series.source as keyof typeof name] ?? series.source}</Text>
-        <Text style={{ color: muted }}>
-          {t('weeklyMean', { current: label(series.current), previous: label(series.previous) })}
-        </Text>
-        <Action theme={theme} label={t('weeklyCurrent')} isSelected={!isPrevious} onPress={() => setPrevious(false)} />
-        <Action theme={theme} label={t('weeklyPrevious')} isSelected={isPrevious} onPress={() => setPrevious(true)} />
-      </View>
+    <View style={{ gap: 6 }}>
       {selected ? <>
-        <Text style={{ color }}>{new Date(selected.at).toLocaleString(locale)} · {label(selected.value)} / 1%</Text>
+        <Text style={{ color }}>
+          {new Date(selected.at).toLocaleString(locale)} · {selected.percent.toFixed(1)}% · {label(selected.capacity)}
+        </Text>
         <Text style={{ color: muted, fontSize: 11 }}>{label(maximum)}</Text>
         <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           style={{ height: 120, borderColor: theme.colors.border, borderTopWidth: 1, borderBottomWidth: 1 }}>
@@ -96,13 +195,13 @@ function WeeklyChart({ theme, series }: {
           {positions.map((point) => {
             const size = (selected.at === point.at ? 10 : 6);
             return <Pressable key={point.at} onPress={() => select(point.at)} hitSlop={5}
-              accessibilityLabel={new Date(point.at).toLocaleString(locale) + ' · ' + label(point.value)}
+              accessibilityLabel={new Date(point.at).toLocaleString(locale) + ' · ' + label(point.capacity)}
               style={{ position: 'absolute', left: point.left - size / 2, top: point.top - size / 2,
                 width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />;
           })}
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          {[0, 2, 4, 7].map((day) => <Text key={day} style={{ color: muted }}>{date.format(start + day * week / 7)}</Text>)}
+          {[0, 25, 50, 75, 100].map((tick) => <Text key={tick} style={{ color: muted }}>{tick}%</Text>)}
         </View>
       </> : <Text style={{ color: muted }}>{t('weeklyWaiting')}</Text>}
     </View>
@@ -356,7 +455,6 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
   const [isExact, setIsExact] = useState(true);
   const [isComparing, setIsComparing] = useState(false);
   const [showsCost, setShowsCost] = useState(false);
-  const [showsProjects, setShowsProjects] = useState(false);
   const [hoveredProject, setHoveredProject] = useState<string | undefined>(undefined);
   const [error, setError] = useState<'hostError' | 'shareError' | undefined>(undefined);
   const [pendingDeletion, setPendingDeletion] = useState<SavedReport | undefined>(undefined);
@@ -573,249 +671,260 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
         <Action theme={theme} label={t('analytics')} isSelected={mode === 'analytics'} onPress={showAnalytics} />
         <Action theme={theme} label={t('wrapped')} isSelected={mode === 'wrapped'} onPress={showWrapped} />
-        <Action theme={theme}
-          label={t((isImporting && runningImportKind !== 'since-last-day' ? 'importing' : 'importLogs'))}
-          isDisabled={isImporting} onPress={() => importAction.mutate('full')} />
-        <Action theme={theme}
-          label={t((isImporting && runningImportKind === 'since-last-day' ? 'importing' : 'importNewLogs'))}
-          isDisabled={isImporting} onPress={() => importAction.mutate('since-last-day')} />
       </View>
-      {isImporting ? null : <Text style={{ color: theme.colors.foregroundMuted }}>{t('importNewLogsHint')}</Text>}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Switch
-          accessibilityLabel={t('autoImport', { minutes: IMPORT_INTERVAL_MINUTES })}
-          disabled={imports.status !== 'ready' || imports.saving}
-          value={imports.status === 'ready' && imports.values.shouldAutoImport}
-          onValueChange={(shouldAutoImport) => {
-            if (imports.status === 'ready') {
-              void imports.save({ shouldAutoImport }, imports.revision);
-            }
-          }}
-        />
-        <Text style={{ color: theme.colors.foreground, flexShrink: 1 }}>
-          {t('autoImport', { minutes: IMPORT_INTERVAL_MINUTES })}
-        </Text>
-      </View>
-      {(
-        imports.saveError || imports.status === 'error' || imports.status === 'invalid' ?
-        <Text style={{ color: theme.colors.foregroundMuted }}>{t('hostError')}</Text> :
-        null
-      )}
-      {isImporting && progress ? <Text style={{ color: theme.colors.foregroundMuted }}>
-        {t('importProgress', {
-          provider: (progress[1] === 'claude-code' ? 'Claude Code' : (progress[1] === 'codex' ? 'Codex' : 'Antigravity')),
-          current: count(Number(progress[2].replace(/,/g, ''))),
-          total: count(Number(progress[3].replace(/,/g, ''))),
-        })}
-      </Text> : null}
       {topError ? <Text accessibilityRole="alert" style={{ color: theme.colors.foreground }}>{topError}</Text> : null}
-      {mode === 'analytics' || !isPublic ? <View style={{ gap: 6 }}>
-        <Text style={{ color: theme.colors.foregroundMuted }}>{t('costCurrency')}</Text>
-        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-          {CURRENCIES.map((next) => (
-            <Action key={next} theme={theme} label={t(`currency.${next}`)} isSelected={currency === next}
-              isDisabled={mode === 'wrapped' && report.isFetching}
-              onPress={() => chooseCurrency(next)} />
+      {mode === 'analytics' && (
+        <Section title={t('weeklyTitle')} theme={theme} initiallyOpen>
+          <Text style={{ color: theme.colors.foregroundMuted }}>
+            {t(weekly.error ? 'hostError' : (weekly.data?.length ? 'weeklyHelp' : 'weeklyWaiting'))}
+          </Text>
+          {weekly.data?.map((series, index) => (
+            <WeeklyChart key={[hostKey, series.source, index].join('-')} theme={theme} series={series} />
           ))}
+        </Section>
+      )}
+      <Section theme={theme} title={t('imports')} hint={(isImporting ? t('importing') : undefined)}>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+          <Action theme={theme}
+            label={t((isImporting && runningImportKind !== 'since-last-day' ? 'importing' : 'importLogs'))}
+            isDisabled={isImporting} onPress={() => importAction.mutate('full')} />
+          <Action theme={theme}
+            label={t((isImporting && runningImportKind === 'since-last-day' ? 'importing' : 'importNewLogs'))}
+            isDisabled={isImporting} onPress={() => importAction.mutate('since-last-day')} />
         </View>
-      </View> : null}
+        {isImporting ? null : <Text style={{ color: theme.colors.foregroundMuted }}>{t('importNewLogsHint')}</Text>}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Switch
+            accessibilityLabel={t('autoImport', { minutes: IMPORT_INTERVAL_MINUTES })}
+            disabled={imports.status !== 'ready' || imports.saving}
+            value={imports.status === 'ready' && imports.values.shouldAutoImport}
+            onValueChange={(shouldAutoImport) => {
+              if (imports.status === 'ready') {
+                void imports.save({ shouldAutoImport }, imports.revision);
+              }
+            }}
+          />
+          <Text style={{ color: theme.colors.foreground, flexShrink: 1 }}>
+            {t('autoImport', { minutes: IMPORT_INTERVAL_MINUTES })}
+          </Text>
+        </View>
+        {(
+          imports.saveError || imports.status === 'error' || imports.status === 'invalid' ?
+          <Text style={{ color: theme.colors.foregroundMuted }}>{t('hostError')}</Text> :
+          null
+        )}
+        {isImporting && progress ? <Text style={{ color: theme.colors.foregroundMuted }}>
+          {t('importProgress', {
+            provider: (progress[1] === 'claude-code' ? 'Claude Code' : (progress[1] === 'codex' ? 'Codex' : 'Antigravity')),
+            current: count(Number(progress[2].replace(/,/g, ''))),
+            total: count(Number(progress[3].replace(/,/g, ''))),
+          })}
+        </Text> : null}
+      </Section>
+      {mode === 'analytics' || !isPublic ? (
+        <Section theme={theme} title={t('costCurrency')} hint={currency}>
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+            {CURRENCIES.map((next) => (
+              <Action key={next} theme={theme} label={t(`currency.${next}`)} isSelected={currency === next}
+                isDisabled={mode === 'wrapped' && report.isFetching}
+                onPress={() => chooseCurrency(next)} />
+            ))}
+          </View>
+        </Section>
+      ) : null}
       {mode === 'analytics' ? (
         <>
-          <View style={{ gap: 8 }}>
-            <Text style={{ color: theme.colors.foreground, fontWeight: '600' }}>{t('weeklyTitle')}</Text>
+          <Section theme={theme} title={t('sharing')}>
             <Text style={{ color: theme.colors.foregroundMuted }}>
-              {t(weekly.error ? 'hostError' : (weekly.data?.length ? 'weeklyHelp' : 'weeklyWaiting'))}
+              {t('sharingHelp')}
             </Text>
-            {weekly.data?.map((series, index) => (
-              <WeeklyChart key={[hostKey, series.source, index].join('-')} theme={theme} series={series} />
-            ))}
-          </View>
-          <View style={{ gap: 8 }}>
-            <Action theme={theme} label={t('sharing')} isSelected={showsProjects}
-              onPress={() => setShowsProjects(!showsProjects)} />
-            {showsProjects ? <>
-              <Text style={{ color: theme.colors.foregroundMuted }}>
-                {t('sharingHelp')}
-              </Text>
-              {catalog.isPending ? <Text style={{ color: theme.colors.foregroundMuted }}>{t('loadingProjects')}</Text> : null}
-              {catalog.error || sharing.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.foreground }}>
-                {errorText(catalog.error || sharing.error, t)}
-              </Text> : null}
-              {catalog.data?.projects.length === 0 ? (
-                <Text style={{ color: theme.colors.foregroundMuted }}>{t('emptyProjects')}</Text>
-              ) : null}
-              {catalog.data?.projects.length ? (
-                <View style={{
-                  maxWidth: 720, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 8, overflow: 'hidden',
-                }}>
-                  {catalog.data.projects.map(({ id, name, isShared }, index) => {
-                    const rowKey = (id === null ? 'unclassified' : `project-${id}`);
-                    return (
-                      <Pressable
-                        key={rowKey}
-                        accessible={false}
-                        focusable={false}
-                        onHoverIn={() => setHoveredProject(rowKey)}
-                        onHoverOut={() => setHoveredProject((current) => (current === rowKey ? undefined : current))}
-                        style={{
-                          flexDirection: 'row', alignItems: 'center', gap: 12,
-                          minHeight: 48, paddingHorizontal: 12, paddingVertical: 8,
-                          borderTopWidth: index === 0 ? 0 : 1, borderColor: theme.colors.border,
-                          backgroundColor: hoveredProject === rowKey ? theme.colors.surface2 : theme.colors.surface1,
-                        }}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ color: theme.colors.foreground }}>{projectLabel(id)}</Text>
-                          {name && id !== name ? <Text selectable style={{ color: theme.colors.foregroundMuted }}>
-                            {id?.slice(0, 12)}
-                          </Text> : null}
-                        </View>
-                        {id === null ? (
-                          <Text style={{ color: theme.colors.foregroundMuted }}>{t('unavailableSharing')}</Text>
-                        ) : (
-                          <Switch
-                            accessibilityLabel={t('includeProject', { project: projectLabel(id) })}
-                            value={isShared}
-                            disabled={sharing.isPending}
-                            onValueChange={(next) => sharing.mutate({ id, isShared: next })}
-                          />
-                        )}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : null}
-            </> : null}
-          </View>
-          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-            {PERIODS.map((period) => (
-              <Action key={period} theme={theme} label={t(`period.${period}`)}
-                isSelected={query.period === period && !query.start && !query.end}
-                onPress={() => {
-                  setStart('');
-                  setEnd('');
-                  setQuery({ ...query, period, start: undefined, end: undefined });
-                  remember({ period });
-                }} />
-            ))}
-          </View>
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <Dropdown theme={theme} label={t('group.model')} value={model} options={modelOptions} onChange={setModel} />
-            <Dropdown theme={theme} label={t('group.project')} value={project} options={projectOptions}
-              onChange={setProject} />
-            {dateFields}
-            <View style={{ justifyContent: 'flex-end' }}>
-              <Action theme={theme} label={t('applyFilters')} isDisabled={!isDateRangeValid}
-                onPress={() => {
-                  // The date range is not remembered; it lasts until the screen closes.
-                  setQuery({ ...query, ...dateRange, model: model || undefined, project: project || undefined });
-                }} />
-            </View>
-          </View>
-          {summary.isPending ? <Text style={{ color: theme.colors.foregroundMuted }}>{t('loadingAnalytics')}</Text> : null}
-          {usage ? <>
-            <Text style={{ color: theme.colors.foregroundMuted }}>
-              {usage.start ?? t('allHistory')}{usage.end ? t('until', { end: usage.end }) : ''}
-              {' · '}{usage.timezone}{usage.period_open ? ` · ${t('ongoing')}` : ''}
-            </Text>
-            {usage.coverage.map((gap, index) => <Text key={index} style={{ color: theme.colors.foregroundMuted }}>
-              {t('dataGap', { start: gap.start, end: gap.end })}{gap.source ? ` · ${gap.source}` : ''}
-            </Text>)}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <MetricCard theme={theme} label={tokenLabel} value={isExact ? count(usage.tokens[metric])
-                : (usage.tokens[metric] === null ? '—' : compact.format(usage.tokens[metric]))} />
-              <MetricCard theme={theme} label={t('responses')}
-                value={`${count(usage.responses)} / ${count(usage.usage_events)}`} />
-              <MetricCard theme={theme} label={t('sessions')}
-                value={`${count(usage.sessions)} / ${count(usage.active_days)}`} />
-              <MetricCard theme={theme} label={t('cost')}
-                value={money(usage.pricing.estimated_cost, usage.pricing.currency)} />
-              <MetricCard theme={theme} label={t('tokensPerPeriod')}
-                value={`${decimalCount(usage.tokens_per_active_day)} / ${decimalCount(usage.tokens_per_active_week)}`} />
-            </View>
-            <Text style={{ color: theme.colors.foregroundMuted }}>
-              {t('coverage', { known: count(usage.known_records[metric]), total: count(usage.records), metric: tokenLabel })}
-              {' '}{t('unpriced', { records: count(usage.pricing.unpriced_records) })}
-              {' '}{usage.pricing.rate_date ? t('standardRates', { date: usage.pricing.rate_date }) : t('historicalRates')}
-              {usage.pricing.exchange_rate_date ? ` ${t('exchangeRate', { date: usage.pricing.exchange_rate_date })}` : ''}
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <MetricCard theme={theme} label={t('uncachedInput')} value={count(usage.tokens.input)} />
-              <MetricCard theme={theme} label={t('output')} value={count(usage.tokens.output)} />
-              <MetricCard theme={theme} label={t('cacheReadWrite')}
-                value={`${count(usage.tokens.cache_read)} / ${count(usage.tokens.cache_write)}`} />
-              <MetricCard theme={theme} label={t('cacheReadShare')}
-                value={usage.cache_read_ratio === null ? '—' : percent.format(usage.cache_read_ratio)} />
-            </View>
-            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-              {GROUPS.map((group) => (
-                <Action key={group} theme={theme} label={t(`group.${group}`)} isSelected={query.group === group}
-                  onPress={() => setQuery({ ...query, group })} />
-              ))}
-              <Action theme={theme} label={t(metric === 'total' ? 'excludeCache' : 'includeCache')}
-                onPress={() => setMetric(metric === 'total' ? 'without_cache_read' : 'total')} />
-              <Action theme={theme} label={t(isExact ? 'compact' : 'exact')} onPress={() => setIsExact(!isExact)} />
-              <Action theme={theme} label={t(showsCost ? 'showTokens' : 'showCost')} isSelected={showsCost}
-                onPress={() => setShowsCost(!showsCost)} />
-              {previousPeriod ? <Action theme={theme} label={t('compare')} isSelected={isComparing}
-                onPress={() => setIsComparing(!isComparing)} /> : null}
-            </View>
-            {isComparing && previousPeriod && previous.data ? (
-              <MetricCard theme={theme} label={`${t(`period.${previousPeriod}`)} · ${tokenLabel}`}
-                value={count(previous.data.tokens[metric])} />
-            ) : null}
-            {showsCost ? <Bars theme={theme}
-              valueLabel={(amount) => money(amount, usage.pricing.currency)}
-              items={usage.pricing.groups.map((item) => ({ key: item.key, total: Number(item.estimated_cost) }))}
-            /> : query.group === 'heatmap' ? <Heatmap theme={theme} items={usage.groups} /> : (
-              <Bars theme={theme} items={usage.groups.map((item) => ({ key: item.key, total: item.tokens[metric] }))}
-                labelFor={query.group === 'project' ? projectLabel : undefined}
-                onPick={query.group === 'model' ? setModel : (query.group === 'project' ? setProject : undefined)} />
-            )}
-            {usage.groups_truncated ? <Text style={{ color: theme.colors.foregroundMuted }}>
-              {t('truncated')}
+            {catalog.isPending ? <Text style={{ color: theme.colors.foregroundMuted }}>{t('loadingProjects')}</Text> : null}
+            {catalog.error || sharing.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.foreground }}>
+              {errorText(catalog.error || sharing.error, t)}
             </Text> : null}
+            {catalog.data?.projects.length === 0 ? (
+              <Text style={{ color: theme.colors.foregroundMuted }}>{t('emptyProjects')}</Text>
+            ) : null}
+            {catalog.data?.projects.length ? (
+              <View style={{
+                maxWidth: 720, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 8, overflow: 'hidden',
+              }}>
+                {catalog.data.projects.map(({ id, name, isShared }, index) => {
+                  const rowKey = (id === null ? 'unclassified' : `project-${id}`);
+                  return (
+                    <Pressable
+                      key={rowKey}
+                      accessible={false}
+                      focusable={false}
+                      onHoverIn={() => setHoveredProject(rowKey)}
+                      onHoverOut={() => setHoveredProject((current) => (current === rowKey ? undefined : current))}
+                      style={{
+                        flexDirection: 'row', alignItems: 'center', gap: 12,
+                        minHeight: 48, paddingHorizontal: 12, paddingVertical: 8,
+                        borderTopWidth: index === 0 ? 0 : 1, borderColor: theme.colors.border,
+                        backgroundColor: hoveredProject === rowKey ? theme.colors.surface2 : theme.colors.surface1,
+                      }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: theme.colors.foreground }}>{projectLabel(id)}</Text>
+                        {name && id !== name ? <Text selectable style={{ color: theme.colors.foregroundMuted }}>
+                          {id?.slice(0, 12)}
+                        </Text> : null}
+                      </View>
+                      {id === null ? (
+                        <Text style={{ color: theme.colors.foregroundMuted }}>{t('unavailableSharing')}</Text>
+                      ) : (
+                        <Switch
+                          accessibilityLabel={t('includeProject', { project: projectLabel(id) })}
+                          value={isShared}
+                          disabled={sharing.isPending}
+                          onValueChange={(next) => sharing.mutate({ id, isShared: next })}
+                        />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+          </Section>
+          <Section theme={theme} title={t('filters')}>
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-              {(['json', 'markdown', 'csv'] as const).map((format) => (
-                <Action key={format} theme={theme} label={t('exportFormat', { format: format.toUpperCase() })}
+              {PERIODS.map((period) => (
+                <Action key={period} theme={theme} label={t(`period.${period}`)}
+                  isSelected={query.period === period && !query.start && !query.end}
                   onPress={() => {
-                    const extension = (format === 'markdown' ? 'md' : format);
-                    const period = (query.start && query.end ? `${query.start}_${query.end}` : query.period);
-                    void save(
-                      exportRpc({ ...activeQuery, format }),
-                      `usage-${period}-${query.group}-${currency}.${extension}`,
-                    );
+                    setStart('');
+                    setEnd('');
+                    setQuery({ ...query, period, start: undefined, end: undefined });
+                    remember({ period });
                   }} />
               ))}
             </View>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              <Dropdown theme={theme} label={t('group.model')} value={model} options={modelOptions} onChange={setModel} />
+              <Dropdown theme={theme} label={t('group.project')} value={project} options={projectOptions}
+                onChange={setProject} />
+              {dateFields}
+              <View style={{ justifyContent: 'flex-end' }}>
+                <Action theme={theme} label={t('applyFilters')} isDisabled={!isDateRangeValid}
+                  onPress={() => {
+                    // The date range is not remembered; it lasts until the screen closes.
+                    setQuery({ ...query, ...dateRange, model: model || undefined, project: project || undefined });
+                  }} />
+              </View>
+            </View>
+          </Section>
+          {summary.isPending ? <Text style={{ color: theme.colors.foregroundMuted }}>{t('loadingAnalytics')}</Text> : null}
+          {usage ? <>
+            <Section theme={theme} title={t('summary')} initiallyOpen>
+              <Text style={{ color: theme.colors.foregroundMuted }}>
+                {usage.start ?? t('allHistory')}{usage.end ? t('until', { end: usage.end }) : ''}
+                {' · '}{usage.timezone}{usage.period_open ? ` · ${t('ongoing')}` : ''}
+              </Text>
+              {usage.coverage.map((gap, index) => <Text key={index} style={{ color: theme.colors.foregroundMuted }}>
+                {t('dataGap', { start: gap.start, end: gap.end })}{gap.source ? ` · ${gap.source}` : ''}
+              </Text>)}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <MetricCard theme={theme} label={tokenLabel} value={isExact ? count(usage.tokens[metric])
+                  : (usage.tokens[metric] === null ? '—' : compact.format(usage.tokens[metric]))} />
+                <MetricCard theme={theme} label={t('responses')}
+                  value={`${count(usage.responses)} / ${count(usage.usage_events)}`} />
+                <MetricCard theme={theme} label={t('sessions')}
+                  value={`${count(usage.sessions)} / ${count(usage.active_days)}`} />
+                <MetricCard theme={theme} label={t('cost')}
+                  value={money(usage.pricing.estimated_cost, usage.pricing.currency)} />
+                <MetricCard theme={theme} label={t('tokensPerPeriod')}
+                  value={`${decimalCount(usage.tokens_per_active_day)} / ${decimalCount(usage.tokens_per_active_week)}`} />
+              </View>
+              <Text style={{ color: theme.colors.foregroundMuted }}>
+                {t('coverage', { known: count(usage.known_records[metric]), total: count(usage.records), metric: tokenLabel })}
+                {' '}{t('unpriced', { records: count(usage.pricing.unpriced_records) })}
+                {' '}{usage.pricing.rate_date ? t('standardRates', { date: usage.pricing.rate_date }) : t('historicalRates')}
+                {usage.pricing.exchange_rate_date ? ` ${t('exchangeRate', { date: usage.pricing.exchange_rate_date })}` : ''}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <MetricCard theme={theme} label={t('uncachedInput')} value={count(usage.tokens.input)} />
+                <MetricCard theme={theme} label={t('output')} value={count(usage.tokens.output)} />
+                <MetricCard theme={theme} label={t('cacheReadWrite')}
+                  value={`${count(usage.tokens.cache_read)} / ${count(usage.tokens.cache_write)}`} />
+                <MetricCard theme={theme} label={t('cacheReadShare')}
+                  value={usage.cache_read_ratio === null ? '—' : percent.format(usage.cache_read_ratio)} />
+              </View>
+            </Section>
+            <Section theme={theme} title={t('breakdown')}>
+              <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                {GROUPS.map((group) => (
+                  <Action key={group} theme={theme} label={t(`group.${group}`)} isSelected={query.group === group}
+                    onPress={() => setQuery({ ...query, group })} />
+                ))}
+                <Action theme={theme} label={t(metric === 'total' ? 'excludeCache' : 'includeCache')}
+                  onPress={() => setMetric(metric === 'total' ? 'without_cache_read' : 'total')} />
+                <Action theme={theme} label={t(isExact ? 'compact' : 'exact')} onPress={() => setIsExact(!isExact)} />
+                <Action theme={theme} label={t(showsCost ? 'showTokens' : 'showCost')} isSelected={showsCost}
+                  onPress={() => setShowsCost(!showsCost)} />
+                {previousPeriod ? <Action theme={theme} label={t('compare')} isSelected={isComparing}
+                  onPress={() => setIsComparing(!isComparing)} /> : null}
+              </View>
+              {isComparing && previousPeriod && previous.data ? (
+                <MetricCard theme={theme} label={`${t(`period.${previousPeriod}`)} · ${tokenLabel}`}
+                  value={count(previous.data.tokens[metric])} />
+              ) : null}
+              {showsCost ? <Bars theme={theme}
+                valueLabel={(amount) => money(amount, usage.pricing.currency)}
+                items={usage.pricing.groups.map((item) => ({ key: item.key, total: Number(item.estimated_cost) }))}
+              /> : query.group === 'heatmap' ? <Heatmap theme={theme} items={usage.groups} /> : (
+                <Bars theme={theme} items={usage.groups.map((item) => ({ key: item.key, total: item.tokens[metric] }))}
+                  labelFor={query.group === 'project' ? projectLabel : undefined}
+                  onPick={query.group === 'model' ? setModel : (query.group === 'project' ? setProject : undefined)} />
+              )}
+              {usage.groups_truncated ? <Text style={{ color: theme.colors.foregroundMuted }}>
+                {t('truncated')}
+              </Text> : null}
+            </Section>
+            <Section theme={theme} title={t('exportSection')}>
+              <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                {(['json', 'markdown', 'csv'] as const).map((format) => (
+                  <Action key={format} theme={theme} label={t('exportFormat', { format: format.toUpperCase() })}
+                    onPress={() => {
+                      const extension = (format === 'markdown' ? 'md' : format);
+                      const period = (query.start && query.end ? `${query.start}_${query.end}` : query.period);
+                      void save(
+                        exportRpc({ ...activeQuery, format }),
+                        `usage-${period}-${query.group}-${currency}.${extension}`,
+                      );
+                    }} />
+                ))}
+              </View>
+            </Section>
           </> : null}
         </>
       ) : (
         <>
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-            <Dropdown theme={theme} label={t('year')} value={year} options={yearOptions} onChange={setYear} />
-            {dateFields}
-            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
-              <Checkbox theme={theme} label={t('publicReport')} isChecked={isPublic} onChange={(isChecked) => {
-                setIsPublic(isChecked);
-                setReportQuery(undefined);
-                setExported('');
-              }} />
-              <Action theme={theme} label={t('generate')}
-                isDisabled={!isDateRangeValid || (!hasDateRange && !/^\d{4}$/.test(year)) || report.isFetching}
-                onPress={() => {
-                  setStory('Overview');
+          <Section theme={theme} title={t('createReport')} initiallyOpen>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              <Dropdown theme={theme} label={t('year')} value={year} options={yearOptions} onChange={setYear} />
+              {dateFields}
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+                <Checkbox theme={theme} label={t('publicReport')} isChecked={isPublic} onChange={(isChecked) => {
+                  setIsPublic(isChecked);
+                  setReportQuery(undefined);
                   setExported('');
-                  const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-                  const selection = (hasDateRange ? dateRange : { year: Number(year) });
-                  setReportQuery({ ...selection, isPublic, requestId, currency });
                 }} />
+                <Action theme={theme} label={t('generate')}
+                  isDisabled={!isDateRangeValid || (!hasDateRange && !/^\d{4}$/.test(year)) || report.isFetching}
+                  onPress={() => {
+                    setStory('Overview');
+                    setExported('');
+                    const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                    const selection = (hasDateRange ? dateRange : { year: Number(year) });
+                    setReportQuery({ ...selection, isPublic, requestId, currency });
+                  }} />
+              </View>
             </View>
-          </View>
-          {report.isFetching ? <Text style={{ color: theme.colors.foregroundMuted }}>{t('generating')}</Text> : null}
+            {report.isFetching ? <Text style={{ color: theme.colors.foregroundMuted }}>{t('generating')}</Text> : null}
+          </Section>
           {(pastReports.data?.reports.length ? (
-            <View style={{ gap: 6 }}>
-              <Text style={{ color: theme.colors.foregroundMuted }}>{t('saved')}</Text>
+            <Section theme={theme} title={t('saved')}>
               <View style={{
                 maxWidth: 720, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 8, overflow: 'hidden',
               }}>
@@ -860,7 +969,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
                   );
                 })}
               </View>
-            </View>
+            </Section>
           ) : null)}
           <Modal title={t('deleteTitle')} open={pendingDeletion !== undefined}
             onOpenChange={(isOpening) => {
@@ -900,6 +1009,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
             </Modal.Content>
           </Modal>
           {report.data && reportQuery ? <>
+            <Section theme={theme} title={t('wrapped')} initiallyOpen>
             <Text style={{ color: theme.colors.foregroundMuted }}>
               {t(report.data.visibility === 'public' ? 'publicReport' : 'privateReport')}
               {' · '}{reportQuery.year ?? `${report.data.overview.start}–${report.data.overview.end}`}
@@ -941,6 +1051,8 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
                 <Text key={index} style={{ color: theme.colors.foregroundMuted }}>{item.date} · {item.title}</Text>
               ))}
             </View> : null}
+            </Section>
+            <Section theme={theme} title={t('exportSection')}>
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
               {(['html', 'json'] as const).map((format) => (
                 <Action key={format} theme={theme} label={t('exportFormat', { format: format.toUpperCase() })}
@@ -964,10 +1076,11 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
                   }} />
               ))}
             </View>
+            </Section>
           </> : null}
         </>
       )}
-      {exported ? <View style={{ gap: 6, padding: 12, backgroundColor: theme.colors.surface1, borderRadius: 8 }}>
+      {exported ? <Section theme={theme} title={t('exportSection')} initiallyOpen>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           <Action theme={theme} label={t('shareText')} onPress={() => {
             void Share.share({ message: exported }).catch(() => setError('shareError'));
@@ -975,7 +1088,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
           <Action theme={theme} label={t('closeExport')} onPress={() => setExported('')} />
         </View>
         <Text selectable style={{ color: theme.colors.foreground }}>{exported}</Text>
-      </View> : null}
+      </Section> : null}
     </ScrollView>
   );
 }

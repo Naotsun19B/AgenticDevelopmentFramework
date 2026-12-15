@@ -11,8 +11,11 @@ export const JA_MESSAGES = {
   },
   details: {
     weekly: '週次予測（ローカル履歴）',
+    raw: '重み付け前',
+    weighted: '重み付き',
     collecting: 'データ収集中 · ログ取り込み後に更新',
     average: '今週のトークン / 1%',
+    capacity: '週次枠100%換算',
     remaining: '推定残りトークン',
     pace: '直近3時間のトークン / 時',
     exhaustion: '上限到達の見込み',

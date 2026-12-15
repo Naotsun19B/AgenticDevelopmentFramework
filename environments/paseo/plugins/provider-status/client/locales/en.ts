@@ -7,8 +7,11 @@ export const EN_MESSAGES = {
   },
   details: {
     weekly: 'Weekly forecast (local history)',
+    raw: 'Unweighted',
+    weighted: 'Weighted',
     collecting: 'Collecting data · Updates after log import',
     average: 'Tokens / 1% this week',
+    capacity: 'Tokens at 100% quota',
     remaining: 'Estimated tokens left',
     pace: 'Tokens / hour over last 3h',
     exhaustion: 'Estimated limit',

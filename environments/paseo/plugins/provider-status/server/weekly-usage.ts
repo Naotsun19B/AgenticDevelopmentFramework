@@ -35,7 +35,7 @@ function readingOf(report: UsageReportView) {
     return null;
   }
 
-  return { id: report.id, source, at, reset, percent };
+  return { id: report.id, source, plan: report.planLabel?.trim() || null, at, reset, percent };
 }
 
 /** Keep analysis asynchronous so a missing store or slow disk never blocks the meters. */
@@ -72,7 +72,9 @@ export function createWeeklyReader(): (
         return report;
       }
 
-      const weekly = estimates.find((item) => item.id === reading.id && item.at === reading.at);
+      const weekly = estimates.find((item) => (
+        item.id === reading.id && item.at === reading.at && item.plan === reading.plan && item.reset === reading.reset
+      ));
       return { ...report, weekly: weekly ?? null };
     });
     const key = JSON.stringify([
@@ -98,7 +100,9 @@ export function createWeeklyReader(): (
         }
 
         try {
-          estimates = weeklySeries.array().parse(JSON.parse(output)).map(({ points: _points, ...estimate }) => estimate);
+          estimates = weeklySeries.array().parse(JSON.parse(output)).map(
+            ({ points: _points, windows: _windows, ...estimate }) => estimate,
+          );
           lastKey = key;
           publish(attach());
         } catch {

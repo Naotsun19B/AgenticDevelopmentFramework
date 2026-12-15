@@ -242,7 +242,10 @@ function WeeklyForecast({ theme, estimate, nowMs }: {
     <View style={{ gap: 4, padding: 8, borderRadius: 6, backgroundColor: theme.colors.surface2 }}>
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>
         {t('details.weekly')}{estimate?.source === 'antigravity' ? ' · Gemini' : ''}
+        {estimate && ' · ' + t((estimate.basis === 'raw' ? 'details.raw' : 'details.weighted'))}
       </Text>
+      {estimate?.capacity && !hasExpired ?
+        <LabeledLine theme={theme} label={t('details.capacity')} value={numbers.format(estimate.capacity)} /> : null}
       {estimate?.current && !hasExpired ?
         <LabeledLine theme={theme} label={t('details.average')} value={numbers.format(estimate.current)} /> : null}
       {estimate && !hasExpired && estimate.remaining !== null && estimate.rate !== null ? <>
