@@ -9,9 +9,10 @@ import {
 import { Icon, ScrollView, SidebarRow } from '@getpaseo/plugin/client/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactElement, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { draftFor } from './client/drafts';
+import { EMPTY_FILTERS, filterBoard } from './client/filters';
 import { useWorkspaceTargets } from './client/workspace-targets';
 import { Button, Categories, Field, identityColor, useBoard } from './client/vendored-modules/todo/controls';
 import { PROJECT_KEYS } from './shared/project-keys';
@@ -112,7 +113,9 @@ function TodoList(props: Pick<PluginScreenProps, 'host' | 'theme' | 'navigation'
   const names = new Map(choices.map(({ id, name }) => [id, name]));
   const selection = projects.map((tag) => resolveProject(tag, names).name).join(', ');
   const [isExpanded, setExpanded] = useState(false);
-  const [filter, setFilter] = useState('');
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [isDoneTab, setDoneTab] = useState(false);
+  const [menu, setMenu] = useState<'project' | 'category' | 'due'>();
   const [removing, setRemoving] = useState<string>();
   const colors = theme.colors;
   const categories = state?.categories.filter((row) => selected.includes(row.id)) ?? [];
@@ -134,7 +137,9 @@ function TodoList(props: Pick<PluginScreenProps, 'host' | 'theme' | 'navigation'
         draft.submitted(snapshot);
         setExpanded(false);
         setChoosing(false);
-        setFilter('');
+        setFilters(EMPTY_FILTERS);
+        setDoneTab(false);
+        setMenu(undefined);
       });
     } catch (reason) {
       draft.update({ error: String(reason) });
@@ -148,6 +153,18 @@ function TodoList(props: Pick<PluginScreenProps, 'host' | 'theme' | 'navigation'
   const card = { padding: 14, gap: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border };
   const heading = { flex: 1, fontWeight: '600', fontSize: 17, color: colors.foreground } as const;
   const openCount = state.items.filter((item) => !item.isDone).length;
+  const results = filterBoard(state, names, filters, isDoneTab);
+  const hasFilters = Object.values(filters).some(Boolean);
+  const menus = {
+    project: { title: 'Project', options: results.projects },
+    category: { title: 'Category', options: results.categories },
+    due: { title: 'Due', options: results.dates },
+  } as const;
+  const tabs = [
+    { isDone: false, label: `Open (${openCount})` },
+    { isDone: true, label: `Done (${state.items.length - openCount})` },
+  ] as const;
+
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.surface0 }}>
       <View style={{ padding: 14, gap: 22 }} pointerEvents={(isBusy ? 'none' : 'auto')}>
@@ -217,11 +234,61 @@ function TodoList(props: Pick<PluginScreenProps, 'host' | 'theme' | 'navigation'
           <View style={ROW}>
             <Icon name="ListChecks" size={20} color={colors.foreground} />
             <Text style={heading}>TODO list</Text>
-            <Text style={{ color: colors.foregroundMuted }}>{openCount} open · {state.items.length - openCount} done</Text>
+            {hasFilters && <Button theme={theme} label="Clear filters" onPress={() => {
+              setFilters(EMPTY_FILTERS);
+              setMenu(undefined);
+            }} />}
           </View>
-          <Field theme={theme} hint="Filter tasks, projects or categories" value={filter} set={setFilter} />
-          {state.items.length === 0 && <Text style={{ color: colors.foregroundMuted }}>No tasks yet</Text>}
-          {state.items.map((item) => {
+          <View accessibilityRole="tablist" style={ROW}>
+            {tabs.map(({ isDone, label }) => {
+              const isActive = isDone === isDoneTab;
+              return (
+                <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected: isActive }}
+                  style={{
+                    flex: 1, alignItems: 'center', paddingVertical: 8, borderBottomWidth: 2,
+                    borderBottomColor: (isActive ? colors.accent : colors.border),
+                  }}
+                  onPress={() => {
+                    setDoneTab(isDone);
+                    setMenu(undefined);
+                    setRemoving(undefined);
+                  }}>
+                  <Text style={{ color: (isActive ? colors.foreground : colors.foregroundMuted) }}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Field theme={theme} hint="Filter tasks, projects or categories" value={filters.text}
+            set={(value) => setFilters({ ...filters, text: value })} />
+          <View style={ROW}>
+            {(['project', 'category', 'due'] as const).map((key) => {
+              const { title, options } = menus[key];
+              const value = filters[key];
+              const label = (value ? options.get(value) ?? 'Unavailable' : title);
+              return (
+                <Button key={key} theme={theme} label={(menu === key ? '▴ ' : '▾ ') + label}
+                  isActive={!!value} onPress={() => setMenu((menu === key ? undefined : key))} />
+              );
+            })}
+          </View>
+          {menu && (
+            <ScrollView nestedScrollEnabled style={{ maxHeight: 220, backgroundColor: colors.surface1 }}
+              contentContainerStyle={{ padding: 6, gap: 4 }}>
+              {[['', 'Any ' + menus[menu].title], ...menus[menu].options].map(([value, label]) => (
+                <Button key={value} theme={theme} label={label} isActive={filters[menu] === value}
+                  onPress={() => {
+                    setFilters({ ...filters, [menu]: value });
+                    setMenu(undefined);
+                  }} />
+              ))}
+            </ScrollView>
+          )}
+          {results.items.length === 0 && (
+            <Text style={{ color: colors.foregroundMuted }}>
+              {(hasFilters ? 'No matching tasks' : (isDoneTab ? 'No completed tasks' : 'No open tasks'))}
+            </Text>
+          )}
+          {results.items.map((item) => {
             const labels = state.categories.filter((row) => item.categories.includes(row.id));
             const tags = item.projects.map((tag) => {
               const resolved = resolveProject(tag, names);
@@ -231,10 +298,6 @@ function TodoList(props: Pick<PluginScreenProps, 'host' | 'theme' | 'navigation'
               );
               return { ...resolved, color };
             });
-            const searchable = [...tags.map((tag) => tag.name), ...labels.map((row) => '#' + row.name)].join(' ');
-            if (!(item.text + ' ' + searchable).toLowerCase().includes(filter.trim().toLowerCase())) {
-              return null;
-            }
             const isLate = !item.isDone && item.due !== null && item.due < Date.now();
             return (
               <View key={item.id} style={{
