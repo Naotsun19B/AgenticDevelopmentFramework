@@ -35,8 +35,8 @@ REPOSITORY_ROOT: Final = Path(__file__).resolve().parents[5]
 # The hook under test, in the extension's hooks directory beside this tests directory.
 HOOK_SOURCE_PATH: Final = Path(__file__).resolve().parent.parent / "hooks" / "session_title.py"
 
-# The pack script the hook asks for the title.
-TITLE_SCRIPT_SOURCE_PATH: Final = REPOSITORY_ROOT / "plugins" / "workflow" / "scripts" / "work_item_title.py"
+# The pack's title script and its sibling dependencies.
+PACK_SCRIPTS_DIRECTORY: Final = REPOSITORY_ROOT / "plugins" / "workflow" / "scripts"
 
 # How long a test waits for a Paseo CLI the hook must not start, in seconds.
 PASEO_WAIT_SECONDS: Final = 2.0
@@ -88,8 +88,11 @@ class SessionTitleHookTestCase(unittest.TestCase):
 
         self.hook_path.parent.mkdir(parents=True)
         shutil.copyfile(HOOK_SOURCE_PATH, self.hook_path)
-        (self.plugin_root / "scripts").mkdir()
-        shutil.copyfile(TITLE_SCRIPT_SOURCE_PATH, self.plugin_root / "scripts" / "work_item_title.py")
+
+        scripts_directory = self.plugin_root / "scripts"
+        scripts_directory.mkdir()
+        for script_name in ("work_item_title.py", "workflow_paths.py"):
+            shutil.copyfile(PACK_SCRIPTS_DIRECTORY / script_name, scripts_directory / script_name)
 
     def run_hook_raw(self, raw_input: bytes, extra_variables: dict[str, str] | None = None) -> bytes:
         """Run the hook with raw stdin and return its stdout."""

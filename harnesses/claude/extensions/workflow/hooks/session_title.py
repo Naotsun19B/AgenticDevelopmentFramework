@@ -47,10 +47,15 @@ def load_title_module() -> ModuleType | None:
         return None
 
     title_module = importlib.util.module_from_spec(module_spec)
+
+    # Loading by file path does not put the script's sibling modules on the import path.
+    sys.path.insert(0, str(TITLE_SCRIPT_PATH.parent))
     try:
         module_spec.loader.exec_module(title_module)
     except (OSError, SyntaxError, ImportError):
         return None
+    finally:
+        sys.path.pop(0)
 
     return title_module
 
