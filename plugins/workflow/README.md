@@ -31,6 +31,13 @@
 - スクリプト: `decisions_registry.py`（台帳と作業順の読み書き。`work_order.py` と `markdown_regions.py` を使う）、`understanding_sync.py`（認識同期の記録）、`render_behavior_html.py`（`behavior.md` の HTML 化）、`delegation.py`（§3）、`memory_inventory.py`（§4）、`work_item_title.py`（セッションの題名。§6）、`core/ai-work-parser.js`（`.agents/workflow/` を読んで一覧にする。表示側の拡張が使う）。
 - 参照文書（`references/`）: `round-model.md`（ラウンドの進め方、停止の基準、完了報告の書式）、`behavior-doc.md`（文書の役割と連鎖更新）、`understanding-sync.md`、`routes.md`（規模のルート）、`grilling.md`（質問の組み立て方）、`delegation.md`（§3）。`templates/` は `init` が展開するテンプレートで、`draft-spec` と `plan-work-order` も読む。
 
+### Features の表示名
+
+Paseo と VS Code の Features は `b-084-improve-ui` を `B-084-ImproveUI` と表示する。
+フォルダ名、コマンドの引数、Q&A の照合には元の名前を使う。
+略語や固有名詞を追加するときは [共通辞書](core/feature-names/words.json) に
+`"ios": "iOS"` のようにハイフンで区切った小文字の単語と表示表記を追記し、対象の環境に再デプロイする。
+
 ## 2. このパックが置くファイル
 
 | 場所 | 内容 |

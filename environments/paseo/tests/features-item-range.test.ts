@@ -23,6 +23,29 @@ const { readSnapshot } = await import(pathToFileURL(path.join(SERVER, 'snapshot-
 const EXCERPT = path.join(SERVER, 'vendored-modules', 'question-background', 'section-excerpt.ts');
 const { readSectionExcerpt } = await import(pathToFileURL(EXCERPT).href);
 
+test('numbered feature labels preserve folder keys and both Q&A search spellings', async () => {
+  const formatter = path.join(SERVER, '../shared/vendored-modules/feature-names/display.js');
+  const { featureDisplayName } = await import(pathToFileURL(formatter).href);
+  const { searchQa } = await import(pathToFileURL(path.join(SERVER, 'qa-searcher.ts')).href);
+  const directory = path.join(GENERATED, 'named-workspace');
+  const feature = 'b-084-improve-ui';
+  const log = path.join(directory, '.agents/question-assist/log');
+  mkdirSync(path.join(directory, '.agents/workflow/features', feature), { recursive: true });
+  mkdirSync(log, { recursive: true });
+  writeFileSync(path.join(log, 'sample.jsonl'), JSON.stringify({ version: 1, id: '1', feature, questions: [] }));
+
+  assert.equal(readSnapshot(directory).features[0].name, feature);
+  assert.equal(featureDisplayName(feature), 'B-084-ImproveUI');
+  assert.equal(featureDisplayName('d-003-api-key'), 'D-003-APIKey');
+  assert.equal(featureDisplayName('B-123-OldName'), 'B-123-OldName');
+  assert.equal(featureDisplayName('other-name'), 'other-name');
+  for (const query of [feature, 'B-084-ImproveUI']) {
+    const result = searchQa({ directory, feature, query, limit: 5 });
+    assert.equal(result.matched, 1);
+    assert.equal(result.records[0].feature, feature);
+  }
+});
+
 test('the deployed panel reads v2 and reports invalid status fields', () => {
   const directory = path.join(GENERATED, 'workspace');
   const feature = path.join(directory, '.agents/workflow/features/demo');

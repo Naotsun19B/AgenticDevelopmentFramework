@@ -2,6 +2,7 @@ import { useTranslation } from '@getpaseo/plugin/client';
 import type { ReactElement } from 'react';
 import { Text, View } from 'react-native';
 
+import { featureDisplayName } from '../shared/vendored-modules/feature-names/display.js';
 import { ExpandableItem, Notice, Pill } from './common-parts';
 import type { AttentionRow } from './feature-queries';
 import { usePanelServices } from './panel-context';
@@ -38,7 +39,7 @@ export function AttentionView({ rows }: AttentionViewProps): ReactElement {
     <>
       {Array.from(byFeature, ([feature, featureRows]) => (
         <View key={feature} style={styles.card}>
-          <Text style={styles.cardTitle}>{feature}</Text>
+          <Text style={styles.cardTitle}>{featureDisplayName(feature)}</Text>
           {featureRows.map((row) => (
             <ExpandableItem
               key={row.key}

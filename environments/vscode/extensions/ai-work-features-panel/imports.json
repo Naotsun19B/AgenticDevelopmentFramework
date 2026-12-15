@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "vendored-modules/feature-names",
+      "from": "pack:workflow/core/feature-names"
+    },
+    {
       "to": "vendored-modules/qa-reader.js",
       "from": "pack:question-assist/core/qa-reader.js"
     },

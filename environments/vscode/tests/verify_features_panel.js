@@ -628,7 +628,23 @@ if (typeof extension.activate !== 'function' || typeof extension.deactivate !== 
     const restored = fakePanel();
     await serializer.deserializeWebviewPanel(restored, {});
 
-    await opened.send({ type: 'refresh' });
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'feature-labels-'));
+    const featureName = 'd-003-improve-api';
+    fs.mkdirSync(path.join(workspace, '.agents/workflow/features', featureName), { recursive: true });
+    const host = require.cache['vscode'].exports.workspace;
+    host.workspaceFolders = [{ name: 'test', uri: { fsPath: workspace } }];
+    try {
+        await opened.send({ type: 'refresh' });
+        const payload = opened.received.find((message) => message.type === 'data').payload;
+        if (payload.labels[featureName] !== 'D-003-ImproveAPI' || payload.roots[0].features[0].name !== featureName) {
+            fail('feature label or original folder name missing');
+        } else {
+            ok('numbered feature labels preserve the original folder name');
+        }
+    } finally {
+        host.workspaceFolders = undefined;
+        fs.rmSync(workspace, { recursive: true, force: true });
+    }
     if (dataCount(opened) !== 1 || dataCount(restored) !== 0) {
         fail(`reload in the opened panel must answer that panel (opened=${dataCount(opened)}, restored=${dataCount(restored)})`);
     } else {

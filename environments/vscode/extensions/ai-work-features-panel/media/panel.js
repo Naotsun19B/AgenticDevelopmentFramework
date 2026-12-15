@@ -36,6 +36,11 @@
     // Words the Q&A view is narrowed to; every one must appear in a question.
     let qaQuery = typeof restored.qaQuery === 'string' ? restored.qaQuery : '';
     let data = null;
+
+    function featureLabel(name) {
+        return Object.hasOwn(data.labels, name) ? data.labels[name] : name;
+    }
+
     // Features whose documents changed since the previous payload; their row
     // headers flash once on the next render.
     let prevMtimes = null;
@@ -253,7 +258,7 @@
     function rowHead(feature, rootData) {
         const head = el('div', 'rowhd' + (flashSet.has(feature.dir) ? ' flash' : ''));
         const behavior = feature.behavior;
-        const name = el('div', 'fname' + (behavior.present ? ' link' : ''), feature.name);
+        const name = el('div', 'fname' + (behavior.present ? ' link' : ''), featureLabel(feature.name));
         if (behavior.present) {
             name.title = behavior.file;
             name.addEventListener('click', () => {
@@ -459,7 +464,7 @@
         rows.forEach((row) => {
             if (row.feature !== lastFeature) {
                 lastFeature = row.feature;
-                list.appendChild(el('li', 'attn-h', row.feature));
+                list.appendChild(el('li', 'attn-h', featureLabel(row.feature)));
             }
             const li = el('li', 'attn-i ' + row.cls);
             li.appendChild(el('span', 'kind', row.kind));
@@ -740,12 +745,13 @@
     // Everything a search looks through for one question, lower-cased.
     function qaSearchText(record) {
         const parts = [record.feature, record.lastPrompt, record.explanation || '', record.freeform || ''];
+        parts.push(featureLabel(record.feature));
         (record.followUps || []).forEach((followUp) => parts.push(followUp.question, followUp.reply));
         record.questions.forEach((question) => {
             parts.push(question.header, question.question, question.answer || '');
             question.options.forEach((option) => parts.push(option.label, option.description));
         });
-        record.references.forEach((reference) => parts.push(reference.id, reference.title));
+        record.references.forEach((reference) => parts.push(reference.id, featureLabel(reference.id), reference.title));
         return parts.join('\n').toLowerCase();
     }
 
@@ -763,7 +769,7 @@
     function referenceChips(references) {
         const row = el('div', 'qa-refs');
         references.forEach((reference) => {
-            const chip = el('span', 'qa-ref' + (reference.kind === 'feature' ? ' feature' : ''), reference.id);
+            const chip = el('span', 'qa-ref' + (reference.kind === 'feature' ? ' feature' : ''), featureLabel(reference.id));
             chip.title = reference.title + (reference.file ? '\n' + reference.file : '');
             chip.addEventListener('click', (event) => {
                 event.stopPropagation();
@@ -841,7 +847,7 @@
         });
         bar.appendChild(search);
         if (qaFeature !== null) {
-            bar.appendChild(el('span', 'qa-feature', 'Feature: ' + qaFeature));
+            bar.appendChild(el('span', 'qa-feature', 'Feature: ' + featureLabel(qaFeature)));
             const clear = el('button', 'qa-clear', '× Clear feature filter');
             clear.type = 'button';
             clear.addEventListener('click', () => showQa(null));
@@ -883,7 +889,7 @@
             });
             const list = el('ul', 'qa');
             groups.forEach((items, feature) => {
-                list.appendChild(el('li', 'attn-h', feature || 'No feature identified'));
+                list.appendChild(el('li', 'attn-h', featureLabel(feature) || 'No feature identified'));
                 items.forEach((record) => list.appendChild(qaItem(record)));
             });
             host.appendChild(list);

@@ -3,6 +3,7 @@
 const path = require('path');
 const vscode = require('vscode');
 const parser = require('./vendored-modules/parser');
+const { featureDisplayName } = require('./vendored-modules/feature-names/display');
 const qaReader = require('./vendored-modules/qa-reader');
 const manifest = require('./package.json');
 
@@ -40,6 +41,15 @@ async function refreshContext() {
 function collect() {
     const folders = vscode.workspace.workspaceFolders || [];
     const roots = [];
+    // Q&A can outlive the feature directory. Include names from both sources.
+    const labels = new Map();
+    function addLabel(name) {
+        const label = featureDisplayName(name);
+        if (label !== name) {
+            labels.set(name, label);
+        }
+    }
+
     folders.forEach((folder) => {
         const root = folder.uri.fsPath;
         try {
@@ -75,9 +85,14 @@ function collect() {
         } catch (error) {
             log('readWorkOrder failed for ' + root + ': ' + error.message);
         }
+        features.forEach((feature) => addLabel(feature.name));
+        for (const record of qa.records) {
+            addLabel(record.feature);
+            record.references.forEach((reference) => addLabel(reference.id));
+        }
         roots.push({ name: folder.name, root: root, features: features, knowledge: knowledge, qa: qa, workOrder: workOrder });
     });
-    return { roots: roots, generatedAt: Date.now() };
+    return { roots: roots, labels: Object.fromEntries(labels), generatedAt: Date.now() };
 }
 
 function nonce() {

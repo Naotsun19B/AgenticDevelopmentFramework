@@ -2,11 +2,13 @@ import type { RpcInput, RpcOutput } from '@getpaseo/plugin';
 
 import type { QaRecord } from '../shared/feature-model';
 import type { qaSearch } from '../shared/contracts';
+import { featureDisplayName } from '../shared/vendored-modules/feature-names/display.js';
 import { AI_WORK_PARSER } from './ai-work-parser';
 
 /** Everything a search looks through for one question, lower-cased. */
 function searchableText(record: QaRecord): string {
   const parts: string[] = [record.feature, record.explanation, record.freeform ?? ''];
+  parts.push(featureDisplayName(record.feature));
   for (const followUp of record.followUps) {
     parts.push(followUp.question, followUp.reply);
   }
@@ -17,7 +19,7 @@ function searchableText(record: QaRecord): string {
     }
   }
   for (const reference of record.references) {
-    parts.push(reference.id, reference.title);
+    parts.push(reference.id, featureDisplayName(reference.id), reference.title);
   }
   return parts.join('\n').toLowerCase();
 }

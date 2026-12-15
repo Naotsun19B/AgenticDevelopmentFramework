@@ -6,6 +6,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { qaSearch } from '../shared/contracts';
 import type { QaRecord, QaSummary } from '../shared/feature-model';
+import { featureDisplayName } from '../shared/vendored-modules/feature-names/display.js';
 import { FoldHeader, LinkText, Notice, Pill, useFold } from './common-parts';
 import { formatDateTime } from './feature-queries';
 import { usePanelServices } from './panel-context';
@@ -141,7 +142,10 @@ function QaItem({ record }: QaItemProps): ReactElement {
                   }
                 }}
               >
-                <Pill label={reference.id} tone={(reference.kind === 'feature' ? 'accent' : 'muted')} />
+                <Pill
+                  label={featureDisplayName(reference.id)}
+                  tone={(reference.kind === 'feature' ? 'accent' : 'muted')}
+                />
               </Pressable>
             ))}
           </View>
@@ -247,7 +251,7 @@ export function QaView({ summary, feature, query, onQueryChange }: QaViewProps):
       {(feature !== null ?
         (
           <View style={styles.inline}>
-            <Text style={styles.muted}>{t('qa.featureFilter', { feature })}</Text>
+            <Text style={styles.muted}>{t('qa.featureFilter', { feature: featureDisplayName(feature) })}</Text>
             <LinkText label={t('qa.clearFeatureFilter')} onPress={() => showQa(null)} />
           </View>
         ) :
@@ -258,7 +262,7 @@ export function QaView({ summary, feature, query, onQueryChange }: QaViewProps):
       {(matched > 0 ? <Text style={styles.muted}>{t('qa.found', { count: matched })}</Text> : null)}
       {Array.from(groups, ([groupFeature, featureRecords]) => (
         <View key={groupFeature} style={{ gap: 8 }}>
-          <Text style={styles.heading}>{groupFeature || t('qa.noFeature')}</Text>
+          <Text style={styles.heading}>{featureDisplayName(groupFeature) || t('qa.noFeature')}</Text>
           {featureRecords.map((record) => <QaItem key={record.id} record={record} />)}
         </View>
       ))}

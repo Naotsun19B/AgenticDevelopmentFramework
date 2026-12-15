@@ -11,6 +11,7 @@ import type {
   Ledger,
   MissingSection,
 } from '../shared/feature-model';
+import { featureDisplayName } from '../shared/vendored-modules/feature-names/display.js';
 import {
   CappedList,
   CommandButton,
@@ -283,7 +284,7 @@ function FeatureCard({ feature, qaCount }: FeatureCardProps): ReactElement {
           }
         }}
       >
-        <Text style={styles.cardTitle}>{feature.name}</Text>
+        <Text style={styles.cardTitle}>{featureDisplayName(feature.name)}</Text>
       </Pressable>
       <View style={styles.inline}>
         <Text style={styles.muted}>{facts.join(' · ')}</Text>
