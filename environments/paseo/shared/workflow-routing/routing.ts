@@ -4,6 +4,8 @@
 // in the daemon and in the app alike. The file itself is read and written by
 // `store.ts`, on the daemon.
 
+import { baseProviderId } from '../provider-aliases/providers';
+
 /** One workflow skill a person can route, in the order the workflow runs them. */
 export interface WorkflowStep {
   /** The bare skill name, as in `/workflow:<skill>`. */
@@ -94,7 +96,7 @@ function targetOf(value: unknown): StepTarget | null {
     return null;
   }
 
-  return { provider, model };
+  return { provider: baseProviderId(provider), model };
 }
 
 /**
@@ -146,9 +148,9 @@ export function parseWorkflowInvocation(text: string): WorkflowInvocation | null
 /** The invocation written the way `provider`'s harness reads it: `$workflow:` for Codex, `/workflow-` for Antigravity. */
 export function invocationFor(provider: string, invocation: Readonly<WorkflowInvocation>): string {
   const head = (
-    provider === 'codex' ?
+    baseProviderId(provider) === 'codex' ?
     `$workflow:${invocation.skill}` :
-    (provider === 'antigravity' ? `/workflow-${invocation.skill}` : `/workflow:${invocation.skill}`)
+    (baseProviderId(provider) === 'antigravity' ? `/workflow-${invocation.skill}` : `/workflow:${invocation.skill}`)
   );
   return (invocation.arguments === '' ? head : `${head} ${invocation.arguments}`);
 }
@@ -210,7 +212,7 @@ export function routingActionFor(
     return { kind: 'none' };
   }
 
-  if (provider !== null && provider !== target.provider) {
+  if (provider !== null && baseProviderId(provider) !== baseProviderId(target.provider)) {
     return { kind: 'new-chat', target };
   }
 

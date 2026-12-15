@@ -1,6 +1,14 @@
 {
   "imports": [
     {
+      "to": "server/vendored-modules/provider-aliases",
+      "from": "shared:provider-aliases"
+    },
+    {
+      "to": "shared/vendored-modules/provider-aliases",
+      "from": "shared:provider-aliases"
+    },
+    {
       "to": "shared/vendored-modules/workflow-routing/routing.ts",
       "from": "shared:workflow-routing/routing.ts"
     },

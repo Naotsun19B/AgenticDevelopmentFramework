@@ -1,10 +1,11 @@
 const { createInterface } = require("node:readline");
-const { appendFileSync } = require("node:fs");
+const { appendFileSync, existsSync } = require('node:fs');
+const { randomUUID } = require('node:crypto');
 if (process.argv.includes("--version")) {
   console.log("codex-cli 0.177.4");
   process.exit(0);
 }
-const id = "00000000-0000-4000-8000-000000000001";
+let id = "00000000-0000-4000-8000-000000000001";
 const message = { type: "agentMessage", id: "m1", text: "fixture reply" };
 const turn = { id: "turn-1", status: "completed", items: [message], error: null };
 const thread = {
@@ -22,6 +23,19 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const req = JSON.parse(line);
   appendFileSync(process.argv[2], req.method + "\n");
   if (req.id === undefined) return;
+  if (req.method === 'thread/start') {
+    if (existsSync(process.argv[2] + '.fail')) {
+      send({ id: req.id, error: { code: -32603, message: 'fixture start failure' } });
+      return;
+    }
+    id = randomUUID();
+  } else if (req.method === 'thread/resume' || req.method === 'thread/read') {
+    id = req.params.threadId;
+  }
+  thread.id = id;
+  if (['thread/start', 'turn/start', 'thread/inject_items'].includes(req.method)) {
+    appendFileSync(process.argv[2] + '.jsonl', JSON.stringify({ id, method: req.method, params: req.params }) + '\n');
+  }
   const result = {
     initialize: { userAgent: "codex_cli_rs/0.177.4 (Windows)" },
     "thread/list": { data: [thread] },

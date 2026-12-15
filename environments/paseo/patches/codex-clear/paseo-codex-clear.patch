@@ -1,0 +1,182 @@
+diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
+--- a/packages/app/src/composer/index.tsx
++++ b/packages/app/src/composer/index.tsx
+@@ -1565,6 +1565,8 @@
+   const runComposerClientCommand = useCallback(
+     (text: string, hasAttachments: boolean): boolean => {
+       const clientSlashCommand = resolveClientSlashCommand({ text, hasAttachments });
++      // Let Codex reset its thread inside this tab.
++      if (agentState.provider === "codex" && clientSlashCommand && text === "/clear") return false;
+       if (clientSlashCommand && runClientSlashCommand(clientSlashCommand)) return true;
+       const pluginSlashCommand = resolvePluginClientSlashCommand({
+         text,
+@@ -1574,7 +1576,7 @@
+       runPluginClientSlashCommand(pluginSlashCommand, hasAttachments);
+       return true;
+     },
+-    [pluginClientSlashCommands, runClientSlashCommand, runPluginClientSlashCommand],
++    [agentState.provider, pluginClientSlashCommands, runClientSlashCommand, runPluginClientSlashCommand],
+   );
+ 
+   const { pickImages } = useImageAttachmentPicker();
+diff --git a/packages/server/src/server/agent/providers/codex-app-server-agent.ts b/packages/server/src/server/agent/providers/codex-app-server-agent.ts
+--- a/packages/server/src/server/agent/providers/codex-app-server-agent.ts
++++ b/packages/server/src/server/agent/providers/codex-app-server-agent.ts
+@@ -3884,6 +3884,54 @@
+   // Codex writes a new thread's rollout at its first turn. Until then the thread exists only
+   // in this app-server, so no other app-server can resume it and it is not reported.
+   private savedThreadId: string | null = null;
++  private readonly previousThreads: Array<{
++    id: string;
++    saved: boolean;
++    next: string;
++    timestamp: string;
++  }> = [];
++
++  private switchMessage(id: string, next: string): AgentTimelineItem {
++    return { type: "assistant_message", text: 'Codex switched to a new session: ' + id + ' -> ' + next };
++  }
++
++  private async clearThread(): Promise<void> {
++    if (!this.client) throw new Error("Codex client not initialized");
++    await this.ensureThread();
++    const id = this.currentThreadId;
++    if (!id) throw new Error("Missing current thread");
++    const { params } = this.buildThreadStartRequest(await this.applyDefaultModelAndThinking());
++    const response = toObjectRecord(await this.client.request("thread/start", params));
++    const next = nonEmptyString(toObjectRecord(response?.thread)?.id);
++    if (!next || next === id) throw new Error("Expected a new Codex thread");
++
++    // A thread without a rollout cannot be resumed after restart. No model turn is needed.
++    await this.client.request("thread/inject_items", {
++      threadId: next,
++      items: [{ type: "message", role: "developer", content: [{ type: "input_text", text: "" }] }],
++    });
++    const timestamp = new Date().toISOString();
++    this.previousThreads.push({ id, saved: this.savedThreadId === id, next, timestamp });
++    this.currentThreadId = next;
++    this.instructionSnapshot.recordNewThread(next);
++    this.stagedHistory = null;
++    this.historyIndexed = true;
++    this.resetCodexUserMessageTurns();
++    this.runningShellTurnIds.clear();
++    this.subAgentCallsByCallId.clear();
++    this.subAgentCallIdByChildThreadId.clear();
++    this.pendingSubAgentNotificationsByThreadId.clear();
++    this.latestUsage = undefined;
++    this.latestPlanResult = null;
++    this.pendingLiteralFollowUpPrompt = null;
++    this.markCurrentThreadSaved(next);
++    this.emitEvent({
++      type: "timeline",
++      provider: CODEX_PROVIDER,
++      item: this.switchMessage(id, next),
++      timestamp,
++    });
++  }
+   private acceptedTurnId: string | null = null;
+   private currentTurnId: string | null = null;
+   private pendingForegroundTurnIdentification: {
+@@ -4064,6 +4112,16 @@
+     if (this.resumeHandle?.sessionId) {
+       this.currentThreadId = this.resumeHandle.sessionId;
+       this.savedThreadId = this.resumeHandle.sessionId;
++      const previous = this.resumeHandle.metadata?.previousThreads;
++      if (Array.isArray(previous)) {
++        for (const entry of previous) {
++          const row = toObjectRecord(entry);
++          if (typeof row?.id === "string" && typeof row.next === "string" &&
++              typeof row.timestamp === "string" && typeof row.saved === "boolean") {
++            this.previousThreads.push({ id: row.id, next: row.next, timestamp: row.timestamp, saved: row.saved });
++          }
++        }
++      }
+       this.historyIndexed = false;
+       // Resuming can start a goal before the caller receives the session.
+       if (this.initialResumePurpose === "interactive") this.startupEvents = [];
+@@ -5091,6 +5149,18 @@
+         throw new Error("Codex client not initialized");
+       }
+ 
++      if (typeof prompt === "string" && /^\/clear[ \t]*(?:\r?\n|$)/.test(prompt)) {
++        await this.clearThread();
++        prompt = prompt.replace(/^\/clear[ \t]*(?:\r?\n|$)/, "");
++        if (pendingStart.cancelRequested) throw new AgentTurnStartCanceledError();
++        if (!prompt.trim()) {
++          const turnId = this.createTurnId();
++          this.emitEvent({ type: "turn_started", provider: CODEX_PROVIDER });
++          this.emitEvent({ type: "turn_completed", provider: CODEX_PROVIDER });
++          return { turnId };
++        }
++      }
++
+       const isLiteralFollowUp =
+         typeof prompt === "string" &&
+         this.pendingLiteralFollowUpPrompt !== null &&
+@@ -5189,6 +5259,7 @@
+       foregroundTurnId: string;
+     },
+   ): Promise<boolean> {
++    if (typeof prompt === "string" && /^\/clear[ \t]*(?:\r?\n|$)/.test(prompt)) return false;
+     if (this.tryHandleOutOfBand(prompt)) {
+       return false;
+     }
+@@ -5366,6 +5437,19 @@
+   }
+ 
+   async *streamHistory(): AsyncGenerator<AgentStreamEvent> {
++    for (const { id, next, saved, timestamp } of this.previousThreads) {
++      if (saved && this.client) {
++        const { timeline } = await loadCodexThreadHistoryTimeline({
++          client: this.client,
++          threadId: id,
++          cwd: this.config.cwd ?? null,
++        });
++        for (const entry of timeline) {
++          yield { type: "timeline", provider: CODEX_PROVIDER, item: entry.item, timestamp: entry.timestamp };
++        }
++      }
++      yield { type: "timeline", provider: CODEX_PROVIDER, item: this.switchMessage(id, next), timestamp };
++    }
+     const history = this.stagedHistory ?? (await this.readThreadHistory(this.client));
+     this.stagedHistory = null;
+     for (const event of history.providerSubagentEvents) {
+@@ -5797,6 +5881,7 @@
+         systemPrompt: this.config.systemPrompt,
+         mcpServers: this.config.mcpServers,
+         asyncQuestions: this.asyncQuestions.serialize(),
++        ...(this.previousThreads.length ? { previousThreads: [...this.previousThreads] } : {}),
+         ...(this.instructionSnapshot.describe(threadId)
+           ? { paseoInstructionReceipt: this.instructionSnapshot.describe(threadId) }
+           : {}),
+diff --git a/packages/server/src/server/agent/providers/codex-app-server-agent.test.ts b/packages/server/src/server/agent/providers/codex-app-server-agent.test.ts
+--- a/packages/server/src/server/agent/providers/codex-app-server-agent.test.ts
++++ b/packages/server/src/server/agent/providers/codex-app-server-agent.test.ts
+@@ -2156,6 +2156,27 @@
+       const handle = session.describePersistence()!;
+       expect(handle.metadata).not.toHaveProperty("providerOptions");
+       appServer.assertNoErrors();
++    } finally {
++      await session.close();
++    }
++  });
++
++  test("clears a Codex thread without starting a model turn", async () => {
++    let count = 0;
++    const appServer = createFakeCodexAppServer({
++      "thread/start": () => ({ thread: { id: "thread-" + ++count } }),
++    });
++    const session = await createProviderWithFakeAppServer(appServer).createSession(createConfig());
++    try {
++      await session.getRuntimeInfo();
++      await session.startTurn("/clear");
++      expect(session.describePersistence()?.sessionId).toBe("thread-2");
++      expect(appServer.requests().some(({ method }) => method === "turn/start")).toBe(false);
++      await session.startTurn("/clear\nnext");
++      expect(session.describePersistence()?.sessionId).toBe("thread-3");
++      expect(appServer.requests().filter(({ method }) => method === "turn/start")).toMatchObject([
++        { params: { threadId: "thread-3", input: [{ text: "next" }] } },
++      ]);
+     } finally {
+       await session.close();
+     }

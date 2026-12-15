@@ -136,6 +136,22 @@ describe('invocationFor', () => {
 });
 
 describe('targetFor and routingActionFor', () => {
+  test('an alias keeps the current chat, including when changing models', () => {
+    for (const provider of ['codex-custom', 'codex-custom-keep-history']) {
+      const saved = routingOf({ steps: { test: { provider, model: 'gpt-5.5' } } });
+      assert.deepEqual(saved.steps.test, ROUTING.steps.test);
+      assert.deepEqual(routingActionFor(ROUTING, 'test', provider, 'gpt-5.5'), { kind: 'none' });
+      assert.deepEqual(routingActionFor(ROUTING, 'test', provider, 'gpt-5'), {
+        kind: 'switch-model',
+        target: ROUTING.steps.test,
+      });
+      assert.deepEqual(newChatRequestFor({ provider, model: 'gpt-5.5' }, { skill: 'test', arguments: '' }), {
+        provider: `${provider}/gpt-5.5`,
+        prompt: '$workflow:test',
+      });
+    }
+  });
+
   test('a skill without a target keeps the chat', () => {
     assert.equal(targetFor(ROUTING, 'decide'), null);
     assert.deepEqual(routingActionFor(ROUTING, 'decide', 'claude', 'claude-sonnet-5'), { kind: 'none' });

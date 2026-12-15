@@ -1,5 +1,5 @@
 // Keep the exact provider ID for routing. Only shared CLI settings, usage and capabilities use aliases.
-const CUSTOM_PROVIDER = /^([a-z0-9]+(?:-[a-z0-9]+)*?)-custom-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const CUSTOM_PROVIDER = /^([a-z0-9]+(?:-[a-z0-9]+)*?)-custom(?:-[a-z0-9]+)*$/;
 
 /** Return the native CLI of a provider that follows the ADF naming convention. */
 export function baseProviderId(provider: string): string {
@@ -18,6 +18,49 @@ interface ProviderEntry {
 
   // The native provider supplies the display name when present.
   readonly label?: string | null;
+}
+
+interface NewChatProvider<TEntry> {
+  // The shared settings key.
+  readonly provider: string;
+
+  // The native label, even when only the custom provider is enabled.
+  readonly label: string;
+
+  // The active provider supplies modes and models and receives new chats.
+  readonly entry: TEntry;
+}
+
+/** Prefer the combined provider over the native one and keep legacy IDs as fallbacks. */
+function preferenceOf(provider: string, native: string): number {
+  return (provider === `${native}-custom` ? 2 : (provider === native ? 1 : 0));
+}
+
+/** List one choice per CLI without losing the capabilities of the live provider. */
+export function newChatProviders<TEntry extends ProviderEntry>(
+  entries: readonly TEntry[],
+): NewChatProvider<TEntry>[] {
+  const labels = new Map(entries.map((entry) => [entry.provider, entry.label]));
+  const choices = new Map<string, NewChatProvider<TEntry>>();
+  for (const entry of entries) {
+    if (entry.enabled === false || entry.status === 'unavailable') {
+      continue;
+    }
+
+    const provider = baseProviderId(entry.provider);
+    const current = choices.get(provider)?.entry;
+    if (current === undefined || preferenceOf(entry.provider, provider) > preferenceOf(current.provider, provider)) {
+      choices.set(provider, { provider, label: labels.get(provider) ?? entry.label ?? provider, entry });
+    }
+  }
+
+  return [...choices.values()];
+}
+
+/** Resolve a saved or copied ID for creation only. Running agents retain their original ID. */
+export function newChatProviderId(provider: string, entries: readonly ProviderEntry[]): string {
+  const native = baseProviderId(provider);
+  return newChatProviders(entries).find((choice) => choice.provider === native)?.entry.provider ?? provider;
 }
 
 /** Group available providers by installation, keeping unrelated standalone plugins independent. */

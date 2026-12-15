@@ -139,8 +139,8 @@ export const commandOfferHandOff = defineRpc({
 });
 
 /**
- * Clears an idle Claude agent in its existing chat, or creates an empty chat for
- * Codex or Antigravity and returns its ID so the client can open it.
+ * Clears Claude and patched Codex in place, or creates an empty chat for
+ * stock Codex or Antigravity and returns its ID so the client can open it.
  */
 export const commandClearRun = defineRpc({
   name: 'command-buttons.clear',

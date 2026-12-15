@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { baseProviderId } from '../provider-aliases/providers';
 import { type NewChatDefault, builtInNewChatDefaultOf, newChatDefaultOf } from './settings';
 
 /** The settings file within the user data area. */
@@ -80,12 +81,13 @@ export function writeNewChatDefault(provider: string, choice: Readonly<NewChatDe
   const path = newChatDefaultsPath();
   const document = readDocument();
   const providers = (isJsonObject(document.providers) ? document.providers : {});
-  const stored = (Object.hasOwn(providers, provider) ? providers[provider] : undefined);
+  const native = baseProviderId(provider);
+  const stored = (Object.hasOwn(providers, native) ? providers[native] : undefined);
   const updated = {
     ...document,
     providers: {
       ...providers,
-      [provider]: {
+      [native]: {
         ...(isJsonObject(stored) ? stored : {}),
         modeId: choice.modeId,
         thinkingOptionId: choice.thinkingOptionId,

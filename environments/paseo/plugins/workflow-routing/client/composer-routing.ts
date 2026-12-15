@@ -2,6 +2,7 @@
 // from the message, the composer's place and the agent it configures. Kept apart
 // from the component, which only carries the decision out.
 
+import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import {
   type StepTarget,
   type WorkflowInvocation,
@@ -30,7 +31,7 @@ const PROVIDER_LABELS: ReadonlyMap<string, string> = new Map([
 
 /** The name a person knows `provider` by. */
 export function providerLabelOf(provider: string): string {
-  return PROVIDER_LABELS.get(provider) ?? provider;
+  return PROVIDER_LABELS.get(baseProviderId(provider)) ?? provider;
 }
 
 /** The key that tells one target from another, to switch to each target once. */
@@ -69,10 +70,11 @@ export function composerRoutingOf(
       return { kind: 'none' };
     }
 
+    const shouldSetProvider = baseProviderId(provider) !== baseProviderId(target.provider);
     return (
-      provider === target.provider && model === target.model ?
+      !shouldSetProvider && model === target.model ?
       { kind: 'on-target', skill, target } :
-      { kind: 'switch', skill, target, shouldSetProvider: (provider !== target.provider) }
+      { kind: 'switch', skill, target, shouldSetProvider }
     );
   }
 

@@ -16,6 +16,7 @@ import {
   workflowRoutingRead,
   workflowRoutingSave,
 } from '../../shared/settings-contracts';
+import { newChatProviders } from '../../shared/vendored-modules/provider-aliases/providers';
 import {
   type StepTarget,
   WORKFLOW_STEPS,
@@ -126,14 +127,12 @@ function useModelChoices(): { choices: readonly ModelChoice[]; error: string | n
     queryKey: PROVIDERS_QUERY_KEY,
     queryFn: async (): Promise<ModelChoice[]> => {
       const snapshot = await paseo.providers.snapshot();
-      return snapshot.entries.flatMap((entry) => (
-        entry.enabled === false || entry.status === 'unavailable' ?
-        [] :
+      return newChatProviders(snapshot.entries).flatMap(({ provider, label, entry }) => (
         (entry.models ?? [])
           .filter((model) => model.isSelectable !== false && model.legacy !== true)
           .map((model) => ({
-            provider: entry.provider,
-            providerLabel: entry.label ?? entry.provider,
+            provider,
+            providerLabel: label,
             model: model.id,
             modelLabel: model.label,
           }))

@@ -2,7 +2,43 @@ diff --git a/packages/server/src/server/agent/providers/codex-app-server-agent.t
 index b2e6245..e0ac461 100644
 --- a/packages/server/src/server/agent/providers/codex-app-server-agent.ts
 +++ b/packages/server/src/server/agent/providers/codex-app-server-agent.ts
-@@ -9227,8 +9227,9 @@ export class CodexAppServerAgentClient implements AgentClient {
+@@ -4073,6 +4073,35 @@ export class CodexAppServerAgentSession implements AgentSession {
+   get id(): string | null {
+     return this.currentThreadId;
+   }
+ 
++  /** Preserve the effective settings without inheriting a resume handle or a transcript. */
++  freshSessionConfig(): AgentSessionConfig {
++    return {
++      ...this.config,
++      modeId: this.hasWorkflowModeOverride ? this.currentMode : this.config.modeId,
++      providerOptions: { ...this.providerOptions },
++    };
++  }
++
++  /** Make a clear-only thread resumable without running a model turn. */
++  async persistEmptyThread(): Promise<string> {
++    await this.getRuntimeInfo();
++    const threadId = this.currentThreadId;
++    if (!threadId || !this.client || this.savedCurrentThreadId() || this.ephemeral) {
++      throw new Error("Expected a new persistent Codex thread");
++    }
++
++    // A bare thread/start is process-local. An empty developer item initializes the rollout.
++    await this.client.request("thread/inject_items", {
++      threadId,
++      items: [{ type: "message", role: "developer", content: [{ type: "input_text", text: "" }] }],
++    });
++    if (this.currentThreadId !== threadId || this.closed) {
++      throw new Error("Codex thread changed while saving it");
++    }
++    this.markCurrentThreadSaved(threadId);
++    return threadId;
++  }
++
+   get controls(): AgentOptionControl[] {
+     return buildCodexControls({
+@@ -9227,8 +9256,9 @@ export class CodexAppServerAgentClient implements AgentClient {
      }
    }
  

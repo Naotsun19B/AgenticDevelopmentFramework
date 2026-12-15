@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { CodexAppServerAgentClient } from "../packages/server/src/server/agent/providers/codex-app-server-agent.js";
+import { z } from 'zod';
+
+import {
+  CodexAppServerAgentClient,
+  CodexAppServerAgentSession,
+} from '../packages/server/src/server/agent/providers/codex-app-server-agent.js';
 import type { AgentSession } from "../packages/server/src/server/agent/agent-sdk-types.js";
 import type {
   ProviderInput,
@@ -7,6 +12,7 @@ import type {
   ProviderRegistration,
   ProviderEvent,
   ProviderConnection,
+  ProviderPersistence,
 } from "@getpaseo/plugin/server/provider";
 import {
   negotiateProviderCapabilities,
@@ -44,6 +50,41 @@ function handle(threadId: string) {
   return { version: 1, data: threadId };
 }
 
+// Only Paseo sees the chain. Codex receives a single native thread ID on resume.
+const THREAD_HISTORY = z.object({
+  threadId: z.string().min(1),
+  previous: z.array(z.object({
+    threadId: z.string().min(1),
+    hasHistory: z.boolean(),
+    timestamp: z.string(),
+  })),
+});
+type ThreadHistory = z.infer<typeof THREAD_HISTORY>;
+
+function restoreHistory(saved?: ProviderPersistence): ThreadHistory {
+  if (!saved) {
+    return { threadId: '', previous: [] };
+  }
+
+  if (saved.version === 1 && typeof saved.data === 'string' && saved.data) {
+    return { threadId: saved.data, previous: [] };
+  }
+
+  if (saved.version === 2) {
+    return THREAD_HISTORY.parse(saved.data);
+  }
+
+  throw new Error('Invalid Codex thread handle');
+}
+
+function switchNotice(previousId: string, nextId: string): object {
+  return {
+    type: 'assistant_message',
+    text: `Codex switched to a new session: ${previousId} -> ${nextId}`,
+    messageId: `codex-switch-${nextId}`,
+  };
+}
+
 /** Translate the core agent interface to the public Paseo provider protocol. */
 function connect(
   native: CodexAppServerAgentClient,
@@ -53,6 +94,9 @@ function connect(
   const sessions = new Map<string, AgentSession>();
   const active = new Set<string>();
   const subscriptions = new Map<string, () => void>();
+  const histories = new Map<string, ThreadHistory>();
+  const switchers = new Map<string, (current: AgentSession, signal: AbortSignal) => Promise<AgentSession>>();
+  const switching = new Map<string, AbortController>();
   let disposed = false;
 
   function emit(event: unknown) {
@@ -62,7 +106,20 @@ function connect(
     }
   }
 
+  function save(sessionId: string, threadId: string): void {
+    const history = histories.get(sessionId);
+    const persistence = (
+      history?.previous.length ?
+      { version: 2, data: { threadId, previous: history.previous } } :
+      handle(threadId)
+    );
+    emit({ type: 'session.persistence', sessionId, persistence });
+  }
+
   async function close(sessionId: string) {
+    switching.get(sessionId)?.abort();
+    switchers.delete(sessionId);
+    histories.delete(sessionId);
     const session = sessions.get(sessionId);
     subscriptions.get(sessionId)?.();
     subscriptions.delete(sessionId);
@@ -155,16 +212,11 @@ function connect(
       toolPolicy: c.toolPolicy,
     };
     const launch = { env: c.env };
-    const saved = input.persistence?.data;
-    if (
-      input.persistence &&
-      (typeof saved !== "string" || input.persistence.version !== 1 || !saved)
-    ) {
-      throw new Error("Invalid Codex thread handle");
-    }
+    const history = restoreHistory(input.persistence);
+    const saved = history.threadId;
 
     const session =
-      typeof saved === "string"
+      saved
         ? await native.resumeSession({ sessionId: saved }, settings, launch)
         : await native.createSession(settings, launch, { persistSession: c.persist });
     if (disposed) {
@@ -173,6 +225,7 @@ function connect(
     }
 
     sessions.set(sessionId, session);
+    histories.set(sessionId, history);
     try {
       const info = await session.getRuntimeInfo();
       if (saved && info.sessionId !== saved) throw new Error("Codex resumed another thread");
@@ -184,7 +237,7 @@ function connect(
         restoration: "core",
         cwd: c.cwd,
         title: c.title,
-        persistence: info.sessionId ? handle(info.sessionId) : undefined,
+        persistence: input.persistence ?? (info.sessionId ? handle(info.sessionId) : undefined),
       });
 
       const timeline = (item: object, timestamp?: string) => {
@@ -192,20 +245,42 @@ function connect(
         emit({ type: "timeline.item", sessionId, item: data, timestamp });
       };
       if (saved && input.history === "replay") {
+        for (const [index, previous] of history.previous.entries()) {
+          if (previous.hasHistory) {
+            const reader = await native.resumeSession(
+              { sessionId: previous.threadId },
+              settings,
+              launch,
+              { purpose: 'history' },
+            );
+            try {
+              for await (const event of reader.streamHistory()) {
+                if (event.type === 'timeline') {
+                  timeline(event.item, event.timestamp);
+                }
+              }
+            } finally {
+              await reader.close();
+            }
+          }
+
+          const nextId = history.previous[index + 1]?.threadId ?? saved;
+          timeline(switchNotice(previous.threadId, nextId), previous.timestamp);
+        }
+
         for await (const event of session.streamHistory()) {
           if (event.type === "timeline") timeline(event.item, event.timestamp);
         }
       }
-      subscriptions.set(
-        sessionId,
-        session.subscribe((event) => {
+      const observe = (target: AgentSession) => {
+        return target.subscribe((event) => {
+          if (sessions.get(sessionId) !== target) {
+            return;
+          }
+
           if (event.type === "timeline") timeline(event.item, event.timestamp);
           if (event.type === "thread_started" && c.persist) {
-            emit({
-              type: "session.persistence",
-              sessionId,
-              persistence: handle(event.sessionId),
-            });
+            save(sessionId, event.sessionId);
           }
           if (event.type === "permission_requested") {
             emit({ type: "session.permission", sessionId, request: event.request });
@@ -217,8 +292,49 @@ function connect(
               permissionId: event.requestId,
             });
           }
-        }),
-      );
+        });
+      };
+      subscriptions.set(sessionId, observe(session));
+      // Prepare a new server without touching the active subscription until the rollout exists.
+      switchers.set(sessionId, async (current, signal) => {
+        if (!c.persist || !(current instanceof CodexAppServerAgentSession)) {
+          throw new Error('A persistent Codex chat is required for /clear');
+        }
+
+        await current.getRuntimeInfo();
+        const previousId = current.id;
+        if (!previousId) {
+          throw new Error('Missing current Codex thread ID');
+        }
+
+        const replacement = await native.createSession(current.freshSessionConfig(), launch);
+        try {
+          if (!(replacement instanceof CodexAppServerAgentSession)) {
+            throw new Error('Unexpected Codex session');
+          }
+
+          const threadId = await replacement.persistEmptyThread();
+          signal.throwIfAborted();
+          if (threadId === previousId || sessions.get(sessionId) !== current) {
+            throw new Error('Cannot switch Codex threads');
+          }
+
+          const timestamp = new Date().toISOString();
+          const unsubscribe = observe(replacement);
+          subscriptions.get(sessionId)?.();
+          subscriptions.set(sessionId, unsubscribe);
+          sessions.set(sessionId, replacement);
+          history.previous.push({ threadId: previousId, hasHistory: Boolean(current.describePersistence()), timestamp });
+          save(sessionId, threadId);
+          timeline(switchNotice(previousId, threadId), timestamp);
+          void current.close().catch(() => undefined);
+          return replacement;
+        } finally {
+          if (sessions.get(sessionId) !== replacement) {
+            await replacement.close().catch(() => undefined);
+          }
+        }
+      });
       await config(sessionId, session);
       // The ADF command buttons check skill names before offering a new chat.
       const commands = await session.listCommands?.().catch(() => []) ?? [];
@@ -261,34 +377,67 @@ function connect(
       result: { type: "turn", turnId },
     });
     emit({ type: "session.turn", sessionId, turnId, state: "started" });
-    // Leave the connection free for interrupts and permission responses.
-    void session
-      .run(content, { outputSchema: prompt.outputSchema, clientMessageId: prompt.clientMessageId })
-      .then((result) => {
-        if (sessions.get(sessionId) !== session) return false;
-        const saved = session.describePersistence();
-        if (saved)
-          emit({ type: "session.persistence", sessionId, persistence: handle(saved.sessionId) });
-        emit({
-          type: "session.turn",
-          sessionId,
-          turnId,
-          state: result.canceled ? "canceled" : "completed",
-        });
-        return true;
-      })
-      .catch((error) => {
-        if (sessions.get(sessionId) === session) {
-          emit({
-            type: "session.turn",
-            sessionId,
-            turnId,
-            state: "failed",
-            error: { message: String(error) },
-          });
+    // A single host turn covers both the switch and its optional follow-up.
+    async function execute(): Promise<void> {
+      let target = session;
+      try {
+        const first = content[0];
+        const prefix = (first?.type === 'text' ? /^\/clear[ \t]*(?:\r?\n|$)/u.exec(first.text) : null);
+        if (first?.type === 'text' && prefix) {
+          const switchThread = switchers.get(sessionId);
+          if (!switchThread) {
+            throw new Error('Session is not ready for /clear');
+          }
+
+          const controller = new AbortController();
+          switching.set(sessionId, controller);
+          try {
+            target = await switchThread(session, controller.signal);
+          } finally {
+            switching.delete(sessionId);
+          }
+
+          const text = first.text.slice(prefix[0].length);
+          if (text.trim()) {
+            content[0] = { type: 'text', text };
+          } else {
+            content.shift();
+          }
         }
-      })
-      .finally(() => active.delete(sessionId));
+
+        if (sessions.get(sessionId) !== target) {
+          return;
+        }
+
+        let isCanceled = false;
+        if (!prefix || content.length) {
+          const result = await target.run(content, {
+            outputSchema: prompt.outputSchema,
+            clientMessageId: prompt.clientMessageId,
+          });
+          isCanceled = Boolean(result.canceled);
+        }
+
+        if (sessions.get(sessionId) !== target) {
+          return;
+        }
+
+        const saved = target.describePersistence();
+        if (saved) {
+          save(sessionId, saved.sessionId);
+        }
+
+        emit({ type: 'session.turn', sessionId, turnId, state: (isCanceled ? 'canceled' : 'completed') });
+      } catch (error) {
+        if (sessions.get(sessionId) === target) {
+          emit({ type: 'session.turn', sessionId, turnId, state: 'failed', error: { message: String(error) } });
+        }
+      } finally {
+        active.delete(sessionId);
+      }
+    }
+
+    void execute();
     return;
   }
   /** Forward configuration, permission responses and lifecycle calls. */
@@ -311,6 +460,10 @@ function connect(
       return;
     }
     if (input.type === "session.configure") {
+      if (switching.has(sessionId)) {
+        throw new Error('Wait for Codex to switch sessions before changing settings');
+      }
+
       const changes = input.changes;
       if (changes.mode) await session.setMode?.(changes.mode);
       if (changes.model !== undefined) await session.setModel?.(changes.model);
@@ -319,6 +472,7 @@ function connect(
       if (changes.providerOptions) await session.applyOptions?.(changes.providerOptions);
       await config(sessionId, session);
     } else if (input.type === "session.interrupt") {
+      switching.get(sessionId)?.abort();
       await session.interrupt();
     } else if (input.type === "session.close") {
       await close(sessionId);
@@ -362,10 +516,10 @@ function connect(
 }
 
 /** Keep the provider ID independent of the stock Codex registration. */
-export function createProvider(): ProviderRegistration {
+export function createProvider(id: string = 'codex-custom'): ProviderRegistration {
   return {
-    id: 'codex-custom-keep-history',
-    label: "Codex (Keep History)",
+    id,
+    label: (id === 'codex-custom' ? 'Codex (Custom)' : 'Codex (Keep History)'),
     command: ["codex"],
     async status({ launch }) {
       return (await client(launch).isAvailable())

@@ -4,7 +4,7 @@ import { CodexAppServerAgentClient } from "../packages/server/src/server/agent/p
 import { evaluateBundle } from "../packages/server/src/server/plugins/bundle-evaluator.js";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { resolve } from "node:path";
-import { readFileSync, mkdtempSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from "node:os";
 import { strict as assert } from "node:assert";
 import pino from "pino";
@@ -21,11 +21,14 @@ async function check() {
   assert(serverBundle);
   const registry = new PluginAgentClientRegistry(logger);
   const plugin = evaluateBundle(serverBundle);
+  const registrations: ProviderRegistration[] = [];
   plugin({
     registerProvider(provider: ProviderRegistration) {
-      registry.replace([provider]);
+      registrations.push(provider);
     },
   } as PluginServerContext);
+  registry.replace(registrations);
+  assert(registry.definitions()['codex-custom-keep-history']);
   const fixture = process.argv.includes("--fixture");
   const log = resolve(mkdtempSync(resolve(tmpdir(), "paseo-fixture-")), "calls.txt");
   const settings = fixture
@@ -36,7 +39,7 @@ async function check() {
         },
       }
     : undefined;
-  const adapter = registry.definitions()['codex-custom-keep-history'].createClient(logger, settings);
+  const adapter = registry.definitions()['codex-custom'].createClient(logger, settings);
   assert(adapter);
   try {
     const native = new CodexAppServerAgentClient(logger, settings);
@@ -70,8 +73,49 @@ async function check() {
       const fresh = await adapter.createSession({ provider: adapter.provider, cwd });
       const result = await fresh.run("fixture question");
       assert.equal(result.finalText, "fixture reply");
-      assert(fresh.describePersistence());
+      const first = fresh.describePersistence();
+      assert(first);
+      const original = decode(first.sessionId);
+      const switched = await fresh.run('/clear\r\nfixture follow-up');
+      const second = fresh.describePersistence();
+      assert(second);
+      const next = decode(second.sessionId);
+      assert.notEqual(next.threadId, original);
+      assert.equal(next.previous[0].threadId, original);
+      const notice = `Codex switched to a new session: ${original} -> ${next.threadId}`;
+      assert(switched.timeline.some((item) => item.type === 'assistant_message' && item.text === notice));
+      await fresh.run('/clear');
+      const latest = fresh.describePersistence();
+      assert(latest);
+      const empty = decode(latest.sessionId);
+      assert.notEqual(empty.threadId, next.threadId);
+      assert.equal(empty.previous.length, 2);
       await fresh.close();
+
+      const reopened = await adapter.resumeSession(latest, { cwd });
+      assert.equal(reopened.describePersistence()?.sessionId, latest.sessionId);
+      const replay: string[] = [];
+      for await (const event of reopened.streamHistory()) {
+        if (event.type === 'timeline' && event.item.type === 'assistant_message') {
+          replay.push(event.item.text);
+        }
+      }
+
+      assert(replay.includes(notice));
+      assert(replay.includes(`Codex switched to a new session: ${next.threadId} -> ${empty.threadId}`));
+      writeFileSync(log + '.fail', '', 'utf8');
+      await assert.rejects(reopened.run('/clear\nnever run'), /fixture start failure/);
+      assert.equal(reopened.describePersistence()?.sessionId, latest.sessionId);
+      await reopened.run('still here');
+      await reopened.close();
+      const calls = readFileSync(log + '.jsonl', 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+      const turns = calls.filter((call) => call.method === 'turn/start');
+      assert.deepEqual(turns.map((call) => call.params.threadId), [original, next.threadId, empty.threadId]);
+      assert.equal(turns[1].params.input[0].text, 'fixture follow-up');
+      assert(!JSON.stringify(turns[1]).includes('fixture question'));
+      assert.equal(turns[2].params.input[0].text, 'still here');
+      assert(calls.some((call) => call.method === 'thread/inject_items' && call.params.threadId === empty.threadId));
+      console.log('Clear, follow-up, restart and failure isolation passed');
       assert(!readFileSync(log, "utf8").includes("thread/archive"));
       assert.equal((await native.listImportableSessions(options)).length, 1);
       console.log("Replay, close and local archive passed");

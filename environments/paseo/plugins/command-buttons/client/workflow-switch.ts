@@ -4,8 +4,8 @@
 // is asked to send the lines, and the lines then run on the switched agent.
 //
 // The offer's lines always go to the agent the pill belongs to: a `/clear` in an
-// offer is Claude's own command and keeps the chat, and Codex and Antigravity
-// offers carry no `/clear` (the daemon drops it). So the switch is made on that
+// offer is handled in place by Claude or patched Codex. The daemon drops it
+// for providers without support. So the switch is made on that
 // agent's composer. Its model is the one the first workflow skill among the
 // lines is set to; any lines before that skill run on it too, since the lines
 // are sent one after another by the daemon.
@@ -27,6 +27,7 @@ import {
   newChatDefaultRead,
 } from '../shared/contracts';
 import { type WorkflowRouting, newChatRequestFor } from '../shared/vendored-modules/workflow-routing/routing';
+import { newChatProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import { pressRoutingOf } from './press-routing';
 
 /** What the press goes on to do once the routing is applied. */
@@ -73,7 +74,9 @@ export async function applyPressRouting(
       return 'send';
     case 'new-chat': {
       // Read before the offer is used up, so a failed read leaves it on the pill.
-      const { modeId } = await client.rpc(newChatDefaultRead, { provider: pressRouting.target.provider });
+      const snapshot = await client.paseo.providers.snapshot();
+      const targetProvider = newChatProviderId(pressRouting.target.provider, snapshot.entries);
+      const { modeId } = await client.rpc(newChatDefaultRead, { provider: targetProvider });
       const handOff = await client.rpc(commandOfferHandOff, {
         agentId: agent.agentId,
         messageId: agent.messageId,
@@ -83,7 +86,7 @@ export async function applyPressRouting(
         throw new Error(handOff.reason ?? 'The offer could not be handed to a new chat.');
       }
 
-      const request = newChatRequestFor(pressRouting.target, pressRouting.invocation);
+      const request = newChatRequestFor({ ...pressRouting.target, provider: targetProvider }, pressRouting.invocation);
       const newAgent = await client.paseo.workspaces.ref(agent.workspaceId).agents.create({
         config: { provider: request.provider, modeId: modeId ?? undefined },
         prompt: request.prompt,

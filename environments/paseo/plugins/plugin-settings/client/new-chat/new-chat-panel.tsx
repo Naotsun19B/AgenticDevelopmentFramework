@@ -16,6 +16,7 @@ import {
   newChatDefaultsRead,
 } from '../../shared/settings-contracts';
 import type { NewChatDefault } from '../../shared/vendored-modules/new-chat-defaults/settings';
+import { newChatProviders } from '../../shared/vendored-modules/provider-aliases/providers';
 import type { PanelProps } from '../panel-props';
 import { type Translate, messages } from './translations';
 
@@ -150,14 +151,12 @@ export function NewChatPanel({ theme }: PanelProps): ReactElement {
 
       // A provider whose CLI is not installed still counts as enabled, and only its status tells. One that
       // is loading or failed for now is kept, so its section does not come and go.
-      return snapshot.entries
-        .filter((entry) => entry.enabled !== false && entry.status !== 'unavailable')
-        .map((entry) => ({
-          provider: entry.provider,
-          label: entry.label ?? entry.provider,
-          modes: (entry.modes ?? []).map(({ id, label }) => ({ id, label })),
-          efforts: effortsOf((entry.models ?? []).filter((model) => model.isSelectable !== false)),
-        }));
+      return newChatProviders(snapshot.entries).map(({ provider, label, entry }) => ({
+        provider,
+        label,
+        modes: (entry.modes ?? []).map(({ id, label }) => ({ id, label })),
+        efforts: effortsOf((entry.models ?? []).filter((model) => model.isSelectable !== false)),
+      }));
     },
   });
   const providers = (providersQuery.data ?? []).map((choices) => choices.provider);

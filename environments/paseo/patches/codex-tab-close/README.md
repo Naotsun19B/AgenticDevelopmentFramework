@@ -1,4 +1,4 @@
-# Codex (Keep History)
+# Codex (Custom)
 
 Paseo v0.21.3 の標準 Codex に `provider.patch` を適用した暫定プラグインです。本家への提案用のパッチは別に同梱しています。
 
@@ -6,10 +6,16 @@ Paseo v0.21.3 の標準 Codex に `provider.patch` を適用した暫定プラ�
 
 1. 下記の手順でプラグインをビルドします。生成物は Git の管理外です。
 2. ADF のデプロイ設定で Paseo プラグイン `codex-tab-close` を追加し、適用します。初期選択には含まれません。
-3. Paseo の Providers で `Codex (Keep History)`（`codex-custom-keep-history`）が利用できることを確かめ、標準の Codex をオフにします。
+3. Paseo の Providers で `Codex (Custom)`（`codex-custom`）を有効にします。旧 ID `codex-custom-keep-history` は既存のタブを再開するために残します。
 4. 修正版で新しい会話を作り、閉じてから同じワークスペースの Import session で再開します。
 
 両方で同じ CLI、アカウント、モデルプロバイダー、CODEX_HOME を使うと Codex の保存先は共通です。組み込み版のコマンドや環境変数の上書きは、別 ID に自動継承されません。Paseo のエージェント ID、タブ、タイトルやアーカイブ状態は移行されません。Import session で同じ会話が二重に見える場合があります。同じスレッドを両方で同時に再開しないでください。過去に Codex 側でアーカイブ済みの会話は標準版の Show archived から戻します。
+
+## 同じタブで文脈をリセットする
+
+command-buttons のクリアボタンか、先頭が `/clear` の推奨コマンドを使います。新旧両 ID に対応します。Paseo v0.21.3 の入力欄に単独の `/clear` を直接入力すると、アプリが先に処理し、新しい下書きに切り替わります。
+
+新しいスレッドに空の developer 項目を保存してから、再開先を切り替えて旧 ID と新 ID を表示します。直後のコマンドは同じリクエストで受け取り、切り替えに失敗した場合は送信しません。旧スレッドはタイムラインの復元時だけ読みます。旧版の再開情報も読めますが、切り替え後の再開情報を旧版で開くことはできません。旧スレッドを Codex 側で削除するとその履歴を復元できません。
 
 ## 制限と切り戻し
 
@@ -18,6 +24,8 @@ Paseo v0.21.3 の標準 Codex に `provider.patch` を適用した暫定プラ�
 - 標準に戻すときは標準 Codex を有効にし、暫定版の実行が終わってから暫定版のタブを閉じ、プラグインを無効化します。暫定版の Paseo 記録を開く場合は再び有効にしてください。
 
 ## 本家向け提案
+
+このフォルダーの本家向け差分はタブを閉じたときの処理だけです。スレッド切り替えは [別の提案](../codex-clear/README.md) です。
 
 `paseo-codex-tab-close-main.patch` は main の ce90837df4358954b2b8c234f5aeff32e86973fa 用です。適用確認済みです。`paseo-codex-tab-close.patch` は v0.21.3 の 78ce8ef31e010c3aaa8045b946b644d2a57e6db1 用です。該当する一方のみを本家のクリーンなソースに git apply してアプリとデーモンを再ビルドします。デーモン起動時に `PASEO_KEEP_CODEX_THREADS_ON_TAB_CLOSE=1` を指定すると組み込み Codex のタブを閉じた場合にだけネイティブ側のアーカイブを省きます。未設定時の挙動、明示アーカイブ、復元は従来どおりです。プラグイン単体ではこの環境変数を使いません。
 

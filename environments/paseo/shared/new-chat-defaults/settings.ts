@@ -5,6 +5,8 @@
 // the framework's user data area; `store.ts` reads and writes that file on the daemon. This module
 // only holds the choices and reads the document's shape, so the app can use it too.
 
+import { baseProviderId } from '../provider-aliases/providers';
+
 /** What a new chat of one provider starts with, in the provider's own IDs. */
 export interface NewChatDefault {
   /** The permission mode, or null to leave the one Paseo picks. */
@@ -23,7 +25,7 @@ const BUILT_IN_DEFAULTS: ReadonlyMap<string, Readonly<NewChatDefault>> = new Map
 
 /** What a new chat of `provider` starts with when the person has chosen nothing. */
 export function builtInNewChatDefaultOf(provider: string): NewChatDefault {
-  return { ...(BUILT_IN_DEFAULTS.get(provider) ?? { modeId: null, thinkingOptionId: null }) };
+  return { ...(BUILT_IN_DEFAULTS.get(baseProviderId(provider)) ?? { modeId: null, thinkingOptionId: null }) };
 }
 
 /** `value` as an object to read keys from; empty when it is not one. */
@@ -40,7 +42,12 @@ function storedIdOf(value: unknown, fallback: string | null): string | null {
 /** What a stored document holds for `provider`. A missing or invalid value takes the built-in one. */
 export function newChatDefaultOf(document: unknown, provider: string): NewChatDefault {
   const providers = recordOf(recordOf(document).providers);
-  const stored = recordOf(Object.hasOwn(providers, provider) ? providers[provider] : undefined);
+  // Older panels wrote the alias even though the daemon read the native key.
+  const native = baseProviderId(provider);
+  const key = [native, `${native}-custom`, ...Object.keys(providers)].find(
+    (candidate) => Object.hasOwn(providers, candidate) && baseProviderId(candidate) === native,
+  );
+  const stored = recordOf(key === undefined ? undefined : providers[key]);
   const builtIn = builtInNewChatDefaultOf(provider);
   return {
     modeId: storedIdOf(stored.modeId, builtIn.modeId),

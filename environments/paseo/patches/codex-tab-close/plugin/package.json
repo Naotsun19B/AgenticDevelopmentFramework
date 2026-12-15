@@ -1,7 +1,7 @@
 {
   "name": "codex-tab-close",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "scripts": {
     "typecheck": "node --check server/provider.js && tsc --noEmit"
   },

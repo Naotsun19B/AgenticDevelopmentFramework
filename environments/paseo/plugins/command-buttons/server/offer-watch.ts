@@ -16,8 +16,8 @@
 // next skill), so the block has to still be offered once the alternative's turn
 // ends.
 //
-// The clear pill sends Claude's native `/clear`. For Codex and Antigravity it
-// opens a fresh chat in the same workspace and keeps the existing thread.
+// The clear pill sends /clear to Claude and patched Codex. Other supported
+// providers get a fresh chat in the same workspace.
 //
 // The clear pill's wait and the model of each workflow skill are the person's
 // choices in the framework's `config/command-buttons.json` and
@@ -52,6 +52,7 @@ import { baseProviderId } from '../shared/vendored-modules/provider-aliases/prov
 import { newChatDefaultForStart } from './vendored-modules/new-chat-defaults/store';
 import { readRouting, watchRouting } from './vendored-modules/workflow-routing/store';
 import { readAntigravitySkillNames } from './antigravity-skills';
+import { canClearInPlace, hasCodexClear, promptsForOffer, shouldKeepClear } from './clear-routing';
 import {
   CLEAR_COMMAND_NAME,
   type CommandCandidate,
@@ -144,12 +145,23 @@ function narrowToRunnableSteps(
   provider: string,
 ): CommandCandidate | null {
   const commandSteps = candidate.steps.filter((step) => step.name !== CLEAR_COMMAND_NAME);
+
+  // Never turn malformed or misplaced clear lines into a prompt for Codex.
+  if (
+    hasCodexClear(provider) &&
+    candidate.steps.some((step, index) => (
+      step.name === CLEAR_COMMAND_NAME && (index !== 0 || formatCommandLine(step) !== '/clear')
+    ))
+  ) {
+    return null;
+  }
+
   const isEveryStepRunnable = commandSteps.every((step) => {
     if (!names.has(step.name)) {
       return false;
     }
 
-    switch (provider) {
+    switch (baseProviderId(provider)) {
       case 'codex':
         return step.sigil === '$' && step.name.includes(':');
       case 'antigravity':
@@ -163,7 +175,7 @@ function narrowToRunnableSteps(
     return null;
   }
 
-  return { ...candidate, steps: (provider === 'claude' && names.has(CLEAR_COMMAND_NAME) ? candidate.steps : commandSteps) };
+  return { ...candidate, steps: (shouldKeepClear(provider, names) ? candidate.steps : commandSteps) };
 }
 
 /** The offer a pill shows for a runnable candidate. */
@@ -325,7 +337,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
 
     const offers: CommandOffer[] = [];
     for (const candidate of offerChange.recommendation.candidates) {
-      const runnable = narrowToRunnableSteps(candidate, names, baseProviderId(provider));
+      const runnable = narrowToRunnableSteps(candidate, names, provider);
       if (runnable === null) {
         continue;
       }
@@ -358,7 +370,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       }
 
       const held = heldOffers.get(agent.id);
-      const opensNewChat = baseProviderId(agent.provider) !== 'claude';
+      const opensNewChat = !canClearInPlace(agent.provider);
       // A fresh chat can be created for a closed native session without resuming it.
       if (
         agent.pendingPermissions.length === 0 &&
@@ -543,7 +555,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
   });
 
   // Finds the pressed offer and uses it up, or answers why the press is refused.
-  const claimOffer = (agentId: string, messageId: string, label: string): CommandOffer | string => {
+  const claimOffer = (agentId: string, messageId: string, label: string): readonly string[] | string => {
     const current = lastEvent.agents.find((agent) => agent.agentId === agentId);
     if (current === undefined || current.messageId !== messageId) {
       return 'The recommendation has changed since the button was shown.';
@@ -576,7 +588,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       heldOffers.set(agentId, { updatedAt: '', offers: { ...current, offers: remainingOffers } });
     }
 
-    return offer;
+    return promptsForOffer(current.provider, offer.lines);
   };
 
   server.handle(newChatDefaultRead, ({ provider }) => newChatDefaultForStart(baseProviderId(provider)));
@@ -594,13 +606,13 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
   });
 
   server.handle(commandOfferRun, ({ agentId, messageId, label }, { paseo }) => {
-    const offer = claimOffer(agentId, messageId, label);
-    if (typeof offer === 'string') {
-      return { isStarted: false, reason: offer };
+    const prompts = claimOffer(agentId, messageId, label);
+    if (typeof prompts === 'string') {
+      return { isStarted: false, reason: prompts };
     }
 
     pressedAgents.add(agentId);
-    void sendLines(paseo, agentId, offer.lines)
+    void sendLines(paseo, agentId, prompts)
       .catch((error: unknown) => console.error('[command-buttons] could not send the commands:', error))
       .finally(() => {
         pressedAgents.delete(agentId);
@@ -638,7 +650,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       }
 
       const native = baseProviderId(agent.provider);
-      if (native === 'claude') {
+      if (canClearInPlace(agent.provider)) {
         const result = await paseo.agents.ref(agentId).run(`/${CLEAR_COMMAND_NAME}`);
         if (result.status !== 'idle') {
           return { isStarted: false, reason: result.error ?? `Clear stopped with status ${result.status}.` };

@@ -8,6 +8,8 @@ import type {
   PluginWorkspaceLayout,
 } from '@getpaseo/plugin/client';
 
+import { baseProviderId, newChatProviderId } from '../provider-aliases/providers';
+
 /** The provider a new chat uses when the workspace has no agent to copy. */
 const DEFAULT_PROVIDER = 'claude';
 
@@ -115,9 +117,10 @@ async function configFromTemplate(
   template: ChatTemplate,
   directory: string,
 ): Promise<NewChatConfig> {
-  const model = template.model ?? (await defaultModelOf(paseo, template.provider, directory)).id;
+  const provider = newChatProviderId(template.provider, (await paseo.providers.snapshot()).entries);
+  const model = template.model ?? (await defaultModelOf(paseo, provider, directory)).id;
   return {
-    provider: `${template.provider}/${model}`,
+    provider: `${provider}/${model}`,
     ...(template.modeId !== null ? { modeId: template.modeId } : {}),
     ...(template.thinkingOptionId !== null ? { thinkingOptionId: template.thinkingOptionId } : {}),
   };
@@ -129,15 +132,16 @@ async function configFromTemplate(
  * provider and model offer them.
  */
 async function defaultConfig(host: ChatStarterHost, directory: string): Promise<NewChatConfig> {
+  const provider = newChatProviderId(DEFAULT_PROVIDER, (await host.paseo.providers.snapshot()).entries);
   const [model, modes, choice] = await Promise.all([
-    defaultModelOf(host.paseo, DEFAULT_PROVIDER, directory),
-    host.paseo.providers.listModes(DEFAULT_PROVIDER, { cwd: directory }),
+    defaultModelOf(host.paseo, provider, directory),
+    host.paseo.providers.listModes(provider, { cwd: directory }),
     host.readNewChatDefault({ provider: DEFAULT_PROVIDER }),
   ]);
   const chosenMode = (modes.modes ?? []).find((mode) => mode.id === choice.modeId);
   const chosenThinking = (model.thinkingOptions ?? []).find((option) => option.id === choice.thinkingOptionId);
   return {
-    provider: `${DEFAULT_PROVIDER}/${model.id}`,
+    provider: `${provider}/${model.id}`,
     ...(chosenMode !== undefined ? { modeId: chosenMode.id } : {}),
     ...(chosenThinking !== undefined ? { thinkingOptionId: chosenThinking.id } : {}),
   };
@@ -203,7 +207,7 @@ export function commandForProvider(command: string, provider: string): string {
     return command;
   }
 
-  switch (provider) {
+  switch (baseProviderId(provider)) {
     case 'codex':
       return '$' + command.slice(1);
     case 'antigravity':

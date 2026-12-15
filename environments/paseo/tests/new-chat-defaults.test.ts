@@ -10,6 +10,7 @@ import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 
 import { newChatDefaultOf } from '../shared/new-chat-defaults/settings';
+import { baseProviderId, newChatProviderId, newChatProviders } from '../shared/provider-aliases/providers';
 import {
   newChatDefaultForStart,
   newChatDefaultsPath,
@@ -18,6 +19,31 @@ import {
 } from '../shared/new-chat-defaults/store';
 
 describe('the choice a document holds', () => {
+  test('one settings row uses the active custom capabilities and the native settings key', () => {
+    const native = { provider: 'codex', label: 'Codex', enabled: false };
+    const legacy = { provider: 'codex-custom-keep-history' };
+    const current = { provider: 'codex-custom', modes: ['auto-review'] };
+    const entries = [native, legacy, current];
+    assert.equal(baseProviderId(current.provider), native.provider);
+    assert.deepEqual(newChatProviders(entries), [{ provider: 'codex', label: 'Codex', entry: current }]);
+    assert.equal(newChatProviderId('codex', entries), current.provider);
+    assert.equal(newChatProviderId(legacy.provider, entries), current.provider);
+    assert.equal(newChatProviderId('codex', [native, legacy]), legacy.provider);
+    assert.equal(newChatProviderId('codex', [{ ...native, enabled: true }, current]), current.provider);
+    assert.equal(newChatProviderId(current.provider, [{ ...native, enabled: true }]), native.provider);
+    assert.equal(newChatProviderId('claude', entries), 'claude');
+  });
+
+  test('the native choice wins over a stale alias and the old choice is a fallback', () => {
+    const legacy = 'codex-custom-keep-history';
+    const nativeChoice = { modeId: 'auto-review', thinkingOptionId: 'medium' };
+    const oldChoice = { modeId: null, thinkingOptionId: null };
+    const document = { providers: { codex: nativeChoice, [legacy]: oldChoice } };
+    assert.deepEqual(newChatDefaultOf(document, legacy), nativeChoice);
+    assert.deepEqual(newChatDefaultOf(document, 'codex-custom'), nativeChoice);
+    assert.deepEqual(newChatDefaultOf({ providers: { [legacy]: oldChoice } }, 'codex'), oldChoice);
+  });
+
   test('without one, the known providers have their own mode with High effort and the rest are left to Paseo', () => {
     for (const document of [{}, null, [], 'text', { providers: [] }, { providers: { claude: 'auto' } }]) {
       assert.deepEqual(newChatDefaultOf(document, 'claude'), { modeId: 'auto', thinkingOptionId: 'high' });
@@ -74,6 +100,14 @@ describe('the settings file', () => {
       claude: { modeId: 'plan', thinkingOptionId: null },
       codex: { modeId: 'auto-review', thinkingOptionId: 'high' },
     });
+  });
+
+  test('saving from a custom provider updates the shared choice', () => {
+    const choice = { modeId: 'auto-review', thinkingOptionId: 'low' };
+    writeNewChatDefault('codex-custom', choice);
+    assert.deepEqual(newChatDefaultForStart('codex'), choice);
+    assert.deepEqual(newChatDefaultForStart('codex-custom-keep-history'), choice);
+    assert.deepEqual(JSON.parse(readFileSync(newChatDefaultsPath(), 'utf8')), { providers: { codex: choice } });
   });
 
   test('a save keeps the other providers and the file\'s other keys', () => {

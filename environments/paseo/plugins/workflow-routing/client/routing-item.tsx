@@ -31,6 +31,7 @@ import { type ComponentType, type ReactElement, useEffect, useRef, useState, use
 import { Text, View } from 'react-native';
 
 import { newChatDefaultRead } from '../shared/contracts';
+import { newChatProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import {
   type StepTarget,
   type WorkflowInvocation,
@@ -138,7 +139,8 @@ export function routingItemOf(
 
       const switchComposer = async (target: StepTarget): Promise<void> => {
         if (shouldSetProvider) {
-          await composer.setProvider(target.provider);
+          const snapshot = await client.paseo.providers.snapshot();
+          await composer.setProvider(newChatProviderId(target.provider, snapshot.entries));
         }
 
         await composer.setModel(target.model);
@@ -163,7 +165,9 @@ export function routingItemOf(
       }
 
       const { modeId } = await client.rpc(newChatDefaultRead, { provider: target.provider });
-      const request = newChatRequestFor(target, invocation);
+      const snapshot = await client.paseo.providers.snapshot();
+      const provider = newChatProviderId(target.provider, snapshot.entries);
+      const request = newChatRequestFor({ ...target, provider }, invocation);
       const newAgent = await client.paseo.workspaces.ref(workspaceId).agents.create({
         config: { provider: request.provider, modeId: modeId ?? undefined },
         prompt: request.prompt,

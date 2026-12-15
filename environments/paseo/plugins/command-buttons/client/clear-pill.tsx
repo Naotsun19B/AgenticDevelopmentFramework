@@ -1,5 +1,5 @@
-// The clear pill sends `/clear` in Claude's chat or opens a fresh chat for
-// Codex and Antigravity, leaving the previous chat available in history.
+// Claude and patched Codex clear in place. Stock Codex and Antigravity
+// open a fresh chat and keep the previous chat available in history.
 //
 // A press arms the pill and a second press within the set time clears the chat, so
 // a stray press clears nothing. While armed, the pill's icon is a box whose fill

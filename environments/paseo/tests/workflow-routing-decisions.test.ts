@@ -40,12 +40,15 @@ let scratchRoot = '';
 
 // The decisions under test, loaded from the generated plugins.
 let pressRoutingOf: typeof PressRoutingOf;
+let clearRouting: typeof import('../plugins/command-buttons/server/clear-routing');
 let composerRoutingOf: typeof ComposerRoutingOf;
 
 before(async () => {
   scratchRoot = mkdtempSync(path.join(tmpdir(), 'adf-workflow-routing-decisions-'));
   execFileSync(PYTHON, [LAY_OUT_TOOL, scratchRoot], { stdio: 'inherit' });
   const pressRoutingPath = path.join(scratchRoot, 'command-buttons', 'client', 'press-routing.ts');
+  const clearRoutingPath = path.join(scratchRoot, 'command-buttons', 'server', 'clear-routing.ts');
+  clearRouting = await import(pathToFileURL(clearRoutingPath).href);
   const composerRoutingPath = path.join(scratchRoot, 'workflow-routing', 'client', 'composer-routing.ts');
   ({ pressRoutingOf } = await import(pathToFileURL(pressRoutingPath).href));
   ({ composerRoutingOf } = await import(pathToFileURL(composerRoutingPath).href));
@@ -56,6 +59,32 @@ after(() => {
 });
 
 describe('a command-buttons press', () => {
+  test('patched Codex clears and starts the next skill in a single request on the current agent', () => {
+    const lines = ['/clear', '$workflow:test B-001', '$git-workflow:commit'] as const;
+    for (const provider of ['codex-custom', 'codex-custom-keep-history'] as const) {
+      assert.equal(clearRouting.canClearInPlace(provider), true);
+      assert.equal(clearRouting.shouldKeepClear(provider, new Set(['workflow:test'])), true);
+      assert.deepEqual(clearRouting.promptsForOffer(provider, ['/clear']), ['/clear']);
+      assert.deepEqual(clearRouting.promptsForOffer(provider, lines), [
+        '/clear\n$workflow:test B-001',
+        '$git-workflow:commit',
+      ]);
+      assert.deepEqual(pressRoutingOf(lines.slice(0, 2), ROUTING, provider, 'gpt-5.5'), { kind: 'send' });
+    }
+  });
+
+  test('Claude keeps its command list check and other providers keep the fresh chat fallback', () => {
+    const lines = ['/clear', '/workflow:test B-001'] as const;
+    assert.equal(clearRouting.canClearInPlace('claude'), true);
+    assert.equal(clearRouting.shouldKeepClear('claude', new Set<string>()), false);
+    assert.equal(clearRouting.shouldKeepClear('claude', new Set(['clear'])), true);
+    assert.deepEqual(clearRouting.promptsForOffer('claude', lines), lines);
+    for (const provider of ['codex', 'codex-custom-other', 'antigravity'] as const) {
+      assert.equal(clearRouting.canClearInPlace(provider), false);
+      assert.equal(clearRouting.shouldKeepClear(provider, new Set(['clear'])), false);
+    }
+  });
+
   test('lines without a routed skill are sent as they are', () => {
     assert.deepEqual(pressRoutingOf(['/git-workflow:commit'], ROUTING, 'claude', 'claude-sonnet-5'), { kind: 'send' });
     assert.deepEqual(pressRoutingOf(['/workflow:decide'], ROUTING, 'claude', 'claude-sonnet-5'), { kind: 'send' });
