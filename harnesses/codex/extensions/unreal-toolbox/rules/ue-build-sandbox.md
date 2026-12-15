@@ -1,3 +1,4 @@
+<!-- read-when: UE のビルド、Automation Test の実行 -->
 # Codex での UE のビルドとサンドボックス（unreal-toolbox）
 
 UnrealBuildTool は、ワークスペースの外（エンジンのディレクトリ、`%LOCALAPPDATA%\UnrealBuildTool`、`%TEMP%`）へ書き込む。そのため、既定の `workspace-write` のサンドボックスの中では、ビルドが必ず失敗する（UBT が何も出力せずに終了コード 1 で終わる）。

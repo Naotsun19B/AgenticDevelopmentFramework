@@ -148,9 +148,9 @@ VS Code の設定ファイルも同じ扱いにする。インデントがタブ
 | 対象 | ファイル | `RULES` ブロックの中身 |
 |---|---|---|
 | Claude Code | `~/.claude/CLAUDE.md` | 生成したルールのファイルを読み込む行（`@~/.adf/dist/claude/marketplace/plugins/<pack>/rules/<rule>.md`）。ルールを変えてもブロックは変わらない |
-| Codex | `~/.codex/AGENTS.md` | ルールの本文そのもの。Codex は指示ファイルから別のファイルを読み込まないため |
+| Codex | `~/.codex/AGENTS.md` | 常時適用するルールの本文と、`read-when` を指定したルールの条件・配布先の絶対パス。該当する作業の前にエージェントが参照する |
 | Antigravity | `~/.gemini/AGENTS.md` | 共通ルールと利用者の知識を管理ブロックに書く |
-| Muse | `~/AGENTS.md` | ルールの本文そのもの（Codex と同じ）。Muse はこのファイルを毎回の会話へ読み込む |
+| Muse | `~/AGENTS.md` | ルールの本文そのもの。Muse はこのファイルを毎回の会話へ読み込む |
 
 - 出すのは、そのハーネス向けに生成したプラグインの `rules/` にあるルール。パックの `rules/` のほかに、そのハーネスの拡張がパックへ足すルール（`harnesses/<harness>/extensions/<pack>/rules/`、`conventions.md` §3.3）も入る。拡張のルールは、そのパックをそのハーネスへ導入するときだけ、そのハーネスのブロックにだけ出る。ブロックの中は、パックの名前、ルールのファイル名の順に並ぶ。
   - 例: `unreal-toolbox` の Codex 向けの拡張は、Codex のサンドボックスの中で UE のビルドが失敗することへの対処と、UAIP の手引きの場所を、Codex の指示ファイルにだけ出す。

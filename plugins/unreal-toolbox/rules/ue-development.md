@@ -1,3 +1,4 @@
+<!-- read-when: UE プロジェクト（.uproject または .uplugin）の開発 -->
 # Unreal Engine の開発（unreal-toolbox）
 
 UE プロジェクト（`.uproject` か `.uplugin` があるリポジトリ）での決まり。

@@ -1,3 +1,4 @@
+<!-- read-when: UE のエンジンソースや API の調査（委譲条件を先に確認） -->
 # UE ソース調査の委譲（unreal-toolbox）
 
 次のどれかに当たるときは、役割 `{{adf:role unreal-toolbox:source-explorer}}` に委譲する（1〜2 ファイルの軽い確認は自分でしてよい）。

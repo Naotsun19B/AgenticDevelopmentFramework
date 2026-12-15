@@ -750,6 +750,20 @@ class RuleBlockTests(InstallationTestCase):
         self.assertTrue(codex_text.endswith("<!-- END ADF RULES -->\n"))
         self.assertIn("# Conduct\n\nRun $review:inspect before answering.\n", codex_text)
 
+    def test_conditional_rule_keeps_expanded_body_at_indexed_path(self) -> None:
+        """Codex points to the deployed rule while Claude keeps its import."""
+        self.rule_path.write_text(
+            "<!-- read-when: Before review -->\n" + self.rule_path.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        self.deploy(self.desired())
+        installed_rule = self.sandbox / "home/.adf/dist/codex/marketplace/plugins/review/rules/conduct.md"
+        instructions = self.codex_file.read_text(encoding="utf-8")
+        self.assertIn(f"Before review → `{installed_rule.as_posix()}`", instructions)
+        self.assertNotIn("$review:inspect", instructions)
+        self.assertIn("$review:inspect", installed_rule.read_text(encoding="utf-8"))
+        self.assertIn("@~/.adf/dist/claude/", self.claude_file.read_text(encoding="utf-8"))
+
     def test_large_rules_are_pointed_out_for_codex(self) -> None:
         """Rules count towards the size of the Codex instruction file; small ones produce no note."""
         desired_state = self.desired()

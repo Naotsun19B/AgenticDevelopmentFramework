@@ -179,6 +179,9 @@ class ClaudeAdapter:
     # Claude Code imports a file named on a line of its own that starts with "@".
     can_import_files: bool = True
 
+    # Whether to reference conditional rules from the instruction file.
+    should_index_rules: bool = False
+
     # How Claude Code writes what a neutral text refers to.
     dialect: Dialect = _DIALECT
 

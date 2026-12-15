@@ -106,6 +106,9 @@ class InstructionTarget(Protocol):
     # there name the files; when it cannot, they carry the text of the files.
     can_import_files: bool
 
+    # Whether conditional rules are listed with their triggers and installed paths.
+    should_index_rules: bool
+
 
 class HarnessAdapter(InstructionTarget, Protocol):
     """The part of a deploy that only one harness needs."""

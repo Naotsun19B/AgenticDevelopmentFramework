@@ -173,6 +173,9 @@ class AntigravityAdapter:
     # Antigravity reads its instruction file as it is, without importing other files.
     can_import_files: bool = False
 
+    # Whether to reference conditional rules from the instruction file.
+    should_index_rules: bool = False
+
     # How Antigravity writes what a neutral text refers to.
     dialect: Dialect = _DIALECT
 

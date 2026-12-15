@@ -1,3 +1,4 @@
+<!-- read-when: UE の C++ 変更、MSVC のリンクエラー調査 -->
 # MSVC のリンクと DLL エクスポート（unreal-toolbox）
 
 LNK2019 / LNK2001 を繰り返さないための決まり。

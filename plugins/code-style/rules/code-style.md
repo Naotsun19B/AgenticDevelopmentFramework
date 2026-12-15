@@ -1,3 +1,4 @@
+<!-- read-when: ソースコードの作成・編集・規約の確認や更新 -->
 # コードスタイル（code-style）
 
 規約は code-style パックが管理し、プロジェクトごとに {{adf:skill code-style:init}} で `.agents/code-style/rules/` へ展開する。

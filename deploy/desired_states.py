@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
@@ -477,25 +478,30 @@ def _harness_state(
 
 
 def _rules_block(harness: str, artifacts: dict[str, bytes], locations: Locations) -> TextBlock | None:
-    """Return the block that makes every session of a harness read the rules of the installed packs.
-
-    A harness whose instruction file can import files gets the list of the
-    generated rule files. Any other harness reads its instruction file as it
-    is, so the block carries the rules themselves. Without rules there is no
-    block.
-    """
+    """Import, reference or inline each installed rule according to the instruction target."""
     rule_paths = sorted(relative_path for relative_path in artifacts if _is_rule_path(relative_path))
     if not rule_paths:
         return None
 
     instruction_target = instruction_target_of(harness)
     block_lines = [_RULES_BLOCK_NOTICE]
+    conditional_rules: list[str] = []
     for rule_path in rule_paths:
+        installed_path = locations.adf_path(f"{DIST_DIRECTORY}/{harness}/{rule_path}")
         if instruction_target.can_import_files:
-            installed_path = locations.adf_path(f"{DIST_DIRECTORY}/{harness}/{rule_path}")
             block_lines.append(_IMPORT_PREFIX + _home_relative_path(locations, installed_path))
+            continue
+
+        rule_text = artifacts[rule_path].decode("utf-8").strip("\n")
+        condition = re.match(r"<!-- read-when: ([^\r\n]+) -->\r?\n", rule_text)
+        if instruction_target.should_index_rules and condition and condition[1].strip():
+            conditional_rules.append(f"- {condition[1].strip()} → `{installed_path.as_posix()}`")
         else:
-            block_lines.extend(("", artifacts[rule_path].decode("utf-8").strip("\n")))
+            block_lines.extend(("", rule_text))
+
+    if conditional_rules:
+        block_lines.extend(("", "## 作業別の規則", "", "作業に着手する前に、該当する規則をすべて読んで従う。", ""))
+        block_lines.extend(conditional_rules)
 
     return TextBlock(
         root_key=instruction_target.root_key,
