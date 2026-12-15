@@ -198,6 +198,66 @@ function StatusSection({ theme, status }: {
   );
 }
 
+/** Compare the estimate to the actual quota reset, in the viewer's time zone. */
+function WeeklyForecast({ theme, estimate, nowMs }: {
+  // Colours for the details card.
+  theme: UsageTheme;
+
+  // Null until readings and imported events overlap.
+  estimate: UsageReportView['weekly'];
+
+  // The same clock as the quota countdown.
+  nowMs: number;
+}): ReactElement | null {
+  const { t, locale } = useTranslation(messages);
+  if (estimate === undefined) {
+    return null;
+  }
+
+  const numbers = new Intl.NumberFormat(locale);
+  const hasExpired = !estimate || estimate.reset <= nowMs || nowMs - estimate.at > 3600000;
+  function prediction(): string {
+    if (!estimate || hasExpired || estimate.remaining === null) {
+      return t('details.collecting');
+    }
+
+    if (estimate.remaining === 0) {
+      return t('details.exhausted');
+    }
+
+    if (estimate.eta === null) {
+      return t('details.idle');
+    }
+
+    if (estimate.eta >= estimate.reset) {
+      return t('details.safe');
+    }
+
+    return new Date(estimate.eta).toLocaleString(locale, {
+      month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    });
+  }
+
+  return (
+    <View style={{ gap: 4, padding: 8, borderRadius: 6, backgroundColor: theme.colors.surface2 }}>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>
+        {t('details.weekly')}{estimate?.source === 'antigravity' ? ' · Gemini' : ''}
+      </Text>
+      {estimate?.current && !hasExpired ?
+        <LabeledLine theme={theme} label={t('details.average')} value={numbers.format(estimate.current)} /> : null}
+      {estimate && !hasExpired && estimate.remaining !== null && estimate.rate !== null ? <>
+        <LabeledLine theme={theme} label={t('details.remaining')} value={numbers.format(estimate.remaining)} />
+        <LabeledLine theme={theme} label={t('details.pace')} value={numbers.format(estimate.rate)} />
+        <LabeledLine theme={theme} label={t('details.exhaustion')} value={prediction()} />
+        {estimate.eta && estimate.eta < estimate.reset && estimate.remaining > 0 ?
+          <Text style={{ color: theme.colors.statusWarning, fontSize: SMALL_FONT_SIZE }}>
+            {t('details.early', { hours: ((estimate.reset - estimate.eta) / 3600000).toFixed(1) })}
+          </Text> : null}
+      </> : <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL_FONT_SIZE }}>{prediction()}</Text>}
+    </View>
+  );
+}
+
 /** One account's card. */
 function ReportCard({ theme, report, status, nowMs }: {
   // The colours to draw with.
@@ -263,6 +323,7 @@ function ReportCard({ theme, report, status, nowMs }: {
           nowMs={nowMs}
         />
       ))}
+      <WeeklyForecast theme={theme} estimate={report.weekly} nowMs={nowMs} />
       {report.balances.map((balance) => (
         <LabeledLine key={balance.id} theme={theme} label={balance.label} value={balanceTextOf(balance, t, locale)} />
       ))}

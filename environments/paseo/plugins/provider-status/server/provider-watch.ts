@@ -16,6 +16,7 @@ import { readSettings, settingsPath } from './vendored-modules/provider-status-s
 import { createStatusMonitors } from './status-monitors';
 import { watchProviderUpdates } from './provider-updates';
 import { createDaemonClient, createUsageReader } from './usage-reader';
+import { createWeeklyReader } from './weekly-usage';
 import { withoutReplacedSources } from './vendored-modules/replaced-usage-sources/replaced-sources';
 
 /**
@@ -51,6 +52,8 @@ export function startProviderWatch(server: PluginServerContext): () => void {
   const subscribers = new Set<(event: ProviderStatusSnapshot) => Promise<void>>();
 
   const usageReader = createUsageReader();
+  const readWeekly = createWeeklyReader();
+  let latestReports: UsageReportView[] = [];
 
   // The last snapshot sent, sent at once to a client that subscribes.
   let lastSnapshot: ProviderStatusSnapshot = {
@@ -89,16 +92,25 @@ export function startProviderWatch(server: PluginServerContext): () => void {
     const read = (async (): Promise<void> => {
       try {
         const reports = withoutReplacedSources(await usageReader.read(shouldForceRefresh));
+        latestReports = reports;
         if (subscribers.size > 0) {
           monitors.setWatched(connectedSourceIdsOf(reports));
         }
 
         publish({
           ...lastSnapshot,
-          reports,
+          reports: reports.map((report) => {
+            const previous = lastSnapshot.reports.find((item) => item.id === report.id);
+            return { ...report, weekly: (previous?.successfulAt === report.successfulAt ? previous?.weekly : undefined) };
+          }),
           statuses: monitors.views(),
           fetchedAt: new Date().toISOString(),
           error: null,
+        });
+        readWeekly(reports, (updated) => {
+          if (latestReports === reports && subscribers.size > 0) {
+            publish({ ...lastSnapshot, reports: updated });
+          }
         });
       } catch (error) {
         console.error(`[provider-status] reading usage failed: ${messageOf(error)}`);

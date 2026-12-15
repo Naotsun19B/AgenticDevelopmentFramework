@@ -1,6 +1,15 @@
 import { defineRpc, defineSettings, type RpcInput } from '@getpaseo/plugin';
 import { z } from 'zod';
 
+import { weeklySeries } from './vendored-modules/weekly-usage/weekly';
+
+/** The current and previous quota windows, independent of project filters. */
+export const weeklyUsage = defineRpc({
+  name: 'usage.weekly',
+  input: z.object({}),
+  output: z.array(weeklySeries.omit({ id: true })),
+});
+
 /** Supported calendar shortcuts. */
 export const PERIODS = [
   'today', 'yesterday', 'this-week', 'last-week', 'last-7-days', 'last-4-weeks',
@@ -20,6 +29,17 @@ export const IMPORT_KINDS = ['full', 'since-last-day'] as const;
 
 /** One kind of log import. */
 export type ImportKind = (typeof IMPORT_KINDS)[number];
+
+/** Minutes between automatic attempts on the selected host. */
+export const IMPORT_INTERVAL_MINUTES = 15;
+
+/** One opt-in shared by all clients on this host. */
+export const importPreferences = defineSettings({
+  id: 'imports',
+  scope: 'host',
+  version: 1,
+  schema: z.object({ shouldAutoImport: z.boolean().default(false) }),
+});
 
 /**
  * Display choices that this device keeps between visits to the dashboard.
@@ -148,6 +168,7 @@ export const usageImport = defineRpc({
   input: z.object({ start: z.boolean(), kind: z.enum(IMPORT_KINDS).optional() }),
   output: z.object({
     state: z.enum(['idle', 'running', 'complete', 'error']),
+    completedAt: z.number().optional(),
     progress: z.string().optional(),
     // Kind of the import that is running or last ran on this host.
     kind: z.enum(IMPORT_KINDS).optional(),

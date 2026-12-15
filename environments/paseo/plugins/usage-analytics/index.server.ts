@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 import {
+  IMPORT_INTERVAL_MINUTES, importPreferences, weeklyUsage,
   deleteSavedReport, savedReports, setProjectSharing, usageExport, usageFilterOptions, usageImport,
   usageProjects, usageSummary, usageWrapped, wrappedExport, type ImportKind, type ReportQuery, type UsageQuery,
 } from './shared/contracts';
@@ -16,11 +17,11 @@ function launcher(): string {
 }
 
 /** Invoke only structured CLI commands and keep subprocess errors on the host. */
-function run(argumentsList: readonly string[], timeout = 120_000): Promise<string> {
+function run(argumentsList: readonly string[], timeout = 120_000, script = 'usage.py'): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       pythonCommand(),
-      [launcher(), 'usage-analytics', 'scripts/usage.py', ...argumentsList],
+      [launcher(), 'usage-analytics', 'scripts/' + script, ...argumentsList],
       { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout, windowsHide: true },
       (error, stdout) => {
         if (error !== null) {
@@ -63,6 +64,7 @@ export default function contribute(server: PluginServerContext): () => void {
   let progress: string | undefined;
   let reportState: ({ key: string } & RpcOutput<typeof usageWrapped>) | undefined;
   server.handle(usageFilterOptions, async () => JSON.parse(await run(['filter-options'])));
+  server.handle(weeklyUsage, async () => JSON.parse(await run([], 60_000, 'weekly_usage.py')));
   server.handle(usageSummary, async (input) => JSON.parse(await run(['summary', ...summaryArguments(input), '--pricing'])));
   server.handle(usageProjects, async () => JSON.parse(await run(['projects'])));
   server.handle(setProjectSharing, async ({ id, isShared }) => JSON.parse(await run([
@@ -95,10 +97,11 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(wrappedExport, (input) => run([
     ...reportArguments(input), '--format', input.format, ...option('--language', input.language),
   ]));
-  server.handle(usageImport, async ({ start, kind }) => {
-    if (start && importState !== 'running') {
+  let completedAt: number | undefined;
+  function startImport(kind: ImportKind): void {
+    if (importState !== 'running') {
       importState = 'running';
-      importKind = kind ?? 'full';
+      importKind = kind;
       progress = undefined;
       // The last day is counted in the CLI's default timezone, the same calendar the other commands use.
       const importArguments = ['import', '--progress', ...(importKind === 'since-last-day' ? ['--since-last-day'] : [])];
@@ -107,6 +110,10 @@ export default function contribute(server: PluginServerContext): () => void {
         { encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, timeout: 45 * 60_000, windowsHide: true },
         (error) => {
           importState = (error === null ? 'complete' : 'error');
+          if (error === null) {
+            completedAt = Date.now();
+          }
+
           importer = undefined;
           progress = undefined;
         },
@@ -120,9 +127,43 @@ export default function contribute(server: PluginServerContext): () => void {
         });
       }
     }
-    return { state: importState, progress, kind: importKind };
+  }
+
+  server.handle(usageImport, async ({ start, kind }) => {
+    if (start) {
+      startImport(kind ?? 'full');
+    }
+
+    return { state: importState, progress, kind: importKind, completedAt };
   });
+
+  const settings = server.registerSettings(importPreferences);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let hasReceivedUpdate = false;
+  function schedule(shouldAutoImport: boolean): void {
+    if (!shouldAutoImport) {
+      clearInterval(timer);
+      timer = undefined;
+    } else if (timer === undefined) {
+      timer = setInterval(() => startImport('since-last-day'), IMPORT_INTERVAL_MINUTES * 60_000);
+    }
+  }
+
+  const unsubscribe = settings.subscribe((state) => {
+    hasReceivedUpdate = true;
+    schedule(state.status === 'ready' && state.values.shouldAutoImport);
+  });
+  // A newer setting or shutdown can arrive before the initial read finishes.
+  void settings.read().then((state) => {
+    if (!hasReceivedUpdate) {
+      schedule(state.status === 'ready' && state.values.shouldAutoImport);
+    }
+  }).catch(() => console.warn('[usage-analytics] Could not read automatic import settings.'));
+
   return () => {
+    hasReceivedUpdate = true;
+    void unsubscribe();
+    clearInterval(timer);
     importer?.kill();
   };
 }

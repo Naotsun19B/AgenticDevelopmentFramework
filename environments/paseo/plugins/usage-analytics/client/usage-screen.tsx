@@ -6,6 +6,7 @@ import { Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 
 import {
   CURRENCIES, GROUPS, PERIODS, deleteSavedReport, displayPreferences, savedReports, setProjectSharing, usageExport,
+  IMPORT_INTERVAL_MINUTES, importPreferences, weeklyUsage,
   usageFilterOptions, usageImport, usageProjects, usageSummary, usageWrapped, wrappedExport,
   type DisplayPreferences, type ImportKind, type ReportQuery, type UsageQuery,
 } from '../shared/contracts';
@@ -31,6 +32,82 @@ interface SavedReport {
 }
 
 type Theme = PluginScreenProps['theme'];
+
+/** Scale time within one reset window and keep the selected point readable on small screens. */
+function WeeklyChart({ theme, series }: {
+  // Current host colours.
+  theme: Theme;
+
+  // Measurements for one provider.
+  series: import('@getpaseo/plugin').RpcOutput<typeof weeklyUsage>[number];
+}): ReactElement {
+  const { t, locale } = useTranslation(messages);
+  const [width, setWidth] = useState(0);
+  const [showPrevious, setPrevious] = useState<boolean>();
+  const isPrevious = showPrevious ?? (series.current === null && series.previous !== null);
+  const [selectedAt, select] = useState<number>();
+  const points = series.points.filter((point) => point.previous === isPrevious);
+  const selected = points.find((point) => point.at === selectedAt) ?? points.at(-1);
+  const maximum = Math.max(1, ...series.points.map((point) => point.value));
+  const week = 604800000;
+  const start = series.reset - (isPrevious ? 2 : 1) * week;
+  const date = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' });
+  const number = new Intl.NumberFormat(locale);
+  const name = ({ claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity · Gemini' } as const);
+  const label = (value: number | null): string => (value === null ? '—' : number.format(value));
+  const color = theme.colors.foreground;
+  const muted = theme.colors.foregroundMuted;
+  const positions = points.map((point) => ({
+    ...point,
+    left: 10 + (point.at - start) / week * Math.max(0, width - 20),
+    top: 110 - point.value / maximum * 100,
+  }));
+
+  return (
+    <View style={{ gap: 6, padding: 12, borderRadius: 8, backgroundColor: theme.colors.surface1 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <Text style={{ color, fontWeight: '600' }}>{name[series.source as keyof typeof name] ?? series.source}</Text>
+        <Text style={{ color: muted }}>
+          {t('weeklyMean', { current: label(series.current), previous: label(series.previous) })}
+        </Text>
+        <Action theme={theme} label={t('weeklyCurrent')} isSelected={!isPrevious} onPress={() => setPrevious(false)} />
+        <Action theme={theme} label={t('weeklyPrevious')} isSelected={isPrevious} onPress={() => setPrevious(true)} />
+      </View>
+      {selected ? <>
+        <Text style={{ color }}>{new Date(selected.at).toLocaleString(locale)} · {label(selected.value)} / 1%</Text>
+        <Text style={{ color: muted, fontSize: 11 }}>{label(maximum)}</Text>
+        <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+          style={{ height: 120, borderColor: theme.colors.border, borderTopWidth: 1, borderBottomWidth: 1 }}>
+          {positions.map((point, index) => {
+            const prior = positions[index - 1];
+            if (!prior) {
+              return null;
+            }
+
+            const horizontal = point.left - prior.left;
+            const vertical = point.top - prior.top;
+            const length = Math.hypot(horizontal, vertical);
+            return <View key={point.at} pointerEvents="none" style={{
+              position: 'absolute', height: 2, width: length, backgroundColor: muted,
+              left: (point.left + prior.left - length) / 2, top: (point.top + prior.top) / 2 - 1,
+              transform: [{ rotate: Math.atan2(vertical, horizontal) + 'rad' }],
+            }} />;
+          })}
+          {positions.map((point) => {
+            const size = (selected.at === point.at ? 10 : 6);
+            return <Pressable key={point.at} onPress={() => select(point.at)} hitSlop={5}
+              accessibilityLabel={new Date(point.at).toLocaleString(locale) + ' · ' + label(point.value)}
+              style={{ position: 'absolute', left: point.left - size / 2, top: point.top - size / 2,
+                width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />;
+          })}
+        </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          {[0, 2, 4, 7].map((day) => <Text key={day} style={{ color: muted }}>{date.format(start + day * week / 7)}</Text>)}
+        </View>
+      </> : <Text style={{ color: muted }}>{t('weeklyWaiting')}</Text>}
+    </View>
+  );
+}
 type Metric = 'total' | 'without_cache_read';
 
 const STORY = ['Overview', 'Timeline', 'Models', 'Projects'] as const;
@@ -242,6 +319,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
   const [mode, setMode] = useState<'analytics' | 'wrapped'>('analytics');
   const [query, setQuery] = useState<UsageQuery>({ period: 'this-month', group: 'day' });
   const preferences = useSettings(displayPreferences);
+  const imports = useSettings(importPreferences);
   const currency: Currency = query.currency ?? 'USD';
   const activeQuery: UsageQuery = { ...query, currency };
   // Becomes true once the stored period and currency have been applied, or found unavailable.
@@ -284,6 +362,14 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
   const [pendingDeletion, setPendingDeletion] = useState<SavedReport | undefined>(undefined);
   const summaryRpc = useRpc(usageSummary);
   const importRpc = useRpc(usageImport);
+  const hostKey = host?.id;
+  const weeklyRpc = useRpc(weeklyUsage);
+  const weekly = useQuery({
+    queryKey: ['adf-usage', hostKey, 'weekly'],
+    queryFn: () => weeklyRpc({}),
+    enabled: mode === 'analytics',
+    refetchInterval: 300_000,
+  });
   const wrappedRpc = useRpc(usageWrapped);
   const savedReportsRpc = useRpc(savedReports);
   const exportRpc = useRpc(usageExport);
@@ -293,7 +379,6 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
   const filterOptionsRpc = useRpc(usageFilterOptions);
   const deleteReportRpc = useRpc(deleteSavedReport);
   const queryClient = useQueryClient();
-  const hostKey = host?.id;
   const projectKey = ['adf-usage-projects', hostKey] as const;
   const catalog = useQuery({ queryKey: projectKey, queryFn: () => projectsRpc({}) });
   const filterOptions = useQuery({
@@ -341,7 +426,11 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
   const importStatus = useQuery({
     queryKey: ['adf-usage-import', hostKey],
     queryFn: () => importRpc({ start: false }),
-    refetchInterval: (current) => current.state.data?.state === 'running' ? 2_000 : false,
+    refetchInterval: (current) => (
+      current.state.data?.state === 'running' ?
+      2_000 :
+      (imports.status === 'ready' && imports.values.shouldAutoImport ? 30_000 : false)
+    ),
   });
   const importAction = useMutation({
     mutationFn: (kind: ImportKind) => importRpc({ start: true, kind }),
@@ -376,7 +465,7 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
       void queryClient.invalidateQueries({ queryKey: ['adf-usage-projects', hostKey] });
       void queryClient.invalidateQueries({ queryKey: ['adf-usage-filter-options', hostKey] });
     }
-  }, [hostKey, importStatus.data?.state, queryClient]);
+  }, [hostKey, importStatus.data?.state, importStatus.data?.completedAt, queryClient]);
 
   const modelOptions = [
     { value: '', label: t('allModels') },
@@ -492,6 +581,26 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
           isDisabled={isImporting} onPress={() => importAction.mutate('since-last-day')} />
       </View>
       {isImporting ? null : <Text style={{ color: theme.colors.foregroundMuted }}>{t('importNewLogsHint')}</Text>}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Switch
+          accessibilityLabel={t('autoImport', { minutes: IMPORT_INTERVAL_MINUTES })}
+          disabled={imports.status !== 'ready' || imports.saving}
+          value={imports.status === 'ready' && imports.values.shouldAutoImport}
+          onValueChange={(shouldAutoImport) => {
+            if (imports.status === 'ready') {
+              void imports.save({ shouldAutoImport }, imports.revision);
+            }
+          }}
+        />
+        <Text style={{ color: theme.colors.foreground, flexShrink: 1 }}>
+          {t('autoImport', { minutes: IMPORT_INTERVAL_MINUTES })}
+        </Text>
+      </View>
+      {(
+        imports.saveError || imports.status === 'error' || imports.status === 'invalid' ?
+        <Text style={{ color: theme.colors.foregroundMuted }}>{t('hostError')}</Text> :
+        null
+      )}
       {isImporting && progress ? <Text style={{ color: theme.colors.foregroundMuted }}>
         {t('importProgress', {
           provider: (progress[1] === 'claude-code' ? 'Claude Code' : (progress[1] === 'codex' ? 'Codex' : 'Antigravity')),
@@ -512,6 +621,15 @@ function HostUsageScreen({ theme, layout, host }: PluginScreenProps): ReactEleme
       </View> : null}
       {mode === 'analytics' ? (
         <>
+          <View style={{ gap: 8 }}>
+            <Text style={{ color: theme.colors.foreground, fontWeight: '600' }}>{t('weeklyTitle')}</Text>
+            <Text style={{ color: theme.colors.foregroundMuted }}>
+              {t(weekly.error ? 'hostError' : (weekly.data?.length ? 'weeklyHelp' : 'weeklyWaiting'))}
+            </Text>
+            {weekly.data?.map((series, index) => (
+              <WeeklyChart key={[hostKey, series.source, index].join('-')} theme={theme} series={series} />
+            ))}
+          </View>
           <View style={{ gap: 8 }}>
             <Action theme={theme} label={t('sharing')} isSelected={showsProjects}
               onPress={() => setShowsProjects(!showsProjects)} />

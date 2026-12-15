@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "shared/vendored-modules/weekly-usage",
+      "from": "shared:weekly-usage"
+    },
+    {
       "to": "server/vendored-modules/python-command/python-command.ts",
       "from": "shared:python-command/python-command.ts"
     }

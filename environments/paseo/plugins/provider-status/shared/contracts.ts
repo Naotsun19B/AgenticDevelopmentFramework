@@ -1,6 +1,8 @@
 import { defineRpc, defineSubscription } from '@getpaseo/plugin';
 import { z } from 'zod';
 
+import type { WeeklyEstimate } from './vendored-modules/weekly-usage/weekly';
+
 import type { ProviderStatusSettings } from './vendored-modules/provider-status-settings/settings';
 
 export { DEFAULT_SETTINGS, type ProviderStatusSettings } from './vendored-modules/provider-status-settings/settings';
@@ -79,6 +81,9 @@ export interface UsageDetailReading {
 
 /** One account's report from one usage source, flattened for the client. */
 export interface UsageReportView {
+  /** Weekly token estimate for a supported quota, null while collecting data. */
+  weekly?: WeeklyEstimate | null;
+
   /** The report's ID, stable across refreshes. */
   id: string;
 

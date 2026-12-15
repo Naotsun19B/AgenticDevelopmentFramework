@@ -525,6 +525,11 @@ def _run(options: argparse.Namespace, data_root: Path) -> str:
 
         if options.command == "import":
             report = _import(database, options, config)
+            # A read-only connection can create a fresh WAL without importing any logs.
+            with database:
+                database.execute("CREATE TABLE IF NOT EXISTS last_import (completed_ms INTEGER NOT NULL)")
+                database.execute("DELETE FROM last_import")
+                database.execute("INSERT INTO last_import VALUES (?)", (int(datetime.now().timestamp() * 1000),))
         elif options.command == "status":
             report = _status(database)
         else:
