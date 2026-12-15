@@ -39,6 +39,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const result = {
     initialize: { userAgent: "codex_cli_rs/0.177.4 (Windows)" },
     "thread/list": { data: [thread] },
+    'skills/list': {
+      data: [{ skills: [{ name: 'fixture:check', path: '/fixture/SKILL.md', description: 'Test command' }] }],
+    },
     "thread/read": { thread },
     "thread/start": { thread },
     "thread/resume": { thread },

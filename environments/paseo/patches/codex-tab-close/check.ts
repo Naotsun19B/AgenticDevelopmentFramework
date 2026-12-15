@@ -107,10 +107,24 @@ async function check() {
       await assert.rejects(reopened.run('/clear\nnever run'), /fixture start failure/);
       assert.equal(reopened.describePersistence()?.sessionId, latest.sessionId);
       await reopened.run('still here');
+      const commands = await reopened.listCommands?.();
+      assert(commands?.some((command) => command.name === 'fixture:check'));
+      await reopened.run('/fixture:check');
+      await reopened.run('/fixture:check "two words"\nsecond line');
       await reopened.close();
       const calls = readFileSync(log + '.jsonl', 'utf8').trim().split('\n').map((line) => JSON.parse(line));
       const turns = calls.filter((call) => call.method === 'turn/start');
-      assert.deepEqual(turns.map((call) => call.params.threadId), [original, next.threadId, empty.threadId]);
+      assert.deepEqual(
+        turns.map((call) => call.params.threadId),
+        [original, next.threadId, empty.threadId, empty.threadId, empty.threadId],
+      );
+      for (const [index, suffix] of ['', ' "two words"\nsecond line'].entries()) {
+        const blocks = turns[index + 3].params.input;
+        assert(blocks.some((block: { type: string; name?: string }) =>
+          block.type === 'skill' && block.name === 'fixture:check'));
+        assert.equal(blocks.find((block: { type: string }) => block.type === 'text').text, '$fixture:check' + suffix);
+      }
+      console.log('Autocomplete commands with and without arguments passed');
       assert.equal(turns[1].params.input[0].text, 'fixture follow-up');
       assert(!JSON.stringify(turns[1]).includes('fixture question'));
       assert.equal(turns[2].params.input[0].text, 'still here');

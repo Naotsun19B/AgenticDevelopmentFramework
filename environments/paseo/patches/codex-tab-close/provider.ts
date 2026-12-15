@@ -22,6 +22,7 @@ import pino from "pino";
 
 const supported = [
   "prompt.message",
+  'prompt.command',
   "prompt.image",
   "prompt.output_schema",
   "session.configure",
@@ -358,10 +359,16 @@ function connect(
   ) {
     const { sessionId } = input;
     const prompt = input.prompt;
-    if (active.has(sessionId) || prompt.delivery === "steer" || prompt.input.type !== "message") {
+    if (active.has(sessionId) || prompt.delivery === "steer") {
       throw new Error("Send a message after the current turn finishes");
     }
-    const content = prompt.input.content.map((block) => {
+    // Paseo splits advertised slash skills at the first space. Codex resolves the slash mention into a skill block.
+    const request = prompt.input;
+    const blocks = (request.type === 'command' ?
+      [{ type: 'text' as const, text: '/' + request.name + (request.arguments ? ' ' + request.arguments : '') }] :
+      request.content
+    );
+    const content = blocks.map((block) => {
       if (block.type === "forge_change_request" || block.type === "forge_issue") {
         if (!block.forge) throw new Error("Missing forge for attachment");
         return { ...block, forge: block.forge };
