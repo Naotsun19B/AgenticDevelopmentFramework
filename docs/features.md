@@ -224,7 +224,7 @@ Codex 向けの overlay は、いまは 1 つも無い。Codex 向けの拡張�
 
 本家に提案する差分と、採用まで使うプラグインを修正ごとにまとめる。ビルドして明示的に選んだプラグインだけを配る。[codex-tab-close](../environments/paseo/patches/codex-tab-close/README.md) は、Paseo でタブを閉じても Codex の履歴を Import session に残す。
 
-同じ CLI とアカウントを使う修正を `<標準ID>-custom` にまとめる。`codex-custom` は履歴保持と [スレッド切り替え](../environments/paseo/patches/codex-clear/README.md) に対応する。command-buttons のクリアボタンと推奨コマンドの先頭の `/clear` はタブを維持して Codex の文脈をリセットする。旧 ID `codex-custom-keep-history` でも既存の会話を続けられる。
+同じ CLI とアカウントを使う修正を `<標準ID>-custom` にまとめる。`codex-custom` は履歴保持と [スレッド切り替え](../environments/paseo/patches/codex-clear/README.md) に対応する。command-buttons のクリアボタンと推奨コマンドの先頭の `/clear` はタブを維持して Codex の文脈をリセットする。旧 ID のチャットは更新前に `codex-custom` に移行する。
 
 [antigravity-custom](../environments/paseo/patches/antigravity-custom/README.md) は、agy が返す Windows のパスを復元して Import session のワークスペース照合に使う。クリアボタンと推奨コマンドの先頭の `/clear` で、同じタブのまま新しい Antigravity セッションに切り替えられる。
 

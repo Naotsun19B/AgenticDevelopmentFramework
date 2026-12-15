@@ -516,10 +516,10 @@ function connect(
 }
 
 /** Keep the provider ID independent of the stock Codex registration. */
-export function createProvider(id: string = 'codex-custom'): ProviderRegistration {
+export function createProvider(): ProviderRegistration {
   return {
-    id,
-    label: (id === 'codex-custom' ? 'Codex (Custom)' : 'Codex (Keep History)'),
+    id: 'codex-custom',
+    label: 'Codex (Custom)',
     command: ["codex"],
     async status({ launch }) {
       return (await client(launch).isAvailable())

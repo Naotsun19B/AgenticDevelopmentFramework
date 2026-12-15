@@ -28,7 +28,7 @@ async function check() {
     },
   } as PluginServerContext);
   registry.replace(registrations);
-  assert(registry.definitions()['codex-custom-keep-history']);
+  assert.deepEqual(Object.keys(registry.definitions()), ['codex-custom']);
   const fixture = process.argv.includes("--fixture");
   const log = resolve(mkdtempSync(resolve(tmpdir(), "paseo-fixture-")), "calls.txt");
   const settings = fixture

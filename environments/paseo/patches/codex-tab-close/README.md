@@ -6,14 +6,14 @@ Paseo v0.21.3 の標準 Codex に `provider.patch` を適用した暫定プラ�
 
 1. 下記の手順でプラグインをビルドします。生成物は Git の管理外です。
 2. ADF のデプロイ設定で Paseo プラグイン `codex-tab-close` を追加し、適用します。初期選択には含まれません。
-3. Paseo の Providers で `Codex (Custom)`（`codex-custom`）を有効にします。旧 ID `codex-custom-keep-history` は既存のタブを再開するために残します。
+3. Paseo の Providers で `Codex (Custom)`（`codex-custom`）を有効にします。旧 ID `codex-custom-keep-history` のチャットがある場合は、更新前にアーカイブ済みの分も含めてバックアップし、`provider`、`runtimeInfo.provider`、`persistence.provider` を `codex-custom` に移行します。移行後はデーモンを再起動してください。
 4. 修正版で新しい会話を作り、閉じてから同じワークスペースの Import session で再開します。
 
 両方で同じ CLI、アカウント、モデルプロバイダー、CODEX_HOME を使うと Codex の保存先は共通です。組み込み版のコマンドや環境変数の上書きは、別 ID に自動継承されません。Paseo のエージェント ID、タブ、タイトルやアーカイブ状態は移行されません。Import session で同じ会話が二重に見える場合があります。同じスレッドを両方で同時に再開しないでください。過去に Codex 側でアーカイブ済みの会話は標準版の Show archived から戻します。
 
 ## 同じタブで文脈をリセットする
 
-command-buttons のクリアボタンか、先頭が `/clear` の推奨コマンドを使います。新旧両 ID に対応します。Paseo v0.21.3 の入力欄に単独の `/clear` を直接入力すると、アプリが先に処理し、新しい下書きに切り替わります。
+command-buttons のクリアボタンか、先頭が `/clear` の推奨コマンドを使います。Paseo v0.21.3 の入力欄に単独の `/clear` を直接入力すると、アプリが先に処理し、新しい下書きに切り替わります。
 
 新しいスレッドに空の developer 項目を保存してから、再開先を切り替えて旧 ID と新 ID を表示します。直後のコマンドは同じリクエストで受け取り、切り替えに失敗した場合は送信しません。旧スレッドはタイムラインの復元時だけ読みます。旧版の再開情報も読めますが、切り替え後の再開情報を旧版で開くことはできません。旧スレッドを Codex 側で削除するとその履歴を復元できません。
 

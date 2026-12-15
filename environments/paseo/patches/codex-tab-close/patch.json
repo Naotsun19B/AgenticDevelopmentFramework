@@ -5,6 +5,5 @@
   "commit": "78ce8ef31e010c3aaa8045b946b644d2a57e6db1",
   "provider": "codex",
   "customProviderId": "codex-custom",
-  "legacyProviderId": "codex-custom-keep-history",
   "discussion": null
 }
