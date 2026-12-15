@@ -137,14 +137,18 @@ def validate_paseo_plugins(repository_root: Path, plugins: tuple[PaseoPlugin, ..
     findings: list[Finding] = []
     for plugin in plugins:
         location = plugin.directory.relative_to(repository_root).as_posix()
-        if plugin.is_patch and (repository_root / PASEO_PLUGINS_SOURCE / plugin.folder_name).exists():
+        expected_id = plugin.folder_name
+        # Keep existing installs and selections bound to the original published plugin ID.
+        if plugin.is_patch and plugin.folder_name == "codex-custom":
+            expected_id = "codex-tab-close"
+
+        if plugin.is_patch and (repository_root / PASEO_PLUGINS_SOURCE / expected_id).exists():
             findings.append(source_error(location, "a patch must not replace an existing plugin ID"))
 
-        if plugin.plugin_id != plugin.folder_name:
+        if not plugin.plugin_id or plugin.plugin_id != expected_id:
             manifest_location = f"{location}/{PASEO_MANIFEST_FILE}"
-            findings.append(
-                source_error(manifest_location, "the manifest must carry an 'id' equal to the folder name")
-            )
+            target = ("the folder name" if expected_id == plugin.folder_name else f"'{expected_id}'")
+            findings.append(source_error(manifest_location, f"the manifest must carry an 'id' equal to {target}"))
 
         if not (plugin.directory / PACKAGE_FILE).is_file():
             findings.append(source_error(f"{location}/{PACKAGE_FILE}", "the plugin has no package file"))

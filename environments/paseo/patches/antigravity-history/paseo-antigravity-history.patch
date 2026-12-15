@@ -1,24 +1,30 @@
 diff --git a/plugins/antigravity-provider/server/provider.ts b/plugins/antigravity-provider/server/provider.ts
 --- a/plugins/antigravity-provider/server/provider.ts
 +++ b/plugins/antigravity-provider/server/provider.ts
-@@ -9,6 +9,7 @@
-   ProviderRegistration,
- } from "@getpaseo/plugin/server/provider";
- import { z } from "zod";
+@@ -1,5 +1,6 @@
+ import { createHash } from "node:crypto";
+ import { stat } from "node:fs/promises";
 +import { withSessionDirectories } from "./history.js";
- import { mapToolCall } from "./tool-calls.js";
+ import { execCommand } from "@getpaseo/plugin/server";
+ import { runAcpProvider, type AcpTransformer } from "@getpaseo/plugin/server/acp";
+ import type {
+@@ -246,6 +247,16 @@
+ }
  
- const legacySession = z.object({
-@@ -285,6 +286,9 @@
-   });
-   return {
-     ...provider,
+ export function createAntigravityProvider(): ProviderRegistration {
++  const provider = createNativeProvider();
++  return {
++    ...provider,
 +    async connect(request) {
 +      return withSessionDirectories(await provider.connect(request));
 +    },
-     // An on-demand catalog is reused across Paseo upgrades with its modes as first discovered, so
-     // fold the mode metadata table into the cache key to invalidate stale catalogs automatically.
-     async getCatalogCacheKey(options) {
++  };
++}
++
++function createNativeProvider(): ProviderRegistration {
+   const provider = runAcpProvider({
+     id: "antigravity",
+     label: "Antigravity",
 diff --git a/plugins/antigravity-provider/server/provider.test.ts b/plugins/antigravity-provider/server/provider.test.ts
 --- a/plugins/antigravity-provider/server/provider.test.ts
 +++ b/plugins/antigravity-provider/server/provider.test.ts

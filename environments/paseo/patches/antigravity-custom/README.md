@@ -20,19 +20,16 @@ Paseo v0.21.3 の組み込み Antigravity プロバイダーを利用する、�
 
 ## 再ビルドと検証
 
-`patch.json` のコミットの Paseo に npm で依存関係を導入し、`npm run build:server-deps` を実行します。このフォルダーをそのルート直下へ `adf-agy` としてコピーし、Paseo ルートから実行します。本家向けパッチはビルドに不要です。
+`patch.json` のコミットの Paseo に npm で依存関係を導入し、`npm run build:server-deps` を実行します。このフォルダーをそのルート直下へ `antigravity-custom` としてコピーし、Paseo ルートから実行します。本家向けパッチはビルドに不要です。
 
 ```powershell
-node adf-agy/build.mjs
-node_modules/.bin/tsgo.cmd -p adf-agy/tsconfig.json
-node_modules/.bin/tsx.cmd adf-agy/check.ts
+node antigravity-custom/build.mjs
+node_modules/.bin/tsgo.cmd -p antigravity-custom/tsconfig.json
+node_modules/.bin/tsx.cmd antigravity-custom/check.ts
 ```
 
-成功後、`adf-agy/plugin` の `server/provider.js`、`LICENSE`、`icon.svg` を ADF の同じ相対位置にコピーします。これらは Git 管理外です。追加で `check.ts --live` を実行すると実ユーザーの履歴を最大50件読み、パスに空白のある Windows ワークスペースについて標準版と照合件数を比較します。プロンプトは送りません。
+成功後、`antigravity-custom/plugin` の `server/provider.js`、`LICENSE`、`icon.svg` を ADF の同じ相対位置にコピーします。これらは Git 管理外です。追加で `check.ts --live` を実行すると実ユーザーの履歴を最大50件読み、パスに空白のある Windows ワークスペースについて標準版と照合件数を比較します。プロンプトは送りません。
 
-## 本家向けの独立した差分
+## 本家向けの差分
 
-それぞれ `getpaseo/paseo` の `df2f8b4d86412533bd3949f3a93f61b89ce089e2` に対する差分です。個別に `git apply --check` で確認して適用します。両方とも同じ接続処理を変更するので、そのまま重ねて適用できません。
-
-- [履歴の修正と回帰テスト](paseo-antigravity-history.patch) の検証結果は [Issue #11136](https://github.com/getpaseo/paseo/issues/11136#issuecomment-7723142574) に追記しました。
-- [同じタブでのクリア](paseo-antigravity-clear.patch) は標準 Antigravity の入力欄も対象にした提案です。[Discussion 草案](Discussion.md) は未投稿です。
+[Windows の履歴照合](../antigravity-history/README.md) と [セッション切り替え](../antigravity-clear/README.md) は単独でも併用でも[適用できます](../README.md)。このプラグインのビルドには不要です。

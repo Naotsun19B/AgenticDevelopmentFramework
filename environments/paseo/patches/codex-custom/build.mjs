@@ -2,16 +2,19 @@ import { build } from "esbuild";
 import { readFileSync, writeFileSync, readdirSync, copyFileSync } from "node:fs";
 
 import { createHash } from "node:crypto";
+import { fileURLToPath } from 'node:url';
+import { relative } from 'node:path';
 
 // Run inside the upstream checkout with the provider patch applied.
+const root = relative(process.cwd(), fileURLToPath(new URL('.', import.meta.url))).replaceAll('\\', '/');
 const provider = "packages/server/src/server/agent/providers/codex-app-server-agent.ts";
 const source = readFileSync(provider, "utf8");
 if (!source.includes("The plugin API does not distinguish a closed tab")) {
-  throw new Error("Apply tab-close/provider.patch before bundling.");
+  throw new Error(`Apply ${root}/provider.patch before bundling.`);
 }
-const output = "tab-close/plugin/server/provider.js";
+const output = `${root}/plugin/server/provider.js`;
 const result = await build({
-  entryPoints: ["tab-close/provider.ts"],
+  entryPoints: [`${root}/provider.ts`],
   bundle: true,
   format: "cjs",
   platform: "node",
@@ -41,9 +44,9 @@ for (const dir of [...packages].sort()) {
   );
 }
 writeFileSync(
-  "tab-close/plugin/THIRD-PARTY.txt",
+  `${root}/plugin/THIRD-PARTY.txt`,
   notices.join("\n\n").replaceAll("\r\n", "\n") + "\n",
   "utf8",
 );
-copyFileSync("LICENSE", "tab-close/plugin/LICENSE");
+copyFileSync('LICENSE', `${root}/plugin/LICENSE`);
 console.log("SHA256", createHash("sha256").update(readFileSync(output)).digest("hex"));

@@ -222,11 +222,11 @@ Codex 向けの overlay は、いまは 1 つも無い。Codex 向けの拡張�
 
 #### Paseo の暫定パッチ（`environments/paseo/patches/`）
 
-本家に提案する差分と、採用まで使うプラグインを修正ごとにまとめる。ビルドして明示的に選んだプラグインだけを配る。[codex-tab-close](../environments/paseo/patches/codex-tab-close/README.md) は、Paseo でタブを閉じても Codex の履歴を Import session に残す。
+[パッチ一覧](../environments/paseo/patches/README.md) では、本家向けの差分を機能ごとに、ADF で使う統合版をプロバイダーごとに管理する。ビルドして明示的に選んだプラグインだけを配る。
 
-同じ CLI とアカウントを使う修正を `<標準ID>-custom` にまとめる。`codex-custom` は履歴保持と [スレッド切り替え](../environments/paseo/patches/codex-clear/README.md) に対応する。command-buttons のクリアボタンと推奨コマンドの先頭の `/clear` はタブを維持して Codex の文脈をリセットする。旧 ID のチャットは更新前に `codex-custom` に移行する。
+[codex-custom](../environments/paseo/patches/codex-custom/README.md) は、[タブを閉じたときの履歴保持](../environments/paseo/patches/codex-tab-close/README.md) と [スレッド切り替え](../environments/paseo/patches/codex-clear/README.md) に対応する。ADF のプラグイン ID は既存の `codex-tab-close` のまま。command-buttons のクリアボタンと推奨コマンドの先頭の `/clear` はタブを維持して Codex の文脈をリセットする。旧 ID のチャットは更新前に `codex-custom` に移行する。
 
-[antigravity-custom](../environments/paseo/patches/antigravity-custom/README.md) は、agy が返す Windows のパスを復元して Import session のワークスペース照合に使う。クリアボタンと推奨コマンドの先頭の `/clear` で、同じタブのまま新しい Antigravity セッションに切り替えられる。
+[antigravity-custom](../environments/paseo/patches/antigravity-custom/README.md) は、agy が返す Windows のパスを復元して [Import session の履歴照合](../environments/paseo/patches/antigravity-history/README.md) に使う。クリアボタンと推奨コマンドの先頭の `/clear` で、同じタブのまま [新しいセッションに切り替えられる](../environments/paseo/patches/antigravity-clear/README.md)。
 
 New Chat と Workflow は標準 ID で設定を共有する。新規チャットは利用可能な統合版、標準版、旧版の順で選び、既存チャットには元の ID で送る。provider-status は標準版が無効でも Codex の利用枠、障害情報、CLI の更新設定を使い、更新確認を 1 回にまとめる。
 

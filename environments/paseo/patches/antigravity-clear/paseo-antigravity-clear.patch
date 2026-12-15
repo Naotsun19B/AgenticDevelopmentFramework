@@ -379,26 +379,48 @@ new file mode 100644
 diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
 --- a/packages/app/src/composer/index.tsx
 +++ b/packages/app/src/composer/index.tsx
-@@ -1578,6 +1578,8 @@
-   const runComposerClientCommand = useCallback(
-     (text: string, hasAttachments: boolean): boolean => {
-       const clientSlashCommand = resolveClientSlashCommand({ text, hasAttachments });
-+      if (agentState.provider === "antigravity" && clientSlashCommand && text === "/clear")
-+        return false;
-       if (clientSlashCommand && runClientSlashCommand(clientSlashCommand)) return true;
-       const pluginSlashCommand = resolvePluginClientSlashCommand({
-         text,
-@@ -1587,7 +1589,12 @@
-       runPluginClientSlashCommand(pluginSlashCommand, hasAttachments);
-       return true;
-     },
--    [pluginClientSlashCommands, runClientSlashCommand, runPluginClientSlashCommand],
-+    [
-+      agentState.provider,
-+      pluginClientSlashCommands,
-+      runClientSlashCommand,
-+      runPluginClientSlashCommand,
-+    ],
+@@ -1876,10 +1876,21 @@
+     ],
    );
  
-   const { pickImages } = useImageAttachmentPicker();
++  // Send a standalone Antigravity clear to the provider for both submit and queue.
++  const handleLocalCommand = useCallback(
++    (text: string, hasAttachments: boolean): boolean => {
++      if (agentState.provider === "antigravity" && !hasAttachments && text.trimEnd() === "/clear") {
++        return false;
++      }
++      return runComposerClientCommand(text, hasAttachments);
++    },
++    [agentState.provider, runComposerClientCommand],
++  );
++
+   const handleSubmit = useCallback(
+     (payload: MessagePayload) => {
+       const outgoingAttachments = buildOutgoingAttachments(attachments);
+-      if (runComposerClientCommand(payload.text, outgoingAttachments.length > 0)) return;
++      if (handleLocalCommand(payload.text, outgoingAttachments.length > 0)) return;
+ 
+       if (blurOnSubmit) {
+         messageInputRef.current?.blur();
+@@ -1890,7 +1901,7 @@
+       attachments,
+       blurOnSubmit,
+       buildOutgoingAttachments,
+-      runComposerClientCommand,
++      handleLocalCommand,
+       sendMessageWithContent,
+     ],
+   );
+@@ -2130,10 +2141,10 @@
+   const handleQueue = useCallback(
+     (payload: MessagePayload) => {
+       const outgoingAttachments = buildOutgoingAttachments(attachments);
+-      if (runComposerClientCommand(payload.text, outgoingAttachments.length > 0)) return;
++      if (handleLocalCommand(payload.text, outgoingAttachments.length > 0)) return;
+       void sendMessageWithContent(payload.text, outgoingAttachments);
+     },
+-    [attachments, buildOutgoingAttachments, runComposerClientCommand, sendMessageWithContent],
++    [attachments, buildOutgoingAttachments, handleLocalCommand, sendMessageWithContent],
+   );
+ 
+   // An open autocomplete owns the arrows; otherwise they may recall sent messages.

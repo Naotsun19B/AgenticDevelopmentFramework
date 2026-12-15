@@ -27,6 +27,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "deploy"))
 from appliers import apply_plan  # noqa: E402
 from desired_states import REGISTRATION_PASEO_PLUGIN, DesiredState, Registration, build_desired_state  # noqa: E402
 from environments import (  # noqa: E402
+    PASEO_PATCHES_SOURCE,
     PASEO_PLUGINS_SOURCE,
     load_paseo_plugins,
     paseo_plugin_files,
@@ -217,6 +218,24 @@ class SourceTests(PaseoTestCase):
         )
         # The later import replaced the file the folder import brought.
         self.assertEqual(plugin_files["server/vendored-modules/tracker/parser.js"], b"// summary\n")
+
+    def test_provider_folder_keeps_the_published_plugin_id(self) -> None:
+        """Moving an integration must not change the user's selected plugin or shadow a standard plugin."""
+        root = self.repository.root
+        directory = root / PASEO_PATCHES_SOURCE / "codex-custom"
+        plugin = directory / "plugin"
+        (plugin / "server").mkdir(parents=True)
+        metadata = {"id": "codex-tab-close", "customProviderId": directory.name}
+        (directory / "patch.json").write_text(json.dumps(metadata), encoding="utf-8")
+        (plugin / "package.json").write_text(_PACKAGE_TEXT, encoding="utf-8")
+        (plugin / "paseo-plugin.json").write_text(json.dumps({"id": metadata["id"]}), encoding="utf-8")
+        (plugin / "server" / "provider.js").write_bytes(b"// built provider\n")
+        plugins = load_paseo_plugins(root)
+        self.assertEqual(validate_paseo_plugins(root, plugins), [])
+        self.assertEqual([entry.plugin_id for entry in plugins if entry.is_patch], ["codex-tab-close"])
+
+        (root / PASEO_PLUGINS_SOURCE / metadata["id"]).mkdir()
+        self.assertTrue(validate_paseo_plugins(root, plugins))
 
     def test_valid_sources_have_no_findings(self) -> None:
         """The temporary repository passes the checks."""
