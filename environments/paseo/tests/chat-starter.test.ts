@@ -1,9 +1,53 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { type ChatStarterHost, startChatWithCommand, startChatWithText } from '../shared/chat-starter/chat-starter';
+import {
+  type ChatStarterHost,
+  openEmptyChat,
+  startChatWithCommand,
+  startChatWithText,
+} from '../shared/chat-starter/chat-starter';
 
 const TEMPLATE = { provider: 'codex', model: 'model', modeId: 'mode', thinkingOptionId: 'high' } as const;
+
+test('a first frame share opens the new chat without sending or overwriting its draft', async () => {
+  const composer = { prompt: 'existing draft' };
+  const created: unknown[] = [];
+  const opened: unknown[] = [];
+  const host = {
+    paseo: {
+      providers: {
+        snapshot: async () => ({ entries: [{ provider: 'claude' }] }),
+        listModels: async () => ({ models: [{ id: 'default', thinkingOptions: [{ id: 'high' }] }] }),
+        listModes: async () => ({ modes: [{ id: 'plan' }] }),
+      },
+      workspaces: {
+        ref: (workspaceId: string) => ({
+          agents: {
+            create: async (options: unknown) => {
+              created.push([workspaceId, options]);
+              return { id: 'fresh' };
+            },
+          },
+        }),
+      },
+    },
+    readNewChatDefault: async () => ({ modeId: 'plan', thinkingOptionId: 'high' }),
+    workspaceLayout: { open: (target: unknown) => opened.push(target) },
+    composers: (selector: unknown) => {
+      assert.deepEqual(selector, { agentId: 'fresh' });
+      return [composer];
+    },
+  } as unknown as ChatStarterHost;
+
+  const result = await openEmptyChat(host, 'video-workspace', '/project', null);
+  assert.equal(result.agentId, 'fresh');
+  assert.equal(result.composer, composer);
+  assert.deepEqual(created, [
+    ['video-workspace', { config: { provider: 'claude/default', modeId: 'plan', thinkingOptionId: 'high' } }],
+  ]);
+  assert.deepEqual(opened, [{ panelId: 'paseo/agent', params: { agentId: 'fresh' } }]);
+});
 
 // Both paths create an empty agent. Only Features translates commands before filling its composer.
 for (const [name, start, prefix, provider, destination] of [

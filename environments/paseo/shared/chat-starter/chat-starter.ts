@@ -187,6 +187,24 @@ export async function startChatWithText(
   template: ChatTemplate | null,
   text: string,
 ): Promise<void> {
+  const { composer } = await openEmptyChat(host, workspaceId, directory, template);
+  composer.setPrompt(text);
+  await composer.focus({ selection: { start: text.length, end: text.length } });
+}
+
+/** Open an unsent chat and return its exact destination for callers that also attach files. */
+export async function openEmptyChat(
+  host: ChatStarterHost,
+  workspaceId: string,
+  directory: string,
+  template: ChatTemplate | null,
+): Promise<{
+  /** Stable identity for re-resolving the composer after focus changes. */
+  agentId: string;
+
+  /** Ready to receive the draft. */
+  composer: PluginComposer;
+}> {
   const config = (
     template !== null ?
     await configFromTemplate(host.paseo, template, directory) :
@@ -196,9 +214,7 @@ export async function startChatWithText(
   host.revealWorkspace?.();
   host.workspaceLayout.open({ panelId: 'paseo/agent', params: { agentId: agent.id } });
 
-  const composer = await waitForComposer(host, agent.id);
-  composer.setPrompt(text);
-  await composer.focus({ selection: { start: text.length, end: text.length } });
+  return { agentId: agent.id, composer: await waitForComposer(host, agent.id) };
 }
 
 /** Translate the panel's workflow invocation into the selected provider's notation. */

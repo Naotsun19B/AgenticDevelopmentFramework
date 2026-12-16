@@ -1,6 +1,7 @@
 import type { PluginClientContext, PluginFilePanelProps } from '@getpaseo/plugin/client';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 
+import { ShareFrame } from './client/share-frame';
 import {
   loadPolicy,
   MEDIA_EXTENSIONS,
@@ -11,7 +12,8 @@ import {
 } from './client/vendored-modules/media-player/playback';
 
 /** One mount owns a single file revision and any consent to load it. */
-function Preview({ file, theme }: Readonly<PluginFilePanelProps>): ReactElement {
+function Preview(props: Readonly<PluginFilePanelProps & { client: PluginClientContext }>): ReactElement {
+  const { file, theme, client, host, workspaceId } = props;
   const { colors } = theme;
   const type = mediaType(file.extension);
   const policy = loadPolicy(file.size);
@@ -151,6 +153,16 @@ function Preview({ file, theme }: Readonly<PluginFilePanelProps>): ReactElement 
               /> Loop
             </label>
           </div>
+          {VideoOrAudio === 'video' && (
+            <ShareFrame
+              client={client}
+              hostId={host.id}
+              workspaceId={workspaceId}
+              path={file.path}
+              player={player}
+              control={control}
+            />
+          )}
         </>
       )}
     </section>
@@ -158,7 +170,7 @@ function Preview({ file, theme }: Readonly<PluginFilePanelProps>): ReactElement 
 }
 
 /** Reset the preview on replacement, including changes that preserve the file size. */
-function FilePanel(props: Readonly<PluginFilePanelProps>): ReactElement {
+function FilePanel(props: Readonly<PluginFilePanelProps & { client: PluginClientContext }>): ReactElement {
   const { file } = props;
   const [revision, setRevision] = useState(0);
   const [isDeleted, setDeleted] = useState(false);
@@ -190,6 +202,6 @@ export default function activate(client: PluginClientContext): ReturnType<Plugin
     title: 'Media Player',
     icon: 'Play',
     files: { extensions: MEDIA_EXTENSIONS },
-    Component: FilePanel,
+    Component: (props) => <FilePanel {...props} client={client} />,
   });
 }

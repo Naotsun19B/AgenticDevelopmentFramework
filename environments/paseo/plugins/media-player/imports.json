@@ -1,5 +1,9 @@
 {
   "imports": [
+    { "to": "client/vendored-modules/chat-starter", "from": "shared:chat-starter" },
+    { "to": "client/vendored-modules/provider-aliases", "from": "shared:provider-aliases" },
+    { "to": "server/vendored-modules/provider-aliases", "from": "shared:provider-aliases" },
+    { "to": "server/vendored-modules/new-chat-defaults", "from": "shared:new-chat-defaults" },
     {
       "to": "client/vendored-modules/media-player",
       "from": "pack:media-player/core"
