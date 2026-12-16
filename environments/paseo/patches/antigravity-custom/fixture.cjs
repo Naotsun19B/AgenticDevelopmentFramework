@@ -2,6 +2,12 @@ const { createInterface } = require('node:readline');
 const { appendFileSync, existsSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const log = process.argv[2];
+// Only accept the updater when no ACP options leaked through the wrapper.
+if (process.argv[3] === 'update') {
+  console.log('fixture update');
+  process.exit(process.argv.length === 4 && process.env.AGY_TEST === 'success' ? 0 : 1);
+}
+
 if (process.argv.includes('--version')) {
   console.log('1.5.30');
   process.exit(0);

@@ -1,6 +1,6 @@
 import type { PluginNotifications } from '@getpaseo/plugin/server';
 
-import { activeInstallations } from '../shared/vendored-modules/provider-aliases/providers';
+import { activeInstallations, updateTarget } from '../shared/vendored-modules/provider-aliases/providers';
 import type { createDaemonClient } from './usage-reader';
 import type { readSettings } from './vendored-modules/provider-status-settings/settings-store';
 import type { UpdatePreferences } from './vendored-modules/provider-status-settings/settings';
@@ -26,7 +26,9 @@ export async function checkUpdates(
     }
 
     try {
-      const { updateCheck, error } = await client.checkProviderUpdates(provider, { refresh: true });
+      // Keep settings and notification keys shared, but update the CLI used by custom chats.
+      const target = updateTarget(provider, snapshot.entries);
+      const { updateCheck, error } = await client.checkProviderUpdates(target, { refresh: true });
       if (error || updateCheck?.status === 'error') {
         console.warn('[provider-status] update check failed', provider, error ?? updateCheck);
         continue;
@@ -58,14 +60,14 @@ export async function checkUpdates(
       }
 
       if (preferences(provider)?.shouldAutoUpdate) {
-        const inspection = await client.inspectProviderInstallation(provider);
+        const inspection = await client.inspectProviderInstallation(target);
         if (inspection.error) {
           console.warn('[provider-status] installation check failed', provider, inspection.error);
           continue;
         }
 
         if (inspection.installation?.canUpdate && preferences(provider)?.shouldAutoUpdate) {
-          const result = await client.updateProvider(provider);
+          const result = await client.updateProvider(target);
           if (result.error || result.update?.operation.status === 'failed') {
             console.error('[provider-status] update failed', provider, result.error ?? result.update?.operation);
           }
@@ -93,9 +95,11 @@ export function watchProviderUpdates(
   let isDisposed = false;
   let isRunning = false;
   let shouldRepeat = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let activeClient: ReturnType<typeof createDaemonClient> | undefined;
 
-  const run = async (): Promise<void> => {
+  const run = async (canRetry = true): Promise<void> => {
+    clearTimeout(retry);
     if (isRunning) {
       shouldRepeat = true;
       return;
@@ -118,6 +122,10 @@ export function watchProviderUpdates(
       );
     } catch (error) {
       console.error('[provider-status] update polling failed', error);
+      // The daemon can still be starting when plugins load (HTTP 503).
+      if (canRetry && !isDisposed) {
+        retry = setTimeout(() => void run(false), 30_000);
+      }
     } finally {
       if (!isDisposed) {
         await activeClient?.close().catch(console.error);
@@ -140,6 +148,7 @@ export function watchProviderUpdates(
     dispose() {
       isDisposed = true;
       clearInterval(timer);
+      clearTimeout(retry);
       void activeClient?.close().catch(console.error);
     },
   };

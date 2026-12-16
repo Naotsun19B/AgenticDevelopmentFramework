@@ -1,6 +1,12 @@
 const { createInterface } = require("node:readline");
 const { appendFileSync, existsSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
+// Keep update tests isolated from the real CLI.
+if (process.argv[3] === 'update') {
+  appendFileSync(process.argv[2] + '.update', 'update');
+  process.exit(0);
+}
+
 if (process.argv.includes("--version")) {
   console.log("codex-cli 0.177.4");
   process.exit(0);

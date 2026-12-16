@@ -5,6 +5,7 @@ import { createAntigravityProvider } from '../plugins/antigravity-provider/serve
 import { Usage } from '../plugins/antigravity-provider/server/usage.js';
 import { withSessionDirectories } from './history.js';
 import { withSessionSwitch } from './switch.js';
+import { AGY_UPDATES } from './updates.js';
 
 const PROVIDER_ID = 'antigravity-custom';
 
@@ -37,6 +38,7 @@ export function createProvider(): ProviderRegistration {
     ...upstream,
     id: PROVIDER_ID,
     label: 'Antigravity (Custom)',
+    installation: { ...upstream.installation, ...AGY_UPDATES },
     async connect(request) {
       return withSessionSwitch(withSessionDirectories(await upstream.connect(request)));
     },

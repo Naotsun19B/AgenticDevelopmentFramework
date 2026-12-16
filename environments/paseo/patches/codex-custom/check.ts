@@ -42,6 +42,21 @@ async function check() {
   const adapter = registry.definitions()['codex-custom'].createClient(logger, settings);
   assert(adapter);
   try {
+    if (settings) {
+      const installation = registrations[0].installation;
+      assert(installation?.inspect && installation.checkForUpdates && installation.update);
+      const [command, ...args] = settings.command.argv;
+      const context = {
+        launch: { command, args, resolved: true, env: { ...process.env } as Record<string, string> },
+        signal: AbortSignal.timeout(5000),
+      };
+      const inspection = await installation.inspect(context);
+      assert(inspection.status === 'installed' && inspection.version?.includes('0.177.4'));
+      const result = await installation.update({ ...context, report() {} });
+      assert.equal(result.status, 'succeeded');
+      assert.equal(readFileSync(log + '.update', 'utf8'), 'update');
+    }
+
     const native = new CodexAppServerAgentClient(logger, settings);
     const cwd = fixture ? process.cwd() : process.argv[2];
     const options = { cwd, limit: 50 };

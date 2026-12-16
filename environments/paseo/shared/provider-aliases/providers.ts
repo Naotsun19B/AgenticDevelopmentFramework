@@ -63,6 +63,17 @@ export function newChatProviderId(provider: string, entries: readonly ProviderEn
   return newChatProviders(entries).find((choice) => choice.provider === native)?.entry.provider ?? provider;
 }
 
+const CUSTOM_UPDATERS = new Set(['codex-custom', 'antigravity-custom']);
+
+/** Target the active CLI without changing the shared preference or notification key. */
+export function updateTarget(provider: string, entries: readonly ProviderEntry[]): string {
+  const custom = `${provider}-custom`;
+  const hasUpdater = CUSTOM_UPDATERS.has(custom) && entries.some(
+    (entry) => entry.provider === custom && entry.enabled !== false && entry.status !== 'unavailable',
+  );
+  return (hasUpdater ? custom : provider);
+}
+
 /** Group available providers by installation, keeping unrelated standalone plugins independent. */
 export function activeInstallations(entries: readonly ProviderEntry[]): ProviderEntry[] {
   const byId = new Map(entries.map((entry) => [entry.provider, entry]));
@@ -72,7 +83,10 @@ export function activeInstallations(entries: readonly ProviderEntry[]): Provider
       continue;
     }
 
-    const native = byId.get(baseProviderId(entry.provider)) ?? entry;
+    // Keep shared settings even when Paseo omits the built-in registration.
+    const provider = baseProviderId(entry.provider);
+    const native = byId.get(provider) ??
+      (CUSTOM_UPDATERS.has(entry.provider) ? { provider, label: entry.label } : entry);
     installations.set(native.provider, { provider: native.provider, label: native.label });
   }
 

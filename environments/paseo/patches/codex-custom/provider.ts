@@ -528,6 +528,14 @@ export function createProvider(): ProviderRegistration {
     id: 'codex-custom',
     label: 'Codex (Custom)',
     command: ["codex"],
+    // Resolve every operation against the custom launch, including command and environment overrides.
+    installation: {
+      installUrl: client().installation.installUrl,
+      updateUrl: client().installation.updateUrl,
+      inspect: (context) => client(context.launch).installation.inspect!(context),
+      checkForUpdates: (context) => client(context.launch).installation.checkForUpdates!(context),
+      update: (context) => client(context.launch).installation.update!(context),
+    },
     async status({ launch }) {
       return (await client(launch).isAvailable())
         ? { available: true }

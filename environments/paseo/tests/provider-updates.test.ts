@@ -26,6 +26,9 @@ test('custom providers share native settings while session routing keeps its own
   assert.equal(activeCustomSources([{ provider: custom, status: 'unavailable' }]).size, 0);
   assert.equal(activeInstallations([native, { provider: custom, enabled: false }]).length, 0);
   assert.equal(entries[1].provider, custom);
+  assert.deepEqual(activeInstallations([{ provider: 'codex-custom', label: 'Custom' }]), [
+    { provider: 'codex', label: 'Custom' },
+  ]);
 });
 
 test('provider choices require explicit booleans and survive a settings round trip', () => {
@@ -78,9 +81,9 @@ test('only opted-in enabled providers act, and a release is announced once', asy
         return {
           requestId: 'snapshot',
           generatedAt: new Date().toISOString(),
-          entries: names.map((provider) => ({
+          entries: [...names, 'codex', 'codex-custom', 'antigravity', 'antigravity-custom'].map((provider) => ({
             provider,
-            enabled: provider !== 'disabled',
+            enabled: provider !== 'disabled' && provider !== 'codex',
             status: (provider === 'missing' ? 'unavailable' : 'ready') as 'unavailable' | 'ready',
           })),
         };
@@ -113,7 +116,7 @@ test('only opted-in enabled providers act, and a release is announced once', asy
       },
     },
     (provider) => {
-      if (provider === 'off' || (provider === 'revoked' && isRevoked)) {
+      if (provider === 'off' || provider.endsWith('-custom') || (provider === 'revoked' && isRevoked)) {
         return undefined;
       }
 
@@ -123,11 +126,41 @@ test('only opted-in enabled providers act, and a release is announced once', asy
   );
 
   await run();
-  assert.deepEqual(checked, ['notify', 'auto', 'both', 'manual', 'current', 'revoked']);
-  assert.deepEqual(updated, ['auto', 'both']);
+  const custom = ['codex-custom', 'antigravity-custom'];
+  assert.deepEqual(checked, ['notify', 'auto', 'both', 'manual', 'current', 'revoked', ...custom]);
+  assert.deepEqual(updated, ['auto', 'both', ...custom]);
   await run();
-  assert.deepEqual(notices, ['notify|2.0', 'both|2.0', 'manual|2.0']);
+  assert.deepEqual(notices, ['notify|2.0', 'both|2.0', 'manual|2.0', 'codex|2.0', 'antigravity|2.0']);
   version = '3.0';
   await run();
-  assert.deepEqual(notices.slice(3), ['notify|3.0', 'both|3.0', 'manual|3.0']);
+  assert.deepEqual(notices.slice(5), ['notify|3.0', 'both|3.0', 'manual|3.0', 'codex|3.0', 'antigravity|3.0']);
+
+  await context.test('startup failures retry once and disposal cancels a pending retry', async (retryContext) => {
+    const { watchProviderUpdates }: typeof import('../plugins/provider-status/server/provider-updates') =
+      await import(entry.href);
+    retryContext.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const errors = retryContext.mock.method(console, 'error', () => {});
+    const watcher = watchProviderUpdates(
+      { async send() { throw new Error('Unexpected notification'); } },
+      () => {
+        throw new Error('Unexpected server response: 503');
+      },
+      () => ({
+        showClaudeFableWeekly: false,
+        updates: { codex: { shouldNotify: true, shouldAutoUpdate: false } },
+      }),
+    );
+    // Let the asynchronous client cleanup finish before advancing the clock.
+    await Promise.resolve();
+    assert.equal(errors.mock.callCount(), 1);
+    retryContext.mock.timers.tick(30_000);
+    await Promise.resolve();
+    assert.equal(errors.mock.callCount(), 2);
+    retryContext.mock.timers.tick(30_000);
+    assert.equal(errors.mock.callCount(), 2);
+    watcher.refresh();
+    watcher.dispose();
+    retryContext.mock.timers.tick(30_000);
+    assert.equal(errors.mock.callCount(), 3);
+  });
 });

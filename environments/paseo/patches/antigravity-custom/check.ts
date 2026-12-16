@@ -54,6 +54,49 @@ async function check(): Promise<void> {
   assert(adapter);
 
   try {
+    if (!isLive) {
+      const installation = registrations[0].installation;
+      assert(installation?.inspect && installation.checkForUpdates && installation.update);
+      const context = {
+        launch: {
+          resolved: true,
+          command: process.execPath,
+          args: [resolve(root, 'fixture.cjs'), log, 'acp', '--fixture-only'],
+          env: { AGY_TEST: 'success' },
+        },
+        signal: AbortSignal.timeout(10_000),
+      };
+      const inspection = await installation.inspect(context);
+      assert(inspection.status === 'installed' && inspection.version === '1.5.30');
+      const originalFetch = globalThis.fetch;
+      try {
+        globalThis.fetch = async () => Response.json({ version: '1.5.31' });
+        for (const [installedVersion, expected] of [
+          ['1.5.9', 'available'],
+          ['1.5.31', 'current'],
+          ['1.6.0', 'current'],
+          ['invalid', 'unknown'],
+        ]) {
+          assert.equal((await installation.checkForUpdates({ ...context, installedVersion })).status, expected);
+        }
+
+        globalThis.fetch = async () => Response.json({ version: 'invalid' });
+        const invalid = await installation.checkForUpdates({ ...context, installedVersion: inspection.version });
+        assert.equal(invalid.status, 'unknown');
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+
+      const output: string[] = [];
+      const success = await installation.update({ ...context, report: (event) => output.push(event.text) });
+      assert.equal(success.status, 'succeeded');
+      assert.match(output.join(''), /fixture update/u);
+      context.launch.env.AGY_TEST = 'fail';
+      const failure = await installation.update({ ...context, report() {} });
+      assert.equal(failure.status, 'failed');
+      console.log('Antigravity update checks and fixture updates passed');
+    }
+
     const rows = await adapter.listImportableSessions!({ limit: 50 });
     if (isLive) {
       const native = rows.filter((row) => /^[A-Za-z]:\\/u.test(row.cwd));
