@@ -18,15 +18,35 @@ interface IdChipsProps {
 
 /** One chip per ID: a closed ID reads as done, one no registry knows reads as an error. */
 function IdChips({ ids }: IdChipsProps): ReactElement {
+  const { openDocument } = usePanelServices();
+
   return (
     <>
-      {ids.map((workOrderId) => (
-        <Pill
-          key={workOrderId.id}
-          label={(workOrderId.state === 'closed' ? `✔ ${workOrderId.id}` : workOrderId.id)}
-          tone={(workOrderId.state === 'unknown' ? 'danger' : (workOrderId.state === 'closed' ? 'success' : 'accent'))}
-        />
-      ))}
+      {ids.map(({ id, state, target }) => {
+        const pill = (
+          <Pill
+            key={id}
+            label={(state === 'closed' ? `✔ ${id}` : id)}
+            tone={(state === 'unknown' ? 'danger' : (state === 'closed' ? 'success' : 'accent'))}
+          />
+        );
+        if (!target) {
+          return pill;
+        }
+
+        return (
+          <Pressable
+            key={id}
+            accessibilityRole='link'
+            onPress={(event) => {
+              event.stopPropagation();
+              openDocument(target.file, target.line);
+            }}
+          >
+            {pill}
+          </Pressable>
+        );
+      })}
     </>
   );
 }

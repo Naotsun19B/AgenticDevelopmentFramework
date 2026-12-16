@@ -701,7 +701,7 @@ function exampleLineFlags(lines) {
     return flags;
 }
 
-/** The entry headings of one registry file, examples skipped: [{ id, title }]. */
+/** Registry headings and their zero-based navigation targets, excluding examples. */
 function registryHeadings(file) {
     if (!fs.existsSync(file)) {
         return [];
@@ -712,7 +712,7 @@ function registryHeadings(file) {
     lines.forEach((line, index) => {
         const match = flags[index] ? null : REGISTRY_HEADING.exec(line);
         if (match) {
-            headings.push({ id: match[1], title: match[2] });
+            headings.push({ id: match[1], title: match[2], target: { file, line: index } });
         }
     });
     return headings;
@@ -722,16 +722,16 @@ function registryHeadings(file) {
 function registryState(workspaceRoot) {
     const knowledgeDir = workflowPath(workspaceRoot, 'Knowledge');
     const open = new Map();
-    const closed = new Set();
+    const closed = new Map();
     ['DecisionsTbd.md', 'Backlog.md'].forEach((name) => {
         registryHeadings(documentPath(knowledgeDir, name)).forEach((heading) => {
-            open.set(heading.id, heading.title.replace(REGISTRY_PRIORITY_SUFFIX, '').trim());
+            open.set(heading.id, heading);
         });
     });
     ['DecisionsArchive.md', 'BacklogArchive.md'].forEach((name) => {
         registryHeadings(documentPath(knowledgeDir, 'Archives', name)).forEach((heading) => {
             if (!REGISTRY_TOMBSTONE.test(heading.title)) {
-                closed.add(heading.id);
+                closed.set(heading.id, heading);
             }
         });
     });
@@ -779,7 +779,8 @@ function readWorkOrder(workspaceRoot) {
     const describeId = (id) => ({
         id: id,
         state: registry.open.has(id) ? 'open' : registry.closed.has(id) ? 'closed' : 'unknown',
-        title: registry.open.get(id) || '',
+        title: registry.open.get(id)?.title.replace(REGISTRY_PRIORITY_SUFFIX, '').trim() || '',
+        target: (registry.open.get(id) || registry.closed.get(id))?.target,
     });
 
     const stages = [];

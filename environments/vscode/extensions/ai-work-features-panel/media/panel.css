@@ -600,6 +600,18 @@ ul.wo-list li.wo-step:hover .tx {
     gap: 4px;
 }
 
+button.wo-id {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
+}
+
+button.wo-id:hover {
+    color: var(--vscode-textLink-activeForeground);
+}
+
 .wo-id.closed {
     color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground));
     text-decoration: line-through;

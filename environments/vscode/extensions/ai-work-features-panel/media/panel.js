@@ -503,7 +503,13 @@
     function workOrderIds(ids) {
         const row = el('span', 'wo-ids');
         ids.forEach((id) => {
-            const chip = el('span', 'id wo-id ' + id.state, id.id);
+            const chip = el(id.target ? 'button' : 'span', 'id wo-id ' + id.state, id.id);
+            if (id.target) {
+                chip.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    openDocument(id.target.file, id.target.line);
+                });
+            }
             chip.title = id.state === 'closed' ? 'Closed item'
                 : id.state === 'unknown' ? 'ID found in neither the ledger nor the archive'
                 : id.title;

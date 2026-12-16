@@ -443,6 +443,13 @@ if (!failures) ok('parser handles current and legacy documents');
     expectOrder('exact restoration', fs.readFileSync(order.file, 'utf8'), original);
     expectOrder('next steps', first.steps.map((s) => s.isNext), [false, true, true, false]);
     expectOrder('closed id', first.steps[0].ids.map((id) => id.state), ['closed']);
+    expectOrder('archive target', first.steps[0].ids[0].target,
+        { file: path.join(knowledge, 'Archives', 'DecisionsArchive.md'), line: 0 });
+    expectOrder('decision target', first.steps[2].ids[0].target,
+        { file: path.join(knowledge, 'DecisionsTbd.md'), line: 4 });
+    expectOrder('individual bundle targets', first.steps[3].ids.map((id) => id.target),
+        [2, 1].map((line) => ({ file: path.join(knowledge, 'Backlog.md'), line })));
+    expectOrder('unknown has no target', order.outside[0].ids[0].target, undefined);
     expectOrder('id-less step', [first.steps[1].ids, first.steps[1].command], [[], null]);
     expectOrder('decide command', first.steps[2].command, '/workflow:decide D-001');
     expectOrder('parallel', first.steps[2].parallel, true);

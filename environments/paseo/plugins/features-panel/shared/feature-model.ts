@@ -307,6 +307,15 @@ export interface WorkOrderId {
 
   /** The registry title, when the ID is open. */
   title?: string;
+
+  /** The matching ledger or archive heading, absent for unknown IDs. */
+  target?: {
+    /** The document containing the heading. */
+    file: string;
+
+    /** Zero-based heading line. */
+    line: number;
+  };
 }
 
 /** One line of a WorkOrder stage. */
