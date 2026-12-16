@@ -166,6 +166,12 @@ def build_runtime_artifacts(
             if source.is_file():
                 runtime_artifacts[f"{pack.name}/core/{source.name}"] = source.read_bytes()
 
+        if pack.name == "lightweight-router":
+            # Keep the Codex transcript format out of the shared stop hook.
+            adapter = repository.root / "harnesses" / "codex" / "core" / pack.name / "pending-question.ts"
+            if adapter.is_file():
+                runtime_artifacts[f"{pack.name}/core/{adapter.name}"] = adapter.read_bytes()
+
         if pack.name == USAGE_ANALYTICS_PACK:
             for harness in pack_harnesses():
                 adapter = repository.root / "harnesses" / harness / "core" / pack.name / "usage_adapter.py"

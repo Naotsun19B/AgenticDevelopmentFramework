@@ -3,6 +3,7 @@
 // same with an engine at hand; this script decides from the stop's input alone.
 //
 // A stop is sent back once, for the first reason that applies:
+//   - the turn still has an unanswered asynchronous question
 //   - the reply breaks the next-command form (when the settings say to block)
 //   - the reply ends in a question put to the person in prose
 //   - the reply ends in a declaration of what the agent will do next, with nothing
@@ -39,6 +40,9 @@ import {
 interface StopPayload {
   /** The session the stop belongs to. */
   session_id?: string;
+
+  /** The active Codex turn, used to isolate unanswered questions. */
+  turn_id?: string;
 
   /** The final message of the turn, when the harness passes it. */
   last_assistant_message?: string;
@@ -221,8 +225,29 @@ function statusLine(block: StopBlock | null, decidedBy: string): string {
   return `LR guard | ${decidedBy} → ${block ?? 'pass'}`;
 }
 
+/** Only the runtime copy includes the turn transcript adapter. Other hosts keep their existing checks. */
+async function hasPendingQuestion(payload: Readonly<StopPayload>): Promise<boolean> {
+  if (!payload.turn_id || !payload.transcript_path || payload.stop_is_idle !== undefined) {
+    return false;
+  }
+
+  const adapter = await import('../core/pending-question.ts');
+  return adapter.hasPendingQuestion(payload.transcript_path, payload.turn_id);
+}
+
 /** Judge one stop: the next-command form first, then the closing sentence. */
 async function judgeStop(payload: Readonly<StopPayload>, reply: string, config: RouterSettings | null): Promise<StopDecision> {
+  if (config?.guard !== false && await hasPendingQuestion(payload)) {
+    return {
+      reason: '非同期の質問は送信済みで、まだ回答が記録されていません。回答が必要なら質問を再送せず、' +
+        'clock.sleep などで待機を繰り返してください。待機の時間切れだけでターンを終了しないでください。' +
+        'すでに回答済み、回答不要、中止の場合はその判断に従ってください。',
+      block: 'ask',
+      line: statusLine('ask', 'pending question'),
+      source: 'regex',
+    };
+  }
+
   const settings = parseGuardSettings(config?.guardOptions);
   const recommendation = recommendationReason(reply, settings);
   if (recommendation !== null && settings.nextCommands === 'block') {

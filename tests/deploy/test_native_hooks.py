@@ -106,6 +106,50 @@ class LightweightRouterStopGuardTests(_RuntimeTestCase):
         """Return the block the hook last published for the test session."""
         return self._published_guard()["block"]
 
+    def test_codex_async_questions_keep_the_turn_open_until_answered(self) -> None:
+        """The tool acknowledges delivery immediately. Only the person can answer it."""
+        transcript = self.data_root / "stop-turn.jsonl"
+        fields = {"transcript_path": str(transcript), "turn_id": "active"}
+        reply = "回答待ちです。"
+        start = {"type": "task_started", "turn_id": "active"}
+        question = {"type": "function_call", "name": "request_user_input_async", "call_id": "q"}
+        accepted = {"type": "function_call_output", "call_id": "q", "output": '{"accepted":true}'}
+        answer = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "1"}]}
+
+        def record(*items: dict[str, Any]) -> None:
+            """Use the same envelopes as the Codex rollout."""
+            with transcript.open("w", encoding="utf-8") as stream:
+                for item in items:
+                    kind = "event_msg" if item["type"].startswith("task_") else "response_item"
+                    stream.write(json.dumps({"type": kind, "payload": item}) + "\n")
+
+        record(start, question, accepted, {"type": "message", "role": "assistant"})
+        self.assertEqual(self._stop(reply, **fields)["decision"], "block")
+        self.assertEqual(self._published_block(), "ask")
+        self.assertIsNone(self._stop(reply, **fields, stop_hook_active=True))
+        self.assertIsNone(self._stop(reply, **fields, stop_reason="INTERRUPT"))
+        self.assertIsNone(self._stop(reply, **fields, stop_is_idle=True))
+        record(start, question, accepted, answer)
+        self.assertIsNone(self._stop(reply, **fields))
+        record(start, question, {**accepted, "output": '{"accepted":false}'})
+        self.assertIsNone(self._stop(reply, **fields))
+        record({**start, "turn_id": "old"}, question, accepted, start)
+        self.assertIsNone(self._stop(reply, **fields))
+        record(start, question, accepted, answer, question, accepted)
+        self.assertEqual(self._stop(reply, **fields)["decision"], "block")
+        second = {**question, "call_id": "second"}
+        delivered = {**accepted, "call_id": "second"}
+        record(start, question, accepted, second, delivered, answer)
+        self.assertEqual(self._stop(reply, **fields)["decision"], "block")
+        record(start, question, accepted, second, delivered, answer, answer)
+        self.assertIsNone(self._stop(reply, **fields))
+        record(start, question, accepted, {"type": "function_call_output", "output": "x" * 600_000})
+        self.assertEqual(self._stop(reply, **fields)["decision"], "block")
+        self.assertIsNone(self._stop(reply, transcript_path=str(transcript), turn_id="unrelated"))
+        self.assertIsNone(self._stop(reply, transcript_path=str(transcript) + ".missing", turn_id="active"))
+        record(start, question, accepted, {"type": "task_complete"})
+        self.assertIsNone(self._stop(reply, **fields))
+
     def test_a_declaration_with_nothing_running_is_sent_back(self) -> None:
         """An idle session that ends on an announcement is sent back once, on every harness."""
         for fields in ({"stop_is_idle": True}, {}):
