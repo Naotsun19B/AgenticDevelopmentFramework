@@ -4,6 +4,13 @@ import { z } from 'zod';
 import type { FeaturesSnapshot, QaRecord, QaSummary } from './feature-model';
 import type { FeaturesPanelSettings } from './vendored-modules/features-panel-settings/settings';
 
+/** Change the priority of the next unfinished stage in the displayed revision. */
+export const stageApproval = defineRpc({
+  name: 'features.stage-approval',
+  input: z.object({ directory: z.string().min(1), revision: z.string().length(64), shouldAdvance: z.boolean() }),
+  output: z.boolean(),
+});
+
 /**
  * The person's choices for the panels, from config/features-panel.json, which Plugin Settings
  * edits: the current ones when a panel subscribes, then again on each change to the file.

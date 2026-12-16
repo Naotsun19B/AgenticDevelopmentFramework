@@ -51,6 +51,9 @@ _UNPLACED_HEADING: Final = "## 未配置"
 # Marks an order line that does not wait for the lines above it in its stage.
 PARALLEL_MARKER: Final = "並行可"
 
+# An approved stage takes precedence over earlier open stages.
+ADVANCE_MARK: Final = "（先行着手承認済み）"
+
 _LEVEL_TWO_HEADING_PATTERN: Final = re.compile(r"^## (?:\d+\.\s*)?(?P<name>.+?)\s*$")
 _STAGE_HEADING_PATTERN: Final = re.compile(r"^### (?P<title>.+?)\s*$")
 _CHECKBOX_PATTERN: Final = re.compile(r"^- \[(?P<mark>[ xX])\] (?P<rest>.*)$")
@@ -113,6 +116,9 @@ class WorkOrder:
     # Line index of every level-2 heading outside comments and fenced code, tracked or not.
     level_two_headings: tuple[int, ...]
 
+    # Only one explicit approval can override the normal order.
+    approved_stage: str | None = None
+
     def owners_of(self, identifier: str) -> list[OrderLine]:
         """The lines that own `identifier`."""
         return [entry for entry in self.entries if identifier in entry.identifiers]
@@ -151,6 +157,7 @@ def parse(text: str, newline: str) -> WorkOrder:
     level_two_headings: list[int] = []
     current_section: str | None = None
     current_stage: str | None = None
+    approvals: list[str] = []
 
     for line_index, line in enumerate(lines):
         if example_flags[line_index]:
@@ -172,6 +179,9 @@ def parse(text: str, newline: str) -> WorkOrder:
         stage_match = _STAGE_HEADING_PATTERN.match(stripped)
         if stage_match:
             current_stage = stage_match.group("title")
+            if current_section == ORDER_SECTION and current_stage.endswith(ADVANCE_MARK):
+                current_stage = current_stage.removesuffix(ADVANCE_MARK)
+                approvals.append(current_stage)
             continue
 
         entry = _classify(line_index, stripped, current_section, current_stage)
@@ -184,6 +194,7 @@ def parse(text: str, newline: str) -> WorkOrder:
         entries=tuple(entries),
         section_headings=section_headings,
         level_two_headings=tuple(level_two_headings),
+        approved_stage=(approvals[0] if len(approvals) == 1 else None),
     )
 
 
@@ -452,12 +463,15 @@ def stage_progress(work_order: WorkOrder) -> list[StageProgress]:
 def next_steps(work_order: WorkOrder) -> tuple[str | None, list[OrderLine]]:
     """The steps that can be taken up now, with the stage they belong to.
 
-    The current stage is the first one with an unticked step. Within it, steps are
+    An unfinished approved stage takes priority over the first open stage. Within it, steps are
     taken from the top, so the first unticked step is next; an unticked step marked
     as parallel does not wait for the ones above it and is offered as well.
     """
     steps = _order_steps(work_order)
-    first_open = next((entry for entry in steps if not entry.is_checked), None)
+    unfinished = [entry for entry in steps if not entry.is_checked]
+    first_open = next(iter(unfinished), None)
+    if work_order.approved_stage is not None:
+        first_open = next((entry for entry in unfinished if entry.stage == work_order.approved_stage), first_open)
     if first_open is None:
         return None, []
 

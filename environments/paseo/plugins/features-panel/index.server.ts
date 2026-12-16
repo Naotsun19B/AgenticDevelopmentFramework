@@ -10,6 +10,7 @@ import {
   newChatDefaultRead,
   qaSearch,
   qaWatch,
+  stageApproval,
 } from './shared/contracts';
 import { AI_WORK_PARSER } from './server/ai-work-parser';
 import { readDocument } from './server/document-reader';
@@ -30,6 +31,10 @@ import { registerQuestionBackground } from './server/vendored-modules/question-b
  */
 export default function contribute(server: PluginServerContext): () => void {
   server.handle(featuresWatch, watchFeatures);
+  server.handle(stageApproval, ({ directory, revision, shouldAdvance }) => {
+    AI_WORK_PARSER.setStageApproval(directory, revision, shouldAdvance);
+    return true;
+  });
   server.handle(qaWatch, watchQa);
   server.handle(documentRead, readDocument);
   server.handle(itemRange, readItemRange);

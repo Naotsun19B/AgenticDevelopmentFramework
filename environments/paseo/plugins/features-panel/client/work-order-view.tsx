@@ -1,8 +1,10 @@
-import { useTranslation } from '@getpaseo/plugin/client';
+import { useRpc, useTranslation } from '@getpaseo/plugin/client';
+import { useState } from 'react';
 import type { ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import type { WorkOrder, WorkOrderEntry, WorkOrderId, WorkOrderStage, WorkOrderStep } from '../shared/feature-model';
+import { stageApproval } from '../shared/contracts';
+import type { Feature, WorkOrder, WorkOrderEntry, WorkOrderId, WorkOrderStage, WorkOrderStep } from '../shared/feature-model';
 import { CommandButton, FoldHeader, LinkText, Notice, Pill, ProgressBar, useFold } from './common-parts';
 import { workOrderText } from './feature-queries';
 import { usePanelServices } from './panel-context';
@@ -62,16 +64,55 @@ function OrderLine({ entry, file, tags }: OrderLineProps): ReactElement {
 }
 
 /** Props of {@link NextSteps}. */
-interface NextStepsProps {
-  // The work order.
-  order: WorkOrder;
-
+interface NextStepsProps extends WorkOrderViewProps {
   // WorkOrder.md.
   file: string;
 }
 
+/** Keyed by revision so a document change cancels any outstanding confirmation. */
+function ApprovalControls({ order }: Pick<WorkOrderViewProps, 'order'>): ReactElement | null {
+  const { directory, styles } = usePanelServices();
+  const { t } = useTranslation(messages);
+  const save = useRpc(stageApproval);
+  const [action, setAction] = useState<'advance' | 'restore' | 'saving' | 'failed' | null>(null);
+  const revision = order.revision;
+  if (!revision || (!order.advanceTo && !order.hasApproval) || action === 'saving') {
+    return null;
+  }
+
+  if (action === 'failed') {
+    return <Notice text={t('workOrder.failed')} />;
+  }
+
+  if (action === null) {
+    return (
+      <View style={styles.inline}>
+        {order.advanceTo && <LinkText label={t('workOrder.advance')} onPress={() => setAction('advance')} />}
+        {order.hasApproval && <LinkText label={t('workOrder.restore')} onPress={() => setAction('restore')} />}
+      </View>
+    );
+  }
+
+  const shouldAdvance = action === 'advance';
+  const confirm = (): void => {
+    setAction('saving');
+    void save({ directory, revision, shouldAdvance }).catch(() => setAction('failed'));
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={styles.text}>
+        {(shouldAdvance ? t('workOrder.confirmAdvance', { stage: order.advanceTo ?? '' }) : t('workOrder.confirmRestore'))}
+      </Text>
+      <View style={styles.inline}>
+        <LinkText label={(shouldAdvance ? t('workOrder.approve') : t('workOrder.restore'))} onPress={confirm} />
+        <LinkText label={t('workOrder.cancel')} onPress={() => setAction(null)} />
+      </View>
+    </View>
+  );
+}
+
 /** The next moves across stages, each with the command that takes it up. */
-function NextSteps({ order, file }: NextStepsProps): ReactElement {
+function NextSteps({ order, features, file }: NextStepsProps): ReactElement {
   const { styles } = usePanelServices();
   const { t } = useTranslation(messages);
   const steps = (order.stages ?? []).flatMap((stage) => stage.steps.filter((step) => step.isNext));
@@ -81,6 +122,7 @@ function NextSteps({ order, file }: NextStepsProps): ReactElement {
         <Text style={styles.cardTitle}>{t('workOrder.nextStep')}</Text>
         {(order.currentStage ? <Text style={styles.muted}>{order.currentStage}</Text> : null)}
       </View>
+      <ApprovalControls key={order.revision} order={order} />
       {(steps.length === 0 ?
         <Notice text={t('workOrder.allStagesDone')} /> :
         steps.map((step) => (
@@ -92,7 +134,12 @@ function NextSteps({ order, file }: NextStepsProps): ReactElement {
               <View style={styles.inline}>
                 {(step.parallel ? <Pill label={t('workOrder.parallel')} /> : null)}
                 {(step.feature ?
-                  <Pill label={t('workOrder.inProgress')} tone='accent' /> :
+                  <>
+                    <Pill label={t('workOrder.inProgress')} tone='accent' />
+                    {features.find((feature) => feature.name === step.feature)?.badges.map((badge) => (
+                      <CommandButton key={badge.skill} command={badge.command} label={badge.skill} />
+                    ))}
+                  </> :
                   (
                     step.command ?
                     <CommandButton command={step.command} /> :
@@ -113,7 +160,7 @@ interface StageCardProps {
   // The stage to draw.
   stage: WorkOrderStage;
 
-  // True when this is the first unfinished stage.
+  // True when this stage supplies the next steps.
   isCurrent: boolean;
 
   // WorkOrder.md.
@@ -197,15 +244,18 @@ function AsideCard({ title, entries, emptyText, file }: AsideCardProps): ReactEl
 
 /** Props of {@link WorkOrderView}. */
 export interface WorkOrderViewProps {
+  /** Live skill commands for steps already in progress. */
+  features: readonly Feature[];
+
   /** The work order to draw. */
   order: WorkOrder;
 }
 
 /**
- * The 作業順 view of .ai-work/Knowledge/WorkOrder.md. It only reads: reordering
+ * The 作業順 view can record approval for an early start. Reordering
  * stays with /workflow:plan-work-order, which the footer copies.
  */
-export function WorkOrderView({ order }: WorkOrderViewProps): ReactElement {
+export function WorkOrderView({ order, features }: WorkOrderViewProps): ReactElement {
   const { styles, directory, openDocument } = usePanelServices();
   const { t } = useTranslation(messages);
   const file = order.file;
@@ -217,13 +267,13 @@ export function WorkOrderView({ order }: WorkOrderViewProps): ReactElement {
   const outside = order.outside ?? [];
   return (
     <>
-      <NextSteps order={order} file={file} />
+      <NextSteps order={order} features={features} file={file} />
       {(stages.length === 0 ? <Notice text={t('workOrder.noStages')} /> : null)}
       {stages.map((stage) => (
         <StageCard
           key={`${stage.line}`}
           stage={stage}
-          isCurrent={stage.title === order.currentStage}
+          isCurrent={stage.steps.some((step) => step.isNext)}
           file={file}
           directory={directory}
         />

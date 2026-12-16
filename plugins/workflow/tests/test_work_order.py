@@ -260,6 +260,20 @@ class WorkOrderTests(unittest.TestCase):
         self.assertEqual(repair.returncode, 0, _output(repair))
         self.assertIn("- B-003 Third", _read(self.project_root, WORK_ORDER_PATH))
 
+    def test_approved_stage_takes_priority_only_while_open(self) -> None:
+        """Keep review pending and offer the approved stage's command."""
+        pending = "## 作業順\n### Stage A\n- [ ] Fab review\n### Stage B（先行着手承認済み）\n- [ ] B-001\n"
+        _set_up_project(self.project_root, pending)
+        output = _output(_run_registry(self.project_root, "work-order"))
+        self.assertIn("current stage: Stage B\n", output)
+        self.assertIn("-> /workflow:discuss-draft B-001", output)
+        self.assertNotIn("next: - [ ] Fab review", output)
+        self.assertIn("0/1 Stage A", output)
+
+        finished = pending.replace("[ ] B-001", "[x] B-001")
+        (self.project_root / WORK_ORDER_PATH).write_text(finished, encoding="utf-8", newline="\n")
+        self.assertIn("current stage: Stage A", _output(_run_registry(self.project_root, "work-order")))
+
     def test_work_order_offers_the_first_open_step_and_the_parallel_ones(self) -> None:
         """Within the current stage, the first unticked step and every parallel step are next."""
         _set_up_project(self.project_root)

@@ -77,6 +77,13 @@ export const JA_MESSAGES = {
   workOrder: {
     missing: 'work-order.md がありません。/workflow:plan-work-order で D-### / B-### の作業順を決めると、ここに表示されます。',
     nextStep: '次の作業',
+    advance: '次の段階に進む',
+    confirmAdvance: '未完了の作業を残し、「{{stage}}」を現在地にします。承認を work-order.md に保存します。',
+    approve: '先行着手を承認',
+    restore: '先行着手の承認を解除',
+    confirmRestore: 'work-order.md の承認を解除し、最初の未完了段階に戻します。',
+    cancel: 'キャンセル',
+    failed: '保存できませんでした。作業順を再読み込みしてください。',
     allStagesDone: 'すべての段階が完了しました。',
     parallel: '並行可',
     inProgress: '進行中',

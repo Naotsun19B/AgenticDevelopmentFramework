@@ -389,7 +389,16 @@ export interface WorkOrder {
   /** Lines deliberately left out of the order. */
   outside?: readonly WorkOrderEntry[];
 
-  /** The title of the first unfinished stage, or null when every stage is done. */
+  /** Hash of the displayed document. */
+  revision?: string;
+
+  /** Next unfinished stage available for approval. */
+  advanceTo?: string | null;
+
+  /** Whether a recorded approval can be cleared. */
+  hasApproval?: boolean;
+
+  /** The stage offering the next steps. */
   currentStage?: string | null;
 }
 

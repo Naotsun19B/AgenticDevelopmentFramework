@@ -482,8 +482,7 @@
 
     // ---- work order view: work-order.md ----
     // The parser derives the next steps the way workflow's `decisions_registry.py
-    // work-order` does; this view only draws them. Reordering stays with
-    // /workflow:plan-work-order, so nothing here writes the file.
+    // work-order` does. Early starts require confirmation by the host.
 
     function workOrderOf(rootData) {
         return rootData.workOrder && rootData.workOrder.present ? rootData.workOrder : null;
@@ -533,7 +532,8 @@
         return button;
     }
 
-    function workOrderNext(order) {
+    function workOrderNext(order, rootData) {
+        const { root, features } = rootData;
         const box = el('div', 'wo-next');
         const steps = [];
         order.stages.forEach((stage) => {
@@ -549,6 +549,16 @@
             head.appendChild(el('span', 'sub', order.currentStage));
         }
         box.appendChild(head);
+        function addAction(label, advance) {
+            const button = el('button', 'link', label);
+            button.type = 'button';
+            button.addEventListener('click', () => {
+                vscode.postMessage({ type: 'stageApproval', root, revision: order.revision, advance });
+            });
+            head.appendChild(button);
+        }
+        if (order.advanceTo) addAction('Advance to next stage', true);
+        if (order.hasApproval) addAction('Revoke approval', false);
         if (steps.length === 0) {
             box.appendChild(el('div', 'sub', 'Every stage of the work order is done.'));
             return box;
@@ -566,6 +576,12 @@
                 const tag = el('span', 'tag wo-doing', 'In progress');
                 tag.title = 'features/' + step.feature;
                 li.appendChild(tag);
+                const active = features.find((feature) => feature.name === step.feature);
+                for (const badge of active?.badges || []) {
+                    const button = copyButton(badge.command);
+                    button.textContent = '→ ' + badge.skill;
+                    li.appendChild(button);
+                }
             } else if (step.command) {
                 li.appendChild(copyButton(step.command));
             } else {
@@ -590,7 +606,7 @@
         head.type = 'button';
         head.appendChild(el('span', 'chev', isOpen ? '▼' : '▶'));
         head.appendChild(el('b', null, stage.title || '(untitled stage)'));
-        if (stage.title === order.currentStage) {
+        if (stage.steps.some((step) => step.isNext)) {
             head.appendChild(el('span', 'pill warn', 'Current'));
         }
         head.appendChild(el('span', 'n', stage.ticked + '/' + stage.total));
@@ -677,7 +693,7 @@
             return wrap;
         }
         const body = el('div', 'wo');
-        body.appendChild(workOrderNext(order));
+        body.appendChild(workOrderNext(order, rootData));
         if (order.stages.length === 0) {
             body.appendChild(el('div', 'notice', 'The work order section has no stages.'));
         }

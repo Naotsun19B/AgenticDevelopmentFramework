@@ -429,6 +429,18 @@ if (!failures) ok('parser handles current and legacy documents');
     expectOrder('stage A tally', [first.ticked, first.total], [1, 4]);
     expectOrder('stage A condition', first.condition, '動く');
     expectOrder('current stage', order.currentStage, '段階 A');
+    const original = fs.readFileSync(order.file, 'utf8');
+    expectOrder('approval target', order.advanceTo, '段階 B');
+    parser.setStageApproval(orderRoot, order.revision, true);
+    const advanced = parser.readWorkOrder(orderRoot);
+    expectOrder('approved stage', advanced.currentStage, '段階 B');
+    expectOrder('pending tally', advanced.stages[0].ticked, 1);
+    expectOrder('only approved next', advanced.stages.flatMap((stage) => stage.steps.map((step) => step.isNext)),
+        [false, false, false, false, true]);
+    expectOrder('no later stage', advanced.advanceTo, null);
+    require('assert').throws(() => parser.setStageApproval(orderRoot, order.revision, false));
+    parser.setStageApproval(orderRoot, advanced.revision, false);
+    expectOrder('exact restoration', fs.readFileSync(order.file, 'utf8'), original);
     expectOrder('next steps', first.steps.map((s) => s.isNext), [false, true, true, false]);
     expectOrder('closed id', first.steps[0].ids.map((id) => id.state), ['closed']);
     expectOrder('id-less step', [first.steps[1].ids, first.steps[1].command], [[], null]);

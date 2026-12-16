@@ -54,6 +54,9 @@ export interface AiWorkParser {
   /** .ai-work/Knowledge/WorkOrder.md. */
   readWorkOrder(workspaceRoot: string): WorkOrder;
 
+  /** Approve the next stage or restore normal ordering. */
+  setStageApproval(directory: string, revision: string, shouldAdvance: boolean): void;
+
   /** The question-assist log; `nowMs` decides which open questions count as abandoned. */
   readQaLog(workspaceRoot: string, nowMs?: number): QaLog;
 }

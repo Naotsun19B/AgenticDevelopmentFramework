@@ -12,6 +12,7 @@
 // every consumer and the tests can load it under plain node.
 
 const fs = require('fs');
+const { createHash, randomUUID } = require('crypto');
 const path = require('path');
 
 // Current generation first, legacy second. The first name that exists wins.
@@ -651,6 +652,7 @@ function readKnowledge(workspaceRoot) {
 const WORK_ORDER_SECTIONS = [['order', '作業順'], ['unplaced', '未配置'], ['outside', '順序の外']];
 const WORK_ORDER_SECTION_HEADING = /^##\s+(?:\d+\.\s*)?(.+?)\s*$/;
 const WORK_ORDER_STAGE_HEADING = /^###\s+(.+?)\s*$/;
+const ADVANCE_MARK = '（先行着手承認済み）';
 const WORK_ORDER_CHECKBOX = /^- \[([ xX])\] (.*)$/;
 const WORK_ORDER_BULLET = /^- (.*)$/;
 const WORK_ORDER_ROW = /^\|([^|]*)\|/;
@@ -769,7 +771,9 @@ function readWorkOrder(workspaceRoot) {
     if (!fs.existsSync(file)) {
         return { present: false };
     }
-    const lines = readLines(file);
+    const source = fs.readFileSync(file, 'utf8');
+    const revision = createHash('sha256').update(source).digest('hex');
+    const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/);
     const flags = exampleLineFlags(lines);
     const registry = registryState(workspaceRoot);
     const describeId = (id) => ({
@@ -798,7 +802,9 @@ function readWorkOrder(workspaceRoot) {
         if (section === 'order') {
             const stageMatch = WORK_ORDER_STAGE_HEADING.exec(line);
             if (stageMatch) {
-                stage = { title: stageMatch[1], line: index, condition: '', steps: [] };
+                const approved = stageMatch[1].endsWith(ADVANCE_MARK);
+                const title = approved ? stageMatch[1].slice(0, -ADVANCE_MARK.length) : stageMatch[1];
+                stage = { title, approved, line: index, condition: '', steps: [] };
                 stages.push(stage);
                 return;
             }
@@ -847,15 +853,10 @@ function readWorkOrder(workspaceRoot) {
         }
     });
 
-    // The current stage is the first with an unticked step. Within it the first
-    // unticked step is next, and so is every unticked step marked as parallel.
-    let currentStage = null;
+    // Approval changes only the current stage, never the checklist or registry.
     stages.forEach((entry) => {
         entry.total = entry.steps.length;
         entry.ticked = entry.steps.filter((step) => step.checked).length;
-        if (currentStage === null && entry.ticked < entry.total) {
-            currentStage = entry;
-        }
         entry.steps.forEach((step) => {
             const openIds = step.ids.filter((id) => id.state === 'open').map((id) => id.id);
             step.feature = openIds.length > 0 ? featureDirectoryOf(workspaceRoot, openIds[0]) : null;
@@ -863,7 +864,12 @@ function readWorkOrder(workspaceRoot) {
             step.isNext = false;
         });
     });
-    if (currentStage !== null) {
+    const unfinished = stages.filter((entry) => entry.ticked < entry.total);
+    const approvals = stages.filter((entry) => entry.approved);
+    const currentStage = (approvals.length === 1 && unfinished.includes(approvals[0])) ?
+        approvals[0] : unfinished[0];
+    const advanceTo = unfinished[unfinished.indexOf(currentStage) + 1];
+    if (currentStage) {
         const firstOpen = currentStage.steps.find((step) => !step.checked);
         currentStage.steps.forEach((step) => {
             step.isNext = !step.checked && (step === firstOpen || step.parallel);
@@ -878,7 +884,45 @@ function readWorkOrder(workspaceRoot) {
         unplaced: unplaced,
         outside: outside,
         currentStage: currentStage ? currentStage.title : null,
+        revision,
+        advanceTo: advanceTo ? advanceTo.title : null,
+        advanceLine: advanceTo ? advanceTo.line : null,
+        hasApproval: approvals.length > 0,
     };
+}
+
+/** Apply only the transition offered by this exact snapshot. Preserve BOM, spacing and line endings. */
+function setStageApproval(directory, revision, advance) {
+    const order = readWorkOrder(directory);
+    if (!order.present || order.revision !== revision || !containsDocument(directory, order.file) ||
+        fs.lstatSync(order.file).isSymbolicLink() || (advance ? !order.advanceTo : !order.hasApproval)) {
+        throw new Error('Cannot change stage. Refresh the work order and try again.');
+    }
+    const source = fs.readFileSync(order.file);
+    const lines = source.toString('utf8').split('\n');
+    for (const stage of order.stages) {
+        if (stage.approved) {
+            lines[stage.line] = lines[stage.line].replace(/（先行着手承認済み）(?=\s*$)/, '');
+        }
+        if (advance && stage.line === order.advanceLine) {
+            lines[stage.line] = lines[stage.line].replace(/\s*$/, (space) => ADVANCE_MARK + space);
+        }
+    }
+    const updated = lines.join('\n');
+    if (!source.equals(Buffer.from(source.toString('utf8'))) || createHash('sha256').update(source).digest('hex') !== revision ||
+        updated === source.toString('utf8')) {
+        throw new Error('Invalid or outdated work order.');
+    }
+    const tmp = order.file + '.' + randomUUID() + '.tmp';
+    fs.writeFileSync(tmp, updated, { flag: 'wx', mode: fs.statSync(order.file).mode });
+    try {
+        if (!fs.readFileSync(order.file).equals(source)) {
+            throw new Error('Work order changed while saving.');
+        }
+        fs.renameSync(tmp, order.file);
+    } finally {
+        if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+    }
 }
 
 /**
@@ -1172,6 +1216,7 @@ module.exports = {
     readFeatures: readFeatures,
     readKnowledge: readKnowledge,
     readWorkOrder: readWorkOrder,
+    setStageApproval,
     containsDocument, itemRangeOf, itemEndOf,
     hasFeaturesDir: hasFeaturesDir,
 };

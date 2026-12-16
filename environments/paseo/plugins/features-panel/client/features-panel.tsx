@@ -246,7 +246,7 @@ function FeaturesPanelBody({
           )}
           {(tabState.view === 'features' ? <FeatureListView snapshot={snapshot} /> : null)}
           {(tabState.view === 'attention' ? <AttentionView rows={attention} /> : null)}
-          {(tabState.view === 'order' ? <WorkOrderView order={snapshot.workOrder} /> : null)}
+          {(tabState.view === 'order' ? <WorkOrderView order={snapshot.workOrder} features={snapshot.features} /> : null)}
         </ScrollView>
       </View>
     </PanelServicesContext.Provider>

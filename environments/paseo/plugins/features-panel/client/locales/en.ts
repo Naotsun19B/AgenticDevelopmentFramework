@@ -75,6 +75,13 @@ export const EN_MESSAGES = {
   workOrder: {
     missing: 'work-order.md is missing. Order the D-### / B-### items with /workflow:plan-work-order to see the work order here.',
     nextStep: 'Next step',
+    advance: 'Advance to next stage',
+    confirmAdvance: 'Make “{{stage}}” current, leaving earlier work open. Save approval in work-order.md.',
+    approve: 'Approve early start',
+    restore: 'Revoke approval',
+    confirmRestore: 'Remove approval from work-order.md and return to the first unfinished stage.',
+    cancel: 'Cancel',
+    failed: 'Could not save. Reload the work order.',
     allStagesDone: 'Every stage of the work order is done.',
     parallel: 'Parallel OK',
     inProgress: 'In progress',

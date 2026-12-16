@@ -217,6 +217,28 @@ function adoptPanel(created, context) {
         try {
             if (message.type === 'ready' || message.type === 'refresh') {
                 post(created);
+            } else if (message.type === 'stageApproval') {
+                const { root, revision, advance } = message;
+                if (!vscode.workspace.isTrusted || !workspaceRoots().includes(root)) {
+                    throw new Error('Stage approval requires a trusted workspace.');
+                }
+                const order = parser.readWorkOrder(root);
+                if (!order.present || revision !== order.revision) {
+                    post(created);
+                    throw new Error('Work order changed. Review the new stage before approving.');
+                }
+                const action = advance ? 'Approve early start' : 'Revoke approval';
+                const prompt = advance ?
+                    'Make “' + order.advanceTo + '” current and leave earlier steps open?' :
+                    'Return to the first unfinished stage?';
+                const choice = await vscode.window.showWarningMessage(prompt, { modal: true, detail: order.file }, action);
+                if (choice === action) {
+                    if (vscode.workspace.textDocuments.some((doc) => doc.uri.fsPath === order.file && doc.isDirty)) {
+                        throw new Error('Save your work order edits first.');
+                    }
+                    parser.setStageApproval(root, revision, advance);
+                    post(created);
+                }
             } else if (message.type === 'openBehavior') {
                 await openBehavior(created, message.file, message.isHtml);
             } else if (message.type === 'openDocument') {
