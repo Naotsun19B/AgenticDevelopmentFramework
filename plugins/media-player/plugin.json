@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "media-player",
+  "version": "0.1.0",
+  "description": "動画と音声のプレビュー、読み込み判定と再生制御",
+  "license": "MIT",
+  "keywords": ["media", "video", "audio"]
+}

@@ -1,0 +1,6 @@
+{
+  "id": "media-player",
+  "name": "Media Player",
+  "description": "Preview video and audio files with playback speed and loop controls.",
+  "requirements": { "paseo": ">=0.21.4" }
+}
