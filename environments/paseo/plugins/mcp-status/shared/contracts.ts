@@ -6,6 +6,25 @@ export type McpState = 'unchecked' | 'checking' | 'connected' | 'needs-auth' | '
 
 /** One MCP server the session loads. */
 export interface McpServerView {
+  /** Tool names from the provider or an explicit stdio check. */
+  tools?: string[];
+  /** Operations currently available for this registration. */
+  canToggle: boolean;
+
+  /** Whether a unique supervisor belongs to this agent. */
+  canRestart: boolean;
+
+  /** Effective configuration before probing. */
+  isEnabled: boolean;
+
+  /** Status reported directly by the loaded provider. */
+  runtime?: string;
+
+  /** Provider supports a targeted reconnect. */
+  canReconnect?: boolean;
+
+  /** Last probe for this row. */
+  checkedAt?: string;
   /** The server's name as the agent knows it, such as `plantuml` or `plugin:uaip:uaip`. */
   name: string;
 
@@ -70,11 +89,14 @@ export const mcpSessionWatch = defineSubscription({
   event: z.custom<McpSessionView>((value) => typeof value === 'object' && value !== null),
 });
 
-/** Reads the agent's MCP settings again and checks each server; the result arrives through the watch. */
+/** Run an explicit check or manage an existing registration. Results arrive through the watch. */
 export const mcpSessionCheck = defineRpc({
   name: 'mcp-status.session-check',
   input: z.object({
     agentId: z.string().min(1),
+    name: z.string().min(1).optional(),
+    scope: z.string().min(1).optional(),
+    action: z.enum(['probe', 'enable', 'disable', 'restart', 'reconnect', 'refresh']).optional(),
   }),
   output: z.object({
     isStarted: z.boolean(),
@@ -83,8 +105,7 @@ export const mcpSessionCheck = defineRpc({
 
 /**
  * Reloads the agent's session, as the app's "Reload agent" does, so every MCP
- * server reconnects; a running turn is stopped first. The servers are checked
- * again afterwards.
+ * server reconnects. Only idle agents can be reloaded. Settings are read again afterwards.
  */
 export const mcpSessionReload = defineRpc({
   name: 'mcp-status.session-reload',

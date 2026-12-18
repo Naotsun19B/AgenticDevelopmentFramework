@@ -209,7 +209,7 @@ export function bracketDepthOf(text: string): number {
 
 /** The table of `servers` a header points the following lines into, or undefined when it is not an MCP table. */
 function targetOf(servers: TomlTable, parts: readonly string[]): TomlTable | undefined {
-  if (parts[0] !== 'mcp_servers') {
+  if (parts[0] !== 'mcp_servers' || parts.includes('__proto__')) {
     return undefined;
   }
 
@@ -267,7 +267,9 @@ export function parseCodexMcpServers(toml: string): TomlTable {
     }
 
     const key = assignment[1].replace(/^["']|["']$/g, '');
-    target[key] = parseTomlValue(valueText);
+    if (key !== '__proto__') {
+      target[key] = parseTomlValue(valueText);
+    }
   }
 
   return servers;

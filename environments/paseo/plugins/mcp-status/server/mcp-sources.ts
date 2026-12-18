@@ -32,7 +32,7 @@ export async function readSessionServers(provider: string, cwd: string): Promise
   if (native === 'claude') {
     servers = await readClaudeServers(cwd);
   } else if (native === 'codex') {
-    servers = await readCodexServers();
+    servers = await readCodexServers({ cwd });
   } else if (native === 'antigravity') {
     servers = await readAntigravityServers(cwd);
   } else {

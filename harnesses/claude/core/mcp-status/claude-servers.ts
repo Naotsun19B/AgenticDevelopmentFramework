@@ -49,7 +49,7 @@ async function readJson(file: string): Promise<Table | undefined> {
 }
 
 /** A path in the form two paths are compared in: absolute, with forward slashes, case-folded on Windows. */
-function comparablePath(target: string): string {
+export function comparablePath(target: string): string {
   const resolved = path.resolve(target).replace(/\\/g, '/').replace(/\/+$/, '');
   return (process.platform === 'win32' ? resolved.toLowerCase() : resolved);
 }
@@ -228,6 +228,7 @@ export async function readClaudeServers(cwd: string, options: ClaudeReadOptions 
 
   // A name defined in several scopes resolves local first, then project, then user.
   const byName = new Map<string, McpServerSpec>();
+  const disabled = new Set(stringListsOf([project], 'disabledMcpServers'));
   const scoped = [
     ...specsOf(project?.mcpServers, 'Local', '', {}, environment),
     ...projectSpecs,
@@ -236,7 +237,11 @@ export async function readClaudeServers(cwd: string, options: ClaudeReadOptions 
   ];
   for (const spec of scoped) {
     if (!byName.has(spec.name)) {
-      byName.set(spec.name, spec);
+      byName.set(spec.name, (
+        disabled.has(spec.name) && !spec.disabledReason ?
+        { ...spec, disabledReason: 'Disabled in Claude Code' } :
+        spec
+      ));
     }
   }
 

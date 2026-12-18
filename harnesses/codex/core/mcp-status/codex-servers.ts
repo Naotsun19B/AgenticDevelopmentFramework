@@ -1,7 +1,6 @@
 // Reads which MCP servers a Codex session loads, from the `mcp_servers` tables
 // of `$CODEX_HOME/config.toml` (`~/.codex/config.toml` when the variable is
-// not set). Codex reads the same file for every folder, so the session's
-// folder does not change the list.
+// not set) and the trusted workspace's own config.
 //
 // This file is laid over the mcp-status pack's `core/` by whatever imports it,
 // so `./server-spec` is the pack's file beside it. Only types come from there,
@@ -19,6 +18,9 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 /** Where the settings are looked for; the running user's when omitted. */
 export interface CodexReadOptions {
+  /** Include a project file only for this working directory. */
+  cwd?: string;
+
   /** The home folder that holds `.codex/` when `CODEX_HOME` is not set. */
   homeDirectory?: string;
 
@@ -97,5 +99,50 @@ export async function readCodexServers(options: CodexReadOptions = {}): Promise<
     return { specs: [], notes: [CODEX_NO_CONFIG_NOTE] };
   }
 
-  return { specs: codexSpecsOf(toml, environment), notes: [] };
+  const listing: SessionServers = { specs: codexSpecsOf(toml, environment), notes: [] };
+  if (!options.cwd) {
+    return listing;
+  }
+
+  const file = path.join(options.cwd, '.codex', 'config.toml');
+  if (path.relative(codexHome, path.dirname(file)) === '') {
+    return listing;
+  }
+
+  let project: string;
+  try {
+    project = await readFile(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      listing.notes.push('Cannot read project config.toml.');
+    }
+
+    return listing;
+  }
+
+  // Only an explicit trust decision in the user's file can allow running project commands.
+  let isTrusted = false;
+  let isCurrentProject = false;
+  for (const line of toml.split(/\r?\n/)) {
+    if (/^\s*\[/.test(line)) {
+      const header = /^\s*\[projects\.(?:'([^']+)'|("(?:[^"\\]|\\.)+"))\]\s*(?:#.*)?$/.exec(line);
+      isCurrentProject = false;
+      if (header) {
+        const key = (header[1] ?? JSON.parse(header[2])) as string;
+        isCurrentProject = path.relative(key.replace(/^\\\\\?\\/, ''), options.cwd) === '';
+      }
+    } else if (isCurrentProject && /^\s*trust_level\s*=/.test(line)) {
+      isTrusted = /^\s*trust_level\s*=\s*["']trusted["']\s*(#.*)?$/.test(line);
+    }
+  }
+
+  const local = codexSpecsOf(project, environment);
+  const names = new Set(local.map((spec) => spec.name));
+  listing.specs = listing.specs.filter((spec) => !names.has(spec.name));
+  for (const spec of local) {
+    const disabledReason = (isTrusted ? spec.disabledReason : 'Project trust not verified');
+    listing.specs.push({ ...spec, scope: 'Codex Project', disabledReason });
+  }
+
+  return listing;
 }

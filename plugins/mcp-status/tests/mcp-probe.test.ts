@@ -48,6 +48,11 @@ let buffered = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
   buffered += chunk;
+  if (mode === 'tools' && buffered.includes('tools/list')) {
+    const tools = [{ name: 'read' }, { name: 'write' }];
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 2, result: { tools } }) + '\\n');
+    return;
+  }
   const lineEnd = buffered.indexOf('\\n');
   if (lineEnd === -1 || mode === 'silent') {
     return;
@@ -159,6 +164,11 @@ describe('probeServer on a stdio server', () => {
     command: process.execPath,
     args: [scriptPath],
     env: { PROBE_MODE: mode },
+  });
+
+  test('a requested probe lists tools on its own stdio connection', async () => {
+    const result = await probeServer(serverSpec('tools'), { cwd: scriptDirectory, includeTools: true });
+    assert.deepEqual(result.tools, ['read', 'write']);
   });
 
   test('a server that answers initialize is connected, past log lines and other messages', async () => {

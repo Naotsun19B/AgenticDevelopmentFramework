@@ -38,7 +38,7 @@ interface StateLook {
  * The popover's size on a wide window; on a phone the host shows it as a sheet.
  * The host caps a plugin popover at 420 wide and 440 high.
  */
-const POPOVER_SIZE = { width: 380, maxHeight: 420 } as const;
+const POPOVER_SIZE = { width: 420, maxHeight: 440 } as const;
 
 /** The words and theme colour of each state. */
 const STATE_LOOKS = {
@@ -87,25 +87,70 @@ function summaryOf(view: McpSessionView | null, t: Translate, locale: string): s
 }
 
 /** One server: a dot, the name and the state, then where it is configured and what it runs. */
-function ServerRow({ theme, server }: { theme: PopoverTheme; server: McpServerView }): ReactElement {
+function ServerRow({ theme, server, isBusy, isRunning, onAction }: {
+  // Host palette.
+  theme: PopoverTheme;
+
+  // This registration only.
+  server: McpServerView;
+
+  // Serialize actions across all rows.
+  isBusy: boolean;
+
+  // Keep the active turn intact.
+  isRunning: boolean;
+
+  // Dispatch by name and scope.
+  onAction: (action: 'probe' | 'enable' | 'disable' | 'restart' | 'reconnect') => void;
+}): ReactElement {
   const { t } = useTranslation(messages);
+  const [isExpanded, setExpanded] = useState(false);
+  const [isConfirming, setConfirming] = useState(false);
+  const toggleLabel = (server.isEnabled ? t('popover.disable') : t('popover.enable'));
   const look = STATE_LOOKS[server.state];
   const stateColor = theme.colors[look.color];
   const noteStyle = { marginLeft: DOT_SIZE + 8, color: theme.colors.foregroundMuted, fontSize: NOTE_FONT_SIZE } as const;
   return (
     <View style={{ gap: 2, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <Pressable accessibilityRole='button' accessibilityState={{ expanded: isExpanded }}
+        onPress={() => { setExpanded(!isExpanded); setConfirming(false); }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 }}>
         <View style={{ width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_SIZE / 2, backgroundColor: stateColor }} />
         <Text
           numberOfLines={1}
           style={{ flex: 1, color: theme.colors.foreground, fontSize: BODY_FONT_SIZE, fontWeight: '600' }}
         >
-          {server.name}
+          {isExpanded ? '▾ ' : '▸ '}{server.name}
         </Text>
         <Text style={{ color: stateColor, fontSize: NOTE_FONT_SIZE }}>{t(look.labelKey)}</Text>
-      </View>
+      </Pressable>
       <Text numberOfLines={1} style={noteStyle}>{`${server.scope} · ${server.transport} · ${server.target}`}</Text>
-      {(server.detail === null ? null : <Text selectable numberOfLines={3} style={noteStyle}>{server.detail}</Text>)}
+      <Text style={noteStyle}>
+        {server.isEnabled ? t('popover.on') : t('state.disabled')}
+        {server.runtime && ' · ' + t('popover.live') + server.runtime}
+        {server.checkedAt && ' · ' + new Date(server.checkedAt).toLocaleTimeString()}
+        {server.tools && ' · ' + t('popover.tools') + ' ' + server.tools.length}
+      </Text>
+      {server.detail && <Text selectable numberOfLines={isExpanded ? undefined : 2} style={noteStyle}>{server.detail}</Text>}
+      {isExpanded && server.scope !== 'Paseo' && <>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 6 }}>
+          {server.isEnabled && <ActionButton theme={theme} label={t('popover.probe')}
+            isDisabled={isBusy} onPress={() => onAction('probe')} />}
+          {server.canReconnect && <ActionButton theme={theme} label={t('popover.reconnect')}
+            isDisabled={isBusy || isRunning} onPress={() => onAction('reconnect')} />}
+          {server.canRestart && <ActionButton theme={theme} label={t('popover.restart')}
+            isDisabled={isBusy || isRunning} onPress={() => onAction('restart')} />}
+          {server.canToggle && <ActionButton theme={theme}
+            label={isConfirming ? t('popover.cancel') : toggleLabel}
+            isDisabled={isBusy || isRunning} onPress={() => setConfirming(!isConfirming)} />}
+        </View>
+        {isConfirming && server.canToggle && <>
+          <Text style={noteStyle}>{server.scope === 'Codex' ? t('popover.global') : t('popover.project')}</Text>
+          <ActionButton theme={theme} label={toggleLabel} isDisabled={isBusy || isRunning}
+            onPress={() => { setConfirming(false); onAction(server.isEnabled ? 'disable' : 'enable'); }} />
+        </>}
+        {server.tools && <Text selectable style={noteStyle}>{server.tools.join('\n')}</Text>}
+      </>}
     </View>
   );
 }
@@ -158,7 +203,7 @@ export function mcpPopoverOf(client: PluginClientContext, agentId: string): Comp
     }, []);
 
     const isBusy = (view === null || view.isChecking || view.isReloading);
-    const isRunning = (agentStatus === 'running' || agentStatus === 'initializing');
+    const isRunning = agentStatus !== 'idle';
     const reportFailure = (error: unknown): void => {
       setActionError((error instanceof Error ? error.message : String(error)));
     };
@@ -179,11 +224,30 @@ export function mcpPopoverOf(client: PluginClientContext, agentId: string): Comp
             <Text style={noteStyle}>{summaryOf(view, t, locale)}</Text>
           </View>
           <View>
-            {(view?.servers ?? []).map((server) => <ServerRow key={server.name} theme={theme} server={server} />)}
+            <Text style={noteStyle}>{t('popover.explanation')}</Text>
+            {(view?.servers ?? []).map((server) => (
+              <ServerRow key={JSON.stringify([server.scope, server.name, server.isEnabled])}
+                theme={theme} server={server} isBusy={isBusy} isRunning={isRunning}
+                onAction={(action) => {
+                  setActionError(null);
+                  void client.rpc(mcpSessionCheck, {
+                    agentId, action, name: server.name, scope: server.scope,
+                  }).catch(reportFailure);
+                }} />
+            ))}
           </View>
           {(errorText === null ? null : <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>{errorText}</Text>)}
           {(view?.notes ?? []).map((note) => <Text key={note} style={noteStyle}>{note}</Text>)}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <ActionButton
+              theme={theme}
+              label={t('popover.refresh')}
+              isDisabled={isBusy}
+              onPress={() => {
+                setActionError(null);
+                void client.rpc(mcpSessionCheck, { agentId, action: 'refresh' }).catch(reportFailure);
+              }}
+            />
             <ActionButton
               theme={theme}
               label={t('popover.checkAgain')}

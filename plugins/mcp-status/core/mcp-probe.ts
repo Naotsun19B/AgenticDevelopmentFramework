@@ -42,6 +42,9 @@ export type ProbeState = 'connected' | 'needs-auth' | 'failed' | 'disabled';
 
 /** The outcome of one check. */
 export interface ProbeResult {
+  /** First page of tool names from the independent stdio check. */
+  tools?: string[];
+
   /** Where the server stands. */
   state: ProbeState;
 
@@ -70,6 +73,9 @@ export type StopProcess = (child: ChildProcessWithoutNullStreams) => Promise<voi
 
 /** What one check needs besides the server. */
 export interface ProbeOptions {
+  /** Ask for tools only when the person requests a probe. */
+  includeTools?: boolean;
+
   /** The folder a stdio server starts in: the agent's working folder. */
   cwd: string;
 
@@ -154,8 +160,9 @@ async function probeStdio(spec: McpServerSpec, options: ProbeOptions): Promise<P
 
   const result = await new Promise<ProbeResult>((resolveResult) => {
     let buffered = '';
+    let handshake: ProbeResult | undefined;
     const timer = setTimeout(() => {
-      resolveResult({ state: 'failed', detail: noAnswerWithin(timeoutMs) });
+      resolveResult(handshake ?? { state: 'failed', detail: noAnswerWithin(timeoutMs) });
     }, timeoutMs);
     const finish = (outcome: ProbeResult): void => {
       clearTimeout(timer);
@@ -175,7 +182,24 @@ async function probeStdio(spec: McpServerSpec, options: ProbeOptions): Promise<P
           continue;
         }
 
-        if (message?.id !== INITIALIZE_REQUEST.id) {
+        if (handshake && message?.id === 2) {
+          const inventory = message.result as { tools?: unknown };
+          if (Array.isArray(inventory?.tools)) {
+            handshake.tools = inventory.tools.flatMap((tool) => (typeof tool?.name === 'string' ? [tool.name] : []));
+          }
+
+          finish(handshake);
+          return;
+        }
+
+        if (handshake || message?.id !== INITIALIZE_REQUEST.id) {
+          continue;
+        }
+
+        if (options.includeTools && message.error === undefined) {
+          handshake = { state: 'connected', detail: serverInfoOf(message.result) };
+          child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+          child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) + '\n');
           continue;
         }
 
@@ -192,13 +216,19 @@ async function probeStdio(spec: McpServerSpec, options: ProbeOptions): Promise<P
     child.on('error', (error) => finish({ state: 'failed', detail: error.message }));
     child.on('close', (code) => {
       const output = tailOf(stderr);
-      finish({ state: 'failed', detail: (output === '' ? `Exited with code ${code ?? 'unknown'}` : output) });
+      finish(handshake ?? { state: 'failed', detail: (output === '' ? `Exited with code ${code ?? 'unknown'}` : output) });
     });
     child.stdin.on('error', () => undefined);
     child.stdin.write(`${JSON.stringify(INITIALIZE_REQUEST)}\n`);
   });
 
-  void stopProcess(child).catch(() => undefined);
+  // A stdio server exits on EOF even when the host cannot enumerate its process tree.
+  child.stdin.end();
+  await stopProcess(child).catch(() => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+    }
+  });
   return result;
 }
 

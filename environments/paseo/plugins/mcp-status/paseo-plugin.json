@@ -1,7 +1,7 @@
 {
   "id": "mcp-status",
   "name": "MCP status",
-  "description": "A pill above each agent's composer that opens a list of the MCP servers the agent's session loads, read from Claude Code's or Codex's settings by the agent's provider, with whether each one connects and a button that reloads the session to reconnect them.",
+  "description": "Inspect MCP settings and tool names, check individual servers, change enabled state and restart supervised servers for the selected chat.",
   "requirements": {
     "paseo": ">=0.19.0"
   }

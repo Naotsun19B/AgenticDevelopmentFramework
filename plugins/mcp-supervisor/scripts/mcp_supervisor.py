@@ -518,6 +518,7 @@ class Supervisor:
             "protocol_version": session_process.CONTROL_PROTOCOL_VERSION,
             "supervisor_pid": os.getpid(),
             "session_pid": session_process.find_session_pid(should_trust_pid_variables=False),
+            "paseo_agent_id": os.environ.get("PASEO_AGENT_ID"),
             "server_name": self.server_name,
             "server_command": self.server_command,
             "working_directory": os.getcwd(),

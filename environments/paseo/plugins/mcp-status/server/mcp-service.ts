@@ -6,6 +6,9 @@
 // The reload is the SDK's agent reload, the same refresh as the app's "Reload
 // agent": it reopens the provider session, which reconnects every MCP server.
 
+import { homedir } from 'node:os';
+import path from 'node:path';
+
 import {
   type PluginHandlerContext,
   type PluginServerContext,
@@ -23,13 +26,32 @@ import {
   mcpSessionWatch,
 } from '../shared/contracts';
 import { readSessionServers } from './mcp-sources';
+import { editConfig, toggleClaude, toggleToml } from './mcp-config';
+import { restartServer, supervisorsOf } from './supervisors';
+import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
+import { codexHomeOf, codexSpecsOf } from './vendored-modules/mcp-status/codex-servers';
 import { type ProbeOptions, probeServer } from './vendored-modules/mcp-status/mcp-probe';
 
 /** The Paseo client a handler receives. */
 type PaseoClient = PluginHandlerContext['paseo'];
 
-/** How old a result may be when a popover opens before the servers are checked again. */
-const STALE_AFTER_MS = 10 * 60 * 1000;
+/** Optional session API. Released SDKs without it keep independent checks. */
+type Inventory = {
+  // Actions supported by this provider.
+  capabilities: string[];
+
+  // Sanitized provider inventory.
+  servers: { name: string; status: string; tools?: string[] }[];
+};
+
+/** Never send arguments, URL paths or credentials to the phone. */
+function targetOf(command: string, url: string): string {
+  try {
+    return (url ? new URL(url).origin : path.basename(command));
+  } catch {
+    return '';
+  }
+}
 
 /** How often the agent list is read while a client watches the pills. */
 const AGENT_POLL_INTERVAL_MS = 5000;
@@ -115,8 +137,14 @@ export function startMcpService(server: PluginServerContext): () => void {
     }
   };
 
-  /** Reads the agent's servers, shows them as being checked, then checks each one. */
-  const check = (paseo: PaseoClient, agentId: string): boolean => {
+  /** Reading settings is passive. Only a probe may spawn a separate server. */
+  const check = (
+    paseo: PaseoClient,
+    agentId: string,
+    action = 'refresh',
+    name?: string,
+    scope?: string,
+  ): boolean => {
     const current = viewOf(agentId);
     if (current.isChecking || current.isReloading) {
       return false;
@@ -131,22 +159,137 @@ export function startMcpService(server: PluginServerContext): () => void {
           throw new Error('This agent is no longer listed');
         }
 
-        const { specs, notes } = await readSessionServers(agent.provider, agent.cwd);
-        const pending: McpServerView[] = specs.map((spec) => ({
-          name: spec.name,
-          scope: spec.scope,
-          transport: spec.transport,
-          target: (spec.transport === 'stdio' ? [spec.command, ...spec.args].join(' ') : spec.url),
-          state: 'checking',
-          detail: null,
-        }));
+        const provider = baseProviderId(agent.provider);
+        let { specs, notes } = await readSessionServers(agent.provider, agent.cwd);
+        const controls = await supervisorsOf(agentId, agent.cwd);
+        const ref = paseo.agents.ref(agentId) as {
+          mcp?: (request: { kind: string; name?: string; enabled?: boolean }) => Promise<Inventory>;
+        };
+        const inventory = await ref.mcp?.({ kind: 'list' }).catch(() => undefined);
+        const selected = specs.find((spec) => spec.name === name && spec.scope === scope);
+        const canToggle = (spec: typeof specs[number]): boolean => (
+          !spec.fixedDetail && (
+            (provider === 'codex' && spec.disabledReason !== 'Project trust not verified') ||
+            (provider === 'claude' && (!spec.disabledReason || spec.disabledReason === 'Disabled in Claude Code'))
+          )
+        );
+        let report: string | undefined;
+        if (name && !selected) {
+          throw new Error('Server registration changed. Refresh the list.');
+        }
+
+        if (action !== 'probe' && action !== 'refresh') {
+          if (!selected || selected.fixedDetail || agent.status !== 'idle') {
+            throw new Error('Select a server in an idle chat.');
+          }
+
+          if (action === 'restart') {
+            const control = controls.get(selected.name);
+            if (!control || selected.disabledReason) {
+              throw new Error('No unique supervisor for this chat.');
+            }
+
+            report = await restartServer(control.port, control.token);
+          } else if (action === 'reconnect') {
+            if (!ref.mcp || !inventory?.capabilities.includes('reconnect') || selected.disabledReason) {
+              throw new Error('Individual reconnect is unavailable.');
+            }
+
+            await ref.mcp({ kind: 'reconnect', name });
+          } else {
+            const isEnabled = action === 'enable';
+            if (!canToggle(selected) || Boolean(selected.disabledReason) !== isEnabled) {
+              throw new Error('Configuration changed or approval required.');
+            }
+
+            if (provider === 'claude' && inventory?.capabilities.includes('toggle') && ref.mcp) {
+              await ref.mcp({ kind: 'toggle', name, enabled: isEnabled });
+            } else if (provider === 'claude') {
+              await editConfig(path.join(homedir(), '.claude.json'), (text) =>
+                toggleClaude(text, agent.cwd, selected.name, isEnabled));
+            } else {
+              const directory = (
+                selected.scope === 'Codex Project' ?
+                path.join(agent.cwd, '.codex') :
+                codexHomeOf(homedir(), process.env)
+              );
+              const file = path.join(directory, 'config.toml');
+              await editConfig(file, (text) => {
+                const next = toggleToml(text, selected.name, isEnabled);
+                const entry = codexSpecsOf(next, process.env).find((spec) => spec.name === selected.name);
+                if (!entry || Boolean(entry.disabledReason) === isEnabled) {
+                  throw new Error('Could not verify the updated server table.');
+                }
+
+                return next;
+              });
+            }
+
+            ({ specs, notes } = await readSessionServers(agent.provider, agent.cwd));
+          }
+        }
+
+        const live = (action === 'refresh' || action === 'probe' ?
+          inventory :
+          await ref.mcp?.({ kind: 'list' }).catch(() => undefined)
+        );
+        const pending: McpServerView[] = specs.map((spec) => {
+          const previous = current.servers.find((row) => row.name === spec.name && row.scope === spec.scope);
+          const isSelected = spec.name === name && spec.scope === scope;
+          const shouldCheck = action === 'probe' && (!name || isSelected);
+          const keep = action !== 'refresh' && !isSelected && !shouldCheck &&
+            previous?.isEnabled === !spec.disabledReason;
+          const runtime = live?.servers.find((row) => row.name === spec.name);
+          let state: McpServerView['state'] = (keep ? previous?.state ?? 'unchecked' : 'unchecked');
+          if (spec.disabledReason) {
+            state = 'disabled';
+          } else if (shouldCheck && !spec.fixedDetail) {
+            state = 'checking';
+          }
+
+          const retained = (keep ? previous?.detail : undefined);
+          return {
+            name: spec.name,
+            scope: spec.scope,
+            transport: spec.transport,
+            target: targetOf(spec.command, spec.url),
+            isEnabled: !spec.disabledReason,
+            canToggle: canToggle(spec),
+            canRestart: !spec.disabledReason && !spec.fixedDetail && Boolean(controls.get(spec.name)),
+            canReconnect: Boolean(runtime && !spec.disabledReason && live?.capabilities.includes('reconnect')),
+            runtime: runtime?.status,
+            tools: runtime?.tools ?? (keep ? previous?.tools : undefined),
+            checkedAt: (keep ? previous?.checkedAt : undefined),
+            state,
+            detail: spec.disabledReason ?? spec.fixedDetail ?? (isSelected ? report : retained) ?? null,
+          };
+        });
         const base = { ...viewOf(agentId), provider: agent.provider, cwd: agent.cwd, notes };
         publish(agentId, { ...base, servers: pending });
 
         const results = await mapLimited(
           specs,
           PROBE_CONCURRENCY,
-          (spec) => probeServer(spec, { ...PROCESS_HANDLING, cwd: agent.cwd }),
+          async (spec) => {
+            if (
+              action !== 'probe' ||
+              spec.fixedDetail ||
+              spec.disabledReason ||
+              (name && (spec.name !== name || spec.scope !== scope))
+            ) {
+              return {};
+            }
+
+            const result = await probeServer(spec, {
+              ...PROCESS_HANDLING,
+              environment: { ...process.env, PASEO_AGENT_ID: '' },
+              cwd: agent.cwd,
+              includeTools: true,
+            });
+            const detail = result.detail?.replace(/https?:\/\/\S+/gi, '[URL]')
+              .replace(/(bearer|key|secret|password|token|authorization)[\s:="']+.*$/gim, '$1 ***');
+            return { ...result, detail: detail ?? null, checkedAt: new Date().toISOString() };
+          },
         );
         const servers = pending.map((view, index) => ({ ...view, ...results[index] }));
         publish(agentId, { ...base, servers, checkedAt: new Date().toISOString(), isChecking: false });
@@ -198,13 +341,12 @@ export function startMcpService(server: PluginServerContext): () => void {
 
     const current = viewOf(agentId);
     void push(current);
-    const checkedMs = (current.checkedAt === null ? Number.NaN : Date.parse(current.checkedAt));
-    if (Number.isNaN(checkedMs) || Date.now() - checkedMs > STALE_AFTER_MS) {
-      check(paseo, agentId);
-    }
+    check(paseo, agentId);
   });
 
-  server.handle(mcpSessionCheck, async ({ agentId }, { paseo }) => ({ isStarted: check(paseo, agentId) }));
+  server.handle(mcpSessionCheck, async ({ agentId, name, scope, action }, { paseo }) => ({
+    isStarted: check(paseo, agentId, action ?? 'probe', name, scope),
+  }));
 
   server.handle(mcpSessionReload, async ({ agentId }, { paseo }) => {
     const current = viewOf(agentId);
@@ -213,7 +355,13 @@ export function startMcpService(server: PluginServerContext): () => void {
     }
 
     publish(agentId, { ...current, isReloading: true, error: null });
-    void paseo.agents.ref(agentId).reload()
+    void paseo.agents.list().then((listing) => {
+      if (listing.entries.find((entry) => entry.agent.id === agentId)?.agent.status !== 'idle') {
+        throw new Error('Reload requires an idle chat.');
+      }
+
+      return paseo.agents.ref(agentId).reload();
+    })
       .then(() => {
         publish(agentId, { ...viewOf(agentId), isReloading: false });
         check(paseo, agentId);
