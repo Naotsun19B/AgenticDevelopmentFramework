@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import { discoverProjects, folderKey } from '../plugins/unreal-tasks/server/projects';
 
 test('nested UE projects, linked worktrees and fallback owners', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'ue-trees-'));
+  // Git reports long worktree paths even when Windows supplies an 8.3 name for TEMP.
+  const root = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'ue-trees-'));
   const main = path.join(root, 'main project');
   const linked = path.join(root, 'linked');
   const other = path.join(root, 'extra');
