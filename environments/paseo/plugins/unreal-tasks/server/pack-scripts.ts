@@ -15,4 +15,4 @@ export const LAUNCHER = path.join(USER_DATA_DIRECTORY, 'bin', 'adf_launch.py');
 export const TOOLBOX_PACK = 'unreal-toolbox';
 
 /** The folder this plugin keeps its own state in. */
-export const STATE_DIRECTORY = path.join(USER_DATA_DIRECTORY, 'state', 'paseo', 'unreal-build');
+export const STATE_DIRECTORY = path.join(USER_DATA_DIRECTORY, 'state', 'paseo', 'unreal-tasks');

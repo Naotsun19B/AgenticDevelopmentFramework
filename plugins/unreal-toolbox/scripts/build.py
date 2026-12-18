@@ -116,6 +116,7 @@ from typing import Final
 sys.path.insert(0, os.path.dirname(__file__))
 import build_outputs  # noqa: E402
 import pack_calls  # noqa: E402
+from task_watch import TaskWatch  # noqa: E402
 from setup_cache import CACHE_FILENAME, cache_path_of, ensure_cache, find_ubt  # noqa: E402
 
 # Where the machine-readable result and the full log are written, relative to the
@@ -1814,6 +1815,8 @@ def main():
         # every later state of the record, the cancelled one included.
         "notify": (args.should_notify or is_notify_requested(notify_request_path)),
     }
+    watch = TaskWatch('native', build_target, started_at)
+    watch.publish(phase='running')
     write_result_file(result_path, base_payload)
 
     def take_notify_request() -> None:
@@ -1960,6 +1963,8 @@ def main():
 
     process_exit_code = overall_exit_code(payload)
     write_result_file(result_path, payload)
+    watch.lines.extend(line[:500] for line in (log_tail or [])[-50:])
+    watch.finish((130 if is_cancelled else process_exit_code), errors=error_lines[:30])
     if is_notify_requested(notify_request_path):
         remove_notify_request(notify_request_path)
 

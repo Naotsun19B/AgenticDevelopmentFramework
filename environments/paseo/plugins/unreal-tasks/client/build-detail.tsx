@@ -10,7 +10,7 @@ import { Text, View } from 'react-native';
 
 import { unrealBuildLogTail, type UnrealBuildState } from '../shared/contracts';
 import { type BuildStore, useWorkspaceBuilds } from './build-store';
-import { elapsedNowMs, formatClock, headingOf, isLive, percentOf, selectionOf } from './build-text';
+import { elapsedNowMs, formatClock, headingOf, shortLabelOf, isLive, percentOf, selectionOf } from './build-text';
 import { messages } from './translations';
 
 /** The theme colours the popover draws with. */
@@ -37,6 +37,9 @@ const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
 
 /** The properties of the popover. */
 export interface BuildDetailProps {
+  /** Limit an activity menu entry to the chosen run. */
+  taskKey?: string;
+
   /** The list every badge and popover reads. */
   store: BuildStore;
 
@@ -98,7 +101,7 @@ function LogTail({ build, colors }: { build: UnrealBuildState; colors: ThemeColo
   const readTail = useRpc(unrealBuildLogTail);
   const isBuildLive = isLive(build);
   const tail = useQuery({
-    queryKey: ['unreal-build-log', build.projectRoot, build.startedAt],
+    queryKey: ['unreal-tasks-log', build.projectRoot, build.startedAt],
     queryFn: () => readTail({ projectRoot: build.projectRoot }),
     refetchInterval: (isBuildLive ? LIVE_REFRESH_MS : false),
   });
@@ -161,7 +164,7 @@ function BuildCard({ build, receivedAtMs, colors }: {
     <View style={{ gap: 8, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
         <Text style={{ color: headingColor(build, colors), fontSize: 15, fontWeight: '600', flexShrink: 1 }}>
-          {t('detail.heading', { project: build.projectName, phase: headingOf(build, t) })}
+          {t('detail.heading', { project: build.projectName, phase: (build.kind === 'test' ? shortLabelOf(build, t) : headingOf(build, t)) })}
         </Text>
         <Text style={mutedText}>
           {(isBuildLive ? t('detail.elapsed', { time: elapsed }) : t('detail.took', { time: elapsed }))}
@@ -171,7 +174,11 @@ function BuildCard({ build, receivedAtMs, colors }: {
         {[selectionOf(build), engineVersion].filter((part) => part !== '').join(' · ')}
       </Text>
 
-      {(build.phase === 'running' || build.phase === 'stalled') && (
+      <Text selectable style={mutedText}>{build.projectRoot}</Text>
+      {build.summary && <Text style={bodyText}>{build.summary}</Text>}
+      {build.kind === 'test' && !progress?.total && <Text style={bodyText}>{progress?.action}</Text>}
+
+      {(build.kind !== 'test' || Boolean(progress?.total)) && (build.phase === 'running' || build.phase === 'stalled') && (
         (progress === undefined || percent === undefined) ?
         <Text style={bodyText}>{t('detail.preparing')}</Text> :
         <View style={{ gap: 4 }}>
@@ -181,7 +188,7 @@ function BuildCard({ build, receivedAtMs, colors }: {
         </View>
       )}
 
-      {build.phase === 'waiting' && (
+      {build.kind !== 'test' && build.phase === 'waiting' && (
         <View style={{ gap: 4 }}>
           <Text style={bodyText}>
             {t('detail.engineHeldBy', { purpose: (holder?.purpose || t('detail.unknownPurpose')) })}
@@ -217,15 +224,18 @@ function BuildCard({ build, receivedAtMs, colors }: {
 
       {problemCounts !== '' && <Text style={mutedText}>{problemCounts}</Text>}
 
-      {build.phase !== 'waiting' && <LogTail build={build} colors={colors} />}
+      {build.lines !== undefined ? (
+        <Text selectable style={{ ...mutedText, fontFamily: 'monospace' }}>{build.lines.join('\n')}</Text>
+      ) : (build.phase !== 'waiting' && <LogTail build={build} colors={colors} />)}
     </View>
   );
 }
 
 /** Every build of the workspace, live first. */
-export function BuildDetail({ store, workspaceId, colors, isCompact }: BuildDetailProps): ReactElement {
+export function BuildDetail({ taskKey, store, workspaceId, colors, isCompact }: BuildDetailProps): ReactElement {
   const { t } = useTranslation(messages);
-  const { builds, receivedAtMs } = useWorkspaceBuilds(store, workspaceId);
+  const { builds: tasks, receivedAtMs } = useWorkspaceBuilds(store, workspaceId);
+  const builds = tasks.filter((task) => !taskKey || (task.runId ?? task.projectRoot + task.startedAt) === taskKey);
 
   return (
     <View style={[(isCompact ? { flex: 1 } : POPOVER_SIZE), { backgroundColor: colors.surface0 }]}>
@@ -234,7 +244,7 @@ export function BuildDetail({ store, workspaceId, colors, isCompact }: BuildDeta
           builds.length === 0 ?
           <Text style={{ color: colors.foregroundMuted }}>{t('detail.empty')}</Text> :
           builds.map((build) => (
-            <BuildCard key={build.projectRoot} build={build} receivedAtMs={receivedAtMs} colors={colors} />
+            <BuildCard key={build.runId ?? build.projectRoot + build.startedAt} build={build} receivedAtMs={receivedAtMs} colors={colors} />
           ))
         )}
       </ScrollView>

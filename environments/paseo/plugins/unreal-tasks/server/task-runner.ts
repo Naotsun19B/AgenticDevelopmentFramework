@@ -150,7 +150,9 @@ function scriptOf(action: UnrealTaskAction, testPattern: string, title: string):
 /** The test patterns last run, by project folder key. */
 async function readTestPatterns(): Promise<Record<string, string>> {
   try {
-    const parsed: unknown = JSON.parse(await readFile(TEST_PATTERN_FILE, 'utf8'));
+    const parsed: unknown = JSON.parse(await readFile(TEST_PATTERN_FILE, 'utf8').catch(() => (
+      readFile(path.join(STATE_DIRECTORY, '..', 'unreal-build', 'test-patterns.json'), 'utf8')
+    )));
     return (typeof parsed === 'object' && parsed !== null ? parsed as Record<string, string> : {});
   } catch {
     return {};
@@ -208,15 +210,8 @@ export async function runTask(
   }
 
   const workspace = paseo.workspaces.ref(workspaceId);
-  const name = `${TASK_TITLES[action]} (${path.basename(projectRoot)})`;
-
-  // The previous run's terminal is replaced, as a VS Code task reuses its panel.
-  const { entries } = await workspace.terminals.list();
-  for (const entry of entries.filter((terminal) => terminal.name === name)) {
-    await paseo.terminals.ref(entry).kill().catch((error: unknown) => {
-      console.error(`[unreal-build] could not close the terminal ${entry.id}:`, error);
-    });
-  }
+  // Never kill a terminal by name: two worktrees can have the same project name.
+  const name = `${TASK_TITLES[action]} (${projectRoot})`;
 
   // An encoded command never meets the quoting of the Windows command line.
   const encoded = Buffer.from(scriptOf(action, testPattern.trim(), name), 'utf16le').toString('base64');

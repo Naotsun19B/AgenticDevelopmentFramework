@@ -75,7 +75,7 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 
 `state` が `completed` でない結果は、成否の根拠にしない。前回のビルドの結果が残っているだけのことがある。
 
-**終了の通知（`notify`）。** `build.py --notify` で始めたビルドは、記録に `notify: true` を残す。付けなければ `false`。終了を通知する側（Paseo の `unreal-build`）は、`notify` が `true` の記録だけを通知する。項目の無い古い記録も通知しない。
+**終了の通知（`notify`）。** `build.py --notify` で始めたビルドは、記録に `notify: true` を残す。付けなければ `false`。終了を通知する側（Paseo の `unreal-tasks`）は、`notify` が `true` の記録だけを通知する。項目の無い古い記録も通知しない。
 
 - 人が始めるビルド（Paseo のメニュー、`vscode-toolbox` が作る VS Code のタスク）は `--notify` を付ける。エージェントは、利用者に「終わったら通知して」と頼まれたときだけ付ける。
 - `notify` は `params_hash` に入れない。そのため、人が始めたビルドもエージェントのビルドの結果を引き取れるし、その逆もできる。
@@ -104,7 +104,7 @@ python "$HOME/.adf/bin/adf_launch.py" unreal-toolbox scripts/stop_build.py --sta
 ### 2.4 ビルドの状態の読み方（表示側の契約）
 
 §2.3 のファイルから「ビルドがいまどういう状態か」を決めるのは、`core/build-status.js` だけにする。
-ビルドを表示するもの（Claude Code の `work-status-band`、Paseo の `unreal-build`、VS Code の `unreal-build-progress`）は、これを `imports.json` で取り込んで使い、状態を自分では決めない。
+ビルドを表示するもの（Claude Code の `work-status-band`、Paseo の `unreal-tasks`、VS Code の `unreal-build-progress`）は、これを `imports.json` で取り込んで使い、状態を自分では決めない。
 同じ記録は、どの表示でも同じ状態になる。
 
 - ES モジュールの JavaScript で、型は JSDoc に書く。帯と Paseo は名前つきで import する。CommonJS の VS Code 拡張は `.mjs` の名前で取り込み、動的な `import()` で読む。

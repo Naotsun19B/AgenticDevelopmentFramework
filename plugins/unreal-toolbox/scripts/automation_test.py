@@ -69,6 +69,7 @@ from typing import Final
 
 sys.path.insert(0, os.path.dirname(__file__))
 import pack_calls  # noqa: E402
+from task_watch import TaskWatch  # noqa: E402
 from setup_cache import CACHE_FILENAME, ensure_cache, find_ubt  # noqa: E402
 
 # A test can run to completion (state: Success) and still not have exercised what
@@ -191,7 +192,7 @@ def start_lease_renewal(stop_event):
     return thread
 
 
-def acquire_build_lease(purpose):
+def acquire_build_lease(purpose: str, watch: TaskWatch | None = None) -> bool:
     """
     Hold the build lease for the duration of the test run, waiting out a running
     build first. Returns True when this process holds the lease and must release
@@ -208,6 +209,10 @@ def acquire_build_lease(purpose):
     deadline = time.monotonic() + LEASE_WAIT_TIMEOUT_SECONDS
     reported = False
     while True:
+        if watch and watch.path.with_suffix('.stop').exists():
+            watch.finish(130)
+            sys.exit(130)
+
         code, _, err = run_coord(
             'acquire', 'build',
             '--ttl', str(BUILD_LEASE_TTL_SECONDS),
@@ -222,6 +227,8 @@ def acquire_build_lease(purpose):
             return False
 
         if time.monotonic() >= deadline:
+            if watch:
+                watch.finish(124, errors=['Timed out waiting for build lease'])
             print(
                 'ERROR: A build has held this repository for the entire '
                 f'{LEASE_WAIT_TIMEOUT_SECONDS}s wait; refusing to start '
@@ -534,7 +541,7 @@ def main():
 
     cmd = build_editor_command(
         editor_cmd, uproject_path, exec_cmds, report_dir,
-        args.null_rhi, args.extra_arg,
+        args.null_rhi, ['-stdout', '-FullStdOutLogOutput', '-UTF8Output', *args.extra_arg],
     )
 
     print(f'Editor   : {editor_cmd}')
@@ -552,7 +559,8 @@ def main():
     # success, failure, or timeout - so a stuck or crashed run cannot leave the
     # lease behind for longer than its TTL would anyway.
     lease_expiry_before_run = (build_lease_held_beforehand() if coordination_available() else None)
-    lease_held = acquire_build_lease(exec_cmds)
+    watch = TaskWatch('test', exec_cmds)
+    lease_held = acquire_build_lease(exec_cmds, watch)
     stop_renewal = None
     if lease_held:
         import threading
@@ -560,12 +568,10 @@ def main():
         start_lease_renewal(stop_renewal)
 
     try:
-        try:
-            result = subprocess.run(cmd, timeout=args.timeout)
-            exit_code = result.returncode
-        except subprocess.TimeoutExpired:
-            print(f'ERROR: Test run exceeded {args.timeout}s timeout.', file=sys.stderr)
-            exit_code = 124
+        exit_code = watch.run(cmd, args.timeout)
+        if exit_code in (124, 130):
+            watch.finish(exit_code)
+            sys.exit(exit_code)
     finally:
         if lease_held:
             stop_renewal.set()
@@ -578,6 +584,7 @@ def main():
 
     parsed = parse_report(report_dir)
     if parsed is None:
+        watch.finish(exit_code or 1, errors=['No Automation Test report'])
         print(
             'WARNING: No report (index.json) produced; '
             'relying on editor exit code.',
@@ -618,8 +625,18 @@ def main():
         for raw_reason in sorted(unknown_reason_counts):
             print(f'    - {raw_reason}: {unknown_reason_counts[raw_reason]}')
 
-    if exit_code == 124:
-        sys.exit(124)
+    watch.finish(
+        exit_code or int(failed > 0 or total == 0),
+        total=total,
+        done=passed + failed,
+        passed=passed,
+        failed=failed,
+        skipped=skipped,
+        skipReach=skip_reach_total,
+        errors=['{}: {}'.format(item['name'], ' | '.join(item['errors'][:3]))[:1000] for item in failures[:50]],
+    )
+    if exit_code:
+        sys.exit(exit_code)
     if failed > 0 or total == 0:
         sys.exit(1)
     sys.exit(0)

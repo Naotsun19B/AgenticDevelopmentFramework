@@ -44,6 +44,24 @@ export interface UnrealEngineHolder {
 
 /** The latest build of one UE project, as one workspace shows it. */
 export interface UnrealBuildState {
+  /** Stable identifier for the originating command. */
+  runId?: string;
+
+  /** Only one workspace renders the badge. */
+  showBadge?: boolean;
+
+  /** Label of the execution environment. */
+  environment?: string;
+
+  /** Automation tests and direct commands have their own log and stop signal. */
+  kind?: 'test' | 'build' | 'native';
+
+  /** Final test counts and timeout information. */
+  summary?: string;
+
+  /** Bounded log of a tracked run. */
+  lines?: string[];
+
   /** The workspace that shows it; a project under several workspaces appears once for each. */
   workspaceId: string;
 
@@ -105,6 +123,18 @@ export interface UnrealBuildState {
 
 /** One UE project of a workspace: a folder that holds a .uproject. */
 export interface UnrealProject {
+  /** Command selected for cancellation. */
+  taskKey?: string;
+
+  /** Worktree name for the menu. */
+  tree?: string;
+
+  /** The workspace owns this checkout. */
+  isCurrent?: boolean;
+
+  /** Root used to group projects in one worktree. */
+  treeRoot?: string;
+
   /** The workspace the project belongs to; a project under several workspaces appears once for each. */
   workspaceId: string;
 
@@ -146,14 +176,14 @@ export type UnrealStopOutcome =
  * client subscribes, then the whole list again whenever a build moves.
  */
 export const unrealBuildWatch = defineSubscription({
-  name: 'unreal-build.watch',
+  name: 'unreal-tasks.watch',
   input: z.object({}),
   event: z.custom<UnrealBuildSnapshot>((value) => typeof value === 'object' && value !== null),
 });
 
 /** Reads the end of a watched project's build log. */
 export const unrealBuildLogTail = defineRpc({
-  name: 'unreal-build.log-tail',
+  name: 'unreal-tasks.log-tail',
   input: z.object({
     // The project root, as a build state named it.
     projectRoot: z.string(),
@@ -166,7 +196,7 @@ export const unrealBuildLogTail = defineRpc({
 
 /** Starts a task of a watched project in a new Paseo terminal of the workspace. */
 export const unrealTaskRun = defineRpc({
-  name: 'unreal-build.run',
+  name: 'unreal-tasks.run',
   input: z.object({
     // The workspace whose terminal runs the task.
     workspaceId: z.string(),
@@ -188,7 +218,7 @@ export const unrealTaskRun = defineRpc({
 
 /** Stops the running build of a watched project. */
 export const unrealBuildStop = defineRpc({
-  name: 'unreal-build.stop',
+  name: 'unreal-tasks.stop',
   input: z.object({
     // The project root, as a build state named it.
     projectRoot: z.string(),
@@ -198,6 +228,7 @@ export const unrealBuildStop = defineRpc({
 
     // True to end the process tree even when the build is shared.
     isForced: z.boolean(),
+    runId: z.string().optional(),
   }),
   output: z.object({
     // What happened.
@@ -207,7 +238,7 @@ export const unrealBuildStop = defineRpc({
 
 /** Reads the test name pattern a project's test form starts with. */
 export const unrealTestPattern = defineRpc({
-  name: 'unreal-build.test-pattern',
+  name: 'unreal-tasks.test-pattern',
   input: z.object({
     // The project root, as a project entry named it.
     projectRoot: z.string(),

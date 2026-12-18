@@ -53,6 +53,10 @@ const PHASE_HEADING_KEYS = {
 
 /** The Lucide icon for a build. */
 export function iconOf(build: UnrealBuildState): string {
+  if (build.kind === 'test' && build.phase === 'running') {
+    return 'FlaskConical';
+  }
+
   return PHASE_ICONS[build.phase];
 }
 
@@ -85,6 +89,21 @@ export function percentOf(done: number, total: number): number | undefined {
  * or `UE Build Failed · 3 errors`, worded by `word`.
  */
 export function shortLabelOf<TText>(build: UnrealBuildState, word: Wording<TText>): TText {
+  if (build.summary === 'Timeout') {
+    return word('menu.timeout');
+  }
+
+  if (build.kind === 'test') {
+    const { done = 0, total = 0 } = build.progress ?? {};
+    const progress = (total > 0 ? `${done}/${total}` : (done > 0 ? String(done) : ''));
+    const state = (
+      build.phase === 'running' ? 'testing' :
+      (build.phase === 'waiting' ? 'preparing' :
+        (build.phase === 'stalled' || build.phase === 'abandoned' ? 'interrupted' : build.phase))
+    );
+    return word(`menu.${state}`, { progress });
+  }
+
   switch (build.phase) {
     case 'running': {
       const percent = (build.progress === undefined ? undefined : percentOf(build.progress.done, build.progress.total));

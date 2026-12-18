@@ -149,7 +149,10 @@ def load_selection(path: Path) -> Selection:
     muse_selection = _environment(path, content, MUSE_ENVIRONMENT)
     vscode_selection = _environment(path, content, VSCODE_ENVIRONMENT)
     return Selection(
-        paseo_plugin_names=_names(path, paseo_selection, _KEY_PLUGINS),
+        paseo_plugin_names=tuple(dict.fromkeys(
+            ('unreal-tasks' if name == 'unreal-build' else name)
+            for name in _names(path, paseo_selection, _KEY_PLUGINS)
+        )),
         muse_panel_names=_names(path, muse_selection, _KEY_PANELS),
         vscode_layer=_text(path, vscode_selection, _KEY_LAYER),
         vscode_profile=_text(path, vscode_selection, _KEY_PROFILE),

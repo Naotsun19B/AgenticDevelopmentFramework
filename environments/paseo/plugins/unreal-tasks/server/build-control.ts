@@ -16,7 +16,7 @@ import { pythonCommand } from './vendored-modules/python-command/python-command'
 const STOP_SCRIPT = 'scripts/stop_build.py';
 
 /** Who the stop request and the cancelled record name as the stopper. */
-const STOPPER_NAME = 'paseo unreal-build';
+const STOPPER_NAME = 'paseo unreal-tasks';
 
 /** How long the script gets; ending a process tree and waiting for it takes a few seconds. */
 const STOP_TIMEOUT_MS = 30000;
@@ -66,7 +66,7 @@ export function stopBuild(projectRoot: string, startedAt: string, isForced: bool
       (error, stdout, stderr) => {
         if (error !== null) {
           const reason = (stderr || error.message).trim();
-          console.error(`[unreal-build] could not stop the build: ${reason}`);
+          console.error(`[unreal-tasks] could not stop the build: ${reason}`);
           reject(new Error(`Could not stop the build: ${reason}`));
           return;
         }

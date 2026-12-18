@@ -10,6 +10,8 @@ import {
 import { WorkspaceRowBadge } from '@getpaseo/plugin/client/ui';
 import type { ComponentType, ReactElement } from 'react';
 
+import { View } from 'react-native';
+
 import { BuildDetail } from './client/build-detail';
 import { BuildStore, mostPressingFirst, useWorkspaceBuilds } from './client/build-store';
 import { type Wording, iconOf, isLive, shortLabelOf, toneOf } from './client/build-text';
@@ -27,24 +29,42 @@ import {
 /** The icon the badge item is listed with, and the header button's icon while no build is shown. */
 const ITEM_ICON = 'Hammer';
 
-/** The badge on a workspace row: the most pressing build of the workspace, or nothing. */
+/** The badge on a workspace row: each task owned by this workspace. */
 function buildBadge(store: BuildStore): ComponentType<PluginWorkspaceRowBadgeItemProps> {
   return function UnrealBuildBadge({ workspaceId }: PluginWorkspaceRowBadgeItemProps): ReactElement | null {
     const { t } = useTranslation(messages);
     const { builds } = useWorkspaceBuilds(store, workspaceId);
-    const shown = builds[0];
-    if (shown === undefined) {
+    const visible = builds.filter((task) => task.showBadge !== false);
+    const labelOf = (task: UnrealBuildState): string => {
+      const hasPeers = visible.some((other) => (
+        other.environment === task.environment && other.projectRoot !== task.projectRoot
+      ));
+      const label = (hasPeers ? task.environment + ' / ' + task.projectName : task.environment);
+      return `[${label ?? task.projectName}] ${shortLabelOf(task, t)}`;
+    };
+    if (!visible.length) {
       return null;
     }
 
-    return <WorkspaceRowBadge icon={iconOf(shown)} label={shortLabelOf(shown, t)} tone={toneOf(shown)} />;
+    return (
+      <View style={{ flexShrink: 1, minWidth: 0, gap: 2 }}>
+        {visible.map((task) => (
+          <WorkspaceRowBadge
+            key={task.runId ?? task.projectRoot + task.startedAt}
+            icon={iconOf(task)}
+            label={labelOf(task)}
+            tone={toneOf(task)}
+          />
+        ))}
+      </View>
+    );
   };
 }
 
 /** The popover with every build of the workspace. */
-function buildPopover(store: BuildStore): ComponentType<PluginButtonContentProps> {
+function buildPopover(store: BuildStore, taskKey?: string): ComponentType<PluginButtonContentProps> {
   return function UnrealBuildPopover({ workspaceId, theme, layout }: PluginButtonContentProps): ReactElement {
-    return <BuildDetail store={store} workspaceId={workspaceId} colors={theme.colors} isCompact={layout.compact} />;
+    return <BuildDetail taskKey={taskKey} store={store} workspaceId={workspaceId} colors={theme.colors} isCompact={layout.compact} />;
   };
 }
 
@@ -77,7 +97,7 @@ interface WorkspaceEntries {
  * `^[a-z][a-z0-9-]*$`, and workspace IDs carry an underscore (`wks_...`).
  */
 function buttonIdOf(workspaceId: string): string {
-  return `unreal-build-${workspaceId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
+  return `unreal-tasks-${workspaceId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
 }
 
 /** Groups a snapshot by workspace. */
@@ -128,12 +148,11 @@ export default function contribute(client: PluginClientContext): () => void {
   const popovers = new Map<string, ComponentType<PluginButtonContentProps>>();
 
   const removeBadge = client.addWorkspaceRowBadgeItem({
-    id: 'unreal-build',
+    id: 'unreal-tasks',
     title: messages.message('header.title'),
     icon: ITEM_ICON,
     Component: buildBadge(store),
   });
-  const DetailPopover = buildPopover(store);
 
   const popoverOf = (
     key: string,
@@ -145,6 +164,10 @@ export default function contribute(client: PluginClientContext): () => void {
     }
 
     const made = make();
+    // Registrations retain their own references while open. Bound cached factories for expired runs.
+    if (popovers.size >= 256) {
+      popovers.delete(popovers.keys().next().value!);
+    }
     popovers.set(key, made);
     return made;
   };
@@ -167,7 +190,7 @@ export default function contribute(client: PluginClientContext): () => void {
   );
 
   const stopPopover = (project: UnrealProject): ComponentType<PluginButtonContentProps> => (
-    popoverOf(`stop|${project.workspaceId}|${project.projectRoot}`, () => (
+    popoverOf(`stop|${project.workspaceId}|${project.projectRoot}|${project.taskKey}`, () => (
       function UnrealStopPopover({ theme, layout, close }: PluginButtonContentProps): ReactElement {
         return (
           <StopForm
@@ -187,7 +210,7 @@ export default function contribute(client: PluginClientContext): () => void {
   // without taking the front, so a conversation with the agent is never interrupted.
   const run = (project: UnrealProject, action: UnrealTaskAction): void => {
     client.rpc(unrealTaskRun, { workspaceId: project.workspaceId, projectRoot: project.projectRoot, action }).catch(
-      (error: unknown) => console.error(`[unreal-build] could not start ${action}:`, error),
+      (error: unknown) => console.error(`[unreal-tasks] could not start ${action}:`, error),
     );
   };
 
@@ -204,7 +227,7 @@ export default function contribute(client: PluginClientContext): () => void {
         {
           kind: 'item',
           id: 'stop',
-          title: messages.message('menu.cancelBuild'),
+          title: messages.message('menu.stop'),
           icon: 'OctagonX',
           behavior: { kind: 'popover', Content: stopPopover(project) },
         } :
@@ -252,37 +275,129 @@ export default function contribute(client: PluginClientContext): () => void {
     ];
   };
 
-  // The whole menu of a workspace: one project's entries inline, several projects as submenus.
-  const menuOf = (entries: WorkspaceEntries): PluginButtonMenuEntry<PluginText>[] => {
-    const buildOf = (project: UnrealProject): UnrealBuildState | undefined => (
-      entries.builds.find((build) => build.projectRoot === project.projectRoot)
-    );
-    const items: PluginButtonMenuEntry<PluginText>[] = (
-      entries.projects.length === 1 ?
-      projectItems(entries.projects[0], buildOf(entries.projects[0])) :
-      entries.projects.map((project, index) => ({
+  type Entry = PluginButtonMenuEntry<PluginText>;
+  const menuOf = (entries: WorkspaceEntries): Entry[] => {
+    const items: Entry[] = [];
+    const tasks = mostPressingFirst(entries.builds);
+    const activity = tasks.map((task): Entry => {
+      const taskKey = task.runId ?? task.projectRoot + task.startedAt;
+      const details = popoverOf('detail|' + taskKey, () => buildPopover(store, taskKey));
+      const actions: Entry[] = [{
         kind: 'item',
-        // Menu entry IDs keep to the same plain form as button IDs.
-        id: `project-${index}`,
-        title: project.projectName,
-        icon: ITEM_ICON,
-        behavior: { kind: 'menu', items: projectItems(project, buildOf(project)) },
-      }))
-    );
-
-    if (entries.builds.length > 0) {
-      if (items.length > 0) {
-        items.push({ kind: 'separator', id: 'details-separator' });
+        id: 'log',
+        title: messages.message('menu.log'),
+        icon: 'ScrollText',
+        behavior: { kind: 'popover', Content: details },
+      }];
+      if (isLive(task) && (task.kind !== 'native' || task.acceptsStopRequest)) {
+        actions.push({
+          kind: 'item',
+          id: 'cancel',
+          title: messages.message('menu.stop'),
+          icon: 'OctagonX',
+          behavior: { kind: 'popover', Content: stopPopover({
+            workspaceId: task.workspaceId,
+            projectRoot: task.projectRoot,
+            projectName: task.projectName,
+            taskKey,
+          }) },
+        });
       }
+
+      const label = (task.environment?.endsWith('/' + task.projectName) ?
+        task.environment :
+        [task.environment, task.projectName].filter(Boolean).join(' / ')
+      );
+      const progress = task.progress;
+      const fraction = (progress?.total ? ` ${progress.done}/${progress.total}` : '');
+      const state = (task.kind === 'test' ? 'Test' : 'Build') + fraction;
+      actions.unshift({
+        kind: 'item',
+        id: 'phase',
+        title: shortLabelOf(task, messages.message),
+        disabled: true,
+        icon: iconOf(task),
+        behavior: { kind: 'action', onPress: () => undefined },
+      });
+      return {
+        kind: 'item',
+        id: 'task-' + taskKey,
+        title: messages.message('menu.task', { label, state }),
+        icon: iconOf(task),
+        behavior: { kind: 'menu', items: actions },
+      };
+    });
+    const sorted = [...entries.projects].sort((left, right) => Number(!!right.isCurrent) - Number(!!left.isCurrent));
+    const trees = [...new Set(sorted.map((project) => project.treeRoot))];
+    const hasMultipleTrees = trees.length > 1;
+    if (activity.length > 0 && (hasMultipleTrees || activity.length > 1)) {
       items.push({
         kind: 'item',
-        id: 'details',
-        title: messages.message('menu.details'),
-        icon: 'ScrollText',
-        behavior: { kind: 'popover', Content: DetailPopover },
+        id: 'activity',
+        title: messages.message('menu.status'),
+        icon: 'Activity',
+        behavior: { kind: 'menu', items: activity },
       });
+      if (trees.length) {
+        items.push({ kind: 'separator', id: 'tasks-separator' });
+      }
     }
 
+    for (const root of trees) {
+      const projects = entries.projects.filter((project) => project.treeRoot === root);
+      const treeItems = projects.flatMap((project): Entry[] => {
+        const live = tasks.find((task) => task.projectRoot === project.projectRoot && isLive(task));
+        const actions = projectItems({
+          ...project,
+          taskKey: live?.runId ?? (live && live.projectRoot + live.startedAt),
+        }, live);
+        if (hasMultipleTrees || projects.length > 1) {
+          actions.unshift({
+            kind: 'item',
+            id: 'path',
+            title: project.projectRoot,
+            disabled: true,
+            icon: 'Folder',
+            behavior: { kind: 'action', onPress: () => undefined },
+          });
+        }
+
+        return (projects.length === 1 ? actions : [{
+          kind: 'item',
+          id: 'project-' + project.projectRoot,
+          title: project.projectName,
+          icon: ITEM_ICON,
+          behavior: { kind: 'menu', items: actions },
+        }]);
+      });
+      if (hasMultipleTrees) {
+        items.push({
+          kind: 'item',
+          id: 'tree-' + root,
+          title: projects[0].tree ?? root ?? '',
+          icon: 'GitBranch',
+          behavior: { kind: 'menu', items: treeItems },
+        });
+      } else {
+        items.push(...treeItems);
+      }
+    }
+
+    if (!hasMultipleTrees && activity.length === 1) {
+      const task = tasks[0];
+      const taskKey = task.runId ?? task.projectRoot + task.startedAt;
+      if (trees.length === 1 && entries.projects.some((project) => project.projectRoot === task.projectRoot)) {
+        items.push({
+          kind: 'item',
+          id: 'details',
+          title: messages.message(task.kind === 'test' ? 'menu.testDetails' : 'menu.details'),
+          icon: 'ScrollText',
+          behavior: { kind: 'popover', Content: popoverOf('detail|' + taskKey, () => buildPopover(store, taskKey)) },
+        });
+      } else {
+        items.push(...activity);
+      }
+    }
     return items;
   };
 
@@ -291,14 +406,23 @@ export default function contribute(client: PluginClientContext): () => void {
     const grouped = entriesByWorkspace(event);
 
     for (const [workspaceId, entries] of grouped) {
-      // The button shows the same build as the badge: the most pressing one.
-      const build = mostPressingFirst(entries.builds)[0];
-      const labelKey = buttonLabelOf(build, messageKeyOf);
+      // A recent failure stays visible when another command finishes successfully.
+      const ordered = mostPressingFirst(entries.builds);
+      const build = ordered.find(isLive) ?? ordered.find((task) => task.phase === 'failed') ?? ordered[0];
+      const active = entries.builds.filter(isLive);
+      const tests = active.filter((task) => task.kind === 'test').length;
+      const label = (
+        active.length > 1 ?
+        messages.message('menu.active', { builds: active.length - tests, tests }) :
+        buttonLabelOf(build, messages.message)
+      );
+      const labelKey = JSON.stringify(label);
       const icon = (build === undefined ? ITEM_ICON : iconOf(build));
       const menuKey = JSON.stringify({
-        projects: entries.projects.map((project) => project.projectRoot),
-        liveRoots: entries.builds.filter(isLive).map((liveBuild) => liveBuild.projectRoot),
-        hasBuilds: entries.builds.length > 0,
+        projects: entries.projects,
+        tasks: entries.builds.map((task) => [
+          task.runId, task.projectRoot, task.environment, task.startedAt, task.phase, shortLabelOf(task, messageKeyOf),
+        ]),
       });
       const shown = buttons.get(workspaceId);
 
@@ -308,7 +432,7 @@ export default function contribute(client: PluginClientContext): () => void {
           workspaceId,
           button: {
             title: messages.message('header.title'),
-            label: buttonLabelOf(build, messages.message),
+            label,
             icon,
             behavior: { kind: 'menu', items: menuOf(entries) },
           },
@@ -318,7 +442,7 @@ export default function contribute(client: PluginClientContext): () => void {
       }
 
       if (shown.labelKey !== labelKey || shown.icon !== icon) {
-        shown.registration.update({ label: buttonLabelOf(build, messages.message), icon });
+        shown.registration.update({ label, icon });
         shown.labelKey = labelKey;
         shown.icon = icon;
       }

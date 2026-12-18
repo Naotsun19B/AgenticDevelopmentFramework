@@ -585,7 +585,7 @@ environments/vscode/
   旧い場所だけを読む部品（以前の版が生成したエディタのタスクなど）が残っている間は、旧い場所のものを消さずに写す。読む側は新しい場所を先に読み、無いときだけ旧い場所を読む。
   書く側は新しい場所にだけ書く。旧い場所のフォルダ自体（ハーネスの設定フォルダ）は消さない。
 - 表示側が自分のためだけに持つ状態（最後に使った入力、見たことのある項目の一覧など）は、ユーザーデータ領域の
-  `state/<environment>/<拡張の id>/` に置く（例: `~/.adf/state/paseo/unreal-build/test-patterns.json`）。
+  `state/<environment>/<拡張の id>/` に置く（例: `~/.adf/state/paseo/unreal-tasks/test-patterns.json`）。
   ハーネスや開発環境の設定フォルダ、プロジェクトの中には置かない。
 - 複数の表示が共有するキャッシュ（例: 利用量の取得結果。VS Code の拡張と、ターミナルの帯が共有する）は、
   ユーザーデータ領域の `state/<名前>/` に置く（例: `~/.adf/state/usage/claude.json`）。

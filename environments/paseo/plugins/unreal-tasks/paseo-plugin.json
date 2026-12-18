@@ -1,0 +1,8 @@
+{
+  "id": "unreal-tasks",
+  "name": "Unreal Tasks",
+  "description": "Run UE tasks across worktrees and follow builds and Automation Tests in the originating workspace.",
+  "requirements": {
+    "paseo": ">=0.19.0"
+  }
+}

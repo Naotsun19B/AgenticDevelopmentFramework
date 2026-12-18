@@ -3,6 +3,10 @@ name: build
 description: UEプロジェクトをビルドし、成否・エラー・警告を報告する。ビルド前に UAIP 管理下のエディタが起動していれば安全にシャットダウンする
 ---
 
+## Paseo での実行状況
+
+通常のスクリプトは実行元を自動で記録する。worktree や一時環境でも `PASEO_WORKSPACE_ID` と `PASEO_AGENT_CWD` を引き継ぐ。直接コマンドが必要な場合は対象の作業ディレクトリから `{{adf:run unreal-toolbox:scripts/task_watch.py}} build` の後に実行ファイルと引数を続ける。通常のスクリプトを二重に包まない。
+
 ## パラメータ
 
 | パラメータ | 説明 | デフォルト |

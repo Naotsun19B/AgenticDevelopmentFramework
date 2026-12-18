@@ -1,4 +1,4 @@
-// The unreal-build plugin reading a project's build files, as the deploy generates
+// The unreal-tasks plugin reading a project's build files, as the deploy generates
 // it: the records every display of a build must read the same way, and what this
 // plugin adds on top (how long a dead build stays shown).
 //
@@ -78,11 +78,11 @@ function writeProject(name: string, files: MaterializedCase): string {
 }
 
 before(async () => {
-  scratchRoot = mkdtempSync(path.join(tmpdir(), 'adf-paseo-unreal-build-'));
+  scratchRoot = mkdtempSync(path.join(tmpdir(), 'adf-paseo-unreal-tasks-'));
   const pluginsRoot = path.join(scratchRoot, 'plugins');
   execFileSync(PYTHON, [LAY_OUT_TOOL, pluginsRoot], { stdio: 'inherit' });
 
-  const modulePath = path.join(pluginsRoot, 'unreal-build', 'server', 'build-files.ts');
+  const modulePath = path.join(pluginsRoot, 'unreal-tasks', 'server', 'build-files.ts');
   buildFiles = await import(pathToFileURL(modulePath).href) as BuildFilesModule;
 
   const exited = spawnSync(process.execPath, ['-e', '']);

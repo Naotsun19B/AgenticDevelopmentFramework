@@ -1,7 +1,6 @@
 // Watches the UE builds of the daemon's workspaces and serves them to clients.
 //
-// A workspace's UE projects are its own folder and the folders right under it
-// that hold a .uproject (a repository that keeps the project one level down).
+// Worktrees share menus. Each command has only one badge owner.
 // Their build files are polled every few seconds; every subscribed client gets
 // the whole list again when a build moves. A build that was seen running sends
 // one notification when it ends, if its record asks for it (`notify: true`:
@@ -14,8 +13,8 @@
 // Until the first arrives (an app connects or an agent starts a turn) there is
 // nothing to watch.
 
-import { readdir } from 'node:fs/promises';
-import path from 'node:path';
+import { discoverProjects, folderKey, type WatchedProject } from './projects';
+import { distribute, readRuns, requestStop, stateOf } from './runs';
 
 import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin/server';
 
@@ -44,88 +43,11 @@ const WORKSPACE_REFRESH_MS = 30 * 1000;
 /** How many workspaces one page of the listing asks for. */
 const WORKSPACE_PAGE_LIMIT = 200;
 
-/** Folders under a workspace never searched for a .uproject: a UE project's own output and tooling. */
-const SKIPPED_SUBFOLDERS: ReadonlySet<string> = new Set([
-  'Binaries',
-  'Build',
-  'Config',
-  'Content',
-  'DerivedDataCache',
-  'Intermediate',
-  'Plugins',
-  'Saved',
-  'Source',
-  'node_modules',
-]);
-
 /** The longest notification body sent. */
 const NOTIFICATION_BODY_LIMIT = 300;
 
 /** The Paseo client handlers and hooks receive. */
 type PaseoClient = PluginHandlerContext['paseo'];
-
-/** One UE project the watch reads, and the workspaces that contain it. */
-interface WatchedProject {
-  // The project's root folder as found.
-  projectRoot: string;
-
-  // The workspaces whose folder is the project or holds it, in listing order.
-  workspaceIds: string[];
-
-  // True when the folder holds a .uproject; a workspace folder without one is only read for a build record.
-  isProject: boolean;
-}
-
-/** A folder the watch reads, and whether it is a UE project of its own. */
-interface FoundFolder {
-  // The folder as found.
-  folder: string;
-
-  // True when it holds a .uproject.
-  isProject: boolean;
-}
-
-/** The key two spellings of one folder share: resolved, forward slashes, and case-folded on Windows. */
-function folderKey(folder: string): string {
-  const resolved = path.resolve(folder).replace(/\\/g, '/');
-  return (process.platform === 'win32' ? resolved.toLowerCase() : resolved);
-}
-
-/** Whether a folder listing holds a .uproject. */
-function hasUproject(names: readonly string[]): boolean {
-  return names.some((name) => name.endsWith('.uproject'));
-}
-
-/** The folder itself and its direct subfolders that hold a .uproject. */
-async function projectFoldersOf(workspaceDirectory: string): Promise<FoundFolder[]> {
-  let entries;
-  try {
-    entries = await readdir(workspaceDirectory, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-
-  const folders: FoundFolder[] = [
-    { folder: workspaceDirectory, isProject: hasUproject(entries.map((entry) => entry.name)) },
-  ];
-
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith('.') || SKIPPED_SUBFOLDERS.has(entry.name)) {
-      continue;
-    }
-
-    const subfolder = path.join(workspaceDirectory, entry.name);
-    try {
-      if (hasUproject(await readdir(subfolder))) {
-        folders.push({ folder: subfolder, isProject: true });
-      }
-    } catch {
-      // A folder that cannot be listed holds no project we could read either.
-    }
-  }
-
-  return folders;
-}
 
 /** The notification for a build that was seen running and has now ended; undefined for no notification. */
 function finishNotice(build: ProjectBuild): { title: string; body: string } | undefined {
@@ -161,6 +83,8 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
   let paseo: PaseoClient | undefined;
 
   // The watched projects by folder key.
+  let workspaces = new Map<string, string>();
+  let monitored = new Map<string, WatchedProject>();
   let projects = new Map<string, WatchedProject>();
 
   // When the workspace list was last read; 0 forces a read on the next poll.
@@ -181,9 +105,10 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
 
   // Set while a poll runs, so a slow disk never stacks polls.
   let isPolling = false;
+  let isDiscovering = false;
 
   const refreshWorkspaces = async (client: PaseoClient): Promise<void> => {
-    const found = new Map<string, WatchedProject>();
+    const found = new Map<string, string>();
     let cursor: string | undefined;
     do {
       const listing = await client.workspaces.list({ page: { limit: WORKSPACE_PAGE_LIMIT, cursor } });
@@ -193,19 +118,14 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
           continue;
         }
 
-        for (const { folder, isProject } of await projectFoldersOf(directory)) {
-          const key = folderKey(folder);
-          const project = found.get(key) ?? { projectRoot: folder, workspaceIds: [], isProject };
-          if (!project.workspaceIds.includes(workspace.id)) {
-            project.workspaceIds.push(workspace.id);
-          }
-          found.set(key, project);
-        }
+        found.set(workspace.id, directory);
       }
       cursor = (listing.pageInfo.hasMore ? (listing.pageInfo.nextCursor ?? undefined) : undefined);
     } while (cursor !== undefined);
 
-    projects = found;
+    const discovered = await discoverProjects(found);
+    projects = discovered;
+    workspaces = found;
   };
 
   const notifyWhenFinished = (
@@ -224,19 +144,19 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
     runningBuilds.delete(key);
     const isAnnounced = (seenRunning === build.startedAt && shouldNotify);
     const notice = (isAnnounced ? finishNotice(build) : undefined);
-    if (notice === undefined) {
+    if (notice === undefined || !project.owner) {
       return;
     }
 
     server.notifications.send({
       ...notice,
       key: `${key}|${build.startedAt}`,
-      open: { type: 'workspace', workspaceId: project.workspaceIds[0] },
+      open: { type: 'workspace', workspaceId: project.owner },
     }).then((sendResult) => {
       // Logged so a notification that never showed up can be told from one that was dropped.
-      console.log(`[unreal-build] notification "${notice.title}": ${sendResult.status}`);
+      console.log(`[unreal-tasks] notification "${notice.title}": ${sendResult.status}`);
     }).catch((error: unknown) => {
-      console.error('[unreal-build] could not send the notification:', error);
+      console.error('[unreal-tasks] could not send the notification:', error);
     });
   };
 
@@ -254,19 +174,53 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
     isPolling = true;
     try {
       const nowMs = Date.now();
-      if (paseo !== undefined && nowMs - workspacesReadAtMs > WORKSPACE_REFRESH_MS) {
+      if (!isDiscovering && paseo !== undefined && nowMs - workspacesReadAtMs > WORKSPACE_REFRESH_MS) {
         workspacesReadAtMs = nowMs;
-        await refreshWorkspaces(paseo).catch((error: unknown) => {
-          console.error('[unreal-build] could not list the workspaces:', error);
+        // Keep reading progress during slow or remote directory walks.
+        isDiscovering = true;
+        void refreshWorkspaces(paseo).catch((error: unknown) => {
+          console.error('[unreal-tasks] could not list the workspaces:', error);
+        }).finally(() => {
+          isDiscovering = false;
         });
       }
 
+      const currentProjects = projects;
+      const currentWorkspaces = workspaces;
       const builds: UnrealBuildState[] = [];
-      for (const [key, project] of projects) {
+      const runs = await readRuns(nowMs);
+      const remaining = new Set(runs);
+      monitored = new Map(currentProjects);
+      for (const run of runs) {
+        const key = folderKey(run.projectRoot);
+        if (run.kind === 'native' && !monitored.has(key) && currentWorkspaces.has(run.origin)) {
+          monitored.set(key, {
+            projectRoot: run.projectRoot,
+            projectName: run.projectRoot.split('/').pop()!,
+            workspaceIds: [run.origin],
+            isProject: false,
+            tree: run.projectRoot.split('/').slice(-2).join('/'),
+            treeRoot: run.projectRoot,
+            owner: run.origin,
+          });
+        }
+      }
+
+      for (const key of lastBuilds.keys()) {
+        if (!monitored.has(key)) {
+          lastBuilds.delete(key);
+          runningBuilds.delete(key);
+        }
+      }
+
+      for (const [key, project] of monitored) {
+        const native = runs.filter((run) => run.kind === 'native' && folderKey(run.projectRoot) === key);
         const read = await readProjectBuild(project.projectRoot, nowMs);
         if (read.kind === 'build') {
           lastBuilds.set(key, read.build);
-          notifyWhenFinished(key, project, read.build, read.shouldNotifyFinish);
+          const origin = native.find((run) => run.startedAt === read.build.startedAt)?.origin;
+          const owner = (origin && currentWorkspaces.has(origin) ? origin : project.owner);
+          notifyWhenFinished(key, { ...project, owner }, read.build, read.shouldNotifyFinish);
         } else if (read.kind === 'none') {
           lastBuilds.delete(key);
           runningBuilds.delete(key);
@@ -274,17 +228,35 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
 
         const build = lastBuilds.get(key);
         if (build !== undefined) {
-          builds.push(...project.workspaceIds.map((workspaceId) => ({ ...build, workspaceId })));
+          const run = native.find((entry) => entry.startedAt === build.startedAt);
+          if (run) {
+            remaining.delete(run);
+          }
+          const hasNewerBuild = runs.some((entry) => (
+            entry.kind === 'build' && folderKey(entry.projectRoot) === key &&
+            Date.parse(entry.startedAt) > Date.parse(build.startedAt)
+          ));
+          if (!hasNewerBuild || LIVE_PHASES.includes(build.phase)) {
+            builds.push(...distribute(build, project, currentWorkspaces, currentProjects, run));
+          }
         }
       }
 
+      for (const run of remaining) {
+        const project = currentProjects.get(folderKey(run.projectRoot));
+        builds.push(...distribute(stateOf(run, nowMs), project, currentWorkspaces, currentProjects, run));
+      }
+
       const shownProjects: UnrealProject[] = [];
-      for (const project of projects.values()) {
+      for (const project of currentProjects.values()) {
         if (project.isProject) {
           shownProjects.push(...project.workspaceIds.map((workspaceId) => ({
             workspaceId,
             projectRoot: project.projectRoot.replace(/\\/g, '/'),
-            projectName: path.basename(project.projectRoot),
+            projectName: project.projectName,
+            tree: project.tree,
+            isCurrent: project.registeredIds?.includes(workspaceId),
+            treeRoot: project.treeRoot,
           })));
         }
       }
@@ -299,7 +271,7 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
         broadcast();
       }
     } catch (error: unknown) {
-      console.error('[unreal-build] poll failed:', error);
+      console.error('[unreal-tasks] poll failed:', error);
     } finally {
       isPolling = false;
     }
@@ -339,7 +311,7 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
 
   // Only a watched folder is read or acted on, whatever path a client sends.
   const watchedProject = (projectRoot: string, shouldBeProject: boolean): WatchedProject => {
-    const project = projects.get(folderKey(projectRoot));
+    const project = (shouldBeProject ? projects : monitored).get(folderKey(projectRoot));
     if (project === undefined || (shouldBeProject && !project.isProject)) {
       throw new Error(`not a watched UE project: ${projectRoot}`);
     }
@@ -358,6 +330,12 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
     }
 
     // Every task builds, or starts an editor on the binaries a build is writing.
+    if (snapshot.builds.some((task) => (
+      folderKey(task.projectRoot) === folderKey(projectRoot) && LIVE_PHASES.includes(task.phase)
+    ))) {
+      throw new Error('A UE task is still running in this project');
+    }
+
     const read = await readProjectBuild(project.projectRoot, Date.now());
     if (read.kind === 'build' && LIVE_PHASES.includes(read.build.phase)) {
       throw new Error('A build is running. Wait for it to finish or cancel it first');
@@ -374,7 +352,20 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
     return { terminalId };
   });
 
-  server.handle(unrealBuildStop, async ({ projectRoot, startedAt, isForced }) => {
+  server.handle(unrealBuildStop, async ({ projectRoot, startedAt, isForced, runId }) => {
+    if (runId) {
+      const match = snapshot.builds.find((task) => (
+        task.runId === runId && task.startedAt === startedAt && task.projectRoot === projectRoot
+      ));
+      if (!match || !LIVE_PHASES.includes(match.phase)) {
+        return { outcome: 'not-running' as const };
+      }
+
+      if (match.kind !== 'native') {
+        await requestStop(runId);
+        return { outcome: 'requested' as const };
+      }
+    }
     const project = watchedProject(projectRoot, false);
     const outcome = await stopBuild(project.projectRoot, startedAt, isForced);
     void poll();

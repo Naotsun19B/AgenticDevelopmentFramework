@@ -88,7 +88,7 @@ export function TestForm({ workspaceId, project, colors, isCompact, close }: For
   const readPattern = useRpc(unrealTestPattern);
   const runTask = useRpc(unrealTaskRun);
   const savedPattern = useQuery({
-    queryKey: ['unreal-build-test-pattern', project.projectRoot],
+    queryKey: ['unreal-tasks-test-pattern', project.projectRoot],
     queryFn: () => readPattern({ projectRoot: project.projectRoot }),
   });
   const [pattern, setPattern] = useState<string | undefined>(undefined);
@@ -175,7 +175,11 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
   const { t } = useTranslation(messages);
   const stopBuild = useRpc(unrealBuildStop);
   const { builds } = useWorkspaceBuilds(store, workspaceId);
-  const build = builds.find((candidate) => candidate.projectRoot === project.projectRoot);
+  const build = builds.find((candidate) => (
+    candidate.projectRoot === project.projectRoot &&
+    (!project.taskKey || project.taskKey === (candidate.runId ?? candidate.projectRoot + candidate.startedAt))
+  ));
+  const isTracked = build?.kind === 'test' || build?.kind === 'build';
   const isBuildLive = (build !== undefined && isLive(build));
   const [stage, setStage] = useState<StopStage>({ kind: 'confirm' });
   const [nowMs, setNowMs] = useState(Date.now());
@@ -196,7 +200,7 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
     }
 
     setStage({ kind: 'sending' });
-    stopBuild({ projectRoot: project.projectRoot, startedAt: build.startedAt, isForced }).then(
+    stopBuild({ runId: build.runId, projectRoot: project.projectRoot, startedAt: build.startedAt, isForced }).then(
       ({ outcome }) => {
         if (outcome === 'requested') {
           setNowMs(Date.now());
@@ -235,7 +239,7 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
     const hasStopped = (stage.kind === 'requested' || (stage.kind === 'done' && stage.outcome === 'ended'));
     body = <Text style={bodyText}>{(hasStopped ? t('stop.cancelled') : t('stop.notRunning'))}</Text>;
   } else if (stage.kind === 'requested') {
-    const isOverdue = (nowMs - stage.atMs >= STOP_GRACE_MS);
+    const isOverdue = !isTracked && (nowMs - stage.atMs >= STOP_GRACE_MS);
     body = (
       <View style={{ gap: 8 }}>
         <Text style={bodyText}>{t('stop.requested')}</Text>
@@ -262,7 +266,8 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
     body = (
       <View style={{ gap: 8 }}>
         <Text style={mutedText}>
-          {(build?.isShared === true ? t('stop.explainShared') : t('stop.explainLocal'))}
+          {(isTracked ? t('menu.stopExplanation') :
+            (build?.isShared === true ? t('stop.explainShared') : t('stop.explainLocal')))}
         </Text>
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
           <FormButton
@@ -288,7 +293,8 @@ export function StopForm({ store, workspaceId, project, colors, isCompact, close
   return (
     <View style={[(isCompact ? { flex: 1 } : FORM_SIZE), { backgroundColor: colors.surface0, padding: 16, gap: 10 }]}>
       <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '600' }}>
-        {t('stop.heading', { project: project.projectName, selection })}
+        {(isTracked ? t('menu.stop') : t('stop.heading', { project: project.projectName, selection }))}
+        {'\n'}{project.projectRoot}
       </Text>
       {body}
       {isFinal && <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>{closeButton}</View>}

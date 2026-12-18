@@ -4,7 +4,7 @@
 //
 // Three displays copy this file in and decide a build's phase with viewBuild
 // alone: the Claude Code status band (work-status-band), the Paseo plugin
-// unreal-build and the VS Code extension unreal-build-progress. A display
+// unreal-tasks and the VS Code extension unreal-build-progress. A display
 // passes in what only it can observe (whether build.py's process is alive, when
 // the build log last changed) and never decides a phase on its own, so the same
 // record reads the same way everywhere. The rules are written down in §2.4 of

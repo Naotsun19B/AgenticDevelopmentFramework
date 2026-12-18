@@ -78,7 +78,7 @@ python deploy/adf_deploy.py uninstall           # このツールが入れたも
     "codex": ["node", "<codex の実体へのパス>"]
   },
   "environments": {
-    "paseo": { "plugins": ["features-panel", "unreal-build"] },
+    "paseo": { "plugins": ["features-panel", "unreal-tasks"] },
     "vscode": { "layer": "ue", "profile": "UE Agent" }
   }
 }

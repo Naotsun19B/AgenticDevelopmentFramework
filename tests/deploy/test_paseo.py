@@ -282,6 +282,19 @@ class SelectionTests(PaseoTestCase):
         selection_path.write_text(render_selection(selection), encoding="utf-8")
         self.assertEqual(load_selection(selection_path), selection)
 
+    def test_legacy_unreal_selection(self) -> None:
+        """Upgrade a legacy selection without installing both IDs."""
+        selection_path = self.sandbox / "deploy.json"
+        selection = Selection(
+            harnesses=(),
+            pack_names=(),
+            skill_names=(),
+            commands={},
+            paseo_plugin_names=("unreal-build", "panel", "unreal-tasks"),
+        )
+        selection_path.write_text(render_selection(selection), encoding="utf-8")
+        self.assertEqual(load_selection(selection_path).paseo_plugin_names, ("unreal-tasks", "panel"))
+
     def test_default_selection_follows_the_paseo_home(self) -> None:
         """Plugins are proposed only on a machine that has a Paseo home."""
         plugins = load_paseo_plugins(self.repository.root)
