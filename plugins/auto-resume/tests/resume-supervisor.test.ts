@@ -321,6 +321,30 @@ function scheduledPostOf(result: ScheduledPostResult): { id: string; dueAtMs: nu
   return result.post;
 }
 
+describe('a completed turn that may carry a failure', () => {
+  test('waits for reset when the hook reported a limit during the turn', async () => {
+    const host = createHost();
+    host.usageWindows = [usedUpWindow(host, 3 * HOUR_MS)];
+    host.report('rate_limit', -2000);
+
+    await host.supervisor.checkCompletedTurn(AGENT, SESSION, 'turn-1', host.nowMs() - 5000);
+
+    assert.equal(host.phase(), 'waiting');
+    assert.ok(host.log[0]?.detail.startsWith('usage_limit in 10860 s'));
+  });
+
+  test('ignores an exhausted window without a report from this turn', async () => {
+    const host = createHost();
+    host.usageWindows = [usedUpWindow(host, HOUR_MS)];
+    host.report('rate_limit', -2000);
+
+    await host.supervisor.checkCompletedTurn(AGENT, SESSION, 'turn-2', host.nowMs() - 1000);
+
+    assert.equal(host.usageReads, 0);
+    assert.deepEqual(host.events(), []);
+  });
+});
+
 describe('a failed turn the harness reported', () => {
   test('is resumed after the first wait, with a prompt that names the failure', async () => {
     const host = createHost();

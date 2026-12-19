@@ -1,5 +1,5 @@
-/** Resolve the provider's session ID used in LR status filenames. */
-export function lrSessionId(provider: string, persistenceId: string | undefined): string | undefined {
+/** Resolve the native session ID used in hook report and status filenames. */
+export function nativeSessionId(provider: string, persistenceId: string | undefined): string | undefined {
   let sessionId: unknown = persistenceId;
   const isCustom = provider === 'antigravity-custom';
   if ((provider === 'antigravity' || isCustom) && persistenceId?.startsWith('plugin:')) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { lrSessionId } from '../plugins/lr-status/server/session-id';
+import { nativeSessionId as lrSessionId } from '../shared/provider-sessions/session-id';
 
 const SESSION_ID = '1b9b4348-9f22-4cb2-be8e-f286f3ca5be0';
 

@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "server/vendored-modules/provider-sessions/session-id.ts",
+      "from": "shared:provider-sessions/session-id.ts"
+    },
+    {
       "to": "client/vendored-modules/agent-pills",
       "from": "shared:agent-pills"
     },

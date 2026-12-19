@@ -22,6 +22,7 @@ import path from 'node:path';
 import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin/server';
 
 import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
+import { nativeSessionId } from './vendored-modules/provider-sessions/session-id';
 import { type AgentSnapshot, createDaemonLink, fetchAgentSnapshot, readAgentUsageWindows } from './daemon-link';
 import {
   pruneScheduledPostFiles,
@@ -429,15 +430,31 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
 
   const supervisor: ResumeSupervisor = createResumeSupervisor(ports, [CLAUDE_PROFILE, CODEX_PROFILE, ANTIGRAVITY_PROFILE]);
 
-  const turnFailed = async (agentId: string, turnId: string | null): Promise<void> => {
-    const sessionId = await snapshotOf(agentId).then((agent) => agent?.persistence?.sessionId, () => undefined);
-    await supervisor.turnFailed(agentId, sessionId ?? undefined, turnId);
+  // A later turn or a closed chat invalidates an outstanding session lookup.
+  const turnStarts = new Map<string, number>();
+  const checkTurn = async (agentId: string, turnId: string | null, isCompleted: boolean): Promise<void> => {
+    const startedAtMs = turnStarts.get(agentId);
+    const snapshot = await snapshotOf(agentId).catch(() => undefined);
+    if (isStopped || startedAtMs !== turnStarts.get(agentId)) {
+      return;
+    }
+
+    const provider = providers.get(agentId) ?? snapshot?.provider ?? '';
+    const sessionId = nativeSessionId(provider, snapshot?.persistence?.sessionId ?? undefined);
+    if (!isCompleted) {
+      await supervisor.turnFailed(agentId, sessionId, turnId);
+    } else if (startedAtMs !== undefined && sessionId !== undefined) {
+      await supervisor.checkCompletedTurn(agentId, sessionId, turnId, startedAtMs);
+    } else {
+      supervisor.turnCompleted(agentId);
+    }
   };
 
   // Paseo does not wait for these hooks, and none of them holds a turn up.
   server.addHook('agent.turn.before', async ({ agent }, { paseo: client }) => {
     takeClient(client);
     providers.set(agent.id, agent.provider);
+    turnStarts.set(agent.id, Date.now());
     supervisor.turnStarted(agent.id);
   });
 
@@ -450,21 +467,26 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
       return;
     }
 
-    if (outcome.kind === 'completed') {
+    // ACP can deliver a quota warning as an ordinary assistant answer.
+    if (outcome.kind === 'completed' && baseProviderId(agent.provider) === 'antigravity') {
+      void checkTurn(agent.id, turnId, true);
+    } else if (outcome.kind === 'completed') {
       supervisor.turnCompleted(agent.id);
     } else if (outcome.kind === 'failed') {
       // Only what classifies the failure is logged, never its text.
       log(agent.id, 'turn-failed', `code ${outcome.error.code ?? 'none'}, message of ${outcome.error.message.length}`);
-      void turnFailed(agent.id, turnId);
+      void checkTurn(agent.id, turnId, false);
     }
   });
 
   server.addHook('agent.close.after', async ({ agent }) => {
+    turnStarts.delete(agent.id);
     wakeTurnEndWaiters(agent.id);
     supervisor.agentGone(agent.id);
   });
 
   server.addHook('agent.archive.after', async ({ agent }) => {
+    turnStarts.delete(agent.id);
     wakeTurnEndWaiters(agent.id);
     supervisor.agentGone(agent.id);
   });

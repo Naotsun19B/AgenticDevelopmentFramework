@@ -1,7 +1,6 @@
 // Reads the auto-resume pack's per-session status files, streams the agents
 // whose session is waiting for a resume or has given up, and sends one
-// notification per run of failures. Paseo keeps an agent's own session ID as
-// its persistence session ID, which is the file's name.
+// notification per run of failures. Filenames use the native session ID.
 //
 // The files are written by whoever runs the resume (this plugin's executor, on
 // this daemon). The display reads them as any other display would, so it shows
@@ -25,6 +24,7 @@ import {
   resumeCancel,
   resumeStatusWatch,
 } from '../shared/contracts';
+import { nativeSessionId } from './vendored-modules/provider-sessions/session-id';
 import {
   parseResumeStatus,
   type ResumeSessionStatus,
@@ -235,7 +235,8 @@ export function registerResumeWatch(
       if (active.size > 0 && paseo !== undefined) {
         const listing = await paseo.agents.list();
         for (const { agent } of listing.entries) {
-          const session = active.get(agent.persistence?.sessionId ?? '');
+          const sessionId = nativeSessionId(agent.provider, agent.persistence?.sessionId ?? undefined);
+          const session = active.get(sessionId ?? '');
           if (
             session === undefined ||
             !agent.workspaceId ||

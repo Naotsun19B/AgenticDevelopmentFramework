@@ -202,6 +202,9 @@ export interface ResumeSupervisor {
   /** A turn of the agent ended with an answer. */
   turnCompleted(agent: string): void;
 
+  /** Some hosts deliver failures as answers. Only a matching hook report overrides completion. */
+  checkCompletedTurn(agent: string, sessionId: string, turnId: string | null, startedAtMs: number): Promise<void>;
+
   /**
    * The agent is closed or archived. Its scheduled messages stay until their
    * time, and are dropped then if it is still gone.
@@ -420,19 +423,27 @@ export function createResumeSupervisor(
     entry: AgentEntry,
     sessionId: string,
     failedAtMs: number,
+    startedAtMs?: number,
   ): Promise<FailureReport | undefined> => {
     const giveUpAtMs = failedAtMs + REPORT_WAIT_MS;
     for (;;) {
       const fileText = await ports.readFailureReport(sessionId).catch(() => undefined);
       const report = (fileText === undefined ? undefined : parseFailureReport(fileText));
       const isNew = report !== undefined && report.reported_at !== entry.lastReportedAt;
-      if (report !== undefined && isNew && isReportOfTurn(report, failedAtMs, FAILURE_PAIRING_WINDOW_MS)) {
+      if (
+        report !== undefined &&
+        report.session_id === sessionId &&
+        isNew &&
+        (startedAtMs === undefined || Date.parse(report.reported_at) >= startedAtMs) &&
+        isReportOfTurn(report, failedAtMs, FAILURE_PAIRING_WINDOW_MS)
+      ) {
         entry.lastReportedAt = report.reported_at;
 
         return report;
       }
 
-      if (ports.now() >= giveUpAtMs) {
+      // The Stop hook runs before the answer arrives. Avoid polling on every successful turn.
+      if (startedAtMs !== undefined || ports.now() >= giveUpAtMs) {
         return undefined;
       }
 
@@ -601,7 +612,24 @@ export function createResumeSupervisor(
     }
   };
 
-  const decideFailure = async (agent: string, sessionId: string | undefined, turnId: string | null): Promise<void> => {
+  const completeTurn = (agent: string): void => {
+    const entry = entries.get(agent);
+    if (entry === undefined) {
+      return;
+    }
+
+    entry.cancelTimer?.();
+    entry.cancelTimer = undefined;
+    entry.run = runAfterAnswer(entry.run);
+    void readSettings().then((settings) => publish(agent, entry, settings));
+  };
+
+  const decideFailure = async (
+    agent: string,
+    sessionId: string | undefined,
+    turnId: string | null,
+    startedAtMs?: number,
+  ): Promise<void> => {
     const failedAtMs = ports.now();
     const entry = entryOf(agent);
     if (turnId !== null && entry.lastFailedTurnId === turnId) {
@@ -616,7 +644,15 @@ export function createResumeSupervisor(
     }
 
     const startedTurns = entry.startedTurns;
-    const report = await findReport(entry, sessionId, failedAtMs);
+    const report = await findReport(entry, sessionId, failedAtMs, startedAtMs);
+    if (startedAtMs !== undefined && report === undefined) {
+      if (!isStopped && entries.get(agent) === entry && entry.startedTurns === startedTurns) {
+        completeTurn(agent);
+      }
+
+      return;
+    }
+
     const providerId = await ports.providerOf(agent).catch(() => undefined);
     const words = failureWordsOf(profiles, providerId);
     const reported: ReportedFailure | undefined = (
@@ -627,7 +663,7 @@ export function createResumeSupervisor(
     const settings = await readSettings();
     const isUsageRead = isUsageLimitResumed(settings, providerId) && needsUsageReading(words, reported);
     const usage = (isUsageRead ? await readUsageLimit(agent, settings) : undefined);
-    if (isStopped || entry.startedTurns !== startedTurns) {
+    if (isStopped || entries.get(agent) !== entry || entry.startedTurns !== startedTurns) {
       ports.log(agent, 'failed', 'a new turn started before the failure was decided');
 
       return;
@@ -845,16 +881,12 @@ export function createResumeSupervisor(
       dropPending(agent, entry, 'a new turn started');
     },
 
-    turnCompleted(agent) {
-      const entry = entries.get(agent);
-      if (entry === undefined) {
-        return;
-      }
+    turnCompleted: completeTurn,
 
-      entry.cancelTimer?.();
-      entry.cancelTimer = undefined;
-      entry.run = runAfterAnswer(entry.run);
-      void readSettings().then((settings) => publish(agent, entry, settings));
+    checkCompletedTurn(agent, sessionId, turnId, startedAtMs) {
+      return decideFailure(agent, sessionId, turnId, startedAtMs).catch(() => {
+        ports.log(agent, 'failed', 'the completed turn could not be checked');
+      });
     },
 
     agentGone(agent) {

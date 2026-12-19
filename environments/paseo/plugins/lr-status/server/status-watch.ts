@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
 import { type LrAgentStatus, type LrStatusEvent, lrStatusWatch } from '../shared/contracts';
-import { lrSessionId } from './session-id';
+import { nativeSessionId } from './vendored-modules/provider-sessions/session-id';
 import {
   parseSessionStatus,
   SESSION_STATUS_DIRECTORY,
@@ -52,7 +52,7 @@ async function readAgentStatuses(paseo: PaseoClient): Promise<LrAgentStatus[]> {
       continue;
     }
 
-    const sessionId = lrSessionId(agent.provider, agent.persistence?.sessionId ?? undefined);
+    const sessionId = nativeSessionId(agent.provider, agent.persistence?.sessionId ?? undefined);
     const published = (sessionId === undefined ? undefined : await readPublished(sessionId));
     if (provider === 'claude' && published === undefined) {
       continue;
