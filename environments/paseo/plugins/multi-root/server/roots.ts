@@ -25,7 +25,7 @@ import {
   fileSearch,
   folderBrowse,
   type FolderEntry,
-  folderList,
+  listFolders,
   rootAdd,
   rootMove,
   rootRemove,
@@ -244,23 +244,29 @@ export function startRootsService(server: PluginServerContext): () => void {
     void publish(paseo, workspaceId);
   });
 
-  server.handle(folderList, async ({ workspaceId, path: folder }, { paseo }) => {
-    const roots = await readWorkspaceRoots(paseo, workspaceId);
-    if (![roots.directory, ...roots.added].some((root) => isInside(root, folder))) {
-      throw new Error('This folder is not in the workspace\'s roots');
-    }
-
-    const diskEntries = await listFolder(folder);
-    const gitStatuses = await gitStatusReader.statesOf(folder, diskEntries);
-    const entries = diskEntries.map((entry, index): FolderEntry => ({ ...entry, gitStatus: gitStatuses[index] }));
-    return { entries };
-  });
-
   /** The roots of a workspace as one list: its own folder first. */
   const allRootsOf = async (paseo: PaseoClient, workspaceId: string): Promise<string[]> => {
     const roots = await readWorkspaceRoots(paseo, workspaceId);
     return [roots.directory, ...roots.added];
   };
+
+  server.handle(listFolders, async ({ workspaceId, paths }, { paseo }) => {
+    const roots = await allRootsOf(paseo, workspaceId);
+    return Promise.all(paths.map(async (folder) => {
+      if (!roots.some((root) => isInside(root, folder))) {
+        return { entries: [], error: 'This folder is not in the workspace\'s roots' };
+      }
+
+      try {
+        const diskEntries = await listFolder(folder);
+        const gitStatuses = await gitStatusReader.statesOf(folder, diskEntries);
+        const entries = diskEntries.map((entry, index): FolderEntry => ({ ...entry, gitStatus: gitStatuses[index] }));
+        return { entries, error: null };
+      } catch (error) {
+        return { entries: [], error: (error instanceof Error ? error.message : String(error)) };
+      }
+    }));
+  });
 
   server.handle(fileDownload, async ({ workspaceId, path: target }, { paseo }) => (
     readDownload(await allRootsOf(paseo, workspaceId), target, DOWNLOAD_MAX_BYTES)

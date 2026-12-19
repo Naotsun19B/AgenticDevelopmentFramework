@@ -15,15 +15,15 @@ import {
 } from '@getpaseo/plugin/client';
 import { Icon, ScrollView, TextInput } from '@getpaseo/plugin/client/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
 
 import {
   folderBrowse,
   type FolderEntry,
-  folderList,
   foldersSettingsWatch,
+  listFolders,
   rootAdd,
   rootMove,
   rootRemove,
@@ -35,6 +35,7 @@ import { DEFAULT_FOLDERS_SETTINGS, type FoldersSettings } from '../shared/vendor
 import { EntryIcon, IGNORED_OPACITY, nameColorOf } from './entry-icon';
 import { type MenuAnchor, type MenuTarget, menuTriggerProps, useEntryMenu } from './entry-menu';
 import { type EntryEditingHandle, NameInputRow, useEntryEditing } from './entry-name-input';
+import { createFolderReader, folderRefreshInterval } from './folder-reader';
 import { type Translate, messages } from './translations';
 import { openFileTab } from './vendored-modules/file-tab/open-file-tab';
 import { canPickFolderNatively, FolderDialogError, pickFolderNatively } from './web';
@@ -53,9 +54,6 @@ type TabState = z.infer<typeof TAB_STATE_SCHEMA>;
 
 /** A new tab opens every root and no folder inside them. */
 const DEFAULT_TAB_STATE: TabState = { expanded: [], collapsedRoots: [] };
-
-/** How often an open folder is read again, so files an agent writes show up. */
-const REFRESH_INTERVAL_MS = 5 * 1000;
 
 /** The row's text size and height, and the indent of each level. */
 const ROW_FONT_SIZE = 13;
@@ -76,6 +74,9 @@ function folderQueryKey(workspaceId: string, folder: string): readonly string[] 
 
 /** The services the rows share, handed down instead of threaded through every row. */
 interface TreeServices {
+  // The shared reader for this panel's open folders.
+  readFolder: ReturnType<typeof createFolderReader>;
+
   // The colours to draw with.
   theme: PanelTheme;
 
@@ -264,11 +265,11 @@ function FolderChildren({ services, folder, depth }: {
 }): ReactElement {
   const { theme, workspaceId, entryEditing } = services;
   const { t } = useTranslation(messages);
-  const list = useRpc(folderList);
   const listing = useQuery({
     queryKey: folderQueryKey(workspaceId, folder),
-    queryFn: () => list({ workspaceId, path: folder }),
-    refetchInterval: REFRESH_INTERVAL_MS,
+    queryFn: () => services.readFolder(folder),
+    retry: false,
+    refetchInterval: (query) => folderRefreshInterval(query.state.status === 'error'),
   });
   const noteStyle = {
     paddingLeft: fileRowPadding(depth),
@@ -690,6 +691,11 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
   const hostId = useWorkspace(workspaceId, (workspace) => workspace.hostId);
   const projectId = useWorkspace(workspaceId, (workspace) => workspace.project.id);
   const move = useRpc(rootMove);
+  const list = useRpc(listFolders);
+  const readFolder = useMemo(
+    () => createFolderReader((paths) => list({ workspaceId, paths })),
+    [workspaceId, list],
+  );
   const remove = useRpc(rootRemove);
   useSubscription(rootsWatch, { workspaceId }, setRootsView);
   useSubscription(foldersSettingsWatch, {}, setSettings);
@@ -743,6 +749,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
     refresh,
   });
   const services: TreeServices = {
+    readFolder,
     theme,
     workspaceId,
     tabState,

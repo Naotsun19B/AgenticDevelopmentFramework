@@ -1,6 +1,7 @@
 import { defineRpc, defineSubscription, PluginAttachmentSearchPayloadSchema } from '@getpaseo/plugin';
 import { z } from 'zod';
 
+import { MAX_FOLDERS_PER_BATCH } from './folder-batch';
 import type { FoldersSettings } from './vendored-modules/folders-settings/settings';
 
 /**
@@ -71,21 +72,22 @@ export const rootsWatch = defineSubscription({
   event: z.custom<RootsView>((value) => typeof value === 'object' && value !== null),
 });
 
-/** The entries of one folder inside one of a workspace's roots, folders first, with their Git states. */
-export const folderList = defineRpc({
-  name: 'multi-root.folder-list',
+/** Each result corresponds to the path at the same index, including folders that disappeared. */
+export const listFolders = defineRpc({
+  name: 'multi-root.list-folders',
   input: z.object({
     workspaceId: z.string().min(1),
-    path: z.string().min(1),
+    paths: z.array(z.string().min(1)).min(1).max(MAX_FOLDERS_PER_BATCH),
   }),
-  output: z.object({
+  output: z.array(z.object({
+    error: z.string().nullable(),
     entries: z.array(z.object({
       name: z.string(),
       path: z.string(),
       isDirectory: z.boolean(),
       gitStatus: z.enum(GIT_STATUSES).nullable(),
     })),
-  }),
+  })),
 });
 
 /** The largest file the tree's Download reads, as Paseo's own Download reads over its connection. */
