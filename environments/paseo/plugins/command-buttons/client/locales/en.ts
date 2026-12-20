@@ -2,13 +2,11 @@
 
 /** Every UI message of the plugin, in English. */
 export const EN_MESSAGES = {
-  pill: {
-    listLabel: 'Next commands ({{offerCount}})',
-  },
-  offerList: {
-    heading: 'Next commands',
-    recommended: 'Recommended',
-  },
+  run: 'Run',
+  copy: 'Copy',
+  copied: 'Command copied.',
+  copyFailed: 'Could not copy the command.',
+  failed: 'Could not run the command.',
   clearPill: {
     title: 'Clear the conversation, keeping this chat (press twice)',
     newChatTitle: 'Start a fresh chat and keep this one in history (press twice)',

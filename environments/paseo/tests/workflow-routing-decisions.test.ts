@@ -58,6 +58,58 @@ after(() => {
   rmSync(scratchRoot, { recursive: true, force: true });
 });
 
+test('earlier recommendations can be repeated, but only as complete original batches', async () => {
+  const modulePath = path.join(scratchRoot, 'command-buttons', 'server', 'history.ts');
+  const { findHistoricalCandidate } = await import(pathToFileURL(modulePath).href);
+  const lines = ['/clear', '$workflow:test example'];
+  const text = [
+    '【次の推奨コマンド】', '```', ...lines, '```',
+    '【ほかの候補】', '```', '$git-workflow:commit', '$workflow:status', '```',
+  ].join('\n');
+  const cursor = { epoch: 'chat', seq: 101 };
+  const timeline = {
+    async refetch(options: { direction: string; cursor?: typeof cursor }) {
+      if (options.direction === 'tail') {
+        return {
+          entries: [{ item: { type: 'assistant_message', messageId: 'new', text: 'Done' } }],
+          hasOlder: true,
+          startCursor: cursor,
+        };
+      }
+
+      assert.equal(options.direction, 'before');
+      assert.deepEqual(options.cursor, cursor);
+      return {
+        epoch: 'chat',
+        entries: [{ item: { type: 'assistant_message', messageId: 'old', text } }],
+        hasOlder: false,
+      };
+    },
+  };
+
+  for (let press = 0; press < 2; press += 1) {
+    assert.equal((await findHistoricalCandidate(timeline, 'old', lines)).kind, 'recommended');
+  }
+
+  assert.equal((await findHistoricalCandidate(timeline, 'old', ['$workflow:status'])).kind, 'alternative');
+  assert.equal(await findHistoricalCandidate(timeline, 'old', lines.slice(1)), undefined);
+  assert.equal(await findHistoricalCandidate(timeline, 'old', ['$workflow:test other']), undefined);
+  assert.equal(await findHistoricalCandidate(timeline, 'new', lines), undefined);
+
+  const anonymous = {
+    async refetch() {
+      return {
+        entries: [
+          { item: { type: 'assistant_message', text: 'Another reply' } },
+          { item: { type: 'assistant_message', text } },
+        ],
+      };
+    },
+  };
+  assert.equal((await findHistoricalCandidate(anonymous, null, lines)).kind, 'recommended');
+  assert.equal(await findHistoricalCandidate(anonymous, 'old', lines), undefined);
+});
+
 describe('a command-buttons press', () => {
   test('Antigravity Custom clears before the first skill in the same request', () => {
     const provider = 'antigravity-custom';

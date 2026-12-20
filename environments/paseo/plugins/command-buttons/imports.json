@@ -13,7 +13,7 @@
       "from": "shared:agent-pills"
     },
     {
-      "to": "server/vendored-modules/command-buttons/command-lines.ts",
+      "to": "shared/vendored-modules/command-buttons/command-lines.ts",
       "from": "pack:command-buttons/core/command-lines.ts"
     },
     {

@@ -130,6 +130,9 @@ const ELISION_MARK = '…';
 
 // The code block read under a recommendation heading.
 interface RecommendationBlock {
+  // The opening fence separates the Markdown heading from the command rows.
+  openingLineIndex: number;
+
   // The block's commands, in order.
   steps: CommandStep[];
 
@@ -141,7 +144,16 @@ interface RecommendationBlock {
 type AgreedBlockRead = { block: RecommendationBlock } | { problem: string };
 
 // The agreed recommendation of a reply, why it breaks the form, or that the reply has none.
-type RecommendationRead = { recommendation: Recommendation } | { problem: string } | null;
+type RecommendationRead = {
+  // Deduplicated choices for command validation.
+  recommendation: Recommendation;
+
+  // Original blocks retain the order and boundaries used for display.
+  primary: RecommendationBlock;
+
+  // Absent when the reply offers only the primary batch.
+  alternatives?: RecommendationBlock;
+} | { problem: string } | null;
 
 // The heading lines of a reply that stand outside fenced blocks, by kind.
 interface HeadingLines {
@@ -273,6 +285,44 @@ export function formatCommandLine(step: CommandStep): string {
   return (step.commandArguments === '' ? invocation : `${invocation} ${step.commandArguments}`);
 }
 
+/** Keeps the original Markdown around each insertion point, including any trailing notes. */
+export function splitRecommendation(replyText: string): {
+  /** Body through the recommended heading. */
+  beforeRecommended: string;
+
+  /** Intervening text and optional alternatives heading. */
+  beforeAlternatives: string;
+
+  /** Notes after the last block. */
+  trailing: string;
+
+  /** One ordered batch followed by individual choices. */
+  batches: string[][];
+} | null {
+  const parsed = readRecommendation(replyText);
+  if (parsed === null || 'problem' in parsed) {
+    return null;
+  }
+
+  const lines = replyText.split('\n');
+  const { primary, alternatives } = parsed;
+  const batches = [primary.steps.map(formatCommandLine)];
+  for (const step of alternatives?.steps ?? []) {
+    batches.push([formatCommandLine(step)]);
+  }
+
+  return {
+    beforeRecommended: lines.slice(0, primary.openingLineIndex).join('\n'),
+    beforeAlternatives: (
+      alternatives ?
+      lines.slice(primary.closingLineIndex + 1, alternatives.openingLineIndex).join('\n') :
+      ''
+    ),
+    trailing: lines.slice((alternatives ?? primary).closingLineIndex + 1).join('\n'),
+    batches,
+  };
+}
+
 /** Words on a candidate's button, saying in full what a press will run. */
 export function formatButtonLabel(candidate: CommandCandidate): string {
   return `▶ ${candidate.steps.map(formatCommandLine).join(' → ')}`;
@@ -366,7 +416,7 @@ function readRecommendation(replyText: string): RecommendationRead {
   }
 
   const candidates: CommandCandidate[] = [{ steps: recommendedRead.block.steps, kind: 'recommended' }];
-  let lastLineIndex = recommendedRead.block.closingLineIndex;
+  let alternatives: RecommendationBlock | undefined;
   const alternativesLineIndex = headingLines.alternatives[0];
 
   if (alternativesLineIndex !== undefined) {
@@ -384,12 +434,15 @@ function readRecommendation(replyText: string): RecommendationRead {
       addCandidate(candidates, { steps: [step], kind: 'alternative' });
     }
 
-    lastLineIndex = alternativesRead.block.closingLineIndex;
+    alternatives = alternativesRead.block;
   }
 
+  const lastLineIndex = (alternatives ?? recommendedRead.block).closingLineIndex;
   const isAtEnd = lines.slice(lastLineIndex + 1).every((line) => line.trim() === '');
 
   return {
+    primary: recommendedRead.block,
+    alternatives,
     recommendation: {
       candidates,
       textBefore: lines.slice(0, recommendedLineIndex).join('\n'),
@@ -480,7 +533,7 @@ function readAgreedBlock(lines: readonly string[], headingLineIndex: number, hea
     if (fenceMatch !== null && closesFence(line, fenceMatch[1] ?? '', openingMarker)) {
       return (
         steps.length > 0 ?
-        { block: { steps, closingLineIndex: lineIndex } } :
+        { block: { steps, openingLineIndex, closingLineIndex: lineIndex } } :
         { problem: `the block under ${heading} holds no command` }
       );
     }
@@ -522,7 +575,7 @@ function readRecommendationBlock(
     const line = lines[lineIndex] ?? '';
 
     if (FENCE_PATTERN.test(line)) {
-      return (steps.length > 0 ? { steps, closingLineIndex: lineIndex } : null);
+      return (steps.length > 0 ? { steps, openingLineIndex, closingLineIndex: lineIndex } : null);
     }
 
     const wholeLineMatch = WHOLE_LINE_PATTERN.exec(line);

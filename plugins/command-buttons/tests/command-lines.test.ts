@@ -15,6 +15,7 @@ import {
   formatButtonLabel,
   formatCommandLine,
   formatShortLabel,
+  splitRecommendation,
   type RecommendationCheckContext,
 } from '../core/command-lines.ts';
 
@@ -43,6 +44,29 @@ const AGREED_REPLY = [
   '```',
   '',
 ].join('\n');
+
+test('only command fences become controls and the surrounding Markdown stays intact', () => {
+  const reply = AGREED_REPLY + 'A trailing note.';
+  const parsed = splitRecommendation(reply);
+  assert.ok(parsed);
+  assert.equal(parsed.beforeRecommended, reply.split('\n').slice(0, 3).join('\n'));
+  assert.equal(parsed.beforeAlternatives, '【ほかの候補】');
+  assert.equal(parsed.trailing, 'A trailing note.');
+  assert.deepEqual(parsed.batches, [reply.split('\n').slice(4, 6), [reply.split('\n')[9]]]);
+  assert.equal(splitRecommendation('ordinary text'), null);
+  assert.equal(splitRecommendation(AGREED_REPLY.slice(0, -4)), null);
+});
+
+test('a single batch leaves other fences and notes as Markdown', () => {
+  const body = ['```ts', 'const example = 1;', '```', '【次の推奨コマンド】', ''].join('\n');
+  const reply = [body, '```sh', '$workflow:test "path with spaces"', '```', 'Note'].join('\n');
+  assert.deepEqual(splitRecommendation(reply), {
+    beforeRecommended: body,
+    beforeAlternatives: '',
+    trailing: 'Note',
+    batches: [['$workflow:test "path with spaces"']],
+  });
+});
 
 /** The commands a mention of which counts as recommending it. */
 const COMMAND_NAMES: ReadonlySet<string> = new Set(['workflow:test', 'git-workflow:commit']);

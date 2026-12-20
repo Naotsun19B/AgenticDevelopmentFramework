@@ -3,7 +3,7 @@
 // (through the agent's composer), so the switch is made here, before the daemon
 // is asked to send the lines, and the lines then run on the switched agent.
 //
-// The offer's lines always go to the agent the pill belongs to: a `/clear` in an
+// The offer's lines always go to the agent the reply belongs to: a `/clear` in an
 // offer is handled in place by Claude or patched Codex. The daemon drops it
 // for providers without support. So the switch is made on that
 // agent's composer. Its model is the one the first workflow skill among the
@@ -38,7 +38,7 @@ export type RoutedPress = 'send' | 'handed-off';
  * the skill to a new chat. Answers whether the lines are still to be sent to the
  * agent. A switch the provider refuses is logged and the lines are sent anyway,
  * on the model the chat has: the person asked for the command to run. Throws when
- * a hand-off fails, so the pill reports it.
+ * a hand-off fails, so the reply reports it.
  */
 export async function applyPressRouting(
   client: PluginClientContext,
@@ -73,7 +73,6 @@ export async function applyPressRouting(
 
       return 'send';
     case 'new-chat': {
-      // Read before the offer is used up, so a failed read leaves it on the pill.
       const snapshot = await client.paseo.providers.snapshot();
       const targetProvider = newChatProviderId(pressRouting.target.provider, snapshot.entries);
       const { modeId } = await client.rpc(newChatDefaultRead, { provider: targetProvider });

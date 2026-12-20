@@ -1,5 +1,5 @@
 import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
-import { CLEAR_COMMAND_NAME } from './vendored-modules/command-buttons/command-lines';
+import { CLEAR_COMMAND_NAME } from '../shared/vendored-modules/command-buttons/command-lines';
 
 /** Only known patches support a local clear. Keep the legacy Codex ID for existing chats. */
 export function hasPatchedClear(provider: string): boolean {
