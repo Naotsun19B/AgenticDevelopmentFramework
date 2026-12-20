@@ -16,6 +16,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
+from unittest.mock import patch
 from pathlib import Path
 from typing import Final
 
@@ -44,6 +46,7 @@ sys.path.insert(0, str(_SCRIPTS_DIRECTORY))
 
 import coord  # noqa: E402
 import coord_calls  # noqa: E402
+import paseo_message  # noqa: E402
 
 
 def _test_environment(state_root: Path) -> dict[str, str]:
@@ -58,6 +61,7 @@ def _test_environment(state_root: Path) -> dict[str, str]:
     environment[coord.SESSION_PID_VARIABLES_VARIABLE] = _TEST_SESSION_PID_VARIABLE
     environment.pop(_TEST_SESSION_ID_VARIABLE, None)
     environment.pop(_TEST_SESSION_PID_VARIABLE, None)
+    environment.pop("PASEO_AGENT_ID", None)
     return environment
 
 
@@ -78,6 +82,48 @@ class _IsolatedTestCase(unittest.TestCase):
 
         # Environment for the scripts that are run as separate processes.
         self.environment = _test_environment(self.state_root)
+
+
+class PaseoTests(_IsolatedTestCase):
+    """Use separate native session and Paseo IDs for the same two participants."""
+
+    def test_delivery(self) -> None:
+        """An admission receipt is not an acknowledgement or a reply."""
+        sender = str(uuid.uuid4())
+        receiver = str(uuid.uuid4())
+        with patch.dict(os.environ, self.environment), patch.object(paseo_message, "dispatch") as dispatch:
+            os.environ["PASEO_AGENT_ID"] = sender
+            dispatch.return_value = {"status": "queued"}
+            message = paseo_message.exchange("send", receiver, "日本語\n二行目")
+            identifier = message["id"]
+            self.assertTrue(dispatch.call_args.args[1].endswith("日本語\n二行目"))
+            self.assertEqual(paseo_message.exchange("status", identifier)["state"], "queued")
+            with self.assertRaises(ValueError):
+                paseo_message.exchange("ack", identifier)
+            os.environ["PASEO_AGENT_ID"] = receiver
+            paseo_message.exchange("ack", identifier)
+            os.environ["PASEO_AGENT_ID"] = sender
+            self.assertEqual(paseo_message.exchange("status", identifier)["state"], "received")
+            os.environ["PASEO_AGENT_ID"] = receiver
+            paseo_message.exchange("reply", identifier, "了解")
+            self.assertEqual(dispatch.call_args.args[0], sender)
+            os.environ["PASEO_AGENT_ID"] = sender
+            self.assertEqual(paseo_message.exchange("status", identifier)["state"], "replied")
+            dispatch.side_effect = FileNotFoundError()
+            self.assertEqual(paseo_message.exchange("send", receiver, "test")["state"], "failed")
+            dispatch.side_effect = subprocess.TimeoutExpired("paseo", 30)
+            self.assertEqual(paseo_message.exchange("send", receiver, "test")["state"], "unknown")
+
+    def test_window_route(self) -> None:
+        """A recipient without a Claude name is reachable by its Paseo ID."""
+        with patch.dict(os.environ, self.environment):
+            receiver = str(uuid.uuid4())
+            os.environ["PASEO_AGENT_ID"] = receiver
+            coord.Coordinator(str(self.user_data_root), session="receiver").record_presence()
+            os.environ["PASEO_AGENT_ID"] = str(uuid.uuid4())
+            driver = coord.Coordinator(str(self.user_data_root), session="driver")
+            driver.record_presence()
+            self.assertEqual([peer["paseo_agent_id"] for peer in driver.peers()], [receiver])
 
 
 class ScenarioTests(_IsolatedTestCase):

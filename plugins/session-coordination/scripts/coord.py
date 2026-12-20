@@ -802,6 +802,7 @@ class Coordinator:
             'session': self.session,
             'pid': os.getpid(),
             'repo': self.normalized_path,
+            'paseo_agent_id': os.environ.get('PASEO_AGENT_ID'),
             'first_seen': existing.get('first_seen') or to_iso(utc_now()),
             'last_seen': to_iso(utc_now()),
             'last_edit': to_iso(utc_now()) if last_edit else existing.get('last_edit'),
@@ -1397,6 +1398,24 @@ class Coordinator:
         one live session shares is flagged: a message then needs whatever the agent
         uses to tell them apart at that moment, which no script can supply.
         """
+        sender = os.environ.get('PASEO_AGENT_ID')
+        if sender:
+            if not Path(__file__).with_name('paseo_message.py').is_file():
+                return []
+
+            # One Paseo agent can change native threads without changing its address.
+            recipients: dict[str, dict] = {}
+            for presence in self.other_live_sessions():
+                recipient = presence.get('paseo_agent_id')
+                if recipient and recipient != sender and recipient not in recipients:
+                    recipients[recipient] = {
+                        'session': presence['session'],
+                        'paseo_agent_id': recipient,
+                        'name': None,
+                        'is_name_ambiguous': False,
+                    }
+            return list(recipients.values())
+
         records = read_session_records()
         name_counts: dict[str, int] = {}
         for record in records:
@@ -1530,12 +1549,14 @@ class Coordinator:
             'driver': self.session,
             'driver_name': driver_record.get('name'),
             'driver_host_session': driver_record.get('hostSessionId'),
+            'driver_paseo_agent_id': os.environ.get('PASEO_AGENT_ID'),
             'opened_at': to_iso(opened_at),
             'departs_at': to_iso(opened_at + _seconds(departs_in_seconds)),
             'state': 'gathering',
             'invited': [
                 {
                     'session': peer.get('session'),
+                    'paseo_agent_id': peer.get('paseo_agent_id'),
                     'name': peer.get('name'),
                     'is_name_ambiguous': peer.get('is_name_ambiguous'),
                 }
@@ -1568,6 +1589,7 @@ class Coordinator:
             'engine': engine,
             'session': self.session,
             'name': session_record(self.session).get('name'),
+            'paseo_agent_id': os.environ.get('PASEO_AGENT_ID'),
             'tests': list(tests),
             'declined': is_declined,
             'note': note,
@@ -1753,6 +1775,7 @@ class Coordinator:
             notifications.append({
                 'session': session,
                 'name': record.get('name') or requester.get('name'),
+                'paseo_agent_id': requester.get('paseo_agent_id'),
                 'outcome': outcome,
                 'result_path': result_path.as_posix(),
                 'message': window_result_text(result, result_path),
