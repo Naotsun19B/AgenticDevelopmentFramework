@@ -73,9 +73,9 @@ export default function contribute(client: PluginClientContext): () => void {
     return (
       <View style={{ gap: 8 }}>
         <Markdown>{beforeRecommended}</Markdown>
-        <CommandBlock {...actions} batches={[batches[0]]} isPrimary />
+        <CommandBlock {...actions} batches={[batches[0]]} />
         {beforeAlternatives && <Markdown>{beforeAlternatives}</Markdown>}
-        {batches.length > 1 && <CommandBlock {...actions} batches={batches.slice(1)} isPrimary={false} />}
+        {batches.length > 1 && <CommandBlock {...actions} batches={batches.slice(1)} />}
         {failure && <Text style={{ color: colors.foreground }}>{t('failed')} {failure}</Text>}
         {trailing && <Markdown>{trailing}</Markdown>}
       </View>

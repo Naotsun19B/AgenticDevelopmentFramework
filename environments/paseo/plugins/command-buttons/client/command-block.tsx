@@ -5,11 +5,10 @@ import { Pressable, Text, View } from 'react-native';
 
 import { messages } from './translations';
 
-/** The first batch has a toolbar. Alternatives share a box with controls beside each command. */
-export function CommandBlock({ theme, batches, isPrimary, isSending, onRun }: {
+/** Center one pair of controls beside each batch, including wrapped and multiline commands. */
+export function CommandBlock({ theme, batches, isSending, onRun }: {
   theme: PluginHostProps['theme'];
   batches: string[][];
-  isPrimary: boolean;
   isSending: boolean;
   onRun: (lines: string[]) => Promise<void>;
 }): ReactElement {
@@ -39,20 +38,14 @@ export function CommandBlock({ theme, batches, isPrimary, isSending, onRun }: {
               disabled={isSending}
               onPress={() => void onRun(lines)}
               style={({ pressed }) => ({
-                flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
                 minWidth: 32,
                 minHeight: 32,
-                gap: 5,
-                paddingHorizontal: 8,
-                borderRadius: 6,
-                backgroundColor: (isPrimary ? colors.accent : 'transparent'),
                 opacity: (isSending || pressed ? 0.5 : 1),
               })}
             >
-              <Icon name='Play' size={15} color={(isPrimary ? colors.accentForeground : colors.accent)} />
-              {isPrimary && <Text style={{ color: colors.accentForeground, fontWeight: '600' }}>{t('run')}</Text>}
+              <Icon name='Play' size={15} color={colors.accent} />
             </Pressable>
             <Pressable
               accessibilityRole='button'
@@ -70,15 +63,14 @@ export function CommandBlock({ theme, batches, isPrimary, isSending, onRun }: {
           <View
             key={index}
             style={{
-              flexDirection: (isPrimary ? 'column' : 'row'),
-              alignItems: (isPrimary ? 'stretch' : 'center'),
+              flexDirection: 'row',
+              alignItems: 'center',
               gap: 6,
               paddingVertical: 4,
               borderTopWidth: (index === 0 ? 0 : 1),
               borderColor: colors.border,
             }}
           >
-            {isPrimary && <View style={{ alignSelf: 'flex-end' }}>{controls}</View>}
             <Text
               selectable
               style={{
@@ -87,12 +79,12 @@ export function CommandBlock({ theme, batches, isPrimary, isSending, onRun }: {
                 fontSize,
                 lineHeight: Math.round(fontSize * 1.45),
                 minWidth: 0,
-                ...(!isPrimary && { flex: 1 }),
+                flex: 1,
               }}
             >
               {text}
             </Text>
-            {!isPrimary && controls}
+            {controls}
           </View>
         );
       })}
