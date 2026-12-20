@@ -2,11 +2,16 @@ diff --git a/packages/server/src/server/agent/providers/codex-app-server-agent.t
 index b2e6245..e0ac461 100644
 --- a/packages/server/src/server/agent/providers/codex-app-server-agent.ts
 +++ b/packages/server/src/server/agent/providers/codex-app-server-agent.ts
-@@ -4073,6 +4073,35 @@ export class CodexAppServerAgentSession implements AgentSession {
+@@ -4073,6 +4073,40 @@ export class CodexAppServerAgentSession implements AgentSession {
    get id(): string | null {
      return this.currentThreadId;
    }
  
++  /** The plugin bridge has a separate public turn ID. */
++  get foregroundTurnId(): string | null {
++    return this.activeForegroundTurnId;
++  }
++
 +  /** Preserve the effective settings without inheriting a resume handle or a transcript. */
 +  freshSessionConfig(): AgentSessionConfig {
 +    return {
@@ -38,7 +43,7 @@ index b2e6245..e0ac461 100644
 +
    get controls(): AgentOptionControl[] {
      return buildCodexControls({
-@@ -9227,8 +9256,9 @@ export class CodexAppServerAgentClient implements AgentClient {
+@@ -9227,8 +9261,9 @@ export class CodexAppServerAgentClient implements AgentClient {
      }
    }
  

@@ -39,7 +39,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     id = req.params.threadId;
   }
   thread.id = id;
-  if (['thread/start', 'turn/start', 'thread/inject_items'].includes(req.method)) {
+  if (['thread/start', 'turn/start', 'turn/steer', 'thread/inject_items'].includes(req.method)) {
     appendFileSync(process.argv[2] + '.jsonl', JSON.stringify({ id, method: req.method, params: req.params }) + '\n');
   }
   const result = {
@@ -55,6 +55,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     "config/read": { config: {} },
     "model/list": { data: [{ id: "test", displayName: "test", isDefault: true }] },
     "turn/start": { turn: { ...turn, items: [], status: "inProgress" } },
+    'turn/steer': { turnId: turn.id },
   }[req.method] ?? { data: [] };
   send({ id: req.id, result });
   if (req.method === "turn/start") {
@@ -63,8 +64,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         method: "turn/started",
         params: { threadId: id, turn: { ...turn, status: "inProgress", items: [] } },
       });
+      if (req.params.input[0]?.text === 'hold for steer') {
+        appendFileSync(process.argv[2] + '.ready', id);
+        return;
+      }
       send({ method: "item/completed", params: { threadId: id, turnId: turn.id, item: message } });
       send({ method: "turn/completed", params: { threadId: id, turn } });
     }, 40);
+  }
+  if (req.method === 'turn/steer') {
+    send({ method: 'turn/completed', params: { threadId: id, turn } });
   }
 });

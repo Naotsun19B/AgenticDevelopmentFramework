@@ -22,6 +22,7 @@ import pino from "pino";
 
 const supported = [
   "prompt.message",
+  'prompt.steer',
   'prompt.command',
   "prompt.image",
   "prompt.output_schema",
@@ -93,7 +94,7 @@ function connect(
 ): ProviderConnection {
   const listeners = new Set<(event: ProviderEvent) => void>();
   const sessions = new Map<string, AgentSession>();
-  const active = new Set<string>();
+  const active = new Map<string, string>();
   const subscriptions = new Map<string, () => void>();
   const histories = new Map<string, ThreadHistory>();
   const switchers = new Map<string, (current: AgentSession, signal: AbortSignal) => Promise<AgentSession>>();
@@ -353,13 +354,13 @@ function connect(
   }
 
   /** Keep the connection responsive while the native session runs. */
-  function sendPrompt(
+  async function sendPrompt(
     input: Extract<ProviderInput, { type: "session.prompt" }>,
     session: AgentSession,
   ) {
     const { sessionId } = input;
     const prompt = input.prompt;
-    if (active.has(sessionId) || prompt.delivery === "steer") {
+    if (active.has(sessionId) && prompt.delivery !== 'steer') {
       throw new Error("Send a message after the current turn finishes");
     }
     // Paseo splits advertised slash skills at the first space. Codex resolves the slash mention into a skill block.
@@ -375,8 +376,42 @@ function connect(
       }
       return block;
     });
+    if (prompt.delivery === 'steer') {
+      // A native turn and the public turn surrounding /clear have different IDs.
+      const publicId = active.get(sessionId);
+      const expectedTurnId = (session instanceof CodexAppServerAgentSession ? session.foregroundTurnId : null);
+      if (
+        !publicId ||
+        !expectedTurnId ||
+        switching.has(sessionId) ||
+        request.type !== 'message' ||
+        !capabilities.includes('prompt.steer') ||
+        !session.steerActiveTurn
+      ) {
+        throw new Error('No active Codex turn available for steering');
+      }
+
+      const receipt = await session.steerActiveTurn(content, {
+        expectedTurnId,
+        clientMessageId: prompt.clientMessageId,
+        clearPendingPermissions: prompt.clearPendingPermissions,
+        outputSchema: prompt.outputSchema,
+      });
+      if (receipt.status !== 'accepted') {
+        throw new Error('Codex did not accept the steer');
+      }
+
+      emit({
+        type: 'session.prompt_result',
+        sessionId,
+        clientMessageId: prompt.clientMessageId,
+        result: { type: 'steer', turnId: publicId },
+      });
+      return;
+    }
+
     const turnId = randomUUID();
-    active.add(sessionId);
+    active.set(sessionId, turnId);
     emit({
       type: "session.prompt_result",
       sessionId,

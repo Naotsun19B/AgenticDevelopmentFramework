@@ -4,7 +4,8 @@ import { CodexAppServerAgentClient } from "../packages/server/src/server/agent/p
 import { evaluateBundle } from "../packages/server/src/server/plugins/bundle-evaluator.js";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { resolve } from "node:path";
-import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, unlinkSync, writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { tmpdir } from "node:os";
 import { strict as assert } from "node:assert";
 import pino from "pino";
@@ -120,6 +121,7 @@ async function check() {
       assert(replay.includes(`Codex switched to a new session: ${next.threadId} -> ${empty.threadId}`));
       writeFileSync(log + '.fail', '', 'utf8');
       await assert.rejects(reopened.run('/clear\nnever run'), /fixture start failure/);
+      unlinkSync(log + '.fail');
       assert.equal(reopened.describePersistence()?.sessionId, latest.sessionId);
       await reopened.run('still here');
       const commands = await reopened.listCommands?.();
@@ -148,6 +150,27 @@ async function check() {
       assert(!readFileSync(log, "utf8").includes("thread/archive"));
       assert.equal((await native.listImportableSessions(options)).length, 1);
       console.log("Replay, close and local archive passed");
+      const running = await adapter.createSession({ provider: adapter.provider, cwd });
+      assert(running.steerActiveTurn);
+      const { turnId } = await running.startTurn('hold for steer');
+      while (!existsSync(log + '.ready')) {
+        await delay(20);
+      }
+
+      const receipt = await running.steerActiveTurn('live update', {
+        expectedTurnId: turnId,
+        clientMessageId: 'message-2',
+      });
+      assert.equal(receipt.status, 'accepted');
+      const requests = readFileSync(log + '.jsonl', 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+      const steers = requests.filter((call) => call.method === 'turn/steer');
+      assert.equal(steers.length, 1);
+      assert.equal(steers[0].params.expectedTurnId, 'turn-1');
+      assert.equal(steers[0].params.clientUserMessageId, 'message-2');
+      assert.equal(steers[0].params.input[0].text, 'live update');
+      assert.equal(requests.filter((call) => call.method === 'turn/start').length, turns.length + 1);
+      await running.close();
+      console.log('Steered the active native turn without starting another turn');
     }
   } finally {
     await registry.shutdown();
