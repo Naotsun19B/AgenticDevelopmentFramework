@@ -1,5 +1,7 @@
 import type { PluginClientContext } from '@getpaseo/plugin/client';
 
+import { IS_ANTIGRAVITY_ENABLED, IS_CLAUDE_ENABLED } from './client/features';
+
 import {
   SEND_MESSAGE_ROW_KIND,
   SEND_MESSAGE_ROW_VERSION,
@@ -29,7 +31,8 @@ export default function contribute(client: PluginClientContext): () => void {
     query: { itemType: 'tool_call' },
     transform({ item, phase }) {
       if (
-        (item.name !== SEND_MESSAGE_TOOL && item.name !== ANTIGRAVITY_SEND_MESSAGE_TOOL) ||
+        (!(IS_CLAUDE_ENABLED && item.name === SEND_MESSAGE_TOOL) &&
+          !(IS_ANTIGRAVITY_ENABLED && item.name === ANTIGRAVITY_SEND_MESSAGE_TOOL)) ||
         phase !== 'complete' || item.status === 'running'
       ) {
         return undefined;

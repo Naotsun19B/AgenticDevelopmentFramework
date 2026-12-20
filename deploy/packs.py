@@ -7,7 +7,7 @@ decided by the validators, so that every problem is reported in one pass.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
@@ -203,6 +203,9 @@ class Pack:
     # The only harness the pack is generated for, or None when it is generated for every harness.
     harness: str | None = None
 
+    # Script names omitted by optional features.
+    excluded_scripts: tuple[str, ...] = ()
+
 
 @dataclass(frozen=True)
 class Repository:
@@ -225,6 +228,9 @@ class Repository:
 
     # Directories of harness-only files, keyed by harness name, then by pack name.
     extensions: dict[str, dict[str, Path]]
+
+    # Optional per-harness subset of the shared installation.
+    harness_packs: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 def load_repository(root: Path) -> Repository:

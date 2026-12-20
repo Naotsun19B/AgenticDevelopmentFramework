@@ -1,0 +1,9 @@
+{
+  "claude": {
+    "extension": "claude",
+    "paseoFlag": "IS_CLAUDE_ENABLED"
+  },
+  "antigravity": {
+    "paseoFlag": "IS_ANTIGRAVITY_ENABLED"
+  }
+}

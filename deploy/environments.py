@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Final
 
 from imports import ENVIRONMENT_ORIGINS, PluginImport, files_below, import_problems, imported_files, load_imports
-from packs import ENVIRONMENTS_DIRECTORY, IMPORTS_FILE, read_json
+from packs import ENVIRONMENTS_DIRECTORY, IMPORTS_FILE, RepositoryError, read_json
 from validators import SEVERITY_ERROR, Finding
 
 # Name of the Paseo environment.
@@ -90,6 +90,9 @@ class PaseoPlugin:
 
     # A provider patch is installed only by an explicit selection.
     is_patch: bool = False
+
+    # Boolean switches declared by the owning pack.
+    disabled_flags: tuple[str, ...] = ()
 
 
 def load_paseo_plugins(repository_root: Path) -> tuple[PaseoPlugin, ...]:
@@ -166,7 +169,16 @@ def paseo_plugin_files(
     assets_directory: Path | None = None,
 ) -> dict[str, bytes]:
     """Return the content of every file of a generated Paseo plugin, keyed by its path in the plugin."""
-    return generated_files(repository_root, PASEO_ENVIRONMENT, plugin.directory, plugin.imports, assets_directory)
+    files = generated_files(repository_root, PASEO_ENVIRONMENT, plugin.directory, plugin.imports, assets_directory)
+    for flag in plugin.disabled_flags:
+        source = files.get("client/features.ts", b"")
+        declaration = f"export const {flag} = true;".encode()
+        if source.count(declaration) != 1:
+            raise RepositoryError(f"{plugin.plugin_id}: missing or ambiguous switch {flag}")
+
+        files["client/features.ts"] = source.replace(declaration, f"export const {flag} = false;".encode())
+
+    return files
 
 
 def generated_files(

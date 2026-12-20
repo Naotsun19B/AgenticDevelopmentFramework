@@ -15,9 +15,11 @@ from typing import Any, Final
 
 from desired_states import VscodeTarget
 from environments import MUSE_ENVIRONMENT, PASEO_ENVIRONMENT, VSCODE_ENVIRONMENT, MusePanel, PaseoPlugin
+from feature_choices import filter_features, resolve_features
 from harness_adapters import instruction_target_of, selectable_harnesses
 from locations import ROOT_PASEO, ROOT_VSCODE, VSCODE_USER_LAYERS_DIRECTORY, Locations
 from packs import Repository, RepositoryError
+from presets import SelectionError, effective_config
 from registrars import read_json_object
 from vscode_sources import EMPTY_SOURCES, VscodeSources, load_user_layers, resolve_vscode_profile
 
@@ -59,10 +61,6 @@ _VSCODE_PROFILES_KEY: Final = "userDataProfiles"
 _VSCODE_PROFILES_DIRECTORY: Final = "profiles"
 
 
-class SelectionError(Exception):
-    """Raised when the selection file cannot be used."""
-
-
 @dataclass(frozen=True)
 class Selection:
     """What to deploy on this machine."""
@@ -92,6 +90,15 @@ class Selection:
 
     # Name of the VS Code profile that gets the layer. Empty for the default profile.
     vscode_profile: str = ""
+
+    # Optional contributions selected by their pack-qualified name.
+    features: dict[str, bool] = dataclasses.field(default_factory=dict)
+
+    # Explicit snapshots exclude newly introduced features until the user opts in.
+    preset: str | None = None
+
+    # Per-harness allowlists within the selected packs.
+    harness_packs: dict[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
 
 
 # Selection that deploys nothing. Applying it removes everything the tool installed.
@@ -131,15 +138,20 @@ def default_selection(
     )
 
 
-def load_selection(path: Path) -> Selection:
-    """Load the selection file."""
-    try:
-        content = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise SelectionError(f"{path}: cannot be read as JSON: {error}") from error
+def load_selection(path: Path, preset: str | None = None) -> Selection:
+    """Load a local selection or resolve a portable preset."""
+    return parse_selection(path, effective_config(path, preset))
 
-    if not isinstance(content, dict):
-        raise SelectionError(f"{path}: the top level must be an object")
+
+def parse_selection(path: Path, content: dict[str, Any]) -> Selection:
+    """Validate both file-backed and interactively prepared choices."""
+    features = content.get("features", {})
+    if not isinstance(features, dict) or not all(isinstance(value, bool) for value in features.values()):
+        raise SelectionError(f"{path}: features must map names to booleans")
+
+    harness_packs = content.get("harnessPacks", {})
+    if not isinstance(harness_packs, dict):
+        raise SelectionError(f"{path}: invalid harnessPacks")
 
     commands = content.get(_KEY_COMMANDS, {})
     if not isinstance(commands, dict):
@@ -156,6 +168,9 @@ def load_selection(path: Path) -> Selection:
         muse_panel_names=_names(path, muse_selection, _KEY_PANELS),
         vscode_layer=_text(path, vscode_selection, _KEY_LAYER),
         vscode_profile=_text(path, vscode_selection, _KEY_PROFILE),
+        features=features,
+        preset=content.get("preset"),
+        harness_packs={name: _names(path, harness_packs, name) for name in harness_packs},
         harnesses=_names(path, content, _KEY_HARNESSES),
         pack_names=_names(path, content, _KEY_PACKS),
         skill_names=_names(path, content, _KEY_SKILLS),
@@ -166,6 +181,9 @@ def load_selection(path: Path) -> Selection:
 def render_selection(selection: Selection) -> str:
     """Render a selection as the text of a selection file."""
     content = {
+        **({"preset": selection.preset} if selection.preset else {}),
+        "features": selection.features,
+        "harnessPacks": {key: list(names) for key, names in selection.harness_packs.items()},
         _KEY_HARNESSES: list(selection.harnesses),
         _KEY_PACKS: list(selection.pack_names),
         _KEY_SKILLS: list(selection.skill_names),
@@ -204,6 +222,14 @@ def problems_of(
         for name in names
         if name not in known_names
     ]
+    for harness, names in selection.harness_packs.items():
+        if harness not in selection.harnesses or set(names) - set(selection.pack_names):
+            problems.append(f"invalid harnessPacks selection for {harness}: {names}")
+    try:
+        disabled_features(repository, selection)
+    except RepositoryError as error:
+        problems.append(str(error))
+
     # A Muse panel is materials that run the scripts of the packs it names
     # through the launcher. Those scripts are deployed only with the pack on
     # the Muse harness, so a panel without them would deploy materials whose
@@ -219,6 +245,11 @@ def problems_of(
                 "without them the launcher and the pack scripts the panel runs are not deployed"
             )
 
+        if MUSE_ENVIRONMENT in selection.harness_packs:
+            excluded = set(panel.required_packs) - set(selection.harness_packs[MUSE_ENVIRONMENT])
+            if excluded:
+                problems.append(f"Muse panel '{panel.panel_id}' needs {sorted(excluded)} in harnessPacks.muse")
+
         if MUSE_ENVIRONMENT not in selection.harnesses:
             problems.append(
                 f"Muse panel '{panel.panel_id}' needs '{MUSE_ENVIRONMENT}' in 'harnesses'; "
@@ -230,21 +261,41 @@ def problems_of(
 
 def selected_repository(repository: Repository, selection: Selection) -> Repository:
     """Return the repository reduced to the selected packs and standalone skills."""
+    filtered = filter_features(repository, disabled_features(repository, selection))
     return dataclasses.replace(
-        repository,
-        packs=tuple(pack for pack in repository.packs if pack.name in selection.pack_names),
+        filtered,
+        packs=tuple(pack for pack in filtered.packs if pack.name in selection.pack_names),
+        harness_packs=selection.harness_packs,
         standalone_skills=tuple(
             skill for skill in repository.standalone_skills if skill.name in selection.skill_names
         ),
     )
 
 
+def disabled_features(repository: Repository, selection: Selection) -> dict[str, dict[str, Any]]:
+    """Use the same decisions for harness and Paseo generation."""
+    return resolve_features(repository, selection.pack_names, selection.features, selection.preset is not None)
+
+
 def selected_paseo_plugins(
     paseo_plugins: tuple[PaseoPlugin, ...],
     selection: Selection,
+    repository: Repository,
 ) -> tuple[PaseoPlugin, ...]:
-    """Return the selected Paseo plugins, in the order of the sources."""
-    return tuple(plugin for plugin in paseo_plugins if plugin.plugin_id in selection.paseo_plugin_names)
+    """Apply switches declared by the pack sharing the plugin's ID."""
+    disabled = disabled_features(repository, selection)
+    selected = []
+    for plugin in paseo_plugins:
+        if plugin.plugin_id not in selection.paseo_plugin_names:
+            continue
+
+        flags = tuple(
+            spec["paseoFlag"]
+            for key, spec in disabled.items()
+            if key.partition(".")[0] == plugin.plugin_id and "paseoFlag" in spec
+        )
+        selected.append(dataclasses.replace(plugin, disabled_flags=flags))
+    return tuple(selected)
 
 
 def selected_muse_panels(

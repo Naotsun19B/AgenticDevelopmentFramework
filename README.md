@@ -80,6 +80,8 @@ python deploy/adf_deploy.py apply            # 導入を適用します
 
 適用する前に選択ファイルを編集し、導入するハーネス・開発環境・パックを選びます。更新、パックの追加・削除、ロールバック、復旧手順は [セットアップ](docs/setup.md) を参照してください。
 
+導入する機能を [プリセット](docs/setup.md#プリセットで導入対象を管理する) として保存できます。`python deploy/adf_deploy.py preset save personal --edit` で選択し、`python deploy/adf_deploy.py apply --preset personal --dry-run` で適用予定を確認できます。
+
 ## ドキュメント
 
 | ドキュメント | 内容 |

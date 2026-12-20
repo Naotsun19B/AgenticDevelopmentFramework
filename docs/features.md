@@ -54,10 +54,10 @@ ADF が持つ機能を配置層ごとに整理し、どのハーネス（Claude 
 | `mcp-status` | MCP サーバーへの接続確認（`initialize` 送信、HTTP / SSE 確認）を行います。確認対象はハーネス層のモジュールが各ハーネスの設定から読み取ります（§4.4） | `core/` のみ | － プラグインにならない | － プラグインにならない | ○ `mcp-status` | － |
 | `mcp-supervisor` | stdio の MCP サーバーを無加工で中継し、セッション内から再起動できるようにします（開発環境専用） | スキル 1、スクリプト | ○ | ○ | － | － |
 | `peer` | 別のエージェント（または任意の CLI）を別プロセスで起動し、第二意見（読み取り専用）や作業（プロジェクトへの書き込み）を依頼します。相手と用途ごとの既定は利用者設定で決め、依頼元ハーネスごとに相手や同一ハーネス許可を上書きできます。`code-review` の第二意見や `workflow` の移譲もこれを利用します | スキル 3、スクリプト | ○ | ○ | ○ `plugin-settings`（Plugin Settings の Peer Routing・Delegation・Workflow の移譲。正本は利用者設定） | － |
-| `peer-message-view` | セッション間メッセージ送信の行を、宛先・本文・配達結果として見やすく描き直します | `core/`（要約）、拡張モジュール、Paseo プラグイン | ○ | － プラグインにならない | ○ `peer-message-view`（Claude エージェントのみ） | － |
+| `peer-message-view` | セッション間メッセージ送信の行を、宛先・本文・配達結果として見やすく描き直します | `core/`（要約）、拡張モジュール、Paseo プラグイン | ○ | － プラグインにならない | ○ `peer-message-view`（Claude と Antigravity。Claude は選択可能） | － |
 | `question-assist` | エージェントの質問を検査し、背景情報を示すペインの表示や質問・回答の記録を行います | `core/`（検査、参照抽出、解説プロンプト、Q&A ログ、回答読み取り）、スクリプト（Antigravity の質問検査）、フック 1（Antigravity 専用）、拡張モジュール、Paseo プラグイン | ○ | － プラグインにならない | ○ `question-assist`（解説モデル設定タブを含む）、`features-panel` の Q&A | ○ `ai-work-features-panel` が Q&A ログを参照 |
 | `service-status` | モデル提供元の障害状況（公式ステータスページおよびローカルで観測した過負荷）を監視します。確認先や対象コンポーネントは提供元ごとの定義（`core/providers/`。現在は Claude と Codex）に記述します | `core/` のみ | － プラグインにならない（過負荷検出は VS Code 拡張が Claude Code 設定へフックを登録し表示側が受信。Paseo は登録を読むのみ。§4.4） | － | ○ `provider-status` | ○ `claude-status-monitor`（Claude 定義のみ使用） |
-| `session-coordination` | 同じリポジトリを扱う複数セッション間の協調を行います（ビルド・git index・エディタのリース、エンジン窓） | スキル 3、フック 5、スクリプト、拡張モジュール（エンジン窓通知への応答） | ○ | △ スキルとフック。エンジン窓通知への応答および保持者の宛先名表示はなし | ○ `plugin-settings`（Plugin Settings の Session Leases: リース一覧と手動解放） | － |
+| `session-coordination` | 同じリポジトリでのリース、エンジン窓、Paseo 内の伝言・受領確認・返信 | スキル 4、フック 5、スクリプト、拡張モジュール | ○ | △ スキルとフック。Claude 固有の通知照合はなし | ○ `message` は Paseo CLI を使用。`plugin-settings` でリース一覧と手動解放 | － |
 | `unreal-plugin-release` | UE プラグインの複数エンジンバージョンでのビルド、zip 化、アップロード、バージョン更新を行います | スキル 8、スクリプト | ○ | ○ | － | － |
 | `unreal-toolbox` | UE 開発を支援します（ビルド、AutomationTest、エンジンソース調査、API 履歴、Clang 向け静的解析、プロジェクトファイル再生成） | スキル 8、役割 4、ルール 3、Codex 向けルール 2（§2.3）、スクリプト、`core/`（ビルド状態読み取り） | ○ | ○ Codex 向けルール 2 が追加されます | ○ `unreal-tasks` | ○ `unreal-build-progress`、`unreal-task-bar` |
 | `video-edit` | 台本作成から公開準備までの動画編集パイプラインを支援します | スキル 9、役割 4、スクリプト | ○ | ○ | － | － |

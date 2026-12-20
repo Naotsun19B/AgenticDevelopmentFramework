@@ -434,8 +434,13 @@ def _harness_state(
     text_blocks: list[TextBlock] = []
     notes: list[str] = []
     for harness in harnesses:
+        target = repository
+        if harness in repository.harness_packs:
+            names = repository.harness_packs[harness]
+            target = dataclasses.replace(repository, packs=tuple(pack for pack in repository.packs if pack.name in names))
+
         generation_result = build_artifacts(
-            repository,
+            target,
             harness,
             launcher_prefix(locations, python_command),
             distribution_root(locations),
@@ -446,22 +451,22 @@ def _harness_state(
         for relative_path, content in generation_result.artifacts.items():
             if not relative_path.startswith(_MARKETPLACE_PREFIX):
                 files[(root_key, relative_path)] = content
-            elif repository.packs:
+            elif target.packs:
                 files[(ROOT_ADF, f"{DIST_DIRECTORY}/{harness}/{relative_path}")] = content
 
         harness_blocks = [
             text_block
             for text_block in (
-                (_rules_block(harness, generation_result.artifacts, locations) if repository.packs else None),
+                (_rules_block(harness, generation_result.artifacts, locations) if target.packs else None),
                 _knowledge_block(harness, knowledge_files, locations),
             )
             if text_block is not None
         ]
         text_blocks.extend(harness_blocks)
-        if not repository.packs:
+        if not target.packs:
             continue
 
-        contribution = adapter_of(harness).contribute(repository, generation_result, locations, python_command)
+        contribution = adapter_of(harness).contribute(target, generation_result, locations, python_command)
         files.update(contribution.files)
         json_keys.extend(contribution.json_keys)
         json_list_items.extend(contribution.json_list_items)

@@ -1,0 +1,19 @@
+{
+  "leases": {
+    "hooks": ["shell-guard", "editor-lease", "edit-record", "index-release", "lease-release"],
+    "skills": ["status"]
+  },
+  "engine-windows": {
+    "requires": ["session-coordination.leases"],
+    "skills": ["open-window", "join-window"]
+  },
+  "claude-messaging": {
+    "requires": ["session-coordination.engine-windows"],
+    "extension": "claude",
+    "tools": {"open-window": ["SendMessage", "ListAgents"]}
+  },
+  "paseo-messaging": {
+    "skills": ["message"],
+    "scripts": ["paseo_message.py"]
+  }
+}

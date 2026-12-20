@@ -36,6 +36,7 @@ python deploy/adf_deploy.py uninstall           # このツールで導入した
 ```text
 ~/.adf/
 ├── config/deploy.json                 # 導入対象の選択
+├── presets/                           # 共有可能な名前付きの選択
 ├── config/vscode/<layer>/             # VS Code へ配備したい利用者自身の設定とキーバインド（§4.6。ツールは読むだけ）
 ├── bin/adf_launch.py                  # ランチャー（固定の場所）
 ├── assets/                            # リポジトリに入れられない資産を、利用者が置く場所（`local:` の取り込み元）
@@ -93,6 +94,22 @@ python deploy/adf_deploy.py uninstall           # このツールで導入した
 - `environments.muse.panels` は導入する Muse パネルの ID です。パネルはアプリへ登録できるプラグインではなく、エージェントがスペース・ウィジェット・スケジュールを作成するための素材であり、`dist/muse/environment/<id>/` へ書き出すだけでは画面に何も表示されません。パネルのマニフェストの `packs` で指定されたパックは、`packs` と `harnesses` の `muse` の両方に明示する必要があります（素材がランチャー経由でそのパックのスクリプトを実行するためであり、満たさない選択は検証で弾かれます）。素材中の `{{adf:python}}` と `{{adf:launcher}}` は、配備時にこの PC の Python 起動コマンドと `ADF_HOME` 配下のランチャーパスへ置換されます。なお、`init` は Muse を初期値に含めません。Muse のルートはホームディレクトリそのものであり、`~/workspace` の存在だけでは Muse の導入を意味しないため、`~/AGENTS.md` や `~/workspace/custom-skills/` への配備は選択ファイルでの明示を前提としています。
 - `environments.vscode.layer` は VS Code へ配備するプロファイルのレイヤー（`environments/vscode/profiles/` のフォルダ名）です。空の場合は VS Code に対して何もしません。レイヤーが決めるのは導入する拡張機能のみで、設定とキーバインドは利用者が `~/.adf/config/vscode/` に配置したものだけが適用されます（§4.6）。`profile` は配備先の VS Code プロファイルの表示名で、空の場合は既定のプロファイルが対象になります。`init` は VS Code を初期値に含めません（どのプロファイルに何を入れるかは利用者が決定します）。
 - `vsce` を指定しない場合は、`npx --yes @vscode/vsce` で起動します。
+
+### 3.1 プリセットとパックの機能宣言
+
+作成・継承・切り替えは [セットアップ手順](setup.md#プリセットで導入対象を管理する) を参照してください。プリセットはデプロイ時に解決します。スクリプト起動時のランチャーには適用済みの構成が渡るため、呼び出しごとのプリセット指定は不要です。
+
+パックの直下に `features.json` を置くと、利用者は `パック名.機能名` 単位で選択できます。各機能には次の項目を宣言できます。
+
+| 項目 | 内容 |
+|---|---|
+| `skills`、`hooks`、`scripts` | 機能を外すときに除くスキル名、フック名、scripts 直下のファイル名の配列 |
+| `extension` | 機能が所有する拡張のハーネス名。無効時はそのパックの当該ハーネス拡張を丸ごと除外 |
+| `tools` | 同じハーネスのスキル名と、その機能が使う allowed-tools の要素の配列の対応 |
+| `requires` | 必須機能の完全名の配列。未選択の依存先や循環はエラー |
+| `paseoFlag` | 同名の Paseo プラグインの `client/features.ts` で `export const IS_EXAMPLE_ENABLED = true;` の形で宣言した定数名。無効時は生成物だけを false に変更 |
+
+各機能には専用の要素だけを割り当てます。宣言に含めなかった共通部分はパックの選択に従います。プリセットに未記載の機能は無効、従来の選択ファイルでは既定で有効です。実例は [session-coordination](../plugins/session-coordination/features.json) と [peer-message-view](../plugins/peer-message-view/features.json) にあります。
 
 ## 4. 適用で起きること
 

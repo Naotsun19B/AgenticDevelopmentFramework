@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import os
 import sys
 from dataclasses import dataclass
@@ -48,11 +49,13 @@ from environments import (
     validate_paseo_plugins,
 )
 from generators import build_artifacts, compare_with_directory, write_artifacts
-from harness_adapters import pack_harnesses
+from harness_adapters import pack_harnesses, selectable_harnesses
 from json_documents import JsonDocumentError
 from knowledge_files import KnowledgeError, load_knowledge_files
 from locations import PENDING_RECORD_PATH, RECORD_PATH, SELECTION_PATH, Locations, resolve_locations, root_keys
+from feature_choices import catalog
 from packs import Repository, RepositoryError, load_repository
+from presets import local_commands, preset_path, remember_preset, resolve_preset, save_preset
 from paseo_registrars import PaseoRegistrar
 from plan_notes import harness_plan_notes
 from planners import ACTION_ADD, ACTION_REMOVE, ACTION_UPDATE, Plan, build_plan
@@ -64,6 +67,7 @@ from selections import (
     SelectionError,
     default_selection,
     load_selection,
+    parse_selection,
     problems_of,
     render_selection,
     selected_muse_panels,
@@ -150,6 +154,7 @@ def main(arguments: list[str] | None = None) -> int:
             muse_panels=load_muse_panels(repository_root),
             vscode_sources=load_vscode_sources(repository_root),
         )
+        catalog(sources.repository)
         findings = [
             *validate_repository(sources.repository),
             *validate_paseo_plugins(repository_root, sources.paseo_plugins),
@@ -171,10 +176,19 @@ def main(arguments: list[str] | None = None) -> int:
         if parsed_arguments.command == "init":
             return _run_init(sources, locations)
 
-        if parsed_arguments.command == "status":
-            return _run_status(sources, locations)
+        if parsed_arguments.command == "preset":
+            return _run_preset(sources, locations, parsed_arguments)
 
-        return _run_planned_command(sources, locations, parsed_arguments.command, parsed_arguments.dry_run)
+        if parsed_arguments.command == "status":
+            return _run_status(sources, locations, parsed_arguments.preset)
+
+        return _run_planned_command(
+            sources,
+            locations,
+            parsed_arguments.command,
+            parsed_arguments.dry_run,
+            getattr(parsed_arguments, "preset", None),
+        )
     except (
         RepositoryError,
         SelectionError,
@@ -212,7 +226,21 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     generate_parser.add_argument("--dry-run", action="store_true", help="print the differences and write nothing")
     commands.add_parser("init", help="write the install selection if there is none")
-    commands.add_parser("status", help="show the locations and whether the machine is up to date")
+    status = commands.add_parser("status", help="show the locations and whether the machine is up to date")
+    status.add_argument("--preset")
+    presets = commands.add_parser("preset", help="manage portable selections").add_subparsers(
+        dest="action", required=True,
+    )
+    presets.add_parser("list")
+    presets.add_parser("show").add_argument("name")
+    save = presets.add_parser("save", help="save the current selection as a new preset")
+    save.add_argument("name")
+    save.add_argument("--edit", action="store_true", help="select items interactively before saving")
+    source = save.add_mutually_exclusive_group()
+    source.add_argument("--from", dest="base", help="copy another named preset")
+    source.add_argument("--extends", help="inherit a named preset and save only overrides")
+    save.add_argument("--disable", action="append", default=[], help="disable a pack.feature")
+    save.add_argument("--enable", action="append", default=[], help="enable a pack.feature")
     planned_helps = (
         ("apply", "make the machine match the install selection"),
         ("uninstall", "remove everything the tool installed"),
@@ -220,6 +248,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     for command_name, command_help in planned_helps:
         planned_parser = commands.add_parser(command_name, help=command_help)
+        if command_name == "apply":
+            planned_parser.add_argument("--preset")
         planned_parser.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
 
     return parser
@@ -257,7 +287,98 @@ def _run_init(sources: _Sources, locations: Locations) -> int:
     return EXIT_SUCCESS
 
 
-def _run_status(sources: _Sources, locations: Locations) -> int:
+def _choose(label: str, options: list[str], current: list[str]) -> list[str]:
+    """Toggle numbered checkboxes without requiring a terminal library."""
+    if not options:
+        return []
+
+    chosen = set(current)
+    while True:
+        print(label)
+        for index, value in enumerate(options, 1):
+            mark = ("x" if value in chosen else " ")
+            print(f"  [{mark}] {index} {value}")
+        answer = input("Toggle numbers separated by spaces, Enter to accept, q to cancel: ").strip()
+        if not answer:
+            return [name for name in options if name in chosen]
+
+        if answer == "q":
+            raise SelectionError("cancelled without saving")
+
+        numbers = answer.split()
+        if all(number.isdecimal() and 1 <= int(number) <= len(options) for number in numbers):
+            chosen.symmetric_difference_update({options[int(number) - 1] for number in numbers})
+
+
+def _edit_choices(sources: _Sources, data: dict) -> None:
+    """Edit a draft in memory. No deployment runs during the dialogue."""
+    data["harnesses"] = _choose("Harnesses", list(selectable_harnesses()), data["harnesses"])
+    data["packs"] = _choose("Packs", [pack.name for pack in sources.repository.packs], data["packs"])
+    data["skills"] = _choose("Skills", [skill.name for skill in sources.repository.standalone_skills], data["skills"])
+    data["harnessPacks"] = {
+        harness: _choose(f"Packs for {harness}", data["packs"], data["harnessPacks"].get(harness, data["packs"]))
+        for harness in data["harnesses"] if harness in pack_harnesses()
+    }
+    for environment, field, options in (
+        ("paseo", "plugins", [plugin.plugin_id for plugin in sources.paseo_plugins]),
+        ("muse", "panels", [panel.panel_id for panel in sources.muse_panels]),
+    ):
+        target = data["environments"][environment]
+        target[field] = _choose(environment, options, target[field])
+
+    editor = data["environments"]["vscode"]
+    layers = [layer.name for layer in sources.vscode_sources.layers]
+    if layers:
+        print(f"VS Code layers: {', '.join(layers)}")
+        layer = input(f"Layer [{editor['layer']}], '-' to disable: ").strip()
+        editor["layer"] = ("" if layer == "-" else layer or editor["layer"])
+
+    features = data["features"]
+    selected = _choose("Features", list(features), [key for key, value in features.items() if value])
+    data["features"] = {key: key in selected for key in features}
+
+
+def _run_preset(sources: _Sources, locations: Locations, arguments: argparse.Namespace) -> int:
+    """Export portable choices separately from machine-local launch commands."""
+    path = locations.adf_path(SELECTION_PATH)
+    if arguments.action == "list":
+        directory = preset_path(path, "example").parent
+        for file in sorted(directory.glob("*.json")):
+            print(file.stem)
+        return EXIT_SUCCESS
+
+    if arguments.action == "show":
+        content = resolve_preset(path, arguments.name)
+        selection = parse_selection(path, {**content, "preset": arguments.name})
+    else:
+        base = load_selection(path, arguments.base or arguments.extends)
+        content = json.loads(render_selection(base))
+        choices = {key: base.preset is None for key in catalog(sources.repository)}
+        choices.update(base.features)
+        if set(arguments.enable) & set(arguments.disable):
+            raise SelectionError("the same feature cannot be enabled and disabled")
+        choices.update(dict.fromkeys(arguments.disable, False))
+        choices.update(dict.fromkeys(arguments.enable, True))
+        content["features"] = choices
+        if arguments.edit:
+            _edit_choices(sources, content)
+
+        selection = parse_selection(path, {**content, "preset": arguments.name})
+
+    problems = _problems_of(selection, sources)
+    if problems:
+        _print_lines("error", problems)
+        return EXIT_INVALID
+
+    if arguments.action == "show":
+        print(json.dumps(content, ensure_ascii=False, indent=2))
+    else:
+        save_preset(path, arguments.name, content, arguments.extends)
+        print(f"Saved {preset_path(path, arguments.name)}")
+    return EXIT_SUCCESS
+
+
+def _run_status(sources: _Sources, locations: Locations, preset: str | None = None) -> int:
     """Show the locations, what is installed and whether the selection is fully applied."""
     for root_key in root_keys():
         print(f"{root_key:<8}{locations.roots[root_key]}")
@@ -276,7 +397,9 @@ def _run_status(sources: _Sources, locations: Locations) -> int:
         print(f"No selection yet ({selection_path}). Run 'init'.")
         return EXIT_SUCCESS
 
-    selection = load_selection(selection_path)
+    selection = load_selection(selection_path, preset)
+    if selection.preset:
+        print(f"Preset: {selection.preset}")
     selection_problems = _problems_of(selection, sources)
     if selection_problems:
         _print_lines("error", selection_problems)
@@ -297,20 +420,32 @@ def _run_status(sources: _Sources, locations: Locations) -> int:
     return EXIT_SUCCESS
 
 
-def _run_planned_command(sources: _Sources, locations: Locations, command: str, is_dry_run: bool) -> int:
+def _run_planned_command(
+    sources: _Sources,
+    locations: Locations,
+    command: str,
+    is_dry_run: bool,
+    preset: str | None = None,
+) -> int:
     """Plan one of the commands that change the machine and, unless it is a dry run, apply the plan."""
     selection_path = locations.adf_path(SELECTION_PATH)
     if command == "apply" and not selection_path.is_file():
         print(f"error: no selection yet ({selection_path}); run 'init' first", file=sys.stderr)
         return EXIT_FAILURE
 
-    selection = (
-        load_selection(selection_path)
-        if selection_path.is_file()
-        else default_selection(sources.repository, locations, sources.paseo_plugins)
-    )
+    original = (selection_path.read_bytes() if preset is not None else b"")
+    if command == "apply":
+        selection = load_selection(selection_path, preset)
+    elif selection_path.is_file():
+        selection = parse_selection(selection_path, local_commands(selection_path))
+    else:
+        selection = default_selection(sources.repository, locations, sources.paseo_plugins)
+
     desired_state: DesiredState | None = EMPTY_STATE
     if command == "apply":
+        if selection.preset:
+            print(f"Preset: {selection.preset}")
+
         selection_problems = _problems_of(selection, sources)
         if selection_problems:
             _print_lines("error", selection_problems)
@@ -354,6 +489,9 @@ def _run_planned_command(sources: _Sources, locations: Locations, command: str, 
         return EXIT_INVALID
 
     apply_plan(plan, desired_state, load_record(locations.adf_path(RECORD_PATH)), locations, registrar)
+    if preset is not None:
+        remember_preset(selection_path, preset, original)
+
     if plan.change_count == 0:
         print("up to date")
     else:
@@ -414,7 +552,7 @@ def _desired_state_of(
         selection.harnesses,
         locations,
         launcher_source,
-        selected_paseo_plugins(sources.paseo_plugins, selection),
+        selected_paseo_plugins(sources.paseo_plugins, selection, sources.repository),
         selected_vscode_target(sources.vscode_sources, selection, locations),
         selected_muse_panels(sources.muse_panels, selection),
         load_knowledge_files(locations),

@@ -48,6 +48,7 @@ from planners import Plan, build_plan  # noqa: E402
 from records import load_record  # noqa: E402
 from registrars import RegistrationError  # noqa: E402
 from selections import Selection, default_selection, load_selection, problems_of, render_selection  # noqa: E402
+from selections import selected_paseo_plugins, selected_repository  # noqa: E402
 
 # Stand-in for the launcher source.
 _LAUNCHER_SOURCE: Final = b"# launcher\n"
@@ -274,6 +275,34 @@ class SourceTests(PaseoTestCase):
 
 class SelectionTests(PaseoTestCase):
     """How the selection file names the Paseo plugins."""
+
+    def test_claude_mailbox_is_optional(self) -> None:
+        """Filtering an install must leave the source and other installations intact."""
+        repository = load_repository(REPOSITORY_ROOT)
+        selection_path = self.sandbox / "deploy.json"
+        selection_path.write_text(
+            '{"packs":["session-coordination","peer-message-view"],'
+            '"features":{"session-coordination.claude-messaging":false,"peer-message-view.claude":false},'
+            '"environments":{"paseo":{"plugins":["peer-message-view"]}}}',
+            encoding="utf-8",
+        )
+        selection = load_selection(selection_path)
+        self.assertFalse(json.loads(render_selection(selection))["features"]["session-coordination.claude-messaging"])
+        filtered = selected_repository(repository, selection)
+        self.assertNotIn("peer-message-view", filtered.extensions["claude"])
+        self.assertNotIn("session-coordination", filtered.extensions["claude"])
+        self.assertNotIn("SendMessage", json.dumps(filtered.overlays["claude"]["session-coordination"]))
+        self.assertIn("SendMessage", json.dumps(repository.overlays["claude"]["session-coordination"]))
+        self.assertIn("session-coordination", repository.extensions["claude"])
+        for harness, extensions in repository.extensions.items():
+            if harness != "claude":
+                self.assertNotIn("peer-message-view", extensions)
+
+        plugins = selected_paseo_plugins(load_paseo_plugins(REPOSITORY_ROOT), selection, repository)
+        files = paseo_plugin_files(REPOSITORY_ROOT, plugins[0])
+        self.assertIn(b"IS_CLAUDE_ENABLED = false", files["client/features.ts"])
+        self.assertIn(b"IS_ANTIGRAVITY_ENABLED = true", files["client/features.ts"])
+        self.assertIn(b"ANTIGRAVITY_SEND_MESSAGE_TOOL", files["index.client.tsx"])
 
     def test_selection_round_trips(self) -> None:
         """A rendered selection loads back with the same plugins."""

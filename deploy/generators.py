@@ -415,6 +415,9 @@ def support_files(pack: Pack, bundled_hooks_dialect: Dialect | None) -> dict[str
     scripts_directory = pack.directory / SCRIPTS_DIRECTORY
     if scripts_directory.is_dir():
         for file_path in sorted(scripts_directory.rglob("*")):
+            if file_path.relative_to(scripts_directory).as_posix() in pack.excluded_scripts:
+                continue
+
             if file_path.is_file() and "__pycache__" not in file_path.parts:
                 pack_support_files[file_path.relative_to(pack.directory).as_posix()] = file_path.read_bytes()
 

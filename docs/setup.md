@@ -87,6 +87,42 @@ python deploy/adf_deploy.py init
 | `environments.vscode.profile` | 配備先の VS Code プロファイルの表示名。空の場合は既定のプロファイルが対象になります | VS Code で作成したプロファイル名 |
 | `commands` | ツールが呼び出すコマンドの起動方法（`claude`、`codex`、`paseo`、`npm`、`code`、`vsce`）。文字列のリストで記述します | 省略時は検索パス（`PATH`）から探します |
 
+### プリセットで導入対象を管理する
+
+現在の選択を名前付きで保存できます。実行コマンドと VS Code のプロファイル名は PC ごとの `deploy.json` に残ります。プリセットの保存先は `~/.adf/presets/` です。`ADF_HOME` を設定したときはその直下の `presets/` を使います。
+
+```bash
+python deploy/adf_deploy.py preset save shared
+python deploy/adf_deploy.py preset save personal --extends shared --disable session-coordination.claude-messaging --disable peer-message-view.claude
+python deploy/adf_deploy.py preset list
+python deploy/adf_deploy.py preset show personal
+python deploy/adf_deploy.py apply --preset personal --dry-run
+python deploy/adf_deploy.py apply --preset personal
+```
+
+- `preset save` は新規作成専用です。`--edit` でターミナルに選択欄を表示し、番号を空白区切りで入力して切り替えます。Enter で項目を確定し、`q` で保存を中止します。
+- `--from shared` は独立したコピー、`--extends shared` は親を参照するプリセットを作ります。後者は差分のみ保存します。リストは全体を置き換え、オブジェクトはキーごとに上書きします。共有時は親の JSON も一緒に渡します。
+- `--enable` と `--disable` は機能ごとに繰り返せます。プリセットに含まれない新しいパックや機能は、更新時に自動で有効になりません。親の変更は継承されます。
+- `apply --preset` が成功すると `deploy.json` の `preset` が更新され、次回の `apply` と `status` が同じ選択を使います。`--dry-run` と `status --preset` では保存しません。既存の管理対象を選択から外すと削除の対象になるため、適用前に差分を確認してください。
+- `preset` 指定中は、導入対象をプリセット側で管理します。`harnessPacks` では `"codex": ["workflow"]` のようにハーネス別に `packs` の一部だけを選べます。未指定のハーネスは選択した全パックのうち対応するものを使います。
+
+上の例で作る `personal.json` は、親で Claude 用機能が有効な場合、次の内容になります。
+
+```json
+{
+  "version": 1,
+  "extends": "shared",
+  "features": {
+    "session-coordination.claude-messaging": false,
+    "peer-message-view.claude": false
+  }
+}
+```
+
+この設定は Claude 用の送信権限と通知の受信拡張、Claude の送信行の変換を外します。Antigravity の表示と共有リースは独立して選べます。Claude Code 本体のツールを禁止する場合は、その PC の `~/.claude/settings.json` の `permissions.deny` に `SendMessage` を追加します。ADF はこの拒否設定を変更しません。
+
+### プリセットを使わずに選ぶ
+
 Paseo と VS Code まで含めて選択する例は次のとおりです。
 
 ```json
