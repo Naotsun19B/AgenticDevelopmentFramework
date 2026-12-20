@@ -34,6 +34,11 @@ description: "UE プロジェクトのキャッシュ（uproject と UBT のパ�
 
 ### 3. 補足案内
 
+複数の UE 用にビルド生成物の保持を依頼された場合は、既存のプロジェクトキャッシュに
+`"build_storage": {"enabled": true}` を追加する。依頼がなければ既定オフを維持する。
+PC 共通の `build_storage_root` があればその下にプロジェクトフォルダ名で保存する。別ドライブも使える。
+プロジェクト個別の保管先を指定された場合だけ `build_storage.path` を設定する（絶対パスかプロジェクト基準の相対パス。配下にプロジェクト別のハッシュが付く）。どちらも未指定なら `Saved/UnrealToolbox/BuildStorage` 以下を使う。
+
 `{{adf:skill unreal-toolbox:trace-api-history}}` で API 変更履歴を調査する場合は、
 UE Git リポジトリの設定が別途必要なことを案内する（`{{adf:skill unreal-toolbox:setup-global-cache}}` を参照）。
 Git リポジトリが未設定でも、ローカルインストール済みバージョンで自動検索される。

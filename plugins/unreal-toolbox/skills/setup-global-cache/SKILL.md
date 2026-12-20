@@ -2,7 +2,7 @@
 name: setup-global-cache
 description: >
   unreal-toolbox 共有のグローバルキャッシュ（ユーザーデータ領域の config/unreal-toolbox.json）を設定する。
-  UE の Git リポジトリパスを登録する。
+  UE の Git リポジトリパスやビルド生成物の保管先ルートを登録する。
   一度設定すれば全プロジェクトで trace-api-history スキルが git モードで動作する。
 ---
 
@@ -17,6 +17,10 @@ description: >
 | キー | 用途 |
 |------|------|
 | `ue_git_repo` | UE 公式 Git リポジトリのローカルパス（`{{adf:skill unreal-toolbox:trace-api-history}}` が使用） |
+| `build_storage_root` | ビルド生成物の保管先ルート。別ドライブの絶対パスも指定できる |
+
+保管先だけの依頼では、既存のキーを残して `build_storage_root` に指定された絶対パスを設定し、読み直して確認する。以下の Git 設定手順は省略する。
+各プロジェクトで `build_storage.enabled` を有効にすると、共通ルートの下にプロジェクトフォルダ名で保存する。個別の `build_storage.path` があればそれが優先される。
 
 ## 手順
 

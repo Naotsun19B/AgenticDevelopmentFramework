@@ -115,6 +115,7 @@ from typing import Final
 
 sys.path.insert(0, os.path.dirname(__file__))
 import build_outputs  # noqa: E402
+import build_storage  # noqa: E402
 import pack_calls  # noqa: E402
 from task_watch import TaskWatch  # noqa: E402
 from setup_cache import CACHE_FILENAME, cache_path_of, ensure_cache, find_ubt  # noqa: E402
@@ -1572,9 +1573,26 @@ def main():
         help="Ask the displays that notify to announce this build's end (recorded as 'notify'). "
              "Given by a build a person started; an agent gives it only when asked to.",
     )
+    management = parser.add_mutually_exclusive_group()
+    management.add_argument('--list-build-storage', action='store_true', help='List stored engine keys and bytes.')
+    management.add_argument('--migrate-build-storage', action='store_true', help='Move parked outputs to the new path.')
+    management.add_argument('--delete-build-storage', metavar='KEY', help='Delete one inactive engine slot.')
     args = parser.parse_args()
 
     project_root = os.path.abspath('.')
+    project = Path(project_root).resolve()
+    if args.list_build_storage or args.migrate_build_storage or args.delete_build_storage is not None:
+        try:
+            with open(cache_path_of(project_root), encoding='utf-8-sig') as cache_file:
+                storage = json.load(cache_file).get('build_storage', {})
+            if args.migrate_build_storage:
+                build_storage.migrate(project, storage)
+            else:
+                build_storage.manage(project, storage, args.delete_build_storage)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        return
+
     ubt_path, uproject_path = ensure_cache(project_root)
 
     if args.engine_version:
@@ -1620,10 +1638,16 @@ def main():
         sys.exit(exit_code)
 
     cached_target = ''
+    storage = {}
     cache_path = cache_path_of(project_root)
     if os.path.exists(cache_path):
-        with open(cache_path, encoding='utf-8') as cache_file:
-            cached_target = json.load(cache_file).get('build_target', '')
+        with open(cache_path, encoding='utf-8-sig') as cache_file:
+            settings = json.load(cache_file)
+            cached_target = settings.get('build_target', '')
+            storage = settings.get('build_storage', {})
+    if not isinstance(storage, dict) or not isinstance(storage.get('enabled', False), bool):
+        parser.error('Expected build_storage with a boolean enabled field')
+    is_storage_enabled = storage.get('enabled', False)
     build_target = resolve_build_target(cached_target, uproject_path, args.target, args.target_type)
     is_editor = is_editor_target(build_target, args.target_type)
 
@@ -1647,6 +1671,8 @@ def main():
     # The notify flag stays out of the identity: a build a person started has to be able
     # to adopt the result of the same build an agent started, and the other way round.
     extra_flags = []
+    if is_storage_enabled:
+        extra_flags.append(json.dumps(storage, sort_keys=True))
     if args.no_strict_includes:
         extra_flags.append('--no-strict-includes')
     if args.clean_generated:
@@ -1659,7 +1685,7 @@ def main():
     # Only an editor target replaces the DLLs a running editor has loaded. A game,
     # client or server target links its own executable under Binaries/, so an open
     # editor does not stand in its way.
-    if is_editor:
+    if is_editor or is_storage_enabled:
         check_no_editor_is_running(uproject_path)
 
     # Try to become the one session that builds this tree. A caller that loses the
@@ -1750,13 +1776,12 @@ def main():
         stop_renewal = threading.Event()
         renewal_thread = start_lease_renewal(stop_renewal)
 
-    if args.clean_generated:
-        print('--clean-generated specified; deleting UHT generated code.')
-        clean_generated_code(project_root)
-    elif args.no_auto_clean:
-        print('--no-auto-clean specified; skipping generated code check.')
-    elif should_clean_for_engine_change(project_root, build_target, engine_root, platform, configuration):
-        clean_generated_code(project_root)
+    def storage_context() -> contextlib.AbstractContextManager:
+        if not is_storage_enabled and not (project / 'Saved/UnrealToolbox/storage.json').exists():
+            return contextlib.nullcontext()
+        key = (build_storage.engine_key(engine_root, get_engine_version(engine_root)) if is_storage_enabled else None)
+        roots = (collect_generated_code_roots(str(project)) if is_storage_enabled else [])
+        return build_storage.building(project, roots, storage, key)
 
     build_bat = engine_root + '/Build/BatchFiles/Build.bat'
     strict_flag = '' if args.no_strict_includes else ' -StrictIncludes'
@@ -1858,7 +1883,15 @@ def main():
                 project_root,
                 on_wait=report_engine_wait,
                 should_stop=stop_watcher.is_requested,
-            ) as is_engine_lease_held:
+            ) as is_engine_lease_held, storage_context():
+                if args.clean_generated:
+                    print('--clean-generated specified; deleting UHT generated code.')
+                    clean_generated_code(project_root)
+                elif args.no_auto_clean:
+                    print('--no-auto-clean specified; skipping generated code check.')
+                elif should_clean_for_engine_change(project_root, build_target, engine_root, platform, configuration):
+                    clean_generated_code(project_root)
+
                 # The moment UnrealBuildTool actually starts, as opposed to 'started_at',
                 # which is when this script began and so includes any wait for the engine.
                 # Rewriting the record also drops 'engine_wait': a reader measuring log

@@ -53,6 +53,32 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 
 旧い場所のものは `setup_cache.py`（`build.py` と `automation_test.py` も呼ぶ）が新しい場所へ移す。新しい場所にすでにあれば、旧い場所のものを消す。ただし、以前の版の VS Code のタスク（`.vscode/tasks.json`）が旧い場所を名指ししている間は、移さずに写し、旧い場所のものを残す。`/vscode-toolbox:setup-vscode` でタスクを作り直すと、次の移行で旧い場所のものが消える。
 
+#### エンジン別にビルド生成物を保持する
+
+既定はオフ。複数の UE を往復するプロジェクトでは、`.agents/unreal-toolbox/ue-project-cache.json` の既存項目を残して次の設定を加える。
+
+```json
+{
+  "build_storage": {
+    "enabled": true
+  }
+}
+```
+
+PC 共通の `config/unreal-toolbox.json` に `"build_storage_root": "D:/Epic Games/UEBuildStorage"` を追加すると、その直下にプロジェクトフォルダ名で保存する。同名の別プロジェクトによる使用は拒否する。共通設定だけでは保持は有効にならない。
+
+プロジェクト側の `build_storage.path` があればそれを優先する。絶対パスかプロジェクト基準の相対パスを指定できる。従来どおり、その下にプロジェクトの絶対パスのハッシュでフォルダを作る。どちらも未指定なら `Saved/UnrealToolbox/BuildStorage` 以下を使う。
+
+同一ボリュームでは名前変更で移動する。別ボリュームでは一時コピーを作り、相対パス・更新時刻・SHA-256 を照合してから元を削除する。コピー中は両方のドライブに生成物が存在する。更新時刻を保持できない保存先やリンクを含む生成物では検証を中止する。
+
+通常どおり `build.py --engine-version 5.7` などでビルドする。エンジンの場所と `Engine/Build/Build.version` ごとに初回は通常ビルドし、次回は前回の生成物を元のパスに戻してから UBT を実行する。再コンパイルの範囲は UBT が決める。初めて有効にした時点の中間生成物は `original-` で始まる別枠に退避する。
+
+- 対象はプロジェクトと `Plugins` 下の `Source` に cpp があるプラグイン。`Intermediate/Build` はフォルダごと、`Binaries/<Platform>` 直下の DLL、PDB、EXE、target、modules、lib、exp はビルド中に作成または更新されたものだけを移動する。判定にはサイズと更新時刻を使う。
+- 全ターゲットでエディタを閉じ、ビルドはこのスクリプトに統一する。切り替え中に停止したら同じ設定で再実行する。両側に同じファイルがある場合は上書きせず停止する。保管先が外部でも、移動記録の `Saved/UnrealToolbox/storage.json` は残す。
+- `build.py --list-build-storage` で保存先、識別子、バイト数を確認する。`build.py --delete-build-storage KEY` は一覧の識別子を指定して退避中の一件を削除する。使用中の版は削除できない。
+- 退避分がある状態で保管先を変更したら、ビルドを開始する前に `build.py --migrate-build-storage` を実行する。移行中に停止したら同じ設定で再実行する。
+- `enabled` を false にすると現行の生成物をそのまま使い、従来のエンジン変更時の掃除に戻る。退避分は自動削除しない。再有効化時に退避分と既存のバイナリが衝突する場合は、対象を確認してから不要な退避分を削除する。
+
 ### 2.2 PC 全体で共有する設定
 
 ユーザーデータ領域（環境変数 `ADF_HOME` が指すディレクトリ。既定ではホームディレクトリの `.adf`）の `config/unreal-toolbox.json`。
@@ -60,6 +86,7 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 | キー | 内容 |
 |---|---|
 | `ue_git_repo` | Unreal Engine の Git リポジトリのローカルパス。あれば `api_since_finder.py` はタグから全版を調べる。無ければ導入済みの版だけを調べる |
+| `build_storage_root` | 生成物の保持を有効にしたプロジェクトの保管先ルート（絶対パス） |
 
 ### 2.3 ビルドの状態（ほかのツールが読む契約）
 
