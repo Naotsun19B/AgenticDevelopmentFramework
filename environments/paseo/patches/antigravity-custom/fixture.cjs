@@ -1,5 +1,6 @@
 const { createInterface } = require('node:readline');
-const { appendFileSync, existsSync } = require('node:fs');
+const { appendFileSync, existsSync, mkdirSync } = require('node:fs');
+const { dirname, join } = require('node:path');
 const { randomUUID } = require('node:crypto');
 const log = process.argv[2];
 // Only accept the updater when no ACP options leaked through the wrapper.
@@ -15,6 +16,33 @@ if (process.argv.includes('--version')) {
 
 function send(message) {
   console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+}
+
+/** Append records where agy keeps its conversation transcripts. */
+function record(conversationId, records) {
+  const path = join(process.env.ANTIGRAVITY_HOME, 'brain', conversationId, '.system_generated/logs/transcript.jsonl');
+  mkdirSync(dirname(path), { recursive: true });
+  appendFileSync(path, records.map((entry) => JSON.stringify(entry) + '\n').join(''), 'utf8');
+}
+
+/** Start one subagent that has answered and one that is still working. */
+function spawnSubagents(sessionId) {
+  for (const [index, name] of ['done', 'busy'].entries()) {
+    const conversationId = name + '-' + sessionId;
+    const args = { Role: JSON.stringify(name), Prompt: '"Work"' };
+    record(conversationId, name === 'busy' ? [] : [
+      { step_index: 0, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'subagent reply' },
+    ]);
+    record(sessionId, [
+      { step_index: index * 2, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'invoke_subagent', args }] },
+      {
+        step_index: index * 2 + 1,
+        type: 'GENERIC',
+        status: 'DONE',
+        content: 'Created the following subagent:\n' + JSON.stringify({ conversationId }) + '\n',
+      },
+    ]);
+  }
 }
 
 createInterface({ input: process.stdin }).on('line', (line) => {
@@ -44,6 +72,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     } } });
   } else if (method === 'session/prompt') {
     appendFileSync(log, JSON.stringify([params.sessionId, params.prompt[0].text]) + '\n', 'utf8');
+    if (params.prompt[0].text === 'spawn') {
+      spawnSubagents(params.sessionId);
+    }
     send({ id, result: { stopReason: 'end_turn' } });
   } else if (id !== undefined) {
     send({ id, result: {} });

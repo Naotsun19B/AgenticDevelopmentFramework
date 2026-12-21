@@ -11,6 +11,7 @@ if (process.argv.includes("--version")) {
   console.log("codex-cli 0.177.4");
   process.exit(0);
 }
+appendFileSync(process.argv[2] + '.args', JSON.stringify(process.argv.slice(3)) + '\n');
 let id = "00000000-0000-4000-8000-000000000001";
 const message = { type: "agentMessage", id: "m1", text: "fixture reply" };
 const turn = { id: "turn-1", status: "completed", items: [message], error: null };

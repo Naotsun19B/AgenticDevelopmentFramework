@@ -18,7 +18,7 @@ async function check() {
     process.exit(1);
   }, 30000);
   const logger = pino({ level: "silent" });
-  const { serverBundle } = await compileDirectoryPlugin(resolve(__dirname, 'plugin'), '0.21.3');
+  const { serverBundle } = await compileDirectoryPlugin(resolve(__dirname, 'plugin'), '0.22.1');
   assert(serverBundle);
   const registry = new PluginAgentClientRegistry(logger);
   const plugin = evaluateBundle(serverBundle);
@@ -86,7 +86,10 @@ async function check() {
       assert(persisted);
       await session.close();
       await adapter.archiveNativeSession!(persisted);
-      const fresh = await adapter.createSession({ provider: adapter.provider, cwd });
+      const fresh = await adapter.createSession(
+        { provider: adapter.provider, cwd },
+        { agentId: 'fixture-agent', env: { PASEO_AGENT_ID: 'fixture-agent' } },
+      );
       const result = await fresh.run("fixture question");
       assert.equal(result.finalText, "fixture reply");
       const first = fresh.describePersistence();
@@ -146,6 +149,11 @@ async function check() {
       assert(!JSON.stringify(turns[1]).includes('fixture question'));
       assert.equal(turns[2].params.input[0].text, 'still here');
       assert(calls.some((call) => call.method === 'thread/inject_items' && call.params.threadId === empty.threadId));
+      // Both the first server and the one started by /clear must identify the Paseo agent to shell tools.
+      const launches = readFileSync(log + '.args', 'utf8').trim().split('\n');
+      const identified = launches.filter((line) =>
+        line.includes('shell_environment_policy.set.PASEO_AGENT_ID=\\"fixture-agent\\"'));
+      assert.equal(identified.length, 3);
       console.log('Clear, follow-up, restart and failure isolation passed');
       assert(!readFileSync(log, "utf8").includes("thread/archive"));
       assert.equal((await native.listImportableSessions(options)).length, 1);

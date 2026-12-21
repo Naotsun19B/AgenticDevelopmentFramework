@@ -1,9 +1,8 @@
 diff --git a/packages/server/src/server/agent/providers/codex-app-server-agent.ts b/packages/server/src/server/agent/providers/codex-app-server-agent.ts
-index b2e6245..e0ac461 100644
+index cae8fad..6ed15ee 100644
 --- a/packages/server/src/server/agent/providers/codex-app-server-agent.ts
 +++ b/packages/server/src/server/agent/providers/codex-app-server-agent.ts
-@@ -4073,6 +4073,40 @@ export class CodexAppServerAgentSession implements AgentSession {
-   get id(): string | null {
+@@ -4163,6 +4163,40 @@ export class CodexAppServerAgentSession implements AgentSession {
      return this.currentThreadId;
    }
  
@@ -43,8 +42,9 @@ index b2e6245..e0ac461 100644
 +
    get controls(): AgentOptionControl[] {
      return buildCodexControls({
-@@ -9227,8 +9261,9 @@ export class CodexAppServerAgentClient implements AgentClient {
-     }
+       serviceTiers: this.offeredServiceTiers(),
+@@ -9361,8 +9395,9 @@ export class CodexAppServerAgentClient implements AgentClient {
+     return "codex:" + normalizePathForIdentity(home);
    }
  
 -  async archiveNativeSession(handle: AgentPersistenceHandle): Promise<void> {

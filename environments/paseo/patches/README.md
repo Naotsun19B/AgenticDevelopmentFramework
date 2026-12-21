@@ -2,7 +2,7 @@
 
 ADF ではプロバイダーごとに統合版を一つ選びます。本家に提案する変更は機能ごとに分けています。
 
-| ADF 統合版（v0.21.3） | 本家向けの履歴修正 | 本家向けの文脈リセット |
+| ADF 統合版（v0.22.1） | 本家向けの履歴修正 | 本家向けの文脈リセット |
 | --- | --- | --- |
 | [Codex](codex-custom/README.md) | [タブを閉じても履歴を保持](codex-tab-close/README.md) | [スレッド切り替え](codex-clear/README.md) |
 | [Antigravity](antigravity-custom/README.md) | [Windows の履歴照合](antigravity-history/README.md) | [セッション切り替え](antigravity-clear/README.md) |

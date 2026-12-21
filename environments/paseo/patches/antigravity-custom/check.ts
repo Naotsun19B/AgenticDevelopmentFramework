@@ -2,21 +2,39 @@ import type { PluginServerContext } from '@getpaseo/plugin/server';
 import type { ProviderRegistration } from '@getpaseo/plugin/server/provider';
 import type { UsageSourceRegistration } from '@getpaseo/plugin/server/usage';
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import pino from 'pino';
 
+import type { AgentStreamEvent } from '../packages/server/src/server/agent/agent-sdk-types.js';
 import { PluginAgentClientRegistry } from '../packages/server/src/server/agent/plugin-provider.js';
 import { evaluateBundle } from '../packages/server/src/server/plugins/bundle-evaluator.js';
 import { compileDirectoryPlugin } from '../packages/server/src/server/plugins/compiler-build.js';
 import { createRealpathAwarePathMatcher } from '../packages/server/src/utils/path.js';
 import { createAntigravityProvider } from '../plugins/antigravity-provider/server/provider.js';
 
+type SubagentEvent = Extract<AgentStreamEvent, { type: 'provider_subagent' }>['event'];
+
+/** Return the latest status Paseo shows for a subagent. */
+function subagentStatus(events: readonly SubagentEvent[], id: string): string | undefined {
+  return events.flatMap((event) => (event.type === 'upsert' && event.id === id ? [event.status] : [])).at(-1);
+}
+
+/** Subagent transcripts are polled, so wait for the expected state instead of a fixed time. */
+async function waitFor(description: string, isMet: () => boolean): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!isMet()) {
+    assert(Date.now() < deadline, 'Timed out waiting for ' + description);
+    await delay(20);
+  }
+}
+
 /** Run the actual Paseo plugin loader and ACP adapter. Live mode only lists session directories. */
 async function check(): Promise<void> {
   const root = __dirname;
-  const { serverBundle } = await compileDirectoryPlugin(resolve(root, 'plugin'), '0.21.3');
+  const { serverBundle } = await compileDirectoryPlugin(resolve(root, 'plugin'), '0.22.1');
   assert(serverBundle);
   const logger = pino({ level: 'silent' });
   const registry = new PluginAgentClientRegistry(logger);
@@ -49,7 +67,10 @@ async function check(): Promise<void> {
   registry.replace(registrations);
   const cwd = mkdtempSync(resolve(tmpdir(), 'antigravity-test-'));
   const log = resolve(cwd, 'prompts');
-  const settings = { command: { mode: 'replace' as const, argv: [process.execPath, resolve(root, 'fixture.cjs'), log] } };
+  const settings = {
+    command: { mode: 'replace' as const, argv: [process.execPath, resolve(root, 'fixture.cjs'), log] },
+    env: { ANTIGRAVITY_HOME: resolve(cwd, 'agy') },
+  };
   const adapter = registry.definitions()['antigravity-custom'].createClient(logger, (isLive ? undefined : settings));
   assert(adapter);
 
@@ -150,6 +171,7 @@ async function check(): Promise<void> {
     assert.equal(texts.filter((text) => text.startsWith('Antigravity switched')).length, 2);
     writeFileSync(log + '.fail', '', 'utf8');
     await assert.rejects(resumed.run('/clear\nnever'), /fixture start failure/u);
+    unlinkSync(log + '.fail');
     assert.equal(resumed.describePersistence()!.sessionId, latest.sessionId);
     await resumed.run('still here');
     await resumed.close();
@@ -158,6 +180,47 @@ async function check(): Promise<void> {
       [next.sessionId, '/skill'],
       [empty.sessionId, 'still here'],
     ]);
+
+    const parent = await adapter.createSession({ provider: adapter.provider, cwd });
+    const live: SubagentEvent[] = [];
+    parent.subscribe((event) => {
+      if (event.type === 'provider_subagent') {
+        live.push(event.event);
+      }
+    });
+    await parent.run('spawn');
+    const spawned = decode(parent.describePersistence()!.sessionId).sessionId;
+    const done = 'done-' + spawned;
+    const busy = 'busy-' + spawned;
+    const hasReply = (events: readonly SubagentEvent[]) => events.some((event) =>
+      event.type === 'timeline' &&
+      event.id === done &&
+      event.item.type === 'assistant_message' &&
+      event.item.text === 'subagent reply');
+    await waitFor('running subagents', () => hasReply(live) && subagentStatus(live, busy) === 'running');
+    await parent.run('/clear');
+    const isSettled = (events: readonly SubagentEvent[]) => [done, busy].every((id) =>
+      ['completed', 'canceled'].includes(subagentStatus(events, id) ?? ''));
+    await waitFor('the retired subagents', () => isSettled(live));
+    const cleared = parent.describePersistence()!;
+    assert.equal(decode(cleared.sessionId).previous[0].sessionId, spawned);
+    await parent.close();
+
+    const restored = await adapter.resumeSession(cleared, { cwd });
+    const replayed: SubagentEvent[] = [];
+    restored.subscribe((event) => {
+      if (event.type === 'provider_subagent') {
+        replayed.push(event.event);
+      }
+    });
+    for await (const event of restored.streamHistory()) {
+      if (event.type === 'provider_subagent') {
+        replayed.push(event.event);
+      }
+    }
+    await waitFor('replayed subagents', () => hasReply(replayed) && isSettled(replayed));
+    await restored.close();
+    console.log('Subagents survive the session wrapper, a clear and a replay');
     console.log('Import paths, follow-up, clear, close, replay and failure isolation passed');
   } finally {
     await registry.shutdown();

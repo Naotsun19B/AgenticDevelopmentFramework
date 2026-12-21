@@ -213,7 +213,8 @@ function connect(
       mcpServers: c.mcpServers,
       toolPolicy: c.toolPolicy,
     };
-    const launch = { env: c.env };
+    // Codex can filter inherited variables, so its launcher sets this ID for shell tools explicitly.
+    const launch = { env: c.env, agentId: c.env?.PASEO_AGENT_ID };
     const history = restoreHistory(input.persistence);
     const saved = history.threadId;
 

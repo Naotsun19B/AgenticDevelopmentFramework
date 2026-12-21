@@ -24,7 +24,7 @@ const result = await build({
   metafile: true,
   legalComments: "inline",
   banner: {
-    js: "// Based on Paseo v0.21.3 (Apache-2.0). Modified native archive policy. See LICENSE and THIRD-PARTY.txt.",
+    js: "// Based on Paseo v0.22.1 (Apache-2.0). Modified native archive policy. See LICENSE and THIRD-PARTY.txt.",
   },
 });
 if (!result.metafile.outputs[output].inputs[provider]?.bytesInOutput)

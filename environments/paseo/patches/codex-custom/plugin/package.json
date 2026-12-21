@@ -1,12 +1,12 @@
 {
   "name": "codex-tab-close",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "scripts": {
     "typecheck": "node --check server/provider.js && tsc --noEmit"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.19.0",
+    "@getpaseo/plugin": "0.22.1",
     "typescript": "^5.9.3"
   }
 }

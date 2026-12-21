@@ -1,8 +1,8 @@
 {
   "id": "codex-tab-close",
   "upstream": "getpaseo/paseo",
-  "version": "0.21.3",
-  "commit": "78ce8ef31e010c3aaa8045b946b644d2a57e6db1",
+  "version": "0.22.1",
+  "commit": "81466668f3492d29ab4586eb1f91632fa9b889f5",
   "provider": "codex",
   "customProviderId": "codex-custom",
   "discussion": null

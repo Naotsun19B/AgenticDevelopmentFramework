@@ -2,7 +2,7 @@
 
 Paseo の `prompt.steer` に対応します。進行中の Codex ターンに追加入力を渡し、そのターンへの受付を確認してから Paseo に応答します。スレッド切り替え中や対象ターンが無い場合は新規ターンを開始しません。プロバイダーの再読み込みは使用中のクライアントを終了するため、全セッションの作業が終わってから行ってください。
 
-Paseo v0.21.3 の標準 Codex に `provider.patch` を適用した暫定プラグインです。既存のデプロイ設定を維持するため、ADF のプラグイン ID は `codex-tab-close`、Paseo のプロバイダー ID は `codex-custom` です。
+Paseo v0.22.1 の標準 Codex に `provider.patch` を適用した暫定プラグインです。既存のデプロイ設定を維持するため、ADF のプラグイン ID は `codex-tab-close`、Paseo のプロバイダー ID は `codex-custom` です。
 
 ## ADF からの導入
 
@@ -15,7 +15,7 @@ Paseo v0.21.3 の標準 Codex に `provider.patch` を適用した暫定プラ�
 
 ## 同じタブで文脈をリセットする
 
-command-buttons のクリアボタンか、先頭が `/clear` の推奨コマンドを使います。Paseo v0.21.3 の入力欄に単独の `/clear` を直接入力すると、アプリが先に処理し、新しい下書きに切り替わります。
+command-buttons のクリアボタンか、先頭が `/clear` の推奨コマンドを使います。Paseo v0.22.1 の入力欄に単独の `/clear` を直接入力すると、アプリが先に処理し、新しい下書きに切り替わります。
 
 新しいスレッドに空の developer 項目を保存してから、再開先を切り替えて旧 ID と新 ID を表示します。直後のコマンドは同じリクエストで受け取り、切り替えに失敗した場合は送信しません。旧スレッドはタイムラインの復元時だけ読みます。旧版の再開情報も読めますが、切り替え後の再開情報を旧版で開くことはできません。旧スレッドを Codex 側で削除するとその履歴を復元できません。
 
@@ -31,7 +31,7 @@ command-buttons のクリアボタンか、先頭が `/clear` の推奨コマン
 
 ## プラグインの再ビルド
 
-`patch.json` のコミットに合わせた本家 v0.21.3 の新規チェックアウトに npm で依存関係を導入し、`npm run build:server-deps` を実行します。このフォルダーをその直下に `codex-custom` という名前でコピーします。本家のルートから以下を実行します。プラグイン用に適用するのは `provider.patch` だけです。
+`patch.json` のコミットに合わせた本家 v0.22.1 の新規チェックアウトに npm で依存関係を導入し、`npm run build:server-deps` を実行します。このフォルダーをその直下に `codex-custom` という名前でコピーします。本家のルートから以下を実行します。プラグイン用に適用するのは `provider.patch` だけです。
 
 ```powershell
 $target = 'F:\Frameworks\AgenticDevelopmentFramework\environments\paseo\patches\codex-custom\plugin'
