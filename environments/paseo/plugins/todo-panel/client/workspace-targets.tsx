@@ -59,7 +59,8 @@ export function useWorkspaceTargets(
     hosts: [host.id],
     where: (workspace) => !workspace.archivingAt,
     orderBy: ['lastPromptAt', 'desc'],
-    groupBy: (workspace) => workspace.projectId,
+    // Keep projectless workspaces available for untagged tasks.
+    groupBy: (workspace) => workspace.projectId ?? '',
   });
 
   function targets(item: Todo): string[] {
