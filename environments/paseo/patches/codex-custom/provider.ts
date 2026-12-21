@@ -5,7 +5,7 @@ import {
   CodexAppServerAgentClient,
   CodexAppServerAgentSession,
 } from '../packages/server/src/server/agent/providers/codex-app-server-agent.js';
-import type { AgentSession } from "../packages/server/src/server/agent/agent-sdk-types.js";
+import type { AgentSession, AgentStreamEvent } from '../packages/server/src/server/agent/agent-sdk-types.js';
 import type {
   ProviderInput,
   ProviderLaunch,
@@ -29,6 +29,7 @@ const supported = [
   "session.configure",
   "session.list",
   "session.persistence",
+  'session.subsession',
   "session.can_stop_runtime",
   "permission",
   "permission.tool_policy",
@@ -243,10 +244,85 @@ function connect(
         persistence: input.persistence ?? (info.sessionId ? handle(info.sessionId) : undefined),
       });
 
-      const timeline = (item: object, timestamp?: string) => {
+      const timeline = (item: object, timestamp?: string, owner: string = sessionId) => {
         const data = { id: randomUUID(), ...item };
-        emit({ type: "timeline.item", sessionId, item: data, timestamp });
+        emit({ type: 'timeline.item', sessionId: owner, item: data, timestamp });
       };
+
+      // A child session survives multiple turns, including follow-up messages.
+      const children = new Set<string>();
+      const running = new Map<string, string>();
+      const finishChild = (childId: string, state: 'completed' | 'failed' | 'canceled') => {
+        const turnId = running.get(childId);
+        if (!turnId) {
+          return;
+        }
+
+        running.delete(childId);
+        const error = (state === 'failed' ? { message: 'Codex subagent failed' } : undefined);
+        emit({ type: 'session.turn', sessionId: childId, turnId, state, error });
+      };
+
+      /** Keep transcripts visible across /clear without leaving retired workers active. */
+      const retireChildren = () => {
+        for (const childId of running.keys()) {
+          finishChild(childId, 'canceled');
+        }
+      };
+
+      /** Use the same child session protocol for live events and history snapshots. */
+      const relay = (event: Readonly<AgentStreamEvent>) => {
+        if (event.type === 'timeline') {
+          timeline(event.item, event.timestamp);
+          return;
+        }
+
+        if (event.type !== 'provider_subagent' || !capabilities.includes('session.subsession')) {
+          return;
+        }
+
+        const child = event.event;
+        if (child.type === 'timeline') {
+          if (children.has(child.id)) {
+            timeline(child.item, child.timestamp, child.id);
+          }
+          return;
+        }
+
+        if (child.type === 'remove') {
+          finishChild(child.id, 'canceled');
+          return;
+        }
+
+        const isNew = !children.has(child.id);
+        if (isNew) {
+          const parent = child.parentSubagentId;
+          emit({
+            type: 'session.opened',
+            sessionId: child.id,
+            parentSessionId: (parent && children.has(parent) ? parent : sessionId),
+            capabilities: ['session.subsession'],
+            restoration: 'parent',
+            cwd: c.cwd,
+            title: child.title || undefined,
+            description: child.description || undefined,
+            toolCallId: child.toolCallId || undefined,
+          });
+          children.add(child.id);
+        }
+
+        // Replay can start with a terminal snapshot. Pair it with a start for the host.
+        if (!running.has(child.id) && (isNew || child.status === 'running')) {
+          const turnId = randomUUID();
+          running.set(child.id, turnId);
+          emit({ type: 'session.turn', sessionId: child.id, turnId, state: 'started' });
+        }
+
+        if (child.status && child.status !== 'running') {
+          finishChild(child.id, child.status);
+        }
+      };
+
       if (saved && input.history === "replay") {
         for (const [index, previous] of history.previous.entries()) {
           if (previous.hasHistory) {
@@ -258,10 +334,9 @@ function connect(
             );
             try {
               for await (const event of reader.streamHistory()) {
-                if (event.type === 'timeline') {
-                  timeline(event.item, event.timestamp);
-                }
+                relay(event);
               }
+              retireChildren();
             } finally {
               await reader.close();
             }
@@ -272,7 +347,7 @@ function connect(
         }
 
         for await (const event of session.streamHistory()) {
-          if (event.type === "timeline") timeline(event.item, event.timestamp);
+          relay(event);
         }
       }
       const observe = (target: AgentSession) => {
@@ -281,7 +356,7 @@ function connect(
             return;
           }
 
-          if (event.type === "timeline") timeline(event.item, event.timestamp);
+          relay(event);
           if (event.type === "thread_started" && c.persist) {
             save(sessionId, event.sessionId);
           }
@@ -327,6 +402,7 @@ function connect(
           subscriptions.get(sessionId)?.();
           subscriptions.set(sessionId, unsubscribe);
           sessions.set(sessionId, replacement);
+          retireChildren();
           history.previous.push({ threadId: previousId, hasHistory: Boolean(current.describePersistence()), timestamp });
           save(sessionId, threadId);
           timeline(switchNotice(previousId, threadId), timestamp);

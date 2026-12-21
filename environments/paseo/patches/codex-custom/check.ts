@@ -90,12 +90,36 @@ async function check() {
         { provider: adapter.provider, cwd },
         { agentId: 'fixture-agent', env: { PASEO_AGENT_ID: 'fixture-agent' } },
       );
+      const statuses: string[] = [];
+      const busyStatuses: string[] = [];
+      const replies: string[] = [];
+      fresh.subscribe((event) => {
+        if (event.type !== 'provider_subagent') {
+          return;
+        }
+
+        const child = event.event;
+        if (child.type === 'upsert' && child.status) {
+          const updates = (child.id.endsWith('000003') ? busyStatuses : statuses);
+          updates.push(child.status);
+        }
+
+        if (child.type === 'timeline' && child.item.type === 'assistant_message') {
+          replies.push(child.item.text);
+        }
+      });
       const result = await fresh.run("fixture question");
+      assert(statuses.includes('running'));
+      assert.equal(statuses.at(-1), 'completed');
+      assert.deepEqual(replies, ['child reply']);
+      assert.equal(busyStatuses.at(-1), 'running');
       assert.equal(result.finalText, "fixture reply");
       const first = fresh.describePersistence();
       assert(first);
       const original = decode(first.sessionId);
       const switched = await fresh.run('/clear\r\nfixture follow-up');
+      assert.equal(busyStatuses.at(-1), 'canceled');
+      assert.equal(statuses.at(-1), 'completed');
       const second = fresh.describePersistence();
       assert(second);
       const next = decode(second.sessionId);
@@ -114,13 +138,24 @@ async function check() {
       const reopened = await adapter.resumeSession(latest, { cwd });
       assert.equal(reopened.describePersistence()?.sessionId, latest.sessionId);
       const replay: string[] = [];
+      const childReplay: string[] = [];
       for await (const event of reopened.streamHistory()) {
+        if (
+          event.type === 'provider_subagent' &&
+          event.event.type === 'timeline' &&
+          event.event.item.type === 'assistant_message'
+        ) {
+          childReplay.push(event.event.item.text);
+        }
+
         if (event.type === 'timeline' && event.item.type === 'assistant_message') {
           replay.push(event.item.text);
         }
       }
 
       assert(replay.includes(notice));
+      assert.deepEqual(childReplay, ['child reply']);
+      assert(!replay.includes('child reply'));
       assert(replay.includes(`Codex switched to a new session: ${next.threadId} -> ${empty.threadId}`));
       writeFileSync(log + '.fail', '', 'utf8');
       await assert.rejects(reopened.run('/clear\nnever run'), /fixture start failure/);

@@ -14,6 +14,13 @@ if (process.argv.includes("--version")) {
 appendFileSync(process.argv[2] + '.args', JSON.stringify(process.argv.slice(3)) + '\n');
 let id = "00000000-0000-4000-8000-000000000001";
 const message = { type: "agentMessage", id: "m1", text: "fixture reply" };
+const childId = '00000000-0000-4000-8000-000000000002';
+const childMessage = { type: 'agentMessage', id: 'child-message', text: 'child reply' };
+const spawn = {
+  type: 'collabAgentToolCall', id: 'worker-call', tool: 'spawnAgent', status: 'completed',
+  prompt: 'Report findings.', receiverThreadIds: [childId],
+  agentsStates: { [childId]: { status: 'pendingInit', message: null } },
+};
 const turn = { id: "turn-1", status: "completed", items: [message], error: null };
 const thread = {
   id,
@@ -30,6 +37,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const req = JSON.parse(line);
   appendFileSync(process.argv[2], req.method + "\n");
   if (req.id === undefined) return;
+  if (req.method === 'thread/read' && req.params.threadId === childId) {
+    const child = { ...thread, id: childId, turns: [{ ...turn, items: [childMessage] }] };
+    send({ id: req.id, result: { thread: child } });
+    return;
+  }
   if (req.method === 'thread/start') {
     if (existsSync(process.argv[2] + '.fail')) {
       send({ id: req.id, error: { code: -32603, message: 'fixture start failure' } });
@@ -40,6 +52,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     id = req.params.threadId;
   }
   thread.id = id;
+  if (existsSync(process.argv[2] + '.' + id)) {
+    turn.items = [spawn, message];
+  }
   if (['thread/start', 'turn/start', 'turn/steer', 'thread/inject_items'].includes(req.method)) {
     appendFileSync(process.argv[2] + '.jsonl', JSON.stringify({ id, method: req.method, params: req.params }) + '\n');
   }
@@ -68,6 +83,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (req.params.input[0]?.text === 'hold for steer') {
         appendFileSync(process.argv[2] + '.ready', id);
         return;
+      }
+      if (req.params.input[0]?.text === 'fixture question') {
+        appendFileSync(process.argv[2] + '.' + id, 'spawned');
+        send({ method: 'item/completed', params: { threadId: id, turnId: turn.id, item: spawn } });
+        send({ method: 'item/completed', params: { threadId: childId, turnId: 'child-turn', item: childMessage } });
+        send({ method: 'turn/completed', params: { threadId: childId, turn: { ...turn, id: 'child-turn' } } });
+        const busyId = '00000000-0000-4000-8000-000000000003';
+        const busy = {
+          ...spawn, id: 'busy-call', receiverThreadIds: [busyId],
+          agentsStates: { [busyId]: { status: 'running', message: null } },
+        };
+        send({ method: 'item/completed', params: { threadId: id, turnId: turn.id, item: busy } });
       }
       send({ method: "item/completed", params: { threadId: id, turnId: turn.id, item: message } });
       send({ method: "turn/completed", params: { threadId: id, turn } });
