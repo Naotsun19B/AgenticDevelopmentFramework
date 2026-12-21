@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "server/vendored-modules/daemon-connections",
+      "from": "shared:daemon-connections"
+    },
+    {
       "to": "server/vendored-modules/python-command/python-command.ts",
       "from": "shared:python-command/python-command.ts"
     }

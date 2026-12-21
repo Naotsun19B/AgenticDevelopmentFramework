@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "server/vendored-modules/daemon-connections",
+      "from": "shared:daemon-connections"
+    },
+    {
       "to": "shared/vendored-modules/weekly-usage",
       "from": "shared:weekly-usage"
     },

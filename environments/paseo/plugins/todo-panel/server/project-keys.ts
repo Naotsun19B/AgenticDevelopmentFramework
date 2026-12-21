@@ -1,17 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
-
 import { createHostClient } from '@getpaseo/client/node';
+
+import { daemonConnection } from './vendored-modules/daemon-connections/connection';
 
 /** Client snapshots omit the equivalence key used for the sidebar's project icon. */
 export async function projectKeys(): Promise<{ id: string; key: string }[]> {
-  const home = process.env.PASEO_HOME ?? join(homedir(), '.paseo');
-  const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
-  const client = createHostClient(config.daemon?.listen || '127.0.0.1:6767', {
+  const { address, auth } = daemonConnection();
+  const client = createHostClient(address, {
     clientId: 'adf-todo-' + process.pid,
     clientType: 'cli',
-    localCredential: () => readFileSync(join(home, 'local-credential'), 'utf8').trim(),
+    ...auth,
     connectTimeoutMs: 5000,
     reconnect: { enabled: false },
   });

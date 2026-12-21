@@ -1,14 +1,11 @@
 // Reads the daemon's usage reports: the same list the app's own Usage row reads,
 // so every usage source, built in or added by a plugin, arrives here without
 // changes. The plugin SDK offers no call for that list, so the plugin talks to
-// the daemon through a client of its own, signed in with the daemon's local
-// credential like the bundled CLI.
-
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+// the daemon through a client of its own, using the local endpoint like the bundled CLI.
 
 import { createHostClient } from '@getpaseo/client/node';
+
+import { daemonConnection } from './vendored-modules/daemon-connections/connection';
 
 import type { UsageReportView } from '../shared/contracts';
 import { activeCustomSources } from '../shared/vendored-modules/provider-aliases/providers';
@@ -19,10 +16,11 @@ type DaemonClient = ReturnType<typeof createHostClient>;
 
 /** Update checks have a separate lifetime from sidebar subscriptions. */
 export function createDaemonClient(clientId: string): DaemonClient {
-  return createHostClient(daemonListenAddress(), {
+  const { address, auth } = daemonConnection();
+  return createHostClient(address, {
     clientId,
     clientType: 'cli',
-    localCredential: readLocalCredential,
+    ...auth,
     connectTimeoutMs: CONNECT_TIMEOUT_MS,
     reconnect: { enabled: false },
   });
@@ -33,9 +31,6 @@ type UsageReportEntry = Awaited<ReturnType<DaemonClient['listUsageReports']>>['r
 
 /** The latest attempt's outcome of a report, whatever it was. */
 type UsageReportOutcome = UsageReportEntry['report'];
-
-/** Where the daemon listens when its config names no address. */
-const DEFAULT_LISTEN_ADDRESS = '127.0.0.1:6767';
 
 /** How the plugin's client introduces itself to the daemon. */
 const CLIENT_ID = 'adf-provider-status';
@@ -50,35 +45,6 @@ export interface UsageReader {
 
   /** Closes the client; the next read connects anew. */
   close(): Promise<void>;
-}
-
-/** The daemon's home, where its config and local credential live. */
-function paseoHome(): string {
-  return process.env.PASEO_HOME ?? join(homedir(), '.paseo');
-}
-
-/** The address the daemon listens on, from its config, else the default. */
-function daemonListenAddress(): string {
-  try {
-    const config = JSON.parse(readFileSync(join(paseoHome(), 'config.json'), 'utf8')) as {
-      // The daemon section of the config, when present.
-      daemon?: { listen?: unknown };
-    };
-    const listen = config.daemon?.listen;
-    return (typeof listen === 'string' && listen !== '' ? listen : DEFAULT_LISTEN_ADDRESS);
-  } catch {
-    return DEFAULT_LISTEN_ADDRESS;
-  }
-}
-
-/** The credential the daemon grants clients on this machine; undefined when the file is missing. */
-function readLocalCredential(): string | undefined {
-  try {
-    const credential = readFileSync(join(paseoHome(), 'local-credential'), 'utf8').trim();
-    return (credential === '' ? undefined : credential);
-  } catch {
-    return undefined;
-  }
 }
 
 /** Why an attempt gave no readings, in the words the Usage modal uses. */

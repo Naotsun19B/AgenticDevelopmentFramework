@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "server/vendored-modules/daemon-connections",
+      "from": "shared:daemon-connections"
+    },
+    {
       "to": "server/vendored-modules/provider-sessions/session-id.ts",
       "from": "shared:provider-sessions/session-id.ts"
     },

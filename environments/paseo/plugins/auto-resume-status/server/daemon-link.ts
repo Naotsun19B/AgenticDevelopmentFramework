@@ -1,18 +1,15 @@
-// A client of the daemon the plugin opens for itself, signed in with the
-// daemon's local credential like the bundled CLI (the provider-status plugin
+// A client of the daemon the plugin opens for itself, using the local
+// endpoint like the bundled CLI (the provider-status plugin
 // reads the usage the same way). The plugin SDK offers no call for an agent's
 // usage, and a hook's client is in hand only once a hook arrives, while a
 // restore right after the daemon starts needs to look agents up before that.
 //
 // The client connects on first use and is closed once it has not been used for
 // a while, or as soon as a use fails, so a dropped connection is never reused.
-// The credential is read only when connecting and is never logged.
-
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 
 import { createHostClient } from '@getpaseo/client/node';
+
+import { daemonConnection } from './vendored-modules/daemon-connections/connection';
 
 import type { UsageWindowReading } from './vendored-modules/auto-resume/usage-limit';
 import { withoutReplacedSources } from './vendored-modules/replaced-usage-sources/replaced-sources';
@@ -25,9 +22,6 @@ export type AgentSnapshot = NonNullable<Awaited<ReturnType<DaemonClient['fetchAg
 
 /** One usage report as the daemon sends it. */
 type UsageReportEntry = Awaited<ReturnType<DaemonClient['listUsageReports']>>['reports'][number];
-
-/** Where the daemon listens when its config names no address. */
-const DEFAULT_LISTEN_ADDRESS = '127.0.0.1:6767';
 
 /** How the plugin's client introduces itself to the daemon. */
 const CLIENT_ID = 'adf-auto-resume-status';
@@ -62,35 +56,6 @@ interface Connection {
   isBroken: boolean;
 }
 
-/** The daemon's home, where its config and local credential live. */
-function paseoHome(): string {
-  return process.env.PASEO_HOME ?? join(homedir(), '.paseo');
-}
-
-/** The address the daemon listens on, from its config, else the default. */
-function daemonListenAddress(): string {
-  try {
-    const config = JSON.parse(readFileSync(join(paseoHome(), 'config.json'), 'utf8')) as {
-      // The daemon section of the config, when present.
-      daemon?: { listen?: unknown };
-    };
-    const listen = config.daemon?.listen;
-    return (typeof listen === 'string' && listen !== '' ? listen : DEFAULT_LISTEN_ADDRESS);
-  } catch {
-    return DEFAULT_LISTEN_ADDRESS;
-  }
-}
-
-/** The credential the daemon grants clients on this machine; undefined when the file is missing. */
-function readLocalCredential(): string | undefined {
-  try {
-    const credential = readFileSync(join(paseoHome(), 'local-credential'), 'utf8').trim();
-    return (credential === '' ? undefined : credential);
-  } catch {
-    return undefined;
-  }
-}
-
 /** Makes a link whose client connects on the first use. */
 export function createDaemonLink(): DaemonLink {
   // The current connection, or undefined until the next use connects.
@@ -116,10 +81,11 @@ export function createDaemonLink(): DaemonLink {
   };
 
   const openConnection = (): Connection => {
-    const client = createHostClient(daemonListenAddress(), {
+    const { address, auth } = daemonConnection();
+    const client = createHostClient(address, {
       clientId: CLIENT_ID,
       clientType: 'cli',
-      localCredential: readLocalCredential,
+      ...auth,
       connectTimeoutMs: CONNECT_TIMEOUT_MS,
       reconnect: { enabled: false },
     });
