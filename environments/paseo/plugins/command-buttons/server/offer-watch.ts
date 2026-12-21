@@ -158,10 +158,10 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       }
 
       const opensNewChat = !canClearInPlace(agent.provider);
-      // A fresh chat can be created for a closed native session without resuming it.
+      // As with command offers, run() can resume a closed agent in its existing tab.
       if (
         agent.pendingPermissions.length === 0 &&
-        (agent.status === 'idle' || (opensNewChat && agent.status === 'closed'))
+        (agent.status === 'idle' || agent.status === 'closed')
       ) {
         clearableAgents.push({ agentId: agent.id, workspaceId: agent.workspaceId, opensNewChat });
       }
@@ -418,7 +418,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
       const agent = latest?.agent;
       if (
         agent === undefined ||
-        (agent.status !== 'idle' && !(clearableAgent.opensNewChat && agent.status === 'closed')) ||
+        (agent.status !== 'idle' && agent.status !== 'closed') ||
         agent.pendingPermissions.length > 0 ||
         agent.background ||
         agent.archivedAt ||
