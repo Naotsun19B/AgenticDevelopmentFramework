@@ -29,6 +29,7 @@ import {
   takeDocumentRequest,
   usePendingDocumentRequest,
 } from './document-request';
+import { mainPaneIdOf } from './panel-placement';
 import { createPanelStyles } from './panel-styles';
 import { messages } from './translations';
 import { openFileTab } from './vendored-modules/file-tab/open-file-tab';
@@ -46,27 +47,26 @@ type TabState = z.infer<typeof TAB_STATE_SCHEMA>;
 const DEFAULT_TAB_STATE: TabState = { file: null, line: null };
 
 /**
- * The pane of the workspace's Features tab, found through the tab that asks, or null
- * when no Features tab is open or it has no pane (on a phone). The layout names a
- * panel `<pluginId>/<panelId>`, and the plugin does not know the ID it was installed
- * under, so the asking tab's own name gives it.
+ * The main pane of the workspace's Features tab, found through the tab that asks, or
+ * null when no Features tab is in a main pane (none is open, or it is in the Explorer).
+ * The layout names a panel `<pluginId>/<panelId>`, and the plugin does not know the ID
+ * it was installed under, so the asking tab's own name gives it.
  */
 function featuresPaneId(layout: PluginWorkspaceLayout, sourceTabId: string): string | null {
-  const tabs = layout.get().tabs;
-  const sourcePanelId = tabs.find((layoutTab) => layoutTab.id === sourceTabId)?.panelId;
+  const layoutState = layout.get();
+  const sourcePanelId = layoutState.tabs.find((layoutTab) => layoutTab.id === sourceTabId)?.panelId;
   if (sourcePanelId === undefined) {
     return null;
   }
 
   const pluginPrefix = sourcePanelId.slice(0, sourcePanelId.lastIndexOf('/') + 1);
-  const featuresPanelId = `${pluginPrefix}${FEATURES_PANEL_ID}`;
-  return tabs.find((layoutTab) => layoutTab.panelId === featuresPanelId)?.paneId ?? null;
+  return mainPaneIdOf(layoutState, `${pluginPrefix}${FEATURES_PANEL_ID}`);
 }
 
 /**
  * Shows a document in the workspace's document tab, which joins the tabs of the
  * Features tab's pane, so documents never open in a split of their own. Without a
- * Features tab, the document tab opens in the focused pane. The document used to
+ * Features tab in a main pane, the document tab opens in the focused pane. The document used to
  * open in a modal over the panel, but a diagram's fullscreen view inside a modal
  * froze the app: the modal and the fullscreen view each trap focus and pull it back
  * from the other forever. A tab traps nothing. `sourceTabId` is the tab of the panel

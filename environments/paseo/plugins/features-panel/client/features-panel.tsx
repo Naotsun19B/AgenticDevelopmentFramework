@@ -25,6 +25,7 @@ import { useDocumentOpener } from './document-reader';
 import { FeatureListView } from './feature-list-view';
 import { attentionRows, unplacedCount } from './feature-queries';
 import { PanelServicesContext, type PanelServices } from './panel-context';
+import { isInExplorer } from './panel-placement';
 import { createPanelStyles } from './panel-styles';
 import { messages } from './translations';
 import { WorkOrderView } from './work-order-view';
@@ -91,7 +92,11 @@ function FeaturesPanelBody({
   const openDocumentAt = useDocumentOpener(directory);
   const [tabState, setTabState] = useTabState(tab, TAB_STATE_SCHEMA, DEFAULT_TAB_STATE);
   const subscription = useSubscription(featuresWatch, { directory }, setSnapshot);
-  const styles = useMemo(() => createPanelStyles(theme.colors, layout.compact), [theme, layout.compact]);
+
+  // The Explorer is narrow even on a wide window, so the panel takes the compact layout there.
+  const isDocked = useWorkspaceLayout(workspaceId, (state) => isInExplorer(state, tab.id));
+  const isCompact = (layout.compact || isDocked);
+  const styles = useMemo(() => createPanelStyles(theme.colors, isCompact), [theme, isCompact]);
   const chatTemplate = useLatestChatTemplate(workspaceId, host.id);
 
   // Set while a next-step button is creating its chat, so a second press does not create another.
@@ -151,7 +156,7 @@ function FeaturesPanelBody({
       directory,
       styles,
       colors: theme.colors,
-      isCompact: layout.compact,
+      isCompact,
       isExpanded: (key) => expanded.has(key),
       toggleExpanded: (key) => {
         const next = tabState.expanded.filter((storedKey) => storedKey !== key);
@@ -173,7 +178,7 @@ function FeaturesPanelBody({
     directory,
     styles,
     theme.colors,
-    layout.compact,
+    isCompact,
     tabState,
     updateTabState,
     workspaceLayout,

@@ -1,8 +1,10 @@
 import type { PluginButtonRegistration, PluginClientContext, PluginText } from '@getpaseo/plugin/client';
+import { Dimensions } from 'react-native';
 
 import { DocumentReaderPanel } from './client/document-reader';
 import { DOCUMENT_PANEL_ID, FEATURES_PANEL_ID } from './client/document-request';
 import { createFeaturesPanel } from './client/features-panel';
+import { featuresLocationFor } from './client/panel-placement';
 import { QaPanel } from './client/qa-panel';
 import { requestQaFeature } from './client/qa-request';
 import { messages } from './client/translations';
@@ -37,8 +39,10 @@ function buttonIdOf(prefix: string, workspaceId: string): string {
 }
 
 /**
- * Adds the Features panel as a workspace tab, a Command Center item that opens it,
- * and a header button on each workspace with an .ai-work folder. Also adds the Q&A
+ * Adds the Features panel, which can sit in a workspace tab or in the Explorer, a
+ * Command Center item that opens it, and a header button on each workspace with an
+ * .ai-work folder. The button opens the panel in the Explorer on a phone and in a
+ * workspace tab elsewhere; a panel already open stays where it is. Also adds the Q&A
  * panel to the Explorer, beside Files and Folders, for every workspace, with a
  * Command Center item and a header button on each workspace with a Q&A log: the
  * log is kept whether or not the workspace has an .ai-work folder. The phone app's
@@ -63,6 +67,7 @@ export default function contribute(client: PluginClientContext): () => void {
     id: PANEL_ID,
     title: messages.message('panel.featuresTitle'),
     icon: PANEL_ICON,
+    locations: ['workspace', 'explorer'],
     Component: createFeaturesPanel(openQa, (selector) => client.composers(selector)),
   });
   client.addCommandCenterItem({
@@ -179,7 +184,9 @@ export default function contribute(client: PluginClientContext): () => void {
         behavior: {
           kind: 'action',
           onPress: () => {
-            client.openPanel(PANEL_ID, { workspaceId });
+            // Read at each press, because the window can be resized or the device turned.
+            const location = featuresLocationFor(Dimensions.get('window').width);
+            client.openPanel(PANEL_ID, { workspaceId, location });
           },
         },
       },
