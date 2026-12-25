@@ -30,7 +30,7 @@ ADF が持つ機能を配置層ごとに整理し、どのハーネス（Claude 
 - 「Paseo」「VS Code」列は、その開発環境に表示や操作を担うプラグイン・拡張があるかを表します。
 - どのハーネス向けに何が生成されるかは、`python deploy/adf_deploy.py generate --output <フォルダ>` の出力で確認できます。非対応のため除外されたフックや省略された役割属性は、実行結果に名前が表示されます。
 
-現在の正本からは、Claude Code 向けに 22 個、Codex 向けに 16 個のプラグインが生成されます。
+現在の正本からは、Claude Code 向けに 23 個、Codex 向けに 18 個のプラグインが生成されます。
 
 ## 2. 共通パック（`plugins/`）
 
@@ -44,6 +44,7 @@ ADF が持つ機能を配置層ごとに整理し、どのハーネス（Claude 
 | `code-review` | 設計書やコードを多観点でレビューします。第二意見は反証役のサブエージェントまたは外部レビュアー（`peer` の用途 `opinion-code-review`。未設定時は `opinion` を継承）から選択できます | スキル 3、役割 2、スクリプト | ○ | ○ | － | － |
 | `code-style` | コードスタイルの Profile をプロジェクトに展開し、実装・監査・修正・更新提案で同じ規約を適用します | スキル 4、役割 3、ルール 1、スクリプト（機械判定、Codex・Antigravity の書き込み時強制）、`core/`（規約・パッチ読み取り、指摘整形）、フック 3（Codex・Antigravity）、機械判定と対になる Profile 5（読み取り専用参照）、拡張モジュール（書き込み時強制） | ○ | ○ 書き込み時の強制はフックで実施（§6.2） | － | ○ `code-style-diagnostics` |
 | `command-buttons` | 次の手を示す書式（`【次の推奨コマンド】`）を定め、その書式で推奨されたコマンドを押せるボタンとして表示します | ルール 1、`core/`（書式・コマンド行の解析、書式崩れ判定）、拡張モジュール、Paseo プラグイン | ○ | △ ルールのみ | ○ `command-buttons`（Codex・Antigravity は §6.6） | － |
+| `debugging` | バグ・テストやビルドの失敗・予期しない挙動の原因を、直す前に突き止めます（観測の確認、再現と対照、誤りの場所の判定、仮説の検証）。UE 固有の入口は `unreal-toolbox` の参照文書にあります | スキル 1 | ○ | ○ | － | － |
 | `dotdir-autosync` | Git 管理している設定フォルダをターン終了時に自動でコミット・push します。秘密情報や実行時出力はコミット前に除外します | フック 1、スクリプト | ○ | ○ | － | － |
 | `git-workflow` | stage 済みの変更のみを対象としたコミット、リポジトリ初期化、GitHub の issue / PR 操作を支援します | スキル 5、役割 1、スクリプト | ○ | ○ | － | － |
 | `github-actions` | GitHub Actions のワークフローを検出し、手動実行や履歴・進捗・ログの取得を行います | `core/` のみ | － | － | ○ `github-actions` | － |
@@ -115,11 +116,7 @@ Claude Code・Codex の双方に出力されます。Claude Code には読み込
 
 ## 3. 単体スキル（`skills/`）
 
-| スキル | 概要 | Claude Code | Codex |
-|---|---|---|---|
-| `systematic-debugging` | バグ・テスト失敗・予期しない挙動に対し、修正前に原因を特定する手順で調査します。第三者の成果物であり、出典とライセンスは [`ORIGIN.md`](../skills/systematic-debugging/ORIGIN.md) と [`LICENSE.txt`](../skills/systematic-debugging/LICENSE.txt) に記載されています | ○ | ○ |
-
-各ハーネスの `skills/<skill>/` へ配置されます（[deploy.md §4](deploy.md#4-適用で起きること)）。現在、単体スキル向けの overlay はありません。
+パックにしないスキルの置き場所です。現在の正本にはありません（`systematic-debugging` は `debugging` パックへ移しました）。追加した場合は、各ハーネスの `skills/<skill>/` へ配置されます（[deploy.md §4](deploy.md#4-適用で起きること)）。現在、単体スキル向けの overlay はありません。
 
 ## 4. ハーネス固有の層（`harnesses/`）
 
@@ -320,7 +317,7 @@ Muse アプリにはプラグインを登録する仕組みがないため、パ
 
 ### 6.5 Antigravity CLI と Paseo の Gemini セッション
 
-配布対象の `harnesses` に `antigravity` を追加すると、共通パックのスキル・役割・参照資料・ルールおよび変換可能なフックを利用できます。Paseo はデーモンのユーザー環境に導入された `agy` を起動します。パックのスキルは `/workflow-status` のように `/<pack>-<skill>`、単体スキルは `/systematic-debugging` のように元の名前で呼び出します。共通ルールと利用者の知識は `~/.gemini/AGENTS.md` に配布されます。
+配布対象の `harnesses` に `antigravity` を追加すると、共通パックのスキル・役割・参照資料・ルールおよび変換可能なフックを利用できます。Paseo はデーモンのユーザー環境に導入された `agy` を起動します。パックのスキルは `/workflow-status` のように `/<pack>-<skill>`、単体スキルは元の名前で呼び出します。共通ルールと利用者の知識は `~/.gemini/AGENTS.md` に配布されます。
 
 | 機能 | Antigravity の対応 |
 |---|---|
@@ -465,7 +462,7 @@ Muse はハーネスと開発環境を兼ねます。選択ファイルで `muse
 | `unreal-toolbox` | 一時プロジェクトでのランチャー経由ビルド成功と AutomationTest 実行。Claude Code の新セッションでスキル 8・役割 4 読み込み、両ハーネスでルール 3 本の読み込み、実プラグインプロジェクトで Paseo / VS Code 画面からエージェントのビルドを停止するとエージェント側にも中止として伝わることを確認（画面からのビルドは §7.4） | 別セッションのビルド待ち合わせと結果引き継ぎ、ビルド停止（実プロセス起動）、ビルド状態読み取り | 役割 `builder` によるビルド完走、エディタ起動元ゲート（確認不可時の中止経路のみ確認）、プロジェクトファイル再生成、Codex での動作、実作業でのルール遵守、Codex 向けルール 2 本の新セッション読み込み |
 | `video-edit` | Claude Code の新セッションで `status` 読み込みと、役割 `build-agent` がランチャー経由でスクリプトを実行すること（存在しないプロジェクトを渡してエラー終了まで）を確認 | なし（パックにテストなし） | 動画生成そのもの、Codex での動作 |
 | `workflow` | 一時プロジェクトの Claude Code 新セッションで `init` → `status` → `quick-fix`（文書作成・実装・検証・テスト・完了報告）、外部作業者起動を確認。Codex 新セッションでスキル表示と `status` の Codex 記法案内を確認。`promote-memory` は手順どおり 1 回手動実行 | パックのテスト（台帳、作業順、認識同期、移譲、メモリ一覧、題名判定）、Claude Code 向けフック 2 スクリプト、Paseo の `work-item-title` | `discuss-draft`〜`make-report` の通し、Paseo 上での `work-item-title` による名前変更、役割 3 本の実セッション起動、認識同期、`decide`・`draft-spec`・`plan-work-order`、フック 2 本の実セッション発火、UE プロジェクト動作、Codex での `promote-memory` 表示 |
-| `systematic-debugging`（単体スキル） | 両ハーネスの配置先への導入を確認 | 正本の検査 | セッションでの使用（記録なし） |
+| `debugging` | － | 正本の検査と生成 | 書き直した後のセッションでの使用 |
 
 ### 7.3 ハーネス固有の層
 

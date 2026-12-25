@@ -43,6 +43,8 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 | `source-exploration.md` | エンジンのソースの調査を役割 `source-explorer` へ委譲する基準と、依頼の粒度 |
 | `msvc-linking.md` | DLL エクスポートの不備によるリンクエラーを防ぐ書き方 |
 
+`references/debugging.md` は、UE の失敗を症状から引く入口（最初に疑うこと、確かめ方、必ず落ちる形にする方法）。debugging パックのスキルが読む。
+
 ## 2. このパックが置くファイル
 
 ### 2.1 プロジェクトのキャッシュ

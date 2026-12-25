@@ -50,7 +50,7 @@ implement の Step 5.1〜5.3 と同じ手順・同じ合否基準で行う（`..
 - UE の AutomationTest は `{{adf:role unreal-toolbox:automation-test-runner}}` に委譲する（ヘッドレス実行。UAIP は使わない）
 - それ以外のコマンド実行・コード確認は自分で行う（`test` と `fix` の分野の移譲は使わない。`{{adf:reference workflow:delegation.md}}`）
 - `結果:` 行の書き方は test スキル Step 3 の表と同じ（Pass / Fail → DEC-NNN で修正中 / 修正済み Pass / 保留 / 環境外）
-- Fail は修正前に `{{adf:skill systematic-debugging}}` で根本原因を特定し、`## 判断` に DEC を書いてから直す。直したら Step 3 の機械判定（5.3 相当）を回し、影響する項目を再実行する
+- Fail は修正前に `{{adf:skill debugging:systematic-debugging}}`（debugging パックが無ければ自分の調査）で根本原因を特定し、`## 判断` に DEC を書いてから直す。直したら Step 3 の機械判定（5.3 相当）を回し、影響する項目を再実行する
 - 同じ項目で修正が 3 回続けて失敗したら、その項目を保留にして（構造分析を DEC に）残りを続ける
 
 **手動確認や PIE 観察が要ると分かった項目**は Direct の基準外。routes.md §7 に従って Lite への格上げを提案する（実行はしない）。

@@ -72,8 +72,7 @@ python deploy/adf_deploy.py init
 ```json
 {
   "harnesses": ["claude"],
-  "packs": ["workflow", "code-review"],
-  "skills": ["systematic-debugging"]
+  "packs": ["workflow", "code-review", "debugging"]
 }
 ```
 
@@ -81,7 +80,7 @@ python deploy/adf_deploy.py init
 |---|---|---|
 | `harnesses` | 導入先のハーネス（`claude`、`codex` など） | — |
 | `packs` | 導入するパック | `plugins/`、`harnesses/<harness>/packs/`、`environments/<environment>/packs/` のフォルダ名。ハーネス固有のパックはそのハーネスにのみ導入されます |
-| `skills` | 導入する単体スキル | `skills/` のフォルダ名 |
+| `skills` | 導入する単体スキル（現在の正本にはありません） | `skills/` のフォルダ名 |
 | `environments.paseo.plugins` | 導入する Paseo プラグインの ID | `environments/paseo/plugins/` のフォルダ名 |
 | `environments.vscode.layer` | VS Code に配備するプロファイルのレイヤー。レイヤーが指定するのは導入する拡張機能のみで、設定とキーバインドは配布されません。自分の設定やキーバインドも配備したい場合は、同じ名前のフォルダを `~/.adf/config/vscode/` に配置します（[deploy.md §4.6](deploy.md#46-vs-code-のプロファイル)）。空の場合は VS Code に対して何もしません | `environments/vscode/profiles/` のフォルダ名（`common` が土台となり、他のレイヤーはその上に重なります） |
 | `environments.vscode.profile` | 配備先の VS Code プロファイルの表示名。空の場合は既定のプロファイルが対象になります | VS Code で作成したプロファイル名 |
@@ -128,8 +127,7 @@ Paseo と VS Code まで含めて選択する例は次のとおりです。
 ```json
 {
   "harnesses": ["claude", "codex"],
-  "packs": ["workflow", "code-review", "unreal-toolbox"],
-  "skills": ["systematic-debugging"],
+  "packs": ["workflow", "code-review", "debugging", "unreal-toolbox"],
   "commands": {
     "codex": ["node", "<codex の実体へのパス>"]
   },

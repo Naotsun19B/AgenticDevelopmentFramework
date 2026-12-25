@@ -88,7 +88,7 @@ for version in gate_versions:   # newest なら最大1つ、all なら全部
         python build_plugin.py --engine-version <version> --compiler Clang > $gate_log 2>&1
         if exit_code == 0:
             break
-        # ログを分類して修正（systematic-debugging）。Clang 固有パターンの当たり:
+        # ログを分類して修正（{{adf:skill debugging:systematic-debugging}}）。Clang 固有パターンの当たり:
         #   - "'X' is not defined ... -Wundef"     → そのマクロを定義するヘッダを #include（順序依存）
         #   - "'/*' within block comment -Wcomment" → コメント中の "/*" を除去（glob は /uaip/... 表記）
         #   - "trigraph ignored -Wtrigraphs"        → "??"-列を "?\?" にエスケープ
@@ -132,7 +132,7 @@ for version in engine_versions:
         python build_plugin.py --engine-version <version> > $build_log 2>&1
         if exit_code == 0:
             break
-        # systematic-debugging スキルの手順に従う
+        # {{adf:skill debugging:systematic-debugging}} の手順に従う
         # 1. ログから ERROR / fatal error 行を抽出
         # 2. データフローを遡って原因ファイルを特定（症状の出ている場所ではなく）
         # 3. 修正を適用
@@ -222,6 +222,6 @@ OneDrive 認証ありの場合のみ、全 zip を一括アップロードする
 
 ## 注意事項
 
-- ビルド修正ループは `/systematic-debugging` の方針に従う。3 回失敗で必ず STOP
+- ビルド修正ループは `{{adf:skill debugging:systematic-debugging}}` の方針に従う（debugging パックが無ければ、ログから原因を特定してから直す）。3 回失敗で必ず STOP
 - 修正で `.cpp` / `.h` を新規追加・リネーム・削除した場合、次の build 前に `{{adf:skill unreal-toolbox:regenerate-project}}` を実行する必要があるので、その実行もエージェントが判断して行う（unreal-toolbox パックが導入されていなければ、ユーザーに再生成を依頼する）
 - 全バージョン成功してから zip-up 以降に進む。「5.4 だけ成功したから 5.4 を先に zip 化」のような部分処理は行わない

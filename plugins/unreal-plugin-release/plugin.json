@@ -12,6 +12,7 @@
   "extensions": {
     "io.github.naotsun19b.adf": {
       "optionalPacks": [
+        "debugging",
         "git-workflow",
         "session-coordination",
         "unreal-toolbox"

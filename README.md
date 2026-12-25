@@ -103,6 +103,7 @@ python deploy/adf_deploy.py apply            # 導入を適用します
 | [code-review](plugins/code-review/README.md) | 設計書やコードを多観点でレビューします。第二意見は反証役のサブエージェントまたは別エージェントから取得できます |
 | [code-style](plugins/code-style/README.md) | コードスタイルの Profile をプロジェクトに展開し、実装・監査・修正で同じ規約を適用します |
 | [command-buttons](plugins/command-buttons/README.md) | 次に推奨するコマンドの書式を定め、クリックで実行できるボタンとして表示します |
+| [debugging](plugins/debugging/README.md) | バグ・テストやビルドの失敗の原因を、直す前に突き止める手順を提供します |
 | [dotdir-autosync](plugins/dotdir-autosync/README.md) | Git 管理している設定フォルダをターン終了時に自動でコミット・push します（秘密情報は除外） |
 | [git-workflow](plugins/git-workflow/README.md) | stage 済みの変更のみを対象にしたコミット、リポジトリの初期化、GitHub の issue / PR 操作を支援します |
 | [github-actions](plugins/github-actions/README.md) | GitHub Actions のワークフローを検出し、手動実行や履歴・進捗・ログの取得を行います |
@@ -124,13 +125,12 @@ python deploy/adf_deploy.py apply            # 導入を適用します
 | [workflow](plugins/workflow/README.md) | 設計・実装・テスト・完了処理を、プロジェクトの `.agents/workflow/`（旧 `.ai-work/`）の文書で進めます |
 
 Claude Code の画面に結び付くパック: [subagent-monitor](harnesses/claude/packs/subagent-monitor/README.md)、[work-status-band](harnesses/claude/packs/work-status-band/README.md)
-単体スキル `systematic-debugging` は第三者の成果物です。出典とライセンスは [`skills/systematic-debugging/ORIGIN.md`](skills/systematic-debugging/ORIGIN.md) を参照してください。
 
 ## ライセンス
 
 ADF は [MIT License](LICENSE) のもとで提供されます。
 
-第三者の成果物はそれぞれのライセンスに従います。`skills/systematic-debugging/` は [obra/superpowers](https://github.com/obra/superpowers) に由来します（MIT License。同梱の [`LICENSE.txt`](skills/systematic-debugging/LICENSE.txt) を参照してください）。
+第三者の成果物はそれぞれのライセンスに従います。`plugins/debugging/skills/systematic-debugging/` は [obra/superpowers](https://github.com/obra/superpowers) を元に書き直したものです（MIT License。同梱の [`ORIGIN.md`](plugins/debugging/skills/systematic-debugging/ORIGIN.md) と [`LICENSE.txt`](plugins/debugging/skills/systematic-debugging/LICENSE.txt) を参照してください）。
 
 ## 作者
 

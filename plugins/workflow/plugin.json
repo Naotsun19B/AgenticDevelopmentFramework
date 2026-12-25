@@ -19,6 +19,7 @@
       "optionalPacks": [
         "code-review",
         "code-style",
+        "debugging",
         "git-workflow",
         "peer",
         "unreal-plugin-release",

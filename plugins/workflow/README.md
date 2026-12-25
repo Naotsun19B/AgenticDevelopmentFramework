@@ -98,6 +98,7 @@ Paseo と VS Code の Features は `b-084-improve-ui` を `B-084-ImproveUI` と�
 | code-review | 設計のレビュー（`design-critic` と第二意見） | 自己レビューで代える（第二意見の反証役 `adversarial-critic` も code-review パックの役割なので使えない） |
 | peer | 作業の移譲（§3）。第二意見の外部のレビュアーも、code-review パック経由でこのパックが起動する | どの分野も自分の側で行う。第二意見は `adversarial-critic` が担う |
 | code-style | 実装とテストのあとの、スタイルの機械判定と監査 | 判定を飛ばし、未検証と報告する |
+| debugging | テストの失敗と、実装で 3 回失敗した箇所の原因の調査 | 同じ方針（直す前に原因を特定、3 回で打ち切り）で自分で調べる |
 | git-workflow | 完了処理のあとのコミットの案内 | 案内だけが意味を持たなくなる |
 | unreal-toolbox | UE プロジェクトのビルド、AutomationTest、エンジンソースの調査 | UE プロジェクトのビルド検証とテストを委譲できない |
 | unreal-plugin-release | `versioning-policy.md` を読むスキルの案内 | 案内だけが意味を持たなくなる |

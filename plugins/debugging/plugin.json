@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "debugging",
+  "version": "1.0.0",
+  "description": "バグ・テストやビルドの失敗・予期しない挙動の原因を、直す前に突き止める手順",
+  "license": "MIT",
+  "keywords": [
+    "debugging",
+    "root-cause",
+    "testing"
+  ],
+  "extensions": {
+    "io.github.naotsun19b.adf": {
+      "optionalPacks": [
+        "unreal-toolbox"
+      ]
+    }
+  }
+}

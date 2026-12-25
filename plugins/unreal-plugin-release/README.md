@@ -50,6 +50,7 @@ Windows と、Epic Games Launcher で導入したエンジンを前提にして�
 |---|---|---|
 | session-coordination | プラグインのビルドの間、エンジンのインストール先に対するリースを取る。`RunUAT` は UnrealBuildTool のミューテックスを取るので、リースが無いと、ほかのセッションのビルドが UnrealBuildTool の中で見えないまま待たされる | 何も取らずにビルドする |
 | unreal-toolbox | `release` の修正でソースファイルを足したり消したりしたあとの、プロジェクトファイルの再生成 | ユーザーに再生成を依頼する |
+| debugging | `release` のビルドの修正で、原因を特定する手順 | ログから原因を特定してから直す |
 | git-workflow | `bump-version` のあとのコミットの案内 | 案内しない |
 
 - 相手のスクリプトは、ランチャーに名前で頼む（`pack_calls.py`）。ランチャーの所在は、ランチャーが環境変数 `ADF_LAUNCHER` で渡す。ランチャーを通さずに起動したスクリプトは、連携なしで動く。

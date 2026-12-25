@@ -106,7 +106,7 @@ DEC のステータスは「決定」、終端として扱い人間確認バッ�
 
 ## Step 4: 失敗時の修正フロー
 
-1. **修正前に必ず** `{{adf:skill systematic-debugging}}` のワークフローに従い根本原因を特定する（症状の場所ではなくデータフローを遡る）
+1. **修正前に必ず** `{{adf:skill debugging:systematic-debugging}}` の手順に従い根本原因を特定する（症状の場所ではなくデータフローを遡る。誤りが製品・テスト・環境・依存先のどれかも決める）。debugging パックが無ければ、同じ方針で自分で調べる
 2. 修正方針を **Decisions.md に DEC-NNN で記録してから**修正する（フェーズ: test）。振る舞いが変わるなら「Behavior 更新」欄を、公開 API の意味・設計前提の変更や、人間の意図との一致を確認すべき自律判断なら `- 認識同期: 要` を書く（基準は `{{adf:reference workflow:understanding-sync.md}}`「テストラウンドの追加同期」。**仕様を変えない修正には書かない**）
 3. 修正の実行:
    - コードを修正する前に `<プロジェクトルート>/.agents/code-style/cache-manifest.md`（無ければ旧い場所の `<プロジェクトルート>/.claude/code-style/cache-manifest.md`）を確認し、存在すればそのルールに従う

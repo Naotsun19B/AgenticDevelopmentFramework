@@ -1,0 +1,9 @@
+{
+  "skills": {
+    "systematic-debugging": {
+      "frontmatter": {
+        "argument-hint": "[症状、失敗したテストやビルド、ログのパス]"
+      }
+    }
+  }
+}
