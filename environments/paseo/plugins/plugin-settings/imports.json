@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "client/vendored-modules/android-downloads",
+      "from": "shared:android-downloads"
+    },
+    {
       "to": "server/vendored-modules/provider-aliases",
       "from": "shared:provider-aliases"
     },

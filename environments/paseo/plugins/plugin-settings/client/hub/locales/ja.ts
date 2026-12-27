@@ -13,7 +13,20 @@ export const JA_MESSAGES = {
     coordination: 'セッション間の調整',
     paseo: 'Paseo',
   },
+  downloads: {
+    empty: 'ダウンロード内に Paseo フォルダーを作成して選択してください。',
+    choose: '保存先を選択',
+    list: '一時ファイルを表示・更新',
+    busy: '処理中…',
+    note: 'ダウンロード以外のキャッシュも含まれます。受信済みのファイルだけを選んでください。',
+    save: '端末に保存',
+    saved: '保存しました',
+  },
   categories: {
+    androidDownloads: {
+      title: 'Android Downloads',
+      description: 'この端末の保存先を選ぶと、新しいファイルを検出するたびに保存を確認します。',
+    },
     peerRouting: {
       title: 'Peer Routing',
       description:

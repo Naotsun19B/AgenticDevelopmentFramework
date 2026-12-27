@@ -2,8 +2,10 @@
 // under the heading of its group, like the categories of an editor's preferences.
 
 import type { ComponentType, ReactElement } from 'react';
+import { Platform } from 'react-native';
 
 import { CommandButtonsPanel } from './command-buttons/command-buttons-panel';
+import { DownloadsPanel } from './downloads-panel';
 import { FeaturesSettingsPanel } from './features/features-settings-panel';
 import { FoldersPanel } from './folders/folders-panel';
 import { LeasesPanel } from './leases/leases-panel';
@@ -44,6 +46,7 @@ export interface Category {
     | 'newChat'
     | 'questionAssist'
     | 'commandButtons'
+    | 'androidDownloads'
     | 'features'
     | 'todo'
     | 'folders'
@@ -84,6 +87,9 @@ export const CATEGORIES: readonly Category[] = [
   { id: 'features', group: 'paseo', messageKey: 'features', Panel: FeaturesSettingsPanel },
   { id: 'todo', group: 'paseo', messageKey: 'todo', Panel: TodoSettings },
   { id: 'folders', group: 'paseo', messageKey: 'folders', Panel: FoldersPanel },
+  ...(Platform.OS === 'android' ? [
+    { id: 'android-downloads', group: 'paseo', messageKey: 'androidDownloads', Panel: DownloadsPanel } as const,
+  ] : []),
   { id: 'provider-status', group: 'paseo', messageKey: 'providerStatus', Panel: ProviderStatusPanel },
 ] as const;
 

@@ -9,7 +9,20 @@ export const EN_MESSAGES = {
     coordination: 'Coordination',
     paseo: 'Paseo',
   },
+  downloads: {
+    empty: 'Create and select a Paseo folder inside Downloads.',
+    choose: 'Choose destination',
+    list: 'Show or refresh cached files',
+    busy: 'Working…',
+    note: 'Other cached files can appear here. Select only completed downloads.',
+    save: 'Save to device',
+    saved: 'Saved',
+  },
   categories: {
+    androidDownloads: {
+      title: 'Android Downloads',
+      description: 'Choose a folder on this device to receive a save prompt for each new file.',
+    },
     peerRouting: {
       title: 'Peer Routing',
       description: 'Where each harness asks for a second opinion, by field: code review, writing review, and general questions (/peer:ask). A field with no values of its own follows the general one.',

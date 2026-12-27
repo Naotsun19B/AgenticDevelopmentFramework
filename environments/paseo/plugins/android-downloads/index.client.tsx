@@ -1,195 +1,113 @@
-import type { PluginClientContext, PluginScreenProps, PluginSidebarItemProps } from '@getpaseo/plugin/client';
-import { ScrollView, SidebarRow } from '@getpaseo/plugin/client/ui';
-import { type ReactElement, useEffect, useState } from 'react';
-import { Alert, AppState, Platform, Pressable, Text, View } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 
-import { type Candidate, files, inspect, loadFolder, pickFolder, save } from './client/storage';
+import { type Change, monitor } from './client/vendored-modules/android-downloads/monitor';
+import { type Candidate, files, save } from './client/vendored-modules/android-downloads/storage';
 
-const SCREEN = 'android-downloads';
-
-function failure(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error));
+interface Observer {
+  addListener(name: 'change', onChange: (event: Change) => void): { remove(): void };
+  start(): void;
+  stop(): void;
 }
 
-function describe(file: Candidate): string {
-  return file.size.toLocaleString() + ' B  ·  ' + new Date(file.modified * 1000).toLocaleString();
+interface Runtime {
+  // Paseo can load the same contribution from multiple connected hosts.
+  adfAndroidDownloads?: { count: number; dispose(): void };
+
+  // Expo already runs in the client process.
+  expo?: { modules?: { FileSystem?: {
+    cacheDirectory: string;
+    FileSystemWatcher?: new (uri: string, options: { debounce: number }) => Observer;
+  } } };
 }
 
-/** Watch only an explicitly requested download window, including time spent in the share sheet. */
-function watch(folder: string, finished: () => void): () => void {
-  const known = new Set(files());
-  const deadline = Date.now() + 600000;
-  let isBusy = false;
-  let isStopped = false;
-  const stop = (): void => {
-    clearInterval(timer);
-    isStopped = true;
-    finished();
-  };
+const RUNTIME = globalThis as typeof globalThis & Runtime;
 
-  async function check(): Promise<void> {
-    if (isStopped || isBusy || AppState.currentState !== 'active') {
-      return;
-    }
+function report(error: unknown): void {
+  Alert.alert('Android Downloads', (error instanceof Error ? error.message : String(error)));
+}
 
-    if (Date.now() > deadline) {
-      stop();
-      return;
-    }
+/** Serialize confirmations so a second download cannot dismiss the first one. */
+async function offer(file: Candidate, folder: string): Promise<void> {
+  const message = [file.name, file.size.toLocaleString() + ' B', decodeURIComponent(folder)].join('\n');
+  const shouldSave = await new Promise<boolean>((resolve) => {
+    Alert.alert('このファイルを保存しますか？', message, [
+      { text: 'キャンセル', style: 'cancel', onPress: () => resolve(false) },
+      { text: '保存', onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
 
-    isBusy = true;
-    try {
-      for (const uri of files()) {
-        if (known.has(uri)) {
-          continue;
-        }
+  if (shouldSave) {
+    await save(file, folder);
+    await new Promise<void>((resolve) => {
+      Alert.alert('保存しました', file.name, [{ text: 'OK', onPress: () => resolve() }]);
+    });
+  }
+}
 
-        const file = await inspect(uri);
-        if (!file || Date.now() - file.modified * 1000 < 3000 || isStopped) {
-          continue;
-        }
-
-        stop();
-        Alert.alert('このファイルを保存しますか？', file.name + '\n' + describe(file) + '\n' + decodeURIComponent(folder), [
-          { text: 'キャンセル', style: 'cancel' },
-          {
-            text: '保存',
-            onPress: () => {
-              void save(file, folder).then(
-                () => Alert.alert('保存しました', file.name),
-                (error: unknown) => Alert.alert('保存できませんでした', failure(error)),
-              );
-            },
-          },
-        ]);
-        break;
-      }
-    } catch (error) {
-      stop();
-      Alert.alert('Android Downloads', failure(error));
-    } finally {
-      isBusy = false;
-    }
+function start(): () => void {
+  const native = RUNTIME.expo?.modules?.FileSystem;
+  if (!native?.cacheDirectory) {
+    throw new Error('この Android 版では Expo FileSystem を利用できません。');
   }
 
-  const timer = setInterval(() => void check(), 3000);
-  return stop;
+  const root = native.cacheDirectory;
+  const queue = monitor(root, () => AppState.currentState === 'active', offer, report);
+  let observer: Observer | undefined;
+  let listener: { remove(): void } | undefined;
+  let known: Set<string> | undefined;
+  try {
+    if (!native.FileSystemWatcher) {
+      throw new Error('FileSystemWatcher unavailable');
+    }
+
+    observer = new native.FileSystemWatcher(root, { debounce: 300 });
+    listener = observer.addListener('change', queue.change);
+    observer.start();
+  } catch {
+    listener?.remove();
+    observer?.stop();
+    observer = undefined;
+    listener = undefined;
+    // Older Expo versions can still detect files when returning from Android's share sheet.
+    known = new Set(files());
+  }
+
+  const state = AppState.addEventListener('change', (next) => {
+    if (known && next === 'active') {
+      try {
+        const current = new Set(files());
+        for (const path of current) {
+          if (!known.has(path)) {
+            queue.change({ type: 'created', path, isDirectory: false });
+          }
+        }
+        known = current;
+      } catch (error) {
+        report(error);
+      }
+    }
+    queue.schedule();
+  });
+  return () => {
+    queue.stop();
+    state.remove();
+    listener?.remove();
+    observer?.stop();
+  };
 }
 
-/** Register only on Android, keeping the observer alive while navigating back to Files. */
-export default function contribute(client: PluginClientContext): () => void {
+/** Observe once per Android process, independent of the settings panel's lifetime. */
+export default function contribute(): () => void {
   if (Platform.OS !== 'android') {
     return () => {};
   }
 
-  let stopWatching: (() => void) | undefined;
-  let notify = (): void => {};
-
-  function Downloads({ theme }: PluginScreenProps): ReactElement {
-    const colors = theme.colors;
-    const [folder, setFolder] = useState('');
-    const [entries, setEntries] = useState<Candidate[]>([]);
-    const [message, setMessage] = useState('');
-    const [isBusy, setBusy] = useState(false);
-    const [isWatching, setWatching] = useState(Boolean(stopWatching));
-
-    async function run(action: () => Promise<void>): Promise<void> {
-      setBusy(true);
-      setMessage('');
-      try {
-        await action();
-      } catch (error) {
-        setMessage(failure(error));
-      } finally {
-        setBusy(false);
-      }
-    }
-
-    async function refresh(): Promise<void> {
-      setFolder(await loadFolder());
-      const candidates = await Promise.all(files().map(inspect));
-      const existing = candidates.filter((file): file is Candidate => file !== undefined);
-      setEntries(existing.sort((left, right) => right.modified - left.modified));
-    }
-
-    useEffect(() => {
-      notify = () => setWatching(Boolean(stopWatching));
-      void run(refresh);
-      return () => {
-        notify = () => {};
-      };
-    }, []);
-
-    function toggle(): void {
-      if (stopWatching) {
-        stopWatching();
-        return;
-      }
-
-      void run(async () => {
-        stopWatching = watch(folder, () => {
-          stopWatching = undefined;
-          notify();
-        });
-        notify();
-      });
-    }
-
-    function button(label: string, onPress: () => void): ReactElement {
-      return (
-        <Pressable accessibilityRole="button" disabled={isBusy} onPress={onPress}
-          style={{ padding: 12, borderRadius: 8, backgroundColor: colors.surface2, opacity: (isBusy ? 0.5 : 1) }}>
-          <Text style={{ color: colors.accent, fontWeight: '600' }}>{label}</Text>
-        </Pressable>
-      );
-    }
-
-    return (
-      <ScrollView style={{ flex: 1, backgroundColor: colors.surface0 }}>
-        <View style={{ padding: 16, gap: 12 }}>
-          <Text style={{ color: colors.foreground, fontSize: 18, fontWeight: '600' }}>端末に保存</Text>
-          <Text style={{ color: colors.foregroundMuted }}>
-            {folder ? decodeURIComponent(folder.split('/').pop() ?? folder) : 'ダウンロード内に Paseo フォルダーを作成して選択してください。'}
-          </Text>
-          {!isWatching && button('保存先を選択', () => void run(async () => setFolder(await pickFolder(folder))))}
-          {!!folder && button((isWatching ? '検出を停止' : '次のダウンロードを検出（10 分間）'), toggle)}
-          <Text style={{ color: colors.foregroundMuted }}>
-            検出を開始したらファイルをダウンロードし、共有画面を閉じてください。候補が表示されたら名前を確認して保存します。
-          </Text>
-          {button('一覧を更新', () => void run(refresh))}
-          {isBusy && <Text style={{ color: colors.foreground }}>処理中…</Text>}
-          {!!message && <Text selectable style={{ color: colors.foreground }}>{message}</Text>}
-          <Text style={{ color: colors.foreground, fontWeight: '600' }}>一時ファイル（{entries.length}）</Text>
-          <Text style={{ color: colors.foregroundMuted }}>
-            ダウンロード以外のキャッシュも含まれます。受信が完了したファイルだけを選んでください。元のファイルは残ります。
-          </Text>
-          {entries.map((file) => (
-            <View key={file.uri} style={{ gap: 6, padding: 12, backgroundColor: colors.surface1, borderRadius: 10 }}>
-              <Text selectable style={{ color: colors.foreground }}>{file.name}</Text>
-              <Text style={{ color: colors.foregroundMuted }}>{describe(file)}</Text>
-              {!!folder && button('端末に保存', () => void run(async () => {
-                await save(file, folder);
-                setMessage(file.name + ' を保存しました。');
-                Alert.alert('保存しました', file.name);
-              }))}
-            </View>
-          ))}
-        </View>
-      </ScrollView>
-    );
-  }
-
-  function Row({ currentScreen, openScreen }: PluginSidebarItemProps): ReactElement {
-    return <SidebarRow icon="Download" active={currentScreen?.screenId === SCREEN}
-      onPress={() => openScreen({ screenId: SCREEN })} />;
-  }
-
-  const title = 'Android Downloads';
-  const removeScreen = client.addScreen({ id: SCREEN, title, Component: Downloads });
-  const removeRow = client.addSidebarHeaderItem({ id: SCREEN, title, Component: Row });
+  const shared = RUNTIME.adfAndroidDownloads ??= { count: 0, dispose: start() };
+  shared.count++;
   return () => {
-    stopWatching?.();
-    void removeRow();
-    void removeScreen();
+    if (--shared.count === 0) {
+      shared.dispose();
+      delete RUNTIME.adfAndroidDownloads;
+    }
   };
 }

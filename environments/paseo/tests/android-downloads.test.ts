@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { files, inspect, loadFolder, pickFolder, save, type Candidate } from '../plugins/android-downloads/client/storage.ts';
+import { monitor } from '../shared/android-downloads/monitor';
+import { files, inspect, loadFolder, pickFolder, save, type Candidate } from '../shared/android-downloads/storage.ts';
 
 const ROOT = 'file:///data/user/0/sh.paseo/cache/';
 const SOURCE = ROOT + encodeURIComponent('確認 1.zip');
@@ -98,4 +99,78 @@ test('Android cache export stays local and never overwrites a destination', asyn
   await save(file, FOLDER);
   await assert.rejects(save(file, FOLDER), /Already exists/);
   assert.equal(copies, 1);
+});
+
+test('idle monitoring does no polling and queues repeated downloads across app resumes', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 });
+  const hosts = globalThis as typeof globalThis & { expo?: unknown };
+  const original = hosts.expo;
+  context.after(() => {
+    hosts.expo = original;
+  });
+
+  let reads = 0;
+  let folder = FOLDER;
+  let isActive = true;
+  const prompts: string[] = [];
+  hosts.expo = {
+    modules: {
+      FileSystem: { FileSystemDirectory: class {}, FileSystemFile: class {} },
+      ExponentFileSystem: {
+        documentDirectory: 'file:///files/',
+        requestDirectoryPermissionsAsync: async () => ({}),
+        readAsStringAsync: async () => folder,
+        getInfoAsync: async () => {
+          reads++;
+          return { exists: true, modificationTime: 100, size: 42 };
+        },
+      },
+    },
+  };
+
+  const errors: unknown[] = [];
+  const queue = monitor(ROOT, () => isActive, async (file, destination) => {
+    prompts.push(file.uri + destination);
+  }, (error) => errors.push(error));
+  const advance = async (milliseconds: number): Promise<void> => {
+    context.mock.timers.tick(milliseconds);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+
+  const created = { path: SOURCE, type: 'created', isDirectory: false };
+  queue.schedule();
+  await advance(86400000);
+  assert.equal(reads, 0);
+  queue.change({ ...created, isDirectory: true });
+  queue.change({ ...created, type: 'modified' });
+  queue.change({ ...created, path: ROOT + 'partial.tmp' });
+  queue.change(created);
+  await advance(2000);
+  queue.change({ ...created, type: 'modified' });
+  await advance(2000);
+  assert.equal(reads, 0);
+  isActive = false;
+  queue.schedule();
+  await advance(60000);
+  assert.equal(reads, 0);
+
+  isActive = true;
+  queue.schedule();
+  await advance(1);
+  assert.deepEqual(prompts, [SOURCE + FOLDER]);
+  folder += '2';
+  const second = ROOT + 'second.zip';
+  queue.change({ ...created, path: ROOT + 'partial.tmp', type: 'renamed', newPath: second });
+  queue.change(created);
+  await advance(3001);
+  await advance(1);
+  assert.deepEqual(prompts, [SOURCE + FOLDER, second + folder, SOURCE + folder]);
+  queue.change(created);
+  queue.change({ ...created, type: 'deleted' });
+  await advance(3001);
+  queue.change(created);
+  queue.stop();
+  await advance(3001);
+  assert.equal(reads, 6);
+  assert.deepEqual(errors, []);
 });

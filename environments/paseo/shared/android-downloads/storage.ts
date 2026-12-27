@@ -24,7 +24,7 @@ interface NativeModules {
   };
 }
 
-/** Resolve the existing Android runtime only when the panel is used. */
+/** Resolve the existing Android runtime without bundling a second copy of Expo. */
 function nativeModules(): NativeModules {
   const host = globalThis as typeof globalThis & { expo?: { modules?: Partial<NativeModules> } };
   const modules = host.expo?.modules;
@@ -64,21 +64,22 @@ export async function pickFolder(current: string): Promise<string> {
   return result.directoryUri;
 }
 
+/** Apply the same path boundary to notifications and manual exports. */
+export function isCandidate(root: string, uri: string): boolean {
+  if (!uri.startsWith(root)) {
+    return false;
+  }
+
+  const name = decodeURIComponent(uri.slice(root.length));
+  return !!name && !name.startsWith('.') && !/[\\/]/.test(name) && !/\.(tmp|part|crdownload)$/i.test(name);
+}
+
 /** Only offer direct children of the local cache. Do not traverse app-managed directories. */
 export function files(): string[] {
   const native = nativeModules().FileSystem;
   const root = native.cacheDirectory;
   return new native.FileSystemDirectory(root).listAsRecords().flatMap(({ uri, isDirectory }) => {
-    if (isDirectory || !uri.startsWith(root)) {
-      return [];
-    }
-
-    const name = decodeURIComponent(uri.slice(root.length));
-    if (!name || name.startsWith('.') || /[\\/]/.test(name) || /\.(tmp|part|crdownload)$/i.test(name)) {
-      return [];
-    }
-
-    return [uri];
+    return (!isDirectory && isCandidate(root, uri) ? [uri] : []);
   });
 }
 
