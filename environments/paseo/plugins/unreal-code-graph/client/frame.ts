@@ -1,4 +1,5 @@
 import { record, requestLine, type Fields } from '../shared/protocol';
+import type { historyFor } from './history';
 import { selection } from './reference';
 
 /** Only the initial transfer targets '*'. The opaque document has no host API or management channel. */
@@ -12,12 +13,15 @@ export function frameBridge(
   send: (line: string) => Promise<boolean>,
   share: (reference: Fields | null) => void,
   notify: (reason: 'ready' | 'offline' | 'reselect') => void,
+  history: ReturnType<typeof historyFor>,
+  clearHistory: () => void,
 ) {
   const { port1, port2 } = new MessageChannel();
   const evidence = selection(label, engine);
   const pending = new Map<number, { command: Fields; timer: ReturnType<typeof setTimeout> }>();
   let isClosed = false;
   let isReady = false;
+  let queued: Fields | undefined;
   let last = 0;
   let outgoing = Promise.resolve();
   const start = setTimeout(fail, 30000);
@@ -74,16 +78,24 @@ export function frameBridge(
             fail();
           }
         }).catch(fail);
-      } else if (message.type === 'initialized' && message.version === 1 && message.label === label) {
+      } else if (!isReady && message.type === 'initialized' && message.version === 1 && message.label === label) {
         clearTimeout(start);
         isReady = true;
         notify('ready');
+        const reference = queued ?? history.reopen();
+        queued = undefined;
+        if (reference) {
+          port1.postMessage({ type: 'open', reference });
+        }
       } else if (message.type === 'rejected') {
         evidence.clear();
         share(null);
         notify('reselect');
       } else if (isReady && (message.type === 'share' || message.type === 'selected')) {
         share(evidence.accept(message));
+        if (message.type === 'selected' && message.reference) {
+          history.select(record(message.reference));
+        }
       }
     } catch {
       evidence.clear();
@@ -98,6 +110,10 @@ export function frameBridge(
   return {
     close,
     open(reference: Fields) {
+      // A user search during the handshake takes precedence over automatic restoration.
+      if (!isReady && !isClosed) {
+        queued = reference;
+      }
       if (isReady && !isClosed) {
         port1.postMessage({ type: 'open', reference });
       }
@@ -112,7 +128,10 @@ export function frameBridge(
       clearTimeout(waiting.timer);
       const data = record(message.data);
       evidence.response(waiting.command, data);
-      port1.postMessage(message);
+      port1.postMessage({ ...message, data: history.response(waiting.command, data) });
+      if (waiting.command.op === 'clear' && !data.error) {
+        clearHistory();
+      }
       if (data.error) {
         share(null);
         notify('reselect');

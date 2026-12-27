@@ -28,6 +28,33 @@ const FACT = {
 };
 const SHARE = { type: 'share', reference: { ...FACT, lookup: { name: 'Run', mode: 'declarations' } } };
 
+test('reopened tabs restore a bounded history and a verified position without retaining previews', async () => {
+  const { historyFor, readLocal, writeLocal } = await import(pathToFileURL(join(ROOT, 'client/history.ts')).href);
+  const first = historyFor('first', 'demo');
+  for (let index = 0; index < 32; index++) {
+    first.response(SEARCH, { history: [{ ...SEARCH, name: 'Query' + index }] });
+  }
+  first.response(SEARCH, { history: [SEARCH], rows: ['secret'] });
+  first.select({ ...SHARE.reference, source: 'secret' });
+  const next = historyFor('first', 'demo');
+  assert.equal(next.reopen().hash, FACT.hash);
+  assert.deepEqual(next.reopen().lookup, SHARE.reference.lookup);
+  assert.equal(readLocal('first').includes('secret'), false);
+  assert.equal(historyFor('other', 'demo').reopen(), undefined);
+  assert.equal(historyFor('first', 'other').reopen(), undefined);
+  const init = next.response({ op: 'init' }, { history: [] });
+  assert.equal(init.history.length, 30);
+  assert.equal(init.history[1].name, 'Query31');
+  next.response(SEARCH, { history: [SEARCH] });
+  assert.equal(next.response({ op: 'init' }, {}).history[1].name, 'Query31');
+  next.response({ op: 'clear' }, {});
+  assert.equal(first.reopen(), undefined);
+  const fresh = first.response(SEARCH, { history: [SEARCH, ...init.history] });
+  assert.equal(fresh.history.length, 1);
+  writeLocal('first', '{');
+  assert.equal(next.reopen(), undefined);
+});
+
 test('join a split UTF-8 character and multiple lines, rejecting oversized traffic', () => {
   const messages: unknown[] = [];
   const consume = lines((value: unknown) => messages.push(value));

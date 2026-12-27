@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { frameBridge } from './client/frame';
+import { historyFor, readLocal, writeLocal } from './client/history';
 import { MESSAGES, type Message } from './client/messages';
 import { draft, once } from './client/reference';
 import { Registration } from './client/registration';
@@ -85,7 +86,7 @@ function Panel(props: Props): ReactElement {
   const { workspaceId: workspace, target, client, directory, host, restart, tab, theme: { colors } } = props;
   const { locale, t } = useTranslation(MESSAGES);
   const scope = { workspace, panel: tab.id, target };
-  const address = JSON.stringify([host.id, workspace, directory, target]);
+  const preference = JSON.stringify([host.id, workspace]);
   const send = useRpc(SEND);
   const readNewChatDefault = useRpc(DEFAULTS);
   const [destinationId, setDestination] = useState(workspace);
@@ -105,6 +106,7 @@ function Panel(props: Props): ReactElement {
   const [isEditing, setEditing] = useState(false);
   const [choices, setChoices] = useState<string[]>([]);
   const [binding, setBinding] = useState<Fields>({});
+  const address = JSON.stringify([host.id, binding.historyId]);
   const [health, setHealth] = useState('');
   const [html, setHtml] = useState('');
   const [symbol, setSymbol] = useState('');
@@ -151,6 +153,7 @@ function Panel(props: Props): ReactElement {
       }
       case 'binding':
         key.current = String(message.key);
+        writeLocal(preference, target);
         setBinding(message);
         setHealth(t('checking'));
         setState(message.files === null ? 'missingDatabase' : 'waiting');
@@ -207,6 +210,11 @@ function Panel(props: Props): ReactElement {
       return;
     }
 
+    const history = historyFor(address, target);
+    const previous = history.reopen()?.lookup as Fields | undefined;
+    if (previous?.mode === 'declarations') {
+      setSymbol((value) => value || String(previous.name));
+    }
     const channel = frameBridge(
       frame.current,
       html,
@@ -217,6 +225,11 @@ function Panel(props: Props): ReactElement {
       (line) => rpc.current({ ...scope, key: key.current, line }),
       share,
       setState,
+      history,
+      () => {
+        SAVED.delete(address);
+        setSymbol('');
+      },
     );
     bridge.current = channel;
     return () => {
@@ -374,7 +387,10 @@ export default function contribute(client: PluginClientContext): () => void {
     Component(props) {
       const directory = useWorkspace(props.workspaceId, (workspace) => workspace.directory);
       const { t } = useTranslation(MESSAGES);
-      const [session, setSession] = useState({ target: '', revision: 0 });
+      const [session, setSession] = useState(() => ({
+        target: readLocal(JSON.stringify([props.host.id, props.workspaceId])),
+        revision: 0,
+      }));
       if (
         props.layout.platform !== 'web' ||
         typeof document === 'undefined' ||

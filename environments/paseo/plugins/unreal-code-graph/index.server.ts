@@ -1,5 +1,5 @@
 import type { PluginServerContext } from '@getpaseo/plugin/server';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 import { inlineSetup } from './server/approval';
 import { connect } from './server/process';
@@ -141,7 +141,10 @@ export default function contribute(server: PluginServerContext): () => void {
           return pipe?.send(line) ?? false;
         },
       });
-      await emit({ type: 'binding', key, files, allowIndex: selected.allowIndex, engine: selected.engine?.label });
+      const historyId = createHash('sha256').update(JSON.stringify([
+        selected.daemon, workspace, selected.root, selected.database, target, selected.engine,
+      ])).digest('hex');
+      await emit({ type: 'binding', key, historyId, files, allowIndex: selected.allowIndex, engine: selected.engine?.label });
       if (files !== null && !lifetime.signal.aborted) {
         pipe = connect(selected, emit, () => {
           void emit({ type: 'offline' }).catch(close);
