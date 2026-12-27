@@ -1,0 +1,165 @@
+import type { PluginServerContext } from '@getpaseo/plugin/server';
+import { randomBytes } from 'node:crypto';
+
+import { inlineSetup } from './server/approval';
+import { connect } from './server/process';
+import { configure } from './server/setup';
+import { bindings, health, refresh, verify } from './server/targets';
+import { newChatDefaultForStart } from './server/vendored-modules/new-chat-defaults/store';
+import { DEFAULTS, SEND, SETUP, WATCH } from './shared/contracts';
+import type { Fields } from './shared/protocol';
+
+const STATES = new Set(['old', 'missingTool', 'mismatch', 'missingDatabase', 'denied']);
+
+/** Keep diagnostics, input, and paths out of the wire error channel. */
+function failure(reason: unknown): string {
+  return (reason instanceof Error && STATES.has(reason.message) ? reason.message : 'failed');
+}
+
+/** The SDK provides a private subscription and abort signal, but no caller ID on RPC. */
+export default function contribute(server: PluginServerContext): () => void {
+  const sessions = new Map<string, { close(): void; send(scope: string, line: string): boolean }>();
+  const listeners = new Set<(changed: string) => void>();
+  let isEditing = false;
+  const propose = inlineSetup();
+  server.handle(SETUP, async ({ workspace, proposal }, { paseo, signal, push }) => {
+    if (process.platform !== 'win32' || isEditing) {
+      await push((isEditing ? 'busySetup' : 'windowsOnly'));
+      return;
+    }
+    isEditing = true;
+    try {
+      const current = await paseo.workspaces.ref(workspace).refresh();
+      if (!current?.workspaceDirectory || current.id !== workspace || signal.aborted) {
+        throw new Error('mismatch');
+      }
+      const result = (proposal ?
+        await propose(workspace, current.workspaceDirectory, proposal, signal) :
+        await configure(workspace, current.workspaceDirectory, signal));
+      if (result === 'saved') {
+        for (const invalidate of listeners) {
+          invalidate(workspace);
+        }
+      }
+      await push(result);
+    } catch (reason) {
+      if (!signal.aborted) {
+        const code = failure(reason);
+        await push((code === 'old' || code === 'missingTool' || code === 'mismatch' ? code : 'failed'));
+      }
+    } finally {
+      isEditing = false;
+    }
+  });
+  server.handle(DEFAULTS, ({ provider }) => newChatDefaultForStart(provider));
+  server.handle(SEND, ({ workspace, panel, target, key, line }) => {
+    try {
+      return sessions.get(key)?.send(JSON.stringify([workspace, panel, target]), line) ?? false;
+    } catch {
+      return false;
+    }
+  });
+
+  server.handle(WATCH, async ({ workspace, panel, target }, { paseo, signal, push }) => {
+    const key = randomBytes(32).toString('hex');
+    const scope = JSON.stringify([workspace, panel, target]);
+    const lifetime = new AbortController();
+    let pipe: ReturnType<typeof connect> | undefined;
+    let output = Promise.resolve();
+    let isUpdating = false;
+    function invalidate(changed: string): void {
+      if (changed === workspace) {
+        close();
+        void output.catch(() => undefined).then(() => push('{"type":"reset"}\n')).catch(() => undefined);
+      }
+    }
+
+    function close(): void {
+      listeners.delete(invalidate);
+      sessions.delete(key);
+      lifetime.abort();
+      pipe?.close();
+    }
+
+    // Serialize complete messages, including concurrent doctor and preview results.
+    function emit(message: Fields): Promise<void> {
+      output = output.then(async () => {
+        const line = JSON.stringify(message) + '\n';
+        for (let start = 0; start < line.length && !lifetime.signal.aborted; start += 8192) {
+          await push(line.slice(start, start + 8192));
+        }
+      });
+      return output;
+    }
+
+    signal.addEventListener('abort', close, { once: true });
+    listeners.add(invalidate);
+    try {
+      const current = await paseo.workspaces.ref(workspace).refresh();
+      if (!current || current.id !== workspace || !current.workspaceDirectory || signal.aborted) {
+        throw new Error('mismatch');
+      }
+      const available = bindings(workspace, current.workspaceDirectory);
+      const selected = available.find((entry) => entry.label === target);
+      if (!selected) {
+        await emit({ type: 'choices', labels: available.map((entry) => entry.label) });
+        return close;
+      }
+
+      const files = await verify(selected, lifetime.signal);
+      if (lifetime.signal.aborted) {
+        return close;
+      }
+
+      async function update(): Promise<void> {
+        pipe?.close();
+        try {
+          const latest = await paseo.workspaces.ref(workspace).refresh();
+          const entry = latest && bindings(workspace, latest.workspaceDirectory).find((item) => item.label === target);
+          if (!entry || JSON.stringify(entry) !== JSON.stringify(selected)) {
+            throw new Error('mismatch');
+          }
+          await refresh(entry, lifetime.signal);
+          await emit({ type: 'updated' });
+        } catch (reason) {
+          await emit({ type: failure(reason) });
+        }
+      }
+
+      sessions.set(key, {
+        close,
+        send(owner, line) {
+          if (owner !== scope || isUpdating || lifetime.signal.aborted) {
+            return false;
+          }
+
+          if (line === 'index' && selected.allowIndex) {
+            isUpdating = true;
+            void update().catch(close);
+            return true;
+          }
+          return pipe?.send(line) ?? false;
+        },
+      });
+      await emit({ type: 'binding', key, files, allowIndex: selected.allowIndex, engine: selected.engine?.label });
+      if (files !== null && !lifetime.signal.aborted) {
+        pipe = connect(selected, emit, () => {
+          void emit({ type: 'offline' }).catch(close);
+        });
+        void health(selected, lifetime.signal).then((summary) => {
+          if (!isUpdating) {
+            return emit({ type: 'health', ...summary });
+          }
+        }).catch(() => emit({ type: 'unknown' })).catch(close);
+      }
+    } catch (reason) {
+      await emit({ type: failure(reason) }).catch(close);
+    }
+    return close;
+  });
+  return () => {
+    for (const session of sessions.values()) {
+      session.close();
+    }
+  };
+}

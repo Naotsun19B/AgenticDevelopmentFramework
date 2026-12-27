@@ -1,0 +1,20 @@
+{
+  "imports": [
+    {
+      "to": "server/vendored-modules/provider-aliases",
+      "from": "shared:provider-aliases"
+    },
+    {
+      "to": "client/vendored-modules/provider-aliases",
+      "from": "shared:provider-aliases"
+    },
+    {
+      "to": "client/vendored-modules/chat-starter",
+      "from": "shared:chat-starter"
+    },
+    {
+      "to": "server/vendored-modules/new-chat-defaults",
+      "from": "shared:new-chat-defaults"
+    }
+  ]
+}

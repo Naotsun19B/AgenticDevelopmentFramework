@@ -1,0 +1,123 @@
+import { record, type Fields } from '../shared/protocol';
+
+function safe(value: unknown): string {
+  if (
+    typeof value !== 'string' ||
+    !value.trim() ||
+    value.length > 512 ||
+    /[\p{Cc}\p{Cf}\x60\\{}]|(?:^|[\s"'(=])\/|:\/|(?:^|\/)\.\.?(?:\/|$)|<[/!a-z]+[\s>]/iu.test(value)
+  ) {
+    throw new Error('invalid');
+  }
+  return value.replace(/([*[\]~|<>])/g, '\\$1');
+}
+
+/** Keep the complete original locally. Only render the explicitly allowed fields. */
+export function draft(reference: Fields, isJapanese: boolean): string {
+  const { name, label, origin, path, line, column, resolution } = reference;
+  if (
+    reference.version !== 1 ||
+    !Number.isSafeInteger(line) || Number(line) < 1 ||
+    !Number.isSafeInteger(column) || Number(column) < 1 ||
+    !/^[a-f0-9]{64}$/i.test(String(reference.hash))
+  ) {
+    throw new Error('invalid');
+  }
+
+  const kind = (reference.definition === true ? (isJapanese ? '定義' : 'definition') : safe(reference.kind));
+  const signature = [reference.return, name, reference.parameters, reference.qualifiers]
+    .filter((part) => part !== undefined && part !== '' && part !== null).map(safe).join(' ');
+  const uncertain = (
+    resolution !== 'static' ||
+    Boolean(reference.local_recovery ?? reference.recovered) ||
+    (Array.isArray(reference.conditions) && reference.conditions.length > 0)
+  );
+  const status = (uncertain ? (isJapanese ? '候補' : 'candidate') : (isJapanese ? '静的解析' : 'static analysis'));
+  return [
+    '[' + safe(label) + '] ' + safe(name) + ' (' + kind + ')',
+    safe(origin) + ' / ' + safe(path) + ' ' + line + ':' + column,
+    ...(signature === safe(name) ? [] : [signature]),
+    status + ' (' + safe(resolution) + ')',
+  ].join('\n');
+}
+
+/** Bind share to the latest search, preview and revalidated reference on this port. */
+export function selection(label: string, engine?: string) {
+  let lookup: Fields | undefined;
+  let preview = '';
+  let selected = '';
+  let verified = '';
+  const clear = (): void => {
+    preview = '';
+    selected = '';
+    verified = '';
+  };
+  function identity(value: unknown): string {
+    const reference = record(value);
+    if (reference.label !== label || (reference.origin !== label && reference.origin !== engine)) {
+      throw new Error('invalid');
+    }
+    return JSON.stringify({ ...reference, lookup: undefined });
+  }
+  return {
+    clear,
+    response(command: Fields, data: Fields) {
+      if (data.error) {
+        clear();
+      } else if (command.op === 'search') {
+        clear();
+        lookup = { name: command.name, mode: command.mode };
+      } else if (command.op === 'preview') {
+        clear();
+        if (data.reference) {
+          preview = identity(data.reference);
+        }
+      } else if (command.op === 'reference') {
+        verified = identity(data);
+      }
+    },
+    accept(message: Fields): Fields | null {
+      if (message.reference === null) {
+        clear();
+        return null;
+      }
+
+      const reference = record(message.reference);
+      const key = identity(reference);
+      if (!lookup || JSON.stringify(lookup) !== JSON.stringify(reference.lookup) || key !== preview) {
+        throw new Error('invalid');
+      }
+
+      if (message.type === 'selected') {
+        selected = key;
+        verified = '';
+        return null;
+      }
+
+      if (message.type !== 'share' || key !== selected || key !== verified) {
+        throw new Error('invalid');
+      }
+      verified = '';
+      return reference;
+    },
+  };
+}
+
+/** Re-resolve a single composer immediately before writing. A failed focus must never repeat the edit. */
+export function once(
+  text: string,
+  isCurrent: () => boolean,
+): (resolve: () => readonly { prompt: string; setPrompt(value: string): void }[]) => string {
+  let used = false;
+  return (resolve) => {
+    const composers = resolve();
+    if (used || !isCurrent() || composers.length !== 1) {
+      throw new Error('invalid');
+    }
+    const [composer] = composers;
+    const next = (composer.prompt ? composer.prompt + '\n\n' + text : text);
+    used = true;
+    composer.setPrompt(next);
+    return next;
+  };
+}

@@ -1,0 +1,6 @@
+{
+  "id": "unreal-code-graph",
+  "name": "Code Graph",
+  "description": "Browse a configured UnrealCodeGraph index in a workspace and share reviewed symbol references as unsent drafts.",
+  "requirements": { "paseo": ">=0.22.1" }
+}

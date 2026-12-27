@@ -1,0 +1,163 @@
+// Opt in with the generated plugin's directory (including SDK dependencies) and the portable bin directory.
+import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+const GENERATED = process.env.ADF_TEST_GRAPH_PLUGIN;
+const BIN = process.env.ADF_TEST_UCG_BIN;
+const OPTIONS = { skip: !GENERATED || !BIN, timeout: 30000 };
+
+test('abnormal exit closes stdin and discards delayed replies after replacement', OPTIONS, async (context) => {
+  const { connect } = await import(pathToFileURL(join(GENERATED!, 'server/process.ts')).href);
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new PassThrough(),
+    stdin: new PassThrough(),
+    stderr: new PassThrough(),
+    exitCode: 1,
+  });
+  const mock = context.mock.method(childProcess, 'spawn', () => child);
+  syncBuiltinESMExports();
+  try {
+    const output: unknown[] = [];
+    let failures = 0;
+    const channel = connect(
+      { bin: BIN, root: GENERATED, database: 'unused', label: 'demo' },
+      async (value: unknown) => { output.push(value); },
+      () => { failures++; },
+    );
+    child.stdout.write(JSON.stringify({ type: 'ready', version: 1, label: 'demo', html: 'ucg.connect' }) + '\n');
+    await new Promise((resolve) => setImmediate(resolve));
+    const request = JSON.stringify({ type: 'request', id: 1, command: { op: 'init' } });
+    assert.equal(channel.send(request), true);
+    child.emit('close', 1);
+    child.stdout.write(JSON.stringify({ type: 'result', id: 1, data: {} }) + '\n');
+    assert.equal(child.stdin.writableEnded, true);
+    assert.equal(channel.send(request), false);
+    assert.equal(output.length, 1);
+    assert.equal(failures, 1);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('check trusted workspace, missing DB, old installation and multiple choices', OPTIONS, async (context) => {
+  const { desktop, resolveTargets, verify } = await import(pathToFileURL(join(GENERATED!, 'server/targets.ts')).href);
+  const root = mkdtempSync(join(tmpdir(), 'graph bindings '));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const directory = join(root, 'worktree');
+  mkdirSync(directory);
+  const first = {
+    bin: BIN,
+    root: directory,
+    database: join(root, 'missing.db'),
+    label: 'first',
+    workspace: 'demo',
+    daemon: 'local',
+    allowAuthenticatedReaders: true,
+  };
+  const second = { ...first, label: 'second' };
+  const resolve = (entries: unknown[]) => resolveTargets(entries, 'local', 'demo', directory);
+  assert.equal(resolve([first, second]).length, 2);
+  assert.throws(() => resolve([first, first]), /mismatch/);
+  assert.equal(resolve([{ ...first, daemon: 'remote' }]).length, 0);
+  assert.throws(() => resolve([{ ...first, root }]), /mismatch/);
+  assert.throws(() => resolve([{ ...first, allowAuthenticatedReaders: false }]));
+  assert.equal(await verify(first, context.signal), null);
+  assert.throws(() => desktop({ ...first, bin: root }), /missingTool/);
+  for (const application of ['ucg.exe', 'ucg-desktop.exe']) {
+    writeFileSync(join(root, application), 'standalone-only', 'utf8');
+  }
+  assert.throws(() => desktop({ ...first, bin: root }), /old/);
+});
+
+test('two subscribers have independent pipes and revoked keys cannot address a new panel', OPTIONS, async (context) => {
+  const { default: register } = await import(pathToFileURL(join(GENERATED!, 'index.server.ts')).href);
+  const { lines } = await import(pathToFileURL(join(GENERATED!, 'shared/protocol.ts')).href);
+  const { refresh } = await import(pathToFileURL(join(GENERATED!, 'server/targets.ts')).href);
+  const root = mkdtempSync(join(tmpdir(), 'graph subscriptions '));
+  const original = { ...process.env };
+  context.after(() => {
+    process.env = original;
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+  });
+  process.env.ADF_HOME = root;
+  process.env.PASEO_HOME = root;
+  mkdirSync(join(root, 'config'));
+  writeFileSync(join(root, 'server-id'), 'local', 'utf8');
+  const directory = join(root, 'demo');
+  mkdirSync(directory);
+  writeFileSync(join(directory, 'Demo.cpp'), 'void Run(){}', 'utf8');
+  const entry = {
+    daemon: 'local',
+    workspace: 'demo',
+    root: directory,
+    bin: BIN,
+    database: join(root, 'test.db'),
+    label: 'sample',
+    allowAuthenticatedReaders: true,
+    allowIndex: true,
+  };
+  await refresh(entry, context.signal);
+  writeFileSync(join(root, 'config/unreal-code-graph.json'), JSON.stringify([entry]), 'utf8');
+  const handlers = new Map<string, CallableFunction>();
+  const stop = register({
+    handle(contract: { name: string }, handle: CallableFunction) {
+      handlers.set(contract.name, handle);
+    },
+  });
+  const watch = handlers.get('graph.watch')!;
+  const send = handlers.get('graph.send')!;
+  const scope = { workspace: 'demo', panel: 'same-tab-id', target: 'sample' };
+  const workspace = { id: 'demo', workspaceDirectory: directory };
+  const paseo = { workspaces: { ref: () => ({ refresh: async () => workspace }) } };
+  async function subscribe() {
+    const controller = new AbortController();
+    const ready = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<void>();
+    let key = '';
+    let replies = 0;
+    const push = lines((data: Record<string, unknown>) => {
+      if (data.type === 'binding') {
+        key = String(data.key);
+      }
+      if (data.type === 'ready') {
+        ready.resolve();
+      }
+      if (data.type === 'result') {
+        replies++;
+        result.resolve();
+      }
+    });
+    await watch(scope, { paseo, signal: controller.signal, push });
+    await ready.promise;
+    return { controller, key, result: result.promise, count: () => replies };
+  }
+  try {
+    const [first, second] = await Promise.all([subscribe(), subscribe()]);
+    assert.notEqual(first.key, second.key);
+    const line = JSON.stringify({ type: 'request', id: 1, command: { op: 'init' } });
+    const request = { ...scope, line, key: first.key };
+    assert.equal(send({ ...request, key: '0'.repeat(64) }), false);
+    assert.equal(send({ ...request, panel: 'other' }), false);
+    assert.equal(send({ ...request, workspace: 'other' }), false);
+    assert.equal(send(request), true);
+    await first.result;
+    assert.equal(first.count(), 1);
+    assert.equal(second.count(), 0);
+    first.controller.abort();
+    assert.equal(send({ ...request, line: 'index' }), false);
+    assert.equal(send({ ...request, key: second.key }), true);
+    await second.result;
+    assert.equal(second.count(), 1);
+  } finally {
+    stop();
+  }
+});
