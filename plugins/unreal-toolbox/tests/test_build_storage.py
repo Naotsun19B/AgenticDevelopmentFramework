@@ -20,6 +20,12 @@ def _write(path: Path, content: str) -> None:
     path.write_text(content, encoding='utf-8')
 
 
+def _creation_time(path: Path) -> int:
+    """Read the creation time as UBT sees it (st_ctime_ns is deprecated for this since Python 3.12)."""
+    metadata = path.stat()
+    return getattr(metadata, 'st_birthtime_ns', metadata.st_ctime_ns)
+
+
 def _key(minor: int) -> str:
     return build_storage.engine_key('UE', {'MajorVersion': 5, 'MinorVersion': minor})
 
@@ -64,7 +70,10 @@ class StorageTests(unittest.TestCase):
         with build_storage.building(project, roots, config, _key(7)):
             _write(output, 'object')
             _write(binary, 'binary')
-            modified = output.stat().st_mtime_ns
+            # An hour-old build separates its write time from the time of any copy.
+            modified = output.stat().st_mtime_ns - 3_600_000_000_000
+            for path in (output, binary):
+                os.utime(path, ns=(modified, modified))
 
         def corrupt(_source: Path, destination: Path, **_options: object) -> None:
             _write(destination / 'Win64/App.obj', 'broken')
@@ -74,6 +83,14 @@ class StorageTests(unittest.TestCase):
             with build_storage.building(project, roots, config, _key(8)):
                 self.fail('Accepted a corrupt copy')
         self.assertEqual(output.read_text(encoding='utf-8'), 'object')
+
+        if os.name == 'nt':
+            denied = patch.object(build_storage, '_set_creation_time', side_effect=PermissionError('denied'))
+            with denied, self.assertRaisesRegex(PermissionError, 'denied'):
+                with build_storage.building(project, roots, config, _key(8)):
+                    self.fail('Accepted a copy with a misleading creation time')
+            self.assertEqual(output.read_text(encoding='utf-8'), 'object')
+            self.assertEqual(binary.read_text(encoding='utf-8'), 'binary')
 
         remove = build_storage._remove_output
 
@@ -90,12 +107,43 @@ class StorageTests(unittest.TestCase):
         with build_storage.building(project, roots, config, _key(8)):
             self.assertFalse(output.exists())
             self.assertFalse(binary.exists())
+        parked = [path for path in Path(project / config['path']).rglob('App.*') if path.is_file()]
+        self.assertEqual(len(parked), 2)
+        self._check_times(parked, modified)
+
+        # Slots parked before creation times were aligned must recover on their next restore.
+        if os.name == 'nt':
+            for path in parked:
+                build_storage._set_creation_time(path, modified + 1_800_000_000_000)
+                self.assertGreater(_creation_time(path), path.stat().st_mtime_ns)
         relocated = {'path': 'Relocated'}
         build_storage.migrate(project, relocated)
         with build_storage.building(project, roots, relocated, _key(7)):
             self.assertEqual(output.read_text(encoding='utf-8'), 'object')
-            self.assertEqual(output.stat().st_mtime_ns, modified)
             self.assertEqual(binary.read_text(encoding='utf-8'), 'binary')
+            self._check_times([output, binary], modified)
+
+    def _check_times(self, paths: list[Path], modified: int) -> None:
+        """Require the original write time, and on Windows a creation time that is not newer."""
+        for path in paths:
+            self.assertEqual(path.stat().st_mtime_ns, modified)
+            if os.name == 'nt':
+                self.assertLessEqual(_creation_time(path), modified)
+
+    @unittest.skipUnless(os.name == 'nt', 'Creation times are only adjusted on Windows')
+    def test_creation_time(self) -> None:
+        """Change read-only files without touching their write time, and report a missing file."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'App.dll'
+            _write(path, 'binary')
+            modified = path.stat().st_mtime_ns
+            path.chmod(0o444)
+            build_storage._set_creation_time(path, modified - 1_000_000_000)
+            self.assertEqual(_creation_time(path), modified - 1_000_000_000)
+            self.assertEqual(path.stat().st_mtime_ns, modified)
+            path.chmod(0o666)
+            with self.assertRaises(FileNotFoundError):
+                build_storage._set_creation_time(path.with_name('missing.dll'), modified)
 
     def test_build_entry(self) -> None:
         """Run build.py with only discovery, coordination and compiler replaced."""

@@ -1,5 +1,6 @@
 """Rotate UBT outputs without changing compiler-visible paths."""
 
+import ctypes
 import hashlib
 import json
 import os
@@ -9,12 +10,26 @@ import stat
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from ctypes import wintypes
 from pathlib import Path
+from typing import Final
 
 if os.name == 'nt':
     import msvcrt
 else:
     import fcntl
+
+# CreateFileW access right that allows changing timestamps, even on read-only files.
+_FILE_WRITE_ATTRIBUTES: Final = 0x0100
+
+# CreateFileW sharing mode: other processes may read, write and delete.
+_FILE_SHARE_ALL: Final = 0x0007
+
+# CreateFileW disposition: never create a missing file.
+_OPEN_EXISTING: Final = 3
+
+# FILETIME of 1970-01-01. FILETIME counts 100-nanosecond units from 1601-01-01.
+_UNIX_EPOCH_FILETIME: Final = 116_444_736_000_000_000
 
 
 def _digest(value: str) -> str:
@@ -173,6 +188,50 @@ def _inventory(root: Path) -> dict[str, str]:
     return entries
 
 
+def _set_creation_time(path: Path, time_ns: int) -> None:
+    """Change only the creation time of a file on Windows."""
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel32.CreateFileW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.SetFileTime.argtypes = (wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 3)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    handle = kernel32.CreateFileW(str(path), _FILE_WRITE_ATTRIBUTES, _FILE_SHARE_ALL, None, _OPEN_EXISTING, 0, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error(), f'Cannot open {path} to set its creation time')
+
+    try:
+        ticks = time_ns // 100 + _UNIX_EPOCH_FILETIME
+        created = wintypes.FILETIME(ticks & 0xFFFFFFFF, ticks >> 32)
+        if not kernel32.SetFileTime(handle, ctypes.byref(created), None, None):
+            raise ctypes.WinError(ctypes.get_last_error(), f'Cannot set the creation time of {path}')
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _align_creation_times(root: Path) -> None:
+    """Make copied outputs look as old as the build that wrote them.
+
+    UBT dates an output by the newer of its write and creation times. A copy keeps the write time but is created
+    now, which would hide every source edited while the output was parked. Call this on the final path: NTFS can
+    give a file renamed to a recently freed name the creation time of the file that had that name before.
+    """
+    if os.name != 'nt':
+        return
+
+    for path in ([root] if root.is_file() else root.rglob('*')):
+        if path.is_file():
+            _set_creation_time(path, path.stat().st_mtime_ns)
+
+
 def _remove_output(path: Path) -> None:
     if path.is_dir():
         shutil.rmtree(path)
@@ -230,6 +289,7 @@ def _transfer(source: Path, destination: Path, journal: Path, state: dict) -> No
         if source.exists() and not _inventory(source).items() <= copied.items():
             raise ValueError(f'Original output changed during recovery: {source}')
 
+    _align_creation_times(destination)
     if source.exists():
         _remove_output(source)
     pending.pop('copy')
