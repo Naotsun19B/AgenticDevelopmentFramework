@@ -92,11 +92,17 @@ export function createWeeklyReader(): (
       pythonCommand(),
       [join(root, 'bin', 'adf_launch.py'), 'usage-analytics', script, '--record'],
       { encoding: 'utf8', timeout: 55_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
-      (error, output) => {
+      (error, output, diagnostics) => {
         isRunning = false;
+        // The last line names the cause, below any traceback.
+        const cause = diagnostics.trim().split(/\r?\n/).at(-1);
         if (error) {
-          console.warn('[provider-status] Weekly usage unavailable.');
+          console.warn(`[provider-status] Weekly usage unavailable: ${cause || error.message}`);
           return;
+        }
+
+        if (cause) {
+          console.warn(`[provider-status] Weekly usage: ${cause}`);
         }
 
         try {

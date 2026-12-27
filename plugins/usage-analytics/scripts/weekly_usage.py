@@ -31,10 +31,39 @@ def _read(path: Path) -> list[_Reading]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _read_recorded(path: Path, should_set_aside: bool) -> Any | None:
+    """Return a file this script recorded, or None when it is missing or damaged.
+
+    Losing power can leave a file with its full length but no content. Failing on it would stop every
+    later analysis, so a recording run keeps the damaged file under another name and starts over.
+    """
+    if not path.is_file():
+        return None
+
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        print(f"weekly_usage: ignoring the damaged {path.name}: {error}", file=sys.stderr)
+
+    if should_set_aside:
+        path.replace(path.with_name(f"{path.stem}.damaged-{int(time() * 1000)}{path.suffix}"))
+    return None
+
+
+def _save(path: Path, value: Any) -> None:
+    """Replace a file only after its new content is on the disk, so losing power keeps one of the two."""
+    temporary = path.with_suffix(f".{os.getpid()}.tmp")
+    with temporary.open("w", encoding="utf-8") as stream:
+        json.dump(value, stream)
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(path)
+
+
 def _history(root: Path, now: int, incoming: list[_Reading]) -> list[_Reading]:
     """Keep one reading per account and sample time, including compatible older observations."""
     path = root / "state/usage-analytics/quota-history.json"
-    readings = _read(path)
+    readings: list[_Reading] = _read_recorded(path, bool(incoming)) or []
     if not readings:
         for name in ("weekly-samples.json", "weekly.json"):
             for sample in _read(root / "usage-analytics" / name):
@@ -48,9 +77,7 @@ def _history(root: Path, now: int, incoming: list[_Reading]) -> list[_Reading]:
     ordered = sorted(unique.values(), key=lambda sample: sample["at"])
     if incoming and (ordered != readings or not path.exists()):
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(f".{os.getpid()}.tmp")
-        temporary.write_text(json.dumps(ordered), encoding="utf-8")
-        temporary.replace(path)
+        _save(path, ordered)
     return ordered
 
 
@@ -115,17 +142,16 @@ def _weights(directory: Path, latest: _Reading, intervals: list[Counters], shoul
 
     identity = json.dumps([latest["source"], latest["id"], latest.get("plan")])
     path = directory / ("weights-" + sha256(identity.encode("utf-8")).hexdigest() + ".json")
-    if path.exists():
-        fresh, cached, output = json.loads(path.read_text(encoding="utf-8"))
+    recorded = _read_recorded(path, should_record)
+    if recorded is not None:
+        fresh, cached, output = recorded
         return fresh, cached, output
 
     fitted = (estimate(intervals) if should_record else None)
     if fitted is None:
         return RAW
 
-    temporary = path.with_suffix(f".{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(fitted), encoding="utf-8")
-    temporary.replace(path)
+    _save(path, fitted)
     return fitted
 
 

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import time
@@ -54,7 +55,7 @@ class WeeklyUsageTests(unittest.TestCase):
             "percent": percent,
         }
 
-    def _run(self, *samples: dict[str, Any]) -> dict[str, Any]:
+    def _run_all(self, *samples: dict[str, Any]) -> list[dict[str, Any]]:
         output = subprocess.run(
             [sys.executable, str(_SCRIPT), *(["--record"] if samples else [])],
             input=json.dumps(samples),
@@ -63,7 +64,10 @@ class WeeklyUsageTests(unittest.TestCase):
             encoding="utf-8",
             check=True,
         )
-        return json.loads(output.stdout)[0]
+        return json.loads(output.stdout)
+
+    def _run(self, *samples: dict[str, Any]) -> dict[str, Any]:
+        return self._run_all(*samples)[0]
 
     def test_reset_and_weighted_average(self) -> None:
         """Do not connect resets or lose tokens at an unchanged reading."""
@@ -87,6 +91,31 @@ class WeeklyUsageTests(unittest.TestCase):
         self.assertEqual([row["percent"] for row in result["windows"]], [60, 25])
         self.assertEqual([row["offset"] for row in result["windows"]], [1, 0])
         self.assertEqual([point["capacity"] for point in result["points"]], [400, 1000, 1600])
+
+    def test_history_blanked_by_a_power_loss(self) -> None:
+        """Set an unreadable history aside once and start over, without touching it when only reading."""
+        path = self.path.parent / "quota-history.json"
+        damaged = bytes(4096)
+        path.write_bytes(damaged)
+        self.assertEqual(self._run_all(), [])
+        self.assertEqual(path.read_bytes(), damaged)
+
+        self.assertEqual(self._run(self._sample(-5, 10), self._sample(0, 25))["current"], 16)
+        self.assertEqual(len(json.loads(path.read_text(encoding="utf-8"))), 2)
+        kept = list(path.parent.glob("quota-history.damaged-*.json"))
+        self.assertEqual([copy.read_bytes() for copy in kept], [damaged])
+
+        self._run(self._sample(0, 25))
+        self.assertEqual(list(path.parent.glob("quota-history.damaged-*.json")), kept)
+
+    def test_weights_blanked_by_a_power_loss(self) -> None:
+        """Fall back to unweighted totals when the frozen weights cannot be read."""
+        samples = (self._sample(-5, 10), self._sample(0, 25))
+        identity = json.dumps(["codex", "codex:test", None])
+        path = self.path.parent / ("weights-" + sha256(identity.encode("utf-8")).hexdigest() + ".json")
+        path.write_bytes(bytes(47))
+        self.assertEqual(self._run(*samples)["basis"], "raw")
+        self.assertFalse(path.exists())
 
     def test_archived_full_quotas(self) -> None:
         """Keep both full quotas of a reset week, using only the last for weekly comparisons."""
