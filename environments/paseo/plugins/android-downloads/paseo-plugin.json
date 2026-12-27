@@ -1,0 +1,6 @@
+{
+  "id": "android-downloads",
+  "name": "Android Downloads",
+  "description": "Save selected files from the Android app cache to a folder on this device.",
+  "requirements": { "paseo": ">=0.22.1" }
+}
