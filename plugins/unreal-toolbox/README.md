@@ -4,6 +4,8 @@ Unreal Engine の C++ プロジェクトを対象にした開発支援のパッ�
 
 Windows と、Epic Games Launcher で導入したエンジン（Windows Registry に登録されるもの）を前提にしている。
 
+両調査担当は [UnrealCodeGraph の任意連携](references/unreal-code-graph.md) に対応する。既定は無効。利用者が準備した実行ファイルと索引を参照し、設定や索引は変更しない。実機テストは環境変数 `ADF_TEST_UCG` に実行ファイルの絶対パスを指定してパックの unittest を実行する。合成データは一時ディレクトリ内で作成する。
+
 ## 1. 構成
 
 | 種類 | 名前 | 内容 |
@@ -30,6 +32,7 @@ Windows と、Epic Games Launcher で導入したエンジン（Windows Registry
 | `setup_cache.py` | プロジェクトのキャッシュの作成（`.uproject` と UnrealBuildTool の所在） |
 | `regenerate_project.py` | プロジェクトファイルの再生成と、`.ai-work` のドキュメントのソリューションへの追加 |
 | `api_since_finder.py` | API の変更履歴の検索（エンジンの Git リポジトリ、または導入済みの版） |
+| `unreal_code_graph.py` | 設定済みの UnrealCodeGraph への問い合わせと要確認項目の判定 |
 | `lint_clang_source_issues.py` | Clang 向けの静的検査 |
 | `pack_calls.py` | ほかのパックのスクリプトの呼び出しと、セッションの識別（§4） |
 

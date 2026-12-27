@@ -52,6 +52,8 @@ max-turns: 20
 
 UE プレフィックス（F/U/A/E/I）が付いていない場合はバリエーションも候補として持つ。
 
+環境変数 `ADF_UCG_CONFIG` が設定済みのときだけ `{{adf:reference unreal-toolbox:unreal-code-graph.md}}` を読み、対象版を比較する。Phase 3・4 は不足分に限り、確認済みの版・マーカーは再検索しない。厳密な導入コミットは Git 履歴で確認する。
+
 ## Phase 3: Search A — API 存在確認（追加・削除の特定）
 
 ```bash
@@ -65,8 +67,8 @@ UE プレフィックス（F/U/A/E/I）が付いていない場合はバリエ�
 
 JSON 出力の重要フィールド:
 - `search_mode`: 実際に使用されたモード（`git` / `local`）
-- `since_version`: 最初にヒットしたバージョン（= 追加バージョン）
-- `removed_in_version`: ヒットが途切れた次のバージョン（null = 現在も存在）
+- `since_version`: 調査範囲で最初にヒットした版。直前の版が未確認なら初出とは断定しない
+- `removed_in_version`: ヒットが途切れた版。欠測や検索漏れを除外できるまで削除は未確認
 - `versions[].hit`: バージョン別 hit/miss
 - `versions[].first_match`: 最初にヒットした行（ファイルパス・行番号含む）
 
@@ -111,8 +113,8 @@ Search A の `first_match` に `UE_DEPRECATED` が含まれていればスキッ
 |------|------|---------|
 | 存在（active） | ✅ | ヒットあり・非推奨マーカーなし |
 | 非推奨（deprecated） | ⚠️ | ヒットあり + `UE_DEPRECATED` あり |
-| 削除（removed） | ❌ | 旧バージョンにヒット・新バージョンで消える |
-| 未確認 | ❓ | 全バージョンでヒットなし |
+| 削除（removed） | ❌ | 連続した版で存在から削除への変化を確認 |
+| 未確認 | ❓ | 欠測、ヒットなし、候補を絞れない場合 |
 
 以下の形式で報告する:
 
