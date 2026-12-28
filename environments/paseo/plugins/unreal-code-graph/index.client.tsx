@@ -28,6 +28,11 @@ import { lines, type Fields } from './shared/protocol';
 
 // Keep full references local to this client, even when a workspace tab is remounted.
 const SAVED = new Map<string, Fields>();
+const SKILLS = {
+  Codex: '$unreal-toolbox:setup-code-graph',
+  Claude: '/unreal-toolbox:setup-code-graph',
+  Antigravity: '/unreal-toolbox-setup-code-graph',
+} as const;
 
 type Props = PluginWorkspacePanelProps & {
   // The plugin instance that owns the composers.
@@ -104,6 +109,9 @@ function Panel(props: Props): ReactElement {
   const agents = useAgents(query);
   const [state, setState] = useState<Message>('waiting');
   const [isEditing, setEditing] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [command, setCommand] = useState<string>(SKILLS.Codex);
+  const [copyState, setCopyState] = useState<Message>('copySkill');
   const [choices, setChoices] = useState<string[]>([]);
   const [binding, setBinding] = useState<Fields>({});
   const address = JSON.stringify([host.id, binding.historyId]);
@@ -139,6 +147,9 @@ function Panel(props: Props): ReactElement {
       return;
     }
     switch (message.type) {
+      case 'skill':
+        setNeedsSetup(message.isConfigured === false);
+        return;
       case 'reset':
         restart('');
         return;
@@ -300,13 +311,33 @@ function Panel(props: Props): ReactElement {
     }).catch(() => setState('offline'));
   }
 
+  const hint = needsSetup && (
+    <View style={{ backgroundColor: colors.surface0, padding: 10, gap: 6 }}>
+      <Text style={{ color: colors.foreground }}>{t('setupHint')}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {Object.entries(SKILLS).map(([provider, skill]) => (
+          <View key={provider}>{action((command === skill ? '✓ ' : '') + provider, () => {
+            setCommand(skill);
+            setCopyState('copySkill');
+          })}</View>
+        ))}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+        <Text selectable style={{ color: colors.foreground }}>{command}</Text>
+        {action(t(copyState), () => {
+          void copyText(command).then(() => setCopyState('copied')).catch(() => setCopyState('unavailable'));
+        })}
+      </View>
+    </View>
+  );
   if (isEditing || state === 'unregistered') {
-    return <Registration {...props} close={() => restart(target)} />;
+    return <Registration {...props} hint={hint} close={() => restart(target)} />;
   }
 
   const saved = SAVED.get(address);
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0, padding: 6, gap: 6 }}>
+      {hint}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         <Text selectable style={{ color: colors.foreground }}>{target} {t(offline ? 'offline' : state)}</Text>
         {typeof binding.files === 'number' && (

@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { inlineSetup } from './server/approval';
 import { connect } from './server/process';
 import { configure } from './server/setup';
+import { hasSetup } from './server/skill';
 import { bindings, health, refresh, verify } from './server/targets';
 import { newChatDefaultForStart } from './server/vendored-modules/new-chat-defaults/store';
 import { DEFAULTS, SEND, SETUP, WATCH } from './shared/contracts';
@@ -101,6 +102,10 @@ export default function contribute(server: PluginServerContext): () => void {
       }
       const available = bindings(workspace, current.workspaceDirectory);
       const selected = available.find((entry) => entry.label === target);
+      if (selected || !available.length) {
+        const isConfigured = !!selected && hasSetup(selected.root, selected.label, selected.database);
+        await emit({ type: 'skill', isConfigured });
+      }
       if (!selected) {
         await emit({ type: 'choices', labels: available.map((entry) => entry.label) });
         return close;

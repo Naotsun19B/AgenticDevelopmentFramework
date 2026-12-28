@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -11,6 +12,8 @@ after(() => rmSync(GENERATED, { recursive: true, force: true }));
 const TOOL = fileURLToPath(new URL('../tools/lay_out_plugins.py', import.meta.url));
 execFileSync(process.env.ADF_TEST_PYTHON || 'python', [TOOL, GENERATED]);
 const ROOT = join(GENERATED, 'unreal-code-graph');
+const { hasSetup } = await import(pathToFileURL(join(ROOT, 'server/skill.ts')).href);
+
 const { lines, requestLine } = await import(pathToFileURL(join(ROOT, 'shared/protocol.ts')).href);
 const { selection, draft, once } = await import(pathToFileURL(join(ROOT, 'client/reference.ts')).href);
 const SEARCH = { op: 'search', name: 'Run', mode: 'declarations', label: 'demo' };
@@ -122,4 +125,22 @@ test('only a confirmed destination receives a single edit, keeping text and atta
   assert.throws(() => submit(resolve));
   assert.equal(composer.prompt, 'existing\n\ntext');
   assert.deepEqual(composer.attachments, ['image']);
+});
+
+test('the setup hint follows this workspace, database, label and installed client files', () => {
+  const root = join(GENERATED, 'demo');
+  const folder = join(root, '.agents/unreal-code-graph');
+  mkdirSync(folder, { recursive: true });
+  assert.equal(hasSetup(root, 'game', 'db'), false);
+  const settings = '{"mcpServers":{"ucg":{}}}';
+  const digest = createHash('sha256').update(settings).digest('hex');
+  const receipt = { database: 'db', label: 'game', files: { '.mcp.json': digest } };
+  writeFileSync(join(folder, 'setup.json'), JSON.stringify(receipt), 'utf8');
+  assert.equal(hasSetup(root, 'game', 'db'), false);
+  writeFileSync(join(root, '.mcp.json'), settings, 'utf8');
+  assert.equal(hasSetup(root, 'game', 'db'), true);
+  assert.equal(hasSetup(root, 'other', 'db'), false);
+  assert.equal(hasSetup(root, 'game', 'other'), false);
+  writeFileSync(join(root, '.mcp.json'), '{}', 'utf8');
+  assert.equal(hasSetup(root, 'game', 'db'), false);
 });

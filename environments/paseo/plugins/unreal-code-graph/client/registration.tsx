@@ -20,7 +20,9 @@ function Pending({ workspace, proposal, finish }: {
 }
 
 /** Render the same form in a workspace pane or a narrow Explorer tab. */
-export function Registration({ workspaceId, theme, directory, target, close }: PluginWorkspacePanelProps & {
+export function Registration({ workspaceId, theme, directory, target, close, hint }: PluginWorkspacePanelProps & {
+  // Optional setup instructions share the registration form's scroll area.
+  hint: ReactElement | false;
   directory: string;
   target: string;
   close(): void;
@@ -102,6 +104,7 @@ export function Registration({ workspaceId, theme, directory, target, close }: P
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colors.surface0 }}
       contentContainerStyle={{ padding: 16, gap: 12, width: '100%', maxWidth: 700 }}>
+      {hint}
       <Text style={{ ...foreground, fontSize: 18, fontWeight: '600' }}>{t('setup')}</Text>
       <Text selectable style={{ color: colors.foregroundMuted }}>{directory}</Text>
       {target && check(t('replace') + ' · ' + target, replace, setReplace)}
