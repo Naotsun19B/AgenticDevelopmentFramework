@@ -6,7 +6,7 @@ import type { EN_MESSAGES } from './en';
 
 /** Every UI message of the settings screen itself, in Japanese. */
 export const JA_MESSAGES = {
-  title: 'Plugin Settings',
+  title: 'プラグイン設定',
   backToCategories: 'すべての設定',
   groups: {
     agents: 'エージェント',
