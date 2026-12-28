@@ -71,7 +71,8 @@ def _workspace(root: Path, paseo: Path) -> dict:
     if not path.exists():
         return {}
 
-    matches = [row for row in json.loads(path.read_text(encoding="utf-8-sig")) if Path(row["cwd"]) == root]
+    workspaces = json.loads(path.read_text(encoding="utf-8-sig"))
+    matches = [row for row in workspaces if Path(row["cwd"]).resolve() == root]
     if not matches:
         return {}
 
@@ -191,7 +192,9 @@ def main() -> None:
     parser.add_argument("--label")
     options = parser.parse_args()
     home = Path(os.environ.get("ADF_HOME") or Path.home() / ".adf").resolve()
-    root = next(parent for parent in (Path.cwd(), *Path.cwd().parents) if any(parent.glob("*.uproject")))
+    # Expand Windows 8.3 aliases before checking for links below the project root.
+    directory = Path.cwd().resolve()
+    root = next(parent for parent in (directory, *directory.parents) if any(parent.glob("*.uproject")))
     projects = list(root.glob("*.uproject"))
     if len(projects) != 1:
         raise ValueError("Expected a single .uproject in the selected directory")

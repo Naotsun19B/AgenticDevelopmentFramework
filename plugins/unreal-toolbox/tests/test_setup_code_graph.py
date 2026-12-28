@@ -1,5 +1,6 @@
 """Exercise workspace setup with isolated client files and an optional real UCG."""
 
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -61,6 +62,23 @@ class ProjectTests(unittest.TestCase):
         result = self.run_setup("--executable", str(executable), "--apply")
         self.assertIn(b"Conflicting project", result.stderr)
         self.assertNotIn(b"ucg", (self.root / ".mcp.json").read_bytes())
+        self.assertFalse((self.root / ".agents").exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows short paths")
+    def test_short_project_path(self) -> None:
+        """A short working directory must not look like a linked settings directory."""
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetShortPathNameW(str(self.root), buffer, len(buffer))
+        self.assertTrue(0 < length < len(buffer))
+        if Path(buffer.value) == self.root.resolve():
+            self.skipTest("Short names are disabled on this volume")
+
+        executable = self.home / "ucg.exe"
+        executable.touch()
+        self.root = Path(buffer.value)
+        preview = self.run_setup("--executable", str(executable))
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(Path(json.loads(preview.stdout)["target"]["root"]), self.root.resolve())
         self.assertFalse((self.root / ".agents").exists())
 
     @unittest.skipUnless(_BINARY, "Set ADF_TEST_UCG to a portable installation")
