@@ -1,4 +1,4 @@
-import { type PluginClientContext, type PluginTimelineItemProps, useTranslation } from '@getpaseo/plugin/client';
+import { type PluginClientContext, type PluginTimelineItemProps, useSettings, useTranslation } from '@getpaseo/plugin/client';
 import { Markdown } from '@getpaseo/plugin/client/ui';
 import { type ReactElement, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -6,6 +6,11 @@ import { z } from 'zod';
 
 import { createClearPills } from './client/clear-pill';
 import { CommandBlock } from './client/command-block';
+import { RunnableMessage } from './client/terminals/client/runnable-message';
+import { clearRuns } from './client/terminals/client/runs';
+import { CommandSettingsScreen } from './client/terminals/client/settings-screen';
+import { hasShellBlock } from './client/terminals/shared/blocks';
+import { displaySettings } from './client/terminals/shared/settings';
 import { messages } from './client/translations';
 import { applyPressRouting } from './client/workflow-switch';
 import { commandOfferPrepare, commandOfferRun, commandOffersWatch } from './shared/contracts';
@@ -15,10 +20,7 @@ import { EMPTY_ROUTING, type WorkflowRouting } from './shared/vendored-modules/w
 const ROW_KIND = 'command-reply';
 const REPLY_SCHEMA = z.object({
   messageId: z.string().nullable(),
-  beforeRecommended: z.string(),
-  beforeAlternatives: z.string(),
-  trailing: z.string(),
-  batches: z.array(z.array(z.string()).min(1)).min(1),
+  text: z.string(),
 });
 
 /** Render only completed recommendations. The original reply remains in Paseo's history. */
@@ -47,7 +49,8 @@ export default function contribute(client: PluginClientContext): () => void {
   function CommandReply({ agentId, item, theme }: PluginTimelineItemProps<z.infer<typeof REPLY_SCHEMA>>): ReactElement {
     const { t } = useTranslation(messages);
     const { colors } = theme;
-    const { messageId, beforeRecommended, beforeAlternatives, trailing, batches } = item.data;
+    const { messageId, text } = item.data;
+    const settings = useSettings(displaySettings);
     const [isSending, setSending] = useState(false);
     const [failure, setFailure] = useState('');
 
@@ -69,22 +72,42 @@ export default function contribute(client: PluginClientContext): () => void {
       }
     };
 
+    const renderSection = (content: string, section: string): ReactElement => {
+      if (settings.status !== 'ready' || !settings.values.showTerminalButtons || !hasShellBlock(content)) {
+        return <Markdown>{content}</Markdown>;
+      }
+
+      return <RunnableMessage text={content} {...{ agentId, theme, section, messageId }} />;
+    };
+
+    const parsed = splitRecommendation(text);
+    if (!parsed || (settings.status === 'ready' && !settings.values.showRecommendations)) {
+      return renderSection(text, 'whole');
+    }
+
+    const { beforeRecommended, beforeAlternatives, trailing, batches } = parsed;
     const actions = { theme, isSending, onRun: press };
     return (
       <View style={{ gap: 8 }}>
-        <Markdown>{beforeRecommended}</Markdown>
+        {renderSection(beforeRecommended, 'intro')}
         <CommandBlock {...actions} batches={[batches[0]]} />
-        {beforeAlternatives && <Markdown>{beforeAlternatives}</Markdown>}
+        {beforeAlternatives && renderSection(beforeAlternatives, 'alternatives')}
         {batches.length > 1 && <CommandBlock {...actions} batches={batches.slice(1)} />}
         {failure && <Text style={{ color: colors.foreground }}>{t('failed')} {failure}</Text>}
-        {trailing && <Markdown>{trailing}</Markdown>}
+        {trailing && renderSection(trailing, 'trailing')}
       </View>
     );
   }
 
+  const removeSettings = client.addSettingsScreen({
+    id: 'command-buttons',
+    title: 'Command buttons',
+    icon: 'SquareTerminal',
+    Component: CommandSettingsScreen,
+  });
   const removeRenderer = client.addTimelineRenderer({
     kind: ROW_KIND,
-    version: 2,
+    version: 3,
     schema: REPLY_SCHEMA,
     Component: CommandReply,
   });
@@ -96,19 +119,20 @@ export default function contribute(client: PluginClientContext): () => void {
         return undefined;
       }
 
-      const parsed = splitRecommendation(item.text);
-      if (!parsed) {
+      if (!splitRecommendation(item.text) && !hasShellBlock(item.text)) {
         return undefined;
       }
 
-      const data = { ...parsed, messageId: item.messageId ?? null };
-      return { items: [{ type: 'plugin', kind: ROW_KIND, version: 2, data }] };
+      const data = { text: item.text, messageId: item.messageId ?? null };
+      return { items: [{ type: 'plugin', kind: ROW_KIND, version: 3, data }] };
     },
   });
 
   return () => {
     void removeTransformer();
     void removeRenderer();
+    void removeSettings();
+    clearRuns();
     subscription();
     clearPills.dispose();
   };

@@ -6,7 +6,9 @@ import { Pressable, Text, View } from 'react-native';
 import { messages } from './translations';
 
 /** Center one pair of controls beside each batch, including wrapped and multiline commands. */
-export function CommandBlock({ theme, batches, isSending, onRun }: {
+export function CommandBlock({ theme, batches, isSending, onRun, shell }: {
+  /** Display the terminal destination alongside shell commands. */
+  shell?: string;
   theme: PluginHostProps['theme'];
   batches: string[][];
   isSending: boolean;
@@ -28,13 +30,14 @@ export function CommandBlock({ theme, batches, isSending, onRun }: {
 
   return (
     <View style={{ backgroundColor: colors.surface2, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}>
+      {shell && <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{shell}</Text>}
       {batches.map((lines, index) => {
         const text = lines.join('\n');
         const controls = (
           <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: 4 }}>
             <Pressable
               accessibilityRole='button'
-              accessibilityLabel={t('run') + ' ' + text}
+              accessibilityLabel={[t('run'), shell, text].filter(Boolean).join(' ')}
               disabled={isSending}
               onPress={() => void onRun(lines)}
               style={({ pressed }) => ({
