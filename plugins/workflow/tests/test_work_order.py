@@ -289,6 +289,14 @@ class WorkOrderTests(unittest.TestCase):
         self.assertIn("in progress as .ai-work/Features/B-003-ThirdFeature", output)
         self.assertIn("0/4 Stage A", output)
 
+    def test_work_order_recognizes_a_later_number_in_a_bundle(self) -> None:
+        """A sorted directory prefix may put the first open work item last."""
+        _set_up_project(self.project_root, "## 作業順\n### Stage A\n- [ ] B-003 / B-001\n")
+        feature = Path(".ai-work") / "Features" / "B-001-003-Example"
+        (self.project_root / feature).mkdir(parents=True)
+        output = _output(_run_registry(self.project_root, "work-order"))
+        self.assertIn(f"in progress as {feature.as_posix()}", output)
+
     def test_work_order_recommends_the_command_for_the_first_open_id(self) -> None:
         """A bundle is taken up as one feature from its first ID that is still open."""
         _set_up_project(self.project_root, WORK_ORDER_TEXT.replace("- [ ] Specs approval\n", "- [x] Specs approval\n"))

@@ -76,7 +76,7 @@ from typing import Final
 
 import work_order
 from markdown_regions import example_line_flags
-from workflow_paths import LEGACY_ROOT, MODERN_ROOT, workflow_path
+from workflow_paths import BACKLOG_PREFIX, LEGACY_ROOT, MODERN_ROOT, backlog_identifiers, workflow_path
 
 # Titles are Japanese. The output is read by the skills through a shell tool that
 # decodes UTF-8, while Python on Windows defaults to the console code page (cp932
@@ -839,13 +839,18 @@ def recommended_command(step: work_order.OrderLine, state: work_order.RegistrySt
 
 
 def feature_directory_of(identifier: str) -> str | None:
-    """The feature directory that implements `identifier`, named `<ID>-<name>`, if one exists."""
+    """Find a feature by any ID in its prefix, independent of work order."""
     features_directory = os.path.join(PROJECT_ROOT, FEATURES_PATH)
     if not os.path.isdir(features_directory):
         return None
 
     for name in sorted(os.listdir(features_directory)):
-        if name.upper().startswith(f"{identifier}-") and os.path.isdir(os.path.join(features_directory, name)):
+        prefix = BACKLOG_PREFIX.match(name)
+        is_matching_identifier = name.upper().startswith(f"{identifier}-")
+        if prefix and name[prefix.end():].startswith("-"):
+            is_matching_identifier = identifier in backlog_identifiers(prefix.group())
+
+        if is_matching_identifier and os.path.isdir(os.path.join(features_directory, name)):
             return name
 
     return None

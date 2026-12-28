@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 from typing import Final
 
-from workflow_paths import workflow_path
+from workflow_paths import BACKLOG_PREFIX, backlog_identifiers, workflow_path
 
 # Skills whose arguments name one work item or one feature. Skills that take free
 # text (plan-work-order) or no item at all (init, status) are left out.
@@ -83,13 +83,22 @@ def find_item_ids(arguments: str) -> str | None:
     if not first_match:
         return None
 
-    item_ids = [first_match.group("item_id").upper()]
-    position = first_match.end()
+    backlog_match = BACKLOG_PREFIX.match(arguments, first_match.start())
+    if backlog_match:
+        item_ids = backlog_identifiers(backlog_match.group())
+        position = backlog_match.end()
+    else:
+        item_ids = [first_match.group("item_id").upper()]
+        position = first_match.end()
+
     while next_match := NEXT_ITEM_ID_PATTERN.match(arguments, position):
         if next_match.group("item_id").upper() not in item_ids:
             item_ids.append(next_match.group("item_id").upper())
 
         position = next_match.end()
+
+    if all(identifier.startswith("B-") for identifier in item_ids):
+        item_ids = sorted(dict.fromkeys(item_ids), key=lambda identifier: int(identifier[2:]))
 
     return ITEM_ID_SEPARATOR.join(item_ids)
 

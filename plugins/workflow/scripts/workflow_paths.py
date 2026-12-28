@@ -7,6 +7,14 @@ from typing import Final
 MODERN_ROOT: Final = Path(".agents/workflow")
 LEGACY_ROOT: Final = Path(".ai-work")
 
+# Only the leading run of padded numbers belongs to a bundle. Later digits are title words.
+BACKLOG_PREFIX: Final = re.compile(r"[Bb]-[0-9]+(?:-[0-9]{3,}(?![A-Za-z0-9]))*")
+
+
+def backlog_identifiers(prefix: str) -> list[str]:
+    """Expand a compact feature prefix such as b-001-002 into individual registry IDs."""
+    return [f"B-{number}" for number in prefix.split("-")[1:]]
+
 
 def kebab_name(name: str) -> str:
     """Preserve extensions and split acronym boundaries in project document names."""
