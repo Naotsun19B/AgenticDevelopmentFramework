@@ -4,7 +4,7 @@ Unreal Engine の C++ プロジェクトを対象にした開発支援のパッ�
 
 Windows と、Epic Games Launcher で導入したエンジン（Windows Registry に登録されるもの）を前提にしている。
 
-両調査担当は [UnrealCodeGraph の任意連携](references/unreal-code-graph.md) に対応する。既定は無効。利用者が準備した実行ファイルと索引を参照し、設定や索引は変更しない。実機テストは環境変数 `ADF_TEST_UCG` に実行ファイルの絶対パスを指定してパックの unittest を実行する。合成データは一時ディレクトリ内で作成する。
+C++ のシンボル探索と両調査担当は [UnrealCodeGraph の任意連携](references/unreal-code-graph.md) に対応する。[setup-code-graph](skills/setup-code-graph/SKILL.md) でプロジェクト専用 MCP と接続中の索引更新を設定する。[展開・再測定の手順](../../docs/unreal-code-graph.md)も参照。調査中は読み取り専用。実機テストは環境変数 `ADF_TEST_UCG` に実行ファイルの絶対パスを指定してパックの unittest を実行する。合成データは一時ディレクトリ内で作成する。
 
 ## 1. 構成
 

@@ -1,4 +1,5 @@
 {
+  "projectMcp": ".codex/config.toml",
   "session": {
     "processNames": [
       "codex.exe",

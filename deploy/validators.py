@@ -719,7 +719,11 @@ def _validate_harness_facts(repository: Repository) -> list[Finding]:
     findings: list[Finding] = []
     for harness_name, facts in repository.harness_facts.items():
         location = f"harnesses/{harness_name}/{HARNESS_FACTS_FILE_NAME}"
-        unknown_keys = sorted(set(facts) - {FACTS_SESSION, FACTS_MEMORY})
+        unknown_keys = sorted(set(facts) - {FACTS_SESSION, FACTS_MEMORY, "projectMcp"})
+        if "projectMcp" in facts:
+            path = facts["projectMcp"]
+            if not isinstance(path, str) or not re.fullmatch(r"(?:\.[\w-]+/)?\.?[\w-]+\.(?:json|toml)", path):
+                findings.append(_error(location, "projectMcp must be a relative JSON or TOML file"))
         if unknown_keys:
             findings.append(_error(location, f"unknown keys {unknown_keys}"))
 

@@ -1,4 +1,5 @@
 {
+  "projectMcp": ".mcp.json",
   "session": {
     "processNames": [
       "claude.exe",

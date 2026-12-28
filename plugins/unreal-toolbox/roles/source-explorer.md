@@ -27,7 +27,7 @@ reg query "HKLM\\SOFTWARE\\EpicGames\\Unreal Engine\\5.6" /v InstalledDirectory
 
 以降 `<ENGINE>` = `<InstalledDirectory>/Engine` とする。
 
-環境変数 `ADF_UCG_CONFIG` が設定済みのときだけ `{{adf:reference unreal-toolbox:unreal-code-graph.md}}` を読み、対象版の宣言と呼び出しを先にまとめて調べる。既に根拠が足りた箇所は Phase 2 で読み直さず、不足分だけを確認する。
+ucg MCP または環境変数 `ADF_UCG_CONFIG` が設定済みなら `{{adf:reference unreal-toolbox:unreal-code-graph.md}}` を読み、対象版の宣言と呼び出しを先にまとめて調べる。既に根拠が足りた箇所は Phase 2 で読み直さず、不足分だけを確認する。
 
 ## Phase 2: 段階的な絞り込み検索
 

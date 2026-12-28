@@ -1,4 +1,5 @@
 {
+  "projectMcp": ".agents/mcp_config.json",
   "session": {
     "processNames": ["agy.exe", "agy"],
     "shellSessionIdVariable": "ANTIGRAVITY_CONVERSATION_ID"

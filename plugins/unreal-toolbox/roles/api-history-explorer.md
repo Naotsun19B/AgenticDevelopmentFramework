@@ -52,7 +52,7 @@ max-turns: 20
 
 UE プレフィックス（F/U/A/E/I）が付いていない場合はバリエーションも候補として持つ。
 
-環境変数 `ADF_UCG_CONFIG` が設定済みのときだけ `{{adf:reference unreal-toolbox:unreal-code-graph.md}}` を読み、対象版を比較する。Phase 3・4 は不足分に限り、確認済みの版・マーカーは再検索しない。厳密な導入コミットは Git 履歴で確認する。
+ucg MCP または環境変数 `ADF_UCG_CONFIG` が設定済みなら `{{adf:reference unreal-toolbox:unreal-code-graph.md}}` を読み、対象版を比較する。Phase 3・4 は不足分に限り、確認済みの版・マーカーは再検索しない。厳密な導入コミットは Git 履歴で確認する。
 
 ## Phase 3: Search A — API 存在確認（追加・削除の特定）
 
