@@ -176,7 +176,26 @@ export async function startChatWithCommand(
   command: string,
 ): Promise<void> {
   const provider = template?.provider ?? DEFAULT_PROVIDER;
-  await startChatWithText(host, workspaceId, directory, template, commandForProvider(command, provider));
+  const text = commandForProvider(command, provider);
+  // An unnamed agent has a loading tab until the first turn. Keep arguments local to the draft.
+  const title = text.match(/^[/$][\w:-]+(?=\s|$)/)?.[0];
+  const agentId = await createEmptyAgent(host, workspaceId, directory, template, title);
+  const end = text.length;
+  let composer: PluginComposer;
+  try {
+    // Seed the agent's draft before the native editor reads its initial text.
+    composer = await waitForComposer(host, agentId);
+    if (composer.prompt && composer.prompt !== text) {
+      throw new Error('The new chat already has a draft.');
+    }
+
+    composer.setPrompt(text);
+  } finally {
+    // Keep the created chat reachable for the clipboard fallback on a timeout.
+    revealAgent(host, agentId);
+  }
+
+  await composer.focus({ selection: { start: end, end } });
 }
 
 /** Leave arbitrary text unchanged, including anything resembling a workflow invocation. */
@@ -205,16 +224,32 @@ export async function openEmptyChat(
   /** Ready to receive the draft. */
   composer: PluginComposer;
 }> {
+  const agentId = await createEmptyAgent(host, workspaceId, directory, template);
+  revealAgent(host, agentId);
+  return { agentId, composer: await waitForComposer(host, agentId) };
+}
+
+/** Create without a prompt so that opening a chat never submits a turn. */
+async function createEmptyAgent(
+  host: ChatStarterHost,
+  workspaceId: string,
+  directory: string,
+  template: ChatTemplate | null,
+  title?: string,
+): Promise<string> {
   const config = (
     template !== null ?
     await configFromTemplate(host.paseo, template, directory) :
     await defaultConfig(host, directory)
   );
-  const agent = await host.paseo.workspaces.ref(workspaceId).agents.create({ config });
-  host.revealWorkspace?.();
-  host.workspaceLayout.open({ panelId: 'paseo/agent', params: { agentId: agent.id } });
+  const agent = await host.paseo.workspaces.ref(workspaceId).agents.create({ config, ...(title ? { title } : {}) });
+  return agent.id;
+}
 
-  return { agentId: agent.id, composer: await waitForComposer(host, agent.id) };
+/** Reveal only the workspace and tab that own the new agent. */
+function revealAgent(host: ChatStarterHost, agentId: string): void {
+  host.revealWorkspace?.();
+  host.workspaceLayout.open({ panelId: 'paseo/agent', params: { agentId } });
 }
 
 /** Translate the panel's workflow invocation into the selected provider's notation. */

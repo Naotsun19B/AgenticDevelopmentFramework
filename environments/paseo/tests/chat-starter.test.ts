@@ -10,6 +10,55 @@ import {
 
 const TEMPLATE = { provider: 'codex', model: 'model', modeId: 'mode', thinkingOptionId: 'high' } as const;
 
+// The native editor can already have taken its initial snapshot by the time a later
+// draft write is persisted. Reopening the app then shows the saved command.
+test('Features supplies the first visible draft even when the agent arrives late', async () => {
+  let saved = '';
+  let visible = '';
+  let attempts = 0;
+  const creations: unknown[] = [];
+  const host = {
+    paseo: {
+      providers: { snapshot: async () => ({ entries: [{ provider: 'claude' }] }) },
+      workspaces: {
+        ref: () => ({
+          agents: {
+            create: async (options: unknown) => {
+              creations.push(options);
+              return { id: 'fresh' };
+            },
+          },
+        }),
+      },
+    },
+    workspaceLayout: {
+      open: () => {
+        visible = saved;
+      },
+    },
+    composers: (selector: unknown) => {
+      assert.deepEqual(selector, { agentId: 'fresh' });
+      if (++attempts === 1) {
+        return [];
+      }
+
+      return [{
+        prompt: saved,
+        setPrompt: (text: string) => { saved = text; },
+        focus: async () => {},
+      }];
+    },
+  } as unknown as ChatStarterHost;
+  const command = '/workflow:discuss-draft B-003 / B-002';
+  await startChatWithCommand(host, 'selected', '/project', { ...TEMPLATE, provider: 'claude' }, command);
+  assert.equal(saved, command);
+  assert.equal(visible, command);
+  assert.deepEqual(creations, [{
+    config: { provider: 'claude/model', modeId: 'mode', thinkingOptionId: 'high' },
+    title: '/workflow:discuss-draft',
+  }]);
+});
+
 test('a first frame share opens the new chat without sending or overwriting its draft', async () => {
   const composer = { prompt: 'existing draft' };
   const created: unknown[] = [];
@@ -86,12 +135,13 @@ for (const [name, start, prefix, provider, destination] of [
     const body = 'workflow:test "project"\n日本語のメモ  \n';
     await start(host, 'selected', '/project', { ...TEMPLATE, provider }, '/' + body);
     const end = (prefix + body).length;
+    const config = { provider: `${destination}/model`, modeId: 'mode', thinkingOptionId: 'high' };
+    const open = ['reveal', ['open', { panelId: 'paseo/agent', params: { agentId: 'new' } }]];
+    const draft = [['composer', { agentId: 'new' }], ['draft', prefix + body]];
+    const isCommand = start === startChatWithCommand;
     assert.deepEqual(events, [
-      ['create', 'selected', { config: { provider: `${destination}/model`, modeId: 'mode', thinkingOptionId: 'high' } }],
-      'reveal',
-      ['open', { panelId: 'paseo/agent', params: { agentId: 'new' } }],
-      ['composer', { agentId: 'new' }],
-      ['draft', prefix + body],
+      ['create', 'selected', (isCommand ? { config, title: '$workflow:test' } : { config })],
+      ...(isCommand ? [...draft, ...open] : [...open, ...draft]),
       ['focus', { selection: { start: end, end } }],
     ]);
   });
