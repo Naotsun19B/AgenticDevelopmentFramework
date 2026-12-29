@@ -74,6 +74,12 @@ test('native selection requires fresh evidence and isolates activity from manage
   bridge.open({ name: 'ucg://v1/activity?label=demo&id=4&batch=1-2-3' });
   respond({ events: [{ id: 4, batch: '1-2-3' }, { id: 5, batch: '1-2-3' }] });
   assert.deepEqual(view.events, [{ id: 4, batch: '1-2-3' }]);
+  bridge.open({ name: 'ucg://v1/activity?label=demo&id=4&batch=1-2-3' });
+  respond({ events: [{ id: 4, batch: '9-9-9' }] });
+  assert.equal(view.events, undefined);
+  bridge.open({ name: link });
+  respond({ status: { kind: 'candidate' }, generation: 7, rows: [{ ...FACT, stale: true }], count: 1 });
+  assert.equal(view.count, 0);
   assert.throws(() => requestLine({ type: 'request', id: 1, command: { op: 'activitySettings' } }, 'demo'));
   bridge.close();
 });
@@ -192,4 +198,78 @@ test('the setup hint follows this workspace, database, label and installed clien
   assert.equal(hasSetup(root, 'game', 'other'), false);
   writeFileSync(join(root, '.mcp.json'), '{}', 'utf8');
   assert.equal(hasSetup(root, 'game', 'db'), false);
+});
+
+test('collect only complete citations outside fences and deliver once to the selected worktree and tab', async () => {
+  const { parseLink, replyLinks, linkInbox } = await import(pathToFileURL(join(ROOT, 'client/links.ts')).href);
+  const link = 'ucg://v1/symbol?label=demo&name=Job%3A%3ARun&mode=calls';
+  const event = 'ucg://v1/activity?label=demo&id=4&batch=1-2-3';
+  assert.equal(parseLink(link, 'demo').name, 'Job::Run');
+  assert.throws(() => parseLink(link, 'other'));
+  for (const invalid of [link + '&line=2', link + '&name=X', link.replace('ucg:', 'https:'), event + '&id=1']) {
+    assert.throws(() => parseLink(invalid));
+  }
+  assert.deepEqual(replyLinks(['~~~\n' + event + '\n~~~', '[Run](' + link + ')', link]), [link]);
+  assert.deepEqual(replyLinks(['`' + event + '`']), [event]);
+  const inbox = linkInbox();
+  let token = 0;
+  inbox.deliver('local', [link], (request: number) => {
+    token = request;
+    return 'tab';
+  });
+  assert.equal(inbox.take('remote', 'tab', token), undefined);
+  assert.equal(inbox.take('local', 'other', token), undefined);
+  assert.equal(inbox.take('local', 'tab', token + 1), undefined);
+  assert.deepEqual(inbox.take('local', 'tab', token), [link]);
+  assert.equal(inbox.take('local', 'tab', token), undefined);
+});
+
+test('the web bridge consumes an explicit citation once after readiness instead of reopening history', async (context) => {
+  const { frameBridge } = await import(pathToFileURL(join(ROOT, 'client/frame.ts')).href);
+  let load: () => void;
+  let port: MessagePort;
+  const frame = {
+    addEventListener(_event: string, callback: () => void) {
+      load = callback;
+    },
+    removeEventListener() {},
+    setAttribute() {},
+    contentWindow: {
+      postMessage(_message: unknown, _origin: string, ports: MessagePort[]) {
+        port = ports[0];
+      },
+    },
+  };
+  const link = 'ucg://v1/symbol?label=demo&name=Run&mode=declarations';
+  let calls = 0;
+  const bridge = frameBridge(
+    frame,
+    '',
+    'demo',
+    undefined,
+    'ja',
+    'system',
+    async () => true,
+    () => {},
+    () => {},
+    { reopen: () => assert.fail('unexpected restore') },
+    () => {},
+    undefined,
+    () => {
+      calls++;
+      bridge.open({ name: link });
+      return true;
+    },
+  );
+  context.after(() => bridge.close());
+  load!();
+  const result = new Promise<unknown>((resolve) => {
+    port.onmessage = (event) => resolve(event.data);
+  });
+  const ready = { type: 'initialized', version: 1, label: 'demo' };
+  assert.equal(calls, 0);
+  port!.postMessage(ready);
+  port!.postMessage(ready);
+  assert.deepEqual(await result, { type: 'open', reference: { name: link } });
+  assert.equal(calls, 1);
 });

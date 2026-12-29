@@ -49,7 +49,7 @@ test('abnormal exit closes stdin and discards delayed replies after replacement'
 });
 
 test('check trusted workspace, missing DB, old installation and multiple choices', OPTIONS, async (context) => {
-  const { desktop, resolveTargets, verify } = await import(pathToFileURL(join(GENERATED!, 'server/targets.ts')).href);
+  const { choices, desktop, resolveTargets, verify } = await import(pathToFileURL(join(GENERATED!, 'server/targets.ts')).href);
   const root = mkdtempSync(join(tmpdir(), 'graph bindings '));
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const directory = join(root, 'worktree');
@@ -67,6 +67,12 @@ test('check trusted workspace, missing DB, old installation and multiple choices
   const resolve = (entries: unknown[]) => resolveTargets(entries, 'local', 'demo', directory);
   assert.equal(resolve([first, second]).length, 2);
   assert.throws(() => resolve([first, first]), /mismatch/);
+  const alternatives = [first, { ...first, database: join(root, 'another.db') }];
+  const options = choices(resolveTargets(alternatives, 'local', 'demo', directory, true));
+  assert.notEqual(options[0].selector, options[1].selector);
+  assert.notEqual(options[0].selector, first.label);
+  assert.equal(JSON.stringify(options).includes('graph bindings '), false);
+  assert.throws(() => resolveTargets([first, first], 'local', 'demo', directory, true), /mismatch/);
   assert.equal(resolve([{ ...first, daemon: 'remote' }]).length, 0);
   assert.throws(() => resolve([{ ...first, root }]), /mismatch/);
   assert.throws(() => resolve([{ ...first, allowAuthenticatedReaders: false }]));

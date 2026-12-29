@@ -5,7 +5,7 @@ import { inlineSetup } from './server/approval';
 import { connect } from './server/process';
 import { configure } from './server/setup';
 import { hasSetup } from './server/skill';
-import { bindings, health, refresh, verify } from './server/targets';
+import { bindings, canonical, choices, health, refresh, verify } from './server/targets';
 import { newChatDefaultForStart } from './server/vendored-modules/new-chat-defaults/store';
 import { DEFAULTS, SEND, SETUP, WATCH } from './shared/contracts';
 import type { Fields } from './shared/protocol';
@@ -61,7 +61,7 @@ export default function contribute(server: PluginServerContext): () => void {
     }
   });
 
-  server.handle(WATCH, async ({ workspace, panel, target }, { paseo, signal, push }) => {
+  server.handle(WATCH, async ({ workspace, panel, target, directory }, { paseo, signal, push }) => {
     const key = randomBytes(32).toString('hex');
     const scope = JSON.stringify([workspace, panel, target]);
     const lifetime = new AbortController();
@@ -100,14 +100,19 @@ export default function contribute(server: PluginServerContext): () => void {
       if (!current || current.id !== workspace || !current.workspaceDirectory || signal.aborted) {
         throw new Error('mismatch');
       }
+      if (directory && canonical(directory) !== canonical(current.workspaceDirectory)) {
+        throw new Error('mismatch');
+      }
+
       const available = bindings(workspace, current.workspaceDirectory);
-      const selected = available.find((entry) => entry.label === target);
+      const options = choices(available);
+      const selected = available[options.findIndex((entry) => entry.selector === target)];
       if (selected || !available.length) {
         const isConfigured = !!selected && hasSetup(selected.root, selected.label, selected.database);
         await emit({ type: 'skill', isConfigured });
       }
       if (!selected) {
-        await emit({ type: 'choices', labels: available.map((entry) => entry.label) });
+        await emit({ type: 'choices', labels: options });
         return close;
       }
 
@@ -120,7 +125,8 @@ export default function contribute(server: PluginServerContext): () => void {
         pipe?.close();
         try {
           const latest = await paseo.workspaces.ref(workspace).refresh();
-          const entry = latest && bindings(workspace, latest.workspaceDirectory).find((item) => item.label === target);
+          const currentTargets = (latest ? bindings(workspace, latest.workspaceDirectory) : []);
+          const entry = currentTargets[choices(currentTargets).findIndex((item) => item.selector === target)];
           if (!entry || JSON.stringify(entry) !== JSON.stringify(selected)) {
             throw new Error('mismatch');
           }
@@ -147,9 +153,9 @@ export default function contribute(server: PluginServerContext): () => void {
         },
       });
       const historyId = createHash('sha256').update(JSON.stringify([
-        selected.daemon, workspace, selected.root, selected.database, target, selected.engine,
+        selected.daemon, workspace, selected.root, selected.database, selected.label, selected.engine,
       ])).digest('hex');
-      await emit({ type: 'binding', key, historyId, files, allowIndex: selected.allowIndex, engine: selected.engine?.label });
+      await emit({ type: 'binding', label: selected.label, key, historyId, files, allowIndex: selected.allowIndex, engine: selected.engine?.label });
       if (files !== null && !lifetime.signal.aborted) {
         pipe = connect(selected, emit, () => {
           void emit({ type: 'offline' }).catch(close);

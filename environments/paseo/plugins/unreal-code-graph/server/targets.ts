@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative } from 'node:path';
+import { basename, isAbsolute, resolve, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 
@@ -31,18 +32,36 @@ export function canonical(path: string): string {
 }
 
 /** Pin the workspace id and the actual worktree, including junction resolution. */
-export function resolveTargets(config: unknown, daemon: string, workspace: string, directory: string): Binding[] {
+export function resolveTargets(config: unknown, daemon: string, workspace: string, directory: string, allowChoices = false): Binding[] {
   const targets = z.array(TARGET).parse(config).filter((entry) =>
     entry.daemon === daemon && entry.workspace === workspace);
   if (targets.some((entry) => canonical(entry.root) !== canonical(directory))) {
     throw new Error('mismatch');
   }
 
-  if (new Set(targets.map((entry) => entry.label)).size !== targets.length) {
+  if (new Set(targets.map((entry) => (allowChoices ? selector(entry) : entry.label))).size !== targets.length) {
     throw new Error('mismatch');
   }
 
   return targets;
+}
+
+function selector(entry: Binding): string {
+  const path = (existsSync(entry.database) ? canonical(entry.database) : resolve(entry.database));
+  return '@' + createHash('sha256').update(JSON.stringify([entry.label, path])).digest('hex');
+}
+
+/** Expose opaque choices when a label identifies multiple databases. */
+export function choices(entries: readonly Binding[]): { label: string; selector: string; title: string }[] {
+  return entries.map((entry) => {
+    const { label } = entry;
+    if (entries.filter((item) => item.label === label).length === 1) {
+      return { label, selector: label, title: label };
+    }
+
+    const id = selector(entry);
+    return { label, selector: id, title: label + ' · ' + basename(entry.database) + ' · ' + id.slice(1, 9) };
+  });
 }
 
 /** Read only the two application homes. Workspace files cannot opt in. */
@@ -60,7 +79,7 @@ export function bindings(workspace: string, directory: string): Binding[] {
     return [];
   }
 
-  return resolveTargets(JSON.parse(data.replace(/^\uFEFF/, '')), daemon, workspace, directory);
+  return resolveTargets(JSON.parse(data.replace(/^\uFEFF/, '')), daemon, workspace, directory, true);
 }
 
 /** Reject standalone-only releases before they can open a browser. */

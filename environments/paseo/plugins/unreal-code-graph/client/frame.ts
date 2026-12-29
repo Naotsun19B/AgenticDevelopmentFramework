@@ -16,10 +16,12 @@ export function frameBridge(
   history: ReturnType<typeof historyFor>,
   clearHistory: () => void,
   session?: (id: string) => void,
+  openPending?: () => boolean,
 ) {
   const { port1, port2 } = new MessageChannel();
   const evidence = selection(label, engine);
   const pending = new Map<number, { command: Fields; timer: ReturnType<typeof setTimeout> }>();
+  const origins = new Set<string>();
   let isClosed = false;
   let isReady = false;
   let queued: Fields | undefined;
@@ -83,7 +85,7 @@ export function frameBridge(
         clearTimeout(start);
         isReady = true;
         notify('ready');
-        const reference = queued ?? history.reopen();
+        const reference = (openPending?.() ? undefined : queued ?? history.reopen());
         queued = undefined;
         if (reference) {
           port1.postMessage({ type: 'open', reference });
@@ -93,7 +95,7 @@ export function frameBridge(
         share(null);
         notify('reselect');
       } else if (isReady && message.type === 'activitySession' && typeof message.agent === 'string') {
-        session?.(message.agent);
+        session?.(origins.has(message.agent) ? message.agent : '');
       } else if (isReady && (message.type === 'share' || message.type === 'selected')) {
         share(evidence.accept(message));
         if (message.type === 'selected' && message.reference) {
@@ -130,6 +132,19 @@ export function frameBridge(
       pending.delete(Number(message.id));
       clearTimeout(waiting.timer);
       const data = record(message.data);
+      if (waiting.command.op === 'activity') {
+        origins.clear();
+        session?.('');
+        if (!data.error && Array.isArray(data.events)) {
+          for (const raw of data.events) {
+            const event = record(raw);
+            if (event.agent && event.agent === event.session) {
+              origins.add(String(event.agent));
+            }
+          }
+        }
+      }
+
       evidence.response(waiting.command, data);
       port1.postMessage({ ...message, data: history.response(waiting.command, data) });
       if (waiting.command.op === 'clear' && !data.error) {

@@ -44,7 +44,7 @@ export const SETUP = defineSubscription({
 /** A subscription owns one process. Only the subscriber receives its random key and output. */
 export const WATCH = defineSubscription({
   name: 'graph.watch',
-  input: SCOPE,
+  input: SCOPE.extend({ directory: z.string().min(1).optional() }),
   event: z.string().max(65536),
 });
 

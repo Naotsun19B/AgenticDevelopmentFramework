@@ -1,6 +1,8 @@
 import { defineTranslations } from '@getpaseo/plugin/client';
 
 const EN = {
+  links: 'Open UCG link',
+  emptyLinks: 'No recent citations available. Paste a link in Code Graph search.',
   search: 'Search declarations',
   open: 'Open Code Graph',
   waiting: 'Connecting…',
@@ -39,7 +41,7 @@ const EN = {
   windowsOnly: 'GUI setup requires a Windows daemon.',
   saved: 'Registration updated.',
   unsupported: 'This device cannot isolate the graph. Open Code Graph on desktop or web.',
-  reselect: 'The reference is no longer valid. Select the symbol again.',
+  reselect: 'Check the label, changed or ambiguous location, expired activity or disabled access.',
   update: 'Refresh index',
   confirm: 'Confirm index write',
   updating: 'Indexing…',
@@ -62,6 +64,8 @@ const EN = {
 } as const;
 
 const JA: Record<keyof typeof EN, string> = {
+  links: 'UCG リンクを開く',
+  emptyLinks: '最近の回答から引用を取得できません。Code Graph の検索欄にリンクを貼り付けてください。',
   search: '宣言を検索',
   open: 'Code Graph を開く',
   waiting: '接続中…',
@@ -100,7 +104,7 @@ const JA: Record<keyof typeof EN, string> = {
   windowsOnly: 'GUI 登録には Windows のデーモンが必要です。',
   saved: '登録内容を更新しました。',
   unsupported: 'この端末ではグラフを隔離できません。デスクトップまたは Web で開いてください。',
-  reselect: '参照が無効です。シンボルを選択し直してください。',
+  reselect: 'ラベルの不一致、位置の変更・重複、履歴の期限切れ、閲覧設定を確認してください。',
   update: '索引を更新',
   confirm: '索引への書き込みを確定',
   updating: '索引を更新中…',

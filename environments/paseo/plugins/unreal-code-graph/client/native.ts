@@ -1,5 +1,6 @@
 import type { Fields } from '../shared/protocol';
 import { record, requestLine } from '../shared/protocol';
+import { parseLink } from './links';
 import { selection } from './reference';
 
 export type MobileView = {
@@ -15,39 +16,6 @@ export type MobileView = {
   pending?: boolean;
   events?: Fields[];
 };
-
-/** Parse only in-panel references. React Native may provide a partial URL implementation. */
-function parseLink(text: string, label: string): Fields {
-  const parts = /^ucg:\/\/v1\/(symbol|activity)\?([^#]+)$/.exec(text);
-  if (!parts) {
-    throw new Error('invalid');
-  }
-  const fields = new Map<string, string>();
-  const keys = parts[1] === 'activity' ? ['label', 'id', 'batch'] : ['label', 'name', 'mode', 'hash', 'line', 'column'];
-  for (const pair of parts[2].split('&')) {
-    const separator = pair.indexOf('=');
-    const key = pair.slice(0, separator);
-    const value = decodeURIComponent(pair.slice(separator + 1).replace(/\+/g, ' '));
-    if (separator < 1 || fields.has(key) || !keys.includes(key) || !value.trim() || /[\x00-\x1f]/.test(value)) {
-      throw new Error('invalid');
-    }
-    fields.set(key, value);
-  }
-  const data = Object.fromEntries(fields);
-  if (data.label !== label) {
-    throw new Error('invalid');
-  }
-  if (parts[1] === 'activity') {
-    if (!/^[1-9]\d*$/.test(data.id) || !/^\d+-\d+-\d+$/.test(data.batch)) {
-      throw new Error('invalid');
-    }
-  } else if (!data.name || /[\\/]/.test(data.name) || !['declarations', 'calls', 'related'].includes(data.mode) ||
-    (fields.size !== 3 && (!/^[a-f0-9]{64}$/.test(data.hash) || !/^[1-9]\d*$/.test(data.line) ||
-      !/^[1-9]\d*$/.test(data.column)))) {
-    throw new Error('invalid');
-  }
-  return data;
-}
 
 /** Use only the existing fixed-label protocol. Never evaluate the panel HTML on native. */
 export function nativeBridge(

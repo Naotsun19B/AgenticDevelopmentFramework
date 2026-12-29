@@ -15,7 +15,9 @@ import {
 import { copyText } from '@getpaseo/plugin/client/ui';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { z } from 'zod';
 
+import { linkInbox, parseLink, replyLinks } from './client/links';
 import { nativeBridge, type MobileView } from './client/native';
 import { frameBridge } from './client/frame';
 import { historyFor, readLocal, writeLocal } from './client/history';
@@ -46,7 +48,13 @@ type Props = PluginWorkspacePanelProps & {
   target: string;
 
   // Replace the entire subscription, frame and pending requests.
-  restart(label: string): void;
+  restart(label: string, link?: string): void;
+
+  // One pending citation for this subscription only.
+  link?: string;
+
+  // Drop the parent copy so remounting cannot replay a consumed reference.
+  consumed(): void;
 };
 
 function Destination({ id, choose, color }: { id: string; choose(): void; color: string }): ReactElement {
@@ -89,9 +97,9 @@ function Setup({ workspace, color, finish }: {
 }
 
 function Panel(props: Props): ReactElement {
-  const { workspaceId: workspace, target, client, directory, host, restart, tab, theme: { colors } } = props;
+  const { workspaceId: workspace, target: selector, client, directory, host, restart, tab, theme: { colors } } = props;
   const { locale, t } = useTranslation(MESSAGES);
-  const scope = { workspace, panel: tab.id, target };
+  const scope = { workspace, panel: tab.id, target: selector };
   const preference = JSON.stringify([host.id, workspace]);
   const send = useRpc(SEND);
   const readNewChatDefault = useRpc(DEFAULTS);
@@ -113,8 +121,11 @@ function Panel(props: Props): ReactElement {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [command, setCommand] = useState<string>(SKILLS.Codex);
   const [copyState, setCopyState] = useState<Message>('copySkill');
-  const [choices, setChoices] = useState<string[]>([]);
+  const [choices, setChoices] = useState<{ label: string; title: string; selector: string }[]>([]);
   const [binding, setBinding] = useState<Fields>({});
+  const activeLabel = useRef(selector);
+  const target = String(binding.label ?? selector);
+  const pending = useRef(props.link);
   const address = JSON.stringify([host.id, binding.historyId]);
   const [health, setHealth] = useState('');
   const [html, setHtml] = useState('');
@@ -134,6 +145,24 @@ function Panel(props: Props): ReactElement {
   const key = useRef('');
   const rpc = useRef(send);
   rpc.current = send;
+
+  function openPending(): boolean {
+    const link = pending.current;
+    if (!bridge.current || !link) {
+      return false;
+    }
+
+    pending.current = undefined;
+    props.consumed();
+    if (parseLink(link).label !== activeLabel.current) {
+      setState('mismatch');
+      return true;
+    }
+
+    setSymbol(link);
+    bridge.current.open({ name: link });
+    return true;
+  }
 
   function share(reference: Fields | null): void {
     current.current = reference;
@@ -159,17 +188,19 @@ function Panel(props: Props): ReactElement {
         restart('');
         return;
       case 'choices': {
-        const labels = message.labels as string[];
+        const labels = (message.labels as typeof choices).filter((option) =>
+          !pending.current || option.label === parseLink(pending.current).label);
         setChoices(labels);
-        setState(labels.length ? 'choose' : 'unregistered');
+        setState(labels.length ? 'choose' : pending.current ? 'mismatch' : 'unregistered');
         if (!target && labels.length === 1) {
-          restart(labels[0]);
+          restart(labels[0].selector);
         }
         return;
       }
       case 'binding':
         key.current = String(message.key);
-        writeLocal(preference, target);
+        activeLabel.current = String(message.label);
+        writeLocal(preference, selector);
         setBinding(message);
         setHealth(t('checking'));
         setState(message.files === null ? 'missingDatabase' : 'waiting');
@@ -181,7 +212,7 @@ function Panel(props: Props): ReactElement {
         setHealth(t('unknown'));
         return;
       case 'ready':
-        if (message.label !== target || message.version !== 1 || typeof message.html !== 'string') {
+        if (message.label !== activeLabel.current || message.version !== 1 || typeof message.html !== 'string') {
           throw new Error('invalid');
         }
         setHtml(native ? 'native' : message.html);
@@ -190,7 +221,7 @@ function Panel(props: Props): ReactElement {
         bridge.current?.receive(message);
         return;
       case 'updated':
-        restart(target);
+        restart(selector);
         return;
       default:
         share(null);
@@ -202,7 +233,7 @@ function Panel(props: Props): ReactElement {
   const handler = useRef(receive);
   handler.current = receive;
   const decode = useMemo(() => lines((message) => handler.current(message)), []);
-  const connection = useSubscription(WATCH, scope, (chunk) => {
+  const connection = useSubscription(WATCH, { ...scope, directory }, (chunk) => {
     try {
       decode(chunk);
     } catch {
@@ -231,6 +262,7 @@ function Panel(props: Props): ReactElement {
         share,
         (next) => {
           setMobile(next);
+          setSourceAgent('');
           if (next.events?.length === 1) {
             setSession('');
           }
@@ -238,6 +270,7 @@ function Panel(props: Props): ReactElement {
         setState,
       );
       bridge.current = channel;
+      openPending();
       return () => {
         channel.close();
         bridge.current = null;
@@ -250,7 +283,7 @@ function Panel(props: Props): ReactElement {
 
     const history = historyFor(address, target);
     const previous = history.reopen()?.lookup as Fields | undefined;
-    if (previous?.mode === 'declarations') {
+    if (!pending.current && previous?.mode === 'declarations') {
       setSymbol((value) => value || String(previous.name));
     }
     const channel = frameBridge(
@@ -269,6 +302,7 @@ function Panel(props: Props): ReactElement {
         setSymbol('');
       },
       setSourceAgent,
+      openPending,
     );
     bridge.current = channel;
     return () => {
@@ -359,7 +393,7 @@ function Panel(props: Props): ReactElement {
     </View>
   );
   if (isEditing || state === 'unregistered') {
-    return <Registration {...props} hint={hint} close={() => restart(target)} />;
+    return <Registration {...props} hint={hint} close={() => restart(selector)} />;
   }
 
   const saved = SAVED.get(address);
@@ -390,7 +424,8 @@ function Panel(props: Props): ReactElement {
     });
   }
   const japanese = locale.startsWith('ja');
-  const origin = destinationId === workspace && agents.find((agent) => agent.id === sourceAgent);
+  const origin = destinationId === workspace && agents.find((agent) =>
+    agent.id === sourceAgent && agent.hostId === host.id);
   const graph = mobile.graph;
   const outgoing = (graph?.byDefinition as Fields)?.[String(mobile.selected)] ?? graph?.outgoing;
   return (
@@ -400,7 +435,17 @@ function Panel(props: Props): ReactElement {
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <Text style={{ color: colors.foreground }}>{japanese ? '調査チャットを開く' : 'Open investigation'}</Text>
           <Destination id={origin.id} color={colors.foreground}
-            choose={() => props.navigation?.openAgent({ agentId: origin.id, serverId: host.id })} />
+            choose={async () => {
+              const latest = await paseo.agents.ref(origin.id).refresh().catch(() => undefined);
+              if (
+                mounted.current && latest?.agent.id === origin.id &&
+                latest.agent.workspaceId === workspace && latest.agent.status !== 'closed'
+              ) {
+                props.navigation?.openAgent({ agentId: origin.id, serverId: host.id });
+              } else {
+                setSourceAgent('');
+              }
+            }} />
         </View>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
@@ -408,9 +453,11 @@ function Panel(props: Props): ReactElement {
         {typeof binding.files === 'number' && (
           <Text style={{ color: colors.foregroundMuted }}>{t('files')} {binding.files} · {health}</Text>
         )}
-        {choices.map((label) => <View key={label}>{action(label, () => restart(label))}</View>)}
+        {choices.map((option) => (
+          <View key={option.selector}>{action(option.title, () => restart(option.selector, pending.current))}</View>
+        ))}
         {state !== 'updating' && action('⚙ ' + t('setup'), () => setEditing(true))}
-        {state !== 'updating' && action(t('reconnect'), () => restart(target))}
+        {state !== 'updating' && action(t('reconnect'), () => restart(selector))}
         {target && state !== 'updating' ? action(t('switch'), () => restart('')) : null}
         {saved && html && action(t('restore'), () => bridge.current?.open(saved))}
         {binding.allowIndex === true && !offline && state !== 'updating' && action(t('update'), () => setConfirm(true))}
@@ -501,9 +548,10 @@ function Panel(props: Props): ReactElement {
                   <Text style={{ color: colors.foregroundMuted }}>
                     {new Date(Number(event.time)).toLocaleString()} · {String(event.status)}
                   </Text>
-                  {action(String(event.title || event.client || 'MCP') + ' · ' + String(event.session).slice(-10), () => {
+                  {action((String(event.session).startsWith('connection-') ?
+                    (japanese ? '接続単位' : 'Connection') : String(event.title || event.client || 'MCP')) + ' · ' + String(event.session).slice(-10), () => {
                     setSession(String(event.session));
-                    setSourceAgent(String(event.agent || ''));
+                    setSourceAgent(event.agent === event.session ? String(event.agent || '') : '');
                   })}
                   {Boolean(event.name) && action(String(event.name), () => {
                     setSymbol(String(event.name));
@@ -547,7 +595,9 @@ function Panel(props: Props): ReactElement {
 
 /** Native clients render structured results only. Web clients require a sandboxed frame. */
 export default function contribute(client: PluginClientContext): () => void {
+  const inbox = linkInbox();
   client.addWorkspacePanel({
+    params: z.object({ request: z.number().optional() }),
     id: 'code-graph',
     title: 'Code Graph',
     locations: ['workspace', 'explorer'],
@@ -556,7 +606,20 @@ export default function contribute(client: PluginClientContext): () => void {
     Component(props) {
       const directory = useWorkspace(props.workspaceId, (workspace) => workspace.directory);
       const { t } = useTranslation(MESSAGES);
-      const [session, setSession] = useState(() => ({
+      const scope = JSON.stringify([props.host.id, props.workspaceId, directory]);
+      const [menu, setMenu] = useState<{ scope: string; links: string[] }>();
+      useEffect(() => {
+        const token = props.params.request;
+        if (directory && token) {
+          const links = inbox.take(scope, props.tab.id, token);
+          if (links) {
+            setMenu({ scope, links });
+          }
+        }
+      }, [scope, directory, props.tab.id, props.params.request, props.revision]);
+
+      const [session, setSession] = useState<{ target: string; revision: number; link?: string; scope: string }>(() => ({
+        scope,
         target: readLocal(JSON.stringify([props.host.id, props.workspaceId])),
         revision: 0,
       }));
@@ -573,16 +636,64 @@ export default function contribute(client: PluginClientContext): () => void {
         return <Text style={{ color: props.theme.colors.foreground }}>{t('offline')}</Text>;
       }
 
+      const style = { padding: 12, color: props.theme.colors.foreground };
       return (
-        <Panel
-          {...props}
-          key={JSON.stringify([props.host.id, props.workspaceId, directory, session.revision])}
-          client={client}
-          directory={directory}
-          target={session.target}
-          restart={(target) => setSession((old) => ({ target, revision: old.revision + 1 }))}
-        />
+        <View style={{ flex: 1 }}>
+          {menu?.scope === scope && (
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Text style={style}>{t(menu.links.length ? 'links' : 'emptyLinks')}</Text>
+              {menu.links.map((link) => {
+                const data = parseLink(link);
+                return (
+                  <Pressable key={link} accessibilityRole="button" onPress={() => {
+                    setSession({ target: data.label, revision: session.revision + 1, scope, link });
+                    setMenu(undefined);
+                  }}>
+                    <Text style={style}>
+                      {data.label} · {data.name ?? '#' + data.id} · {data.mode ?? data.batch}
+                      {data.hash && ' · ' + data.line + ':' + data.column + ' · ' + data.hash.slice(0, 10)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              <Pressable accessibilityRole="button" onPress={() => setMenu(undefined)}>
+                <Text style={style}>{t('cancel')}</Text>
+              </Pressable>
+            </ScrollView>
+          )}
+          <View style={{ flex: 1, display: menu?.scope === scope ? 'none' : 'flex' }}>
+            <Panel
+              {...props}
+              key={JSON.stringify([props.host.id, props.workspaceId, directory, session.revision])}
+              client={client}
+              directory={directory}
+              target={session.scope === scope ? session.target : ''}
+              link={session.scope === scope ? session.link : undefined}
+              consumed={() => setSession((old) => (old === session ? { ...old, link: undefined } : old))}
+              restart={(target, link) => setSession((old) => ({ target, link, scope, revision: old.revision + 1 }))}
+            />
+          </View>
+        </View>
       );
+    },
+  });
+  client.addCommandCenterItem({
+    id: 'open-ucg-link',
+    title: MESSAGES.message('links'),
+    icon: 'Network',
+    context: 'agent',
+    async onSelect({ agent, workspace, workspaceLayout, paseo }) {
+      if (agent.hostId !== workspace.hostId || agent.workspaceId !== workspace.id) {
+        return;
+      }
+
+      const scope = JSON.stringify([workspace.hostId, workspace.id, workspace.directory]);
+      const timeline = paseo.agents.ref(agent.id).timeline;
+      const page = await timeline.refetch({ direction: 'tail', limit: 100 }).catch(() => undefined);
+      const links = (!page || page.error || page.staleCursor ? [] : replyLinks(page.entries.flatMap(({ item }) =>
+        item.type === 'assistant_message' ? [item.text] : []).reverse()));
+      inbox.deliver(scope, links, (request) =>
+        workspaceLayout.open({ panelId: 'code-graph', params: { request } }).tabId);
     },
   });
   client.addCommandCenterItem({
