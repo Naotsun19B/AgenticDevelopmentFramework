@@ -12,6 +12,26 @@ function safe(value: unknown): string {
   return value.replace(/([*[\]~|<>])/g, '\\$1');
 }
 
+/** Normalize layout in C++ types only. Escape template punctuation before validating the text. */
+function signaturePart(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error('invalid');
+  }
+  const text = value.replace(/[\r\n\t ]+/g, ' ').trim();
+  if (/<[!/]|\b(?:script|iframe|style|object|embed|svg|img)\b(?=[\s>])/iu.test(text) && /</u.test(text)) {
+    throw new Error('invalid');
+  }
+  safe(text.replace(/[<>]/g, ' '));
+  return text.replace(/([*[\]~|<>])/g, '\\$1');
+}
+
+/** Preserve case-sensitive directory components even on Windows. */
+export function sameWorkspacePath(left: string | undefined, right: string): boolean {
+  const canonical = (path: string) => (/^[a-z]:[\\/]/i.test(path) ?
+    path[0].toUpperCase() + path.slice(1).replaceAll('\\', '/') : path);
+  return Boolean(left && right && canonical(left) === canonical(right));
+}
+
 /** Keep the complete original locally. Only render the explicitly allowed fields. */
 export function draft(reference: Fields, isJapanese: boolean, pin = false): string {
   const { name, label, origin, path, line, column, resolution } = reference;
@@ -26,7 +46,7 @@ export function draft(reference: Fields, isJapanese: boolean, pin = false): stri
 
   const kind = (reference.definition === true ? (isJapanese ? '定義' : 'definition') : safe(reference.kind));
   const signature = [reference.return, name, reference.parameters, reference.qualifiers]
-    .filter((part) => part !== undefined && part !== '' && part !== null).map(safe).join(' ');
+    .filter((part) => part !== undefined && part !== '' && part !== null).map(signaturePart).join(' ');
   const uncertain = (
     resolution !== 'static' ||
     Boolean(reference.local_recovery ?? reference.recovered) ||

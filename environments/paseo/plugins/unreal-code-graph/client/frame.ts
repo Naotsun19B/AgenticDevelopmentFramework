@@ -98,8 +98,12 @@ export function frameBridge(
         session?.(origins.has(message.agent) ? message.agent : '');
       } else if (isReady && (message.type === 'share' || message.type === 'selected')) {
         share(evidence.accept(message));
+        if (message.type === 'share' && message.reference) {
+          notify('ready');
+        }
         if (message.type === 'selected' && message.reference) {
           history.select(record(message.reference));
+          notify('ready');
         }
       }
     } catch {

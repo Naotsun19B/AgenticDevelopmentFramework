@@ -22,7 +22,7 @@ import { nativeBridge, type MobileView } from './client/native';
 import { frameBridge } from './client/frame';
 import { historyFor, readLocal, writeLocal } from './client/history';
 import { MESSAGES, type Message } from './client/messages';
-import { draft, once } from './client/reference';
+import { draft, once, sameWorkspacePath } from './client/reference';
 import { Registration } from './client/registration';
 import { isTemplateCandidate, openEmptyChat } from './client/vendored-modules/chat-starter/chat-starter';
 import { useLatestChatTemplate } from './client/vendored-modules/chat-starter/latest-template';
@@ -206,7 +206,7 @@ function Panel(props: Props): ReactElement {
         setState(message.files === null ? 'missingDatabase' : 'waiting');
         return;
       case 'health':
-        setHealth(t(message.fresh ? 'fresh' : 'stale') + ' · ' + t('units') + ' ' + message.complete + '/' + message.units);
+        setHealth(t(message.fresh ? 'fresh' : 'stale') + ' · ' + (message.units === 0 ? t('syntaxOnly') : t('units') + ' ' + message.complete + '/' + message.units));
         return;
       case 'unknown':
         setHealth(t('unknown'));
@@ -319,16 +319,18 @@ function Panel(props: Props): ReactElement {
     }
     writing.current = true;
     setBusy(true);
+    let failure: Message = 'destinationChanged';
     try {
       const latest = await paseo.workspaces.ref(destinationId).refresh();
       // The daemon returns native Windows separators; the client snapshot uses forward slashes.
       if (
         !destinationRoot ||
-        latest?.workspaceDirectory.replaceAll('\\', '/') !== destinationRoot.replaceAll('\\', '/') ||
+        !sameWorkspacePath(latest?.workspaceDirectory, destinationRoot) ||
         current.current !== reference
       ) {
         throw new Error('invalid');
       }
+      failure = 'unavailable';
       const chat = { paseo, workspaceLayout, composers: client.composers.bind(client), readNewChatDefault };
       const id = destination ?? (await openEmptyChat(chat, destinationId, destinationRoot, template)).agentId;
       const refreshed = await paseo.agents.ref(id).refresh();
@@ -336,6 +338,7 @@ function Panel(props: Props): ReactElement {
         throw new Error('invalid');
       }
 
+      failure = 'composerUnavailable';
       const write = once(review, () => mounted.current && current.current === reference);
       const composers = client.composers({ agentId: id });
       const text = write(() => composers);
@@ -346,7 +349,7 @@ function Panel(props: Props): ReactElement {
       }
       void composers[0].focus({ selection: { start: text.length, end: text.length } }).catch(() => undefined);
     } catch {
-      setState('unavailable');
+      setState(failure);
     } finally {
       writing.current = false;
       setBusy(false);

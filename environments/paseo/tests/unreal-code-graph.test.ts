@@ -15,7 +15,7 @@ const ROOT = join(GENERATED, 'unreal-code-graph');
 const { hasSetup } = await import(pathToFileURL(join(ROOT, 'server/skill.ts')).href);
 
 const { lines, requestLine } = await import(pathToFileURL(join(ROOT, 'shared/protocol.ts')).href);
-const { selection, draft, once } = await import(pathToFileURL(join(ROOT, 'client/reference.ts')).href);
+const { selection, draft, once, sameWorkspacePath } = await import(pathToFileURL(join(ROOT, 'client/reference.ts')).href);
 const { nativeBridge } = await import(pathToFileURL(join(ROOT, 'client/native.ts')).href);
 const SEARCH = { op: 'search', name: 'Run', mode: 'declarations', label: 'demo' };
 const FACT = {
@@ -31,6 +31,17 @@ const FACT = {
   hash: 'a'.repeat(64),
 };
 const SHARE = { type: 'share', reference: { ...FACT, lookup: { name: 'Run', mode: 'declarations' } } };
+
+test('share multiline C++ templates without weakening destination or path checks', () => {
+  const result = draft({ ...FACT, return: 'TArray<FString>', parameters: '(\n\tconst TSet<FString>& Names,\r\n int Index)' }, false);
+  assert.ok(result.includes('TArray\\<FString\\> Run ( const TSet\\<FString\\>& Names, int Index)'));
+  assert.throws(() => draft({ ...FACT, parameters: '<script>' }, false));
+  assert.throws(() => draft({ ...FACT, path: '../File.cpp' }, false));
+  assert.equal(sameWorkspacePath('f:\\Work\\Demo', 'F:/Work/Demo'), true);
+  assert.equal(sameWorkspacePath('F:/Work/Demo', 'F:/Work/Other'), false);
+  assert.equal(sameWorkspacePath('/var/A', '/var/a'), false);
+  assert.equal(sameWorkspacePath(undefined, '/var/a'), false);
+});
 
 test('native selection requires fresh evidence and isolates activity from management', () => {
   let request;
