@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "client/vendored-modules/graph-citations",
+      "from": "shared:graph-citations"
+    },
+    {
       "to": "server/vendored-modules/provider-aliases",
       "from": "shared:provider-aliases"
     },

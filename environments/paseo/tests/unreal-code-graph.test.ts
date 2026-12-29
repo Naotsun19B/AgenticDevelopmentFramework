@@ -235,52 +235,41 @@ test('collect only complete citations outside fences and deliver once to the sel
   assert.equal(inbox.take('local', 'tab', token), undefined);
 });
 
-test('the web bridge consumes an explicit citation once after readiness instead of reopening history', async (context) => {
-  const { frameBridge } = await import(pathToFileURL(join(ROOT, 'client/frame.ts')).href);
-  let load: () => void;
-  let port: MessagePort;
-  const frame = {
-    addEventListener(_event: string, callback: () => void) {
-      load = callback;
-    },
-    removeEventListener() {},
-    setAttribute() {},
-    contentWindow: {
-      postMessage(_message: unknown, _origin: string, ports: MessagePort[]) {
-        port = ports[0];
-      },
-    },
-  };
+test('node actions revalidate the clicked row even when another overload was previewed', async () => {
+  const { historyFor } = await import(pathToFileURL(join(ROOT, 'client/history.ts')).href);
+  let request;
+  let shared;
+  const bridge = nativeBridge('demo', undefined, async (line) => {
+    request = JSON.parse(line);
+    return true;
+  }, (value) => { shared = value; }, () => {}, () => {}, historyFor('node-actions', 'demo'));
+  const respond = (data) => bridge.receive({ id: request.id, data });
+  const second = { ...FACT, line: 13 };
+  bridge.open({ name: 'Run' });
+  respond({ status: { kind: 'multiple' }, generation: 7, rows: [FACT, second], count: 2, history: [SEARCH] });
+  assert.equal(request.command.id, 0);
+  respond({ reference: FACT, source: 'Run(int)' });
+  bridge.review(1);
+  assert.deepEqual(request.command, { op: 'preview', id: 1, generation: 7 });
+  respond({ reference: second, source: 'Run(float)' });
+  assert.equal(shared, null);
+  assert.deepEqual(request.command, { op: 'reference', id: 1, generation: 7 });
+  respond(second);
+  assert.equal(shared.line, 13);
+  assert.equal(historyFor('node-actions', 'demo').reopen().line, 13);
+  bridge.activity();
+  respond({ events: [{ id: 1 }] });
+  bridge.review();
+  assert.equal(request.command.id, 1);
+  bridge.close();
+});
+
+test('citations preserve markdown and code examples without delegating valid URIs to the OS', async () => {
+  const { displayText, citationKey } = await import(pathToFileURL(join(ROOT, 'client/vendored-modules/graph-citations/links.ts')).href);
   const link = 'ucg://v1/symbol?label=demo&name=Run&mode=declarations';
-  let calls = 0;
-  const bridge = frameBridge(
-    frame,
-    '',
-    'demo',
-    undefined,
-    'ja',
-    'system',
-    async () => true,
-    () => {},
-    () => {},
-    { reopen: () => assert.fail('unexpected restore') },
-    () => {},
-    undefined,
-    () => {
-      calls++;
-      bridge.open({ name: link });
-      return true;
-    },
-  );
-  context.after(() => bridge.close());
-  load!();
-  const result = new Promise<unknown>((resolve) => {
-    port.onmessage = (event) => resolve(event.data);
-  });
-  const ready = { type: 'initialized', version: 1, label: 'demo' };
-  assert.equal(calls, 0);
-  port!.postMessage(ready);
-  port!.postMessage(ready);
-  assert.deepEqual(await result, { type: 'open', reference: { name: link } });
-  assert.equal(calls, 1);
+  const fence = '\n```powershell\n' + link + '\n```';
+  assert.equal(displayText('[Run](' + link + ')' + fence), 'Run [1]' + fence);
+  assert.equal(displayText('See ' + link), 'See Code Graph [1]');
+  assert.notEqual(citationKey(link), citationKey(link + '2'));
+  assert.equal(displayText('[Other](https://example.org)'), '[Other](https://example.org)');
 });

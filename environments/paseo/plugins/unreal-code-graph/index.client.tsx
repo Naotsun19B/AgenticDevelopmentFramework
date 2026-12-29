@@ -1,5 +1,6 @@
 import type { PluginAgentSnapshot } from '@getpaseo/plugin';
 import {
+  type PluginTimelineItemProps,
   type PluginClientContext,
   type PluginWorkspacePanelProps,
   useAgent,
@@ -12,14 +13,16 @@ import {
   useWorkspaceLayout,
   useWorkspaces,
 } from '@getpaseo/plugin/client';
-import { copyText } from '@getpaseo/plugin/client/ui';
+import { copyText, Markdown } from '@getpaseo/plugin/client/ui';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { z } from 'zod';
 
+import { CitationCards } from './client/vendored-modules/graph-citations/cards';
+import { citationKey, displayText } from './client/vendored-modules/graph-citations/links';
 import { linkInbox, parseLink, replyLinks } from './client/links';
 import { nativeBridge, type MobileView } from './client/native';
-import { frameBridge } from './client/frame';
+import { Graph, type NodeMenu } from './client/graph';
 import { historyFor, readLocal, writeLocal } from './client/history';
 import { MESSAGES, type Message } from './client/messages';
 import { draft, once, sameWorkspacePath } from './client/reference';
@@ -47,7 +50,7 @@ type Props = PluginWorkspacePanelProps & {
   // Label selected from the daemon's list.
   target: string;
 
-  // Replace the entire subscription, frame and pending requests.
+  // Replace the entire subscription and pending requests.
   restart(label: string, link?: string): void;
 
   // One pending citation for this subscription only.
@@ -128,17 +131,33 @@ function Panel(props: Props): ReactElement {
   const pending = useRef(props.link);
   const address = JSON.stringify([host.id, binding.historyId]);
   const [health, setHealth] = useState('');
-  const [html, setHtml] = useState('');
+  const [connected, setConnected] = useState(false);
+  const [drawer, setDrawer] = useState('');
+  const [menu, setMenu] = useState<NodeMenu>();
+  const [highlight, setHighlight] = useState(0);
+  const [size, setSize] = useState({ width: 0, height: 0 });
   const [symbol, setSymbol] = useState('');
   const [review, setReview] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const native = props.layout.platform !== 'web';
   const [sourceAgent, setSourceAgent] = useState('');
   const [session, setSession] = useState('');
   const [mobile, setMobile] = useState<MobileView>({ rows: [], count: 0 });
-  const bridge = useRef<ReturnType<typeof frameBridge | typeof nativeBridge> | null>(null);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!playing || drawer !== 'activity' || !mobile.events) {
+      return;
+    }
+    const next = [...mobile.events].reverse().find((entry) =>
+      (!session || entry.session === session) && Number(entry.id) > highlight);
+    if (!next) {
+      setPlaying(false);
+      return;
+    }
+    const timer = setTimeout(() => setHighlight(Number(next.id)), 1200);
+    return () => clearTimeout(timer);
+  }, [playing, drawer, session, highlight, mobile.events]);
+  const bridge = useRef<ReturnType<typeof nativeBridge> | null>(null);
   const current = useRef<Fields | null>(null);
   const writing = useRef(false);
   const mounted = useRef(true);
@@ -159,7 +178,11 @@ function Panel(props: Props): ReactElement {
       return true;
     }
 
-    setSymbol(link);
+    const data = parseLink(link);
+    if (data.batch) {
+      setDrawer('activity');
+    }
+    setSymbol(data.name || link);
     bridge.current.open({ name: link });
     return true;
   }
@@ -212,10 +235,10 @@ function Panel(props: Props): ReactElement {
         setHealth(t('unknown'));
         return;
       case 'ready':
-        if (message.label !== activeLabel.current || message.version !== 1 || typeof message.html !== 'string') {
+        if (message.label !== activeLabel.current || message.version !== 1 || message.dataOnly !== true) {
           throw new Error('invalid');
         }
-        setHtml(native ? 'native' : message.html);
+        setConnected(true);
         return;
       case 'result':
         bridge.current?.receive(message);
@@ -225,7 +248,7 @@ function Panel(props: Props): ReactElement {
         return;
       default:
         share(null);
-        setHtml('');
+        setConnected(false);
         setState(message.type as Message);
     }
   }
@@ -237,7 +260,7 @@ function Panel(props: Props): ReactElement {
     try {
       decode(chunk);
     } catch {
-      setHtml('');
+      setConnected(false);
       share(null);
       setState('failed');
     }
@@ -253,64 +276,36 @@ function Panel(props: Props): ReactElement {
   }, []);
 
   useEffect(() => {
-    if (native && html && !offline && !isEditing) {
-      setMobile({ rows: [], count: 0 });
-      const channel = nativeBridge(
-        target,
-        binding.engine as string | undefined,
-        (line) => rpc.current({ ...scope, key: key.current, line }),
-        share,
-        (next) => {
-          setMobile(next);
-          setSourceAgent('');
-          if (next.events?.length === 1) {
-            setSession('');
-          }
-        },
-        setState,
-      );
-      bridge.current = channel;
-      openPending();
-      return () => {
-        channel.close();
-        bridge.current = null;
-        share(null);
-      };
-    }
-    if (!frame.current || !html || offline || isEditing) {
+    if (!connected || offline || isEditing) {
       return;
     }
 
     const history = historyFor(address, target);
-    const previous = history.reopen()?.lookup as Fields | undefined;
-    if (!pending.current && previous?.mode === 'declarations') {
-      setSymbol((value) => value || String(previous.name));
-    }
-    const channel = frameBridge(
-      frame.current,
-      html,
+    const channel = nativeBridge(
       target,
       binding.engine as string | undefined,
-      (locale.startsWith('ja') ? 'ja' : 'en'),
-      'system',
       (line) => rpc.current({ ...scope, key: key.current, line }),
       share,
+      (next) => {
+        setMobile(next);
+        if (next.lookup && !next.pending) {
+          setSymbol(String(next.lookup.name));
+        }
+      },
       setState,
       history,
-      () => {
-        SAVED.delete(address);
-        setSymbol('');
-      },
-      setSourceAgent,
-      openPending,
     );
     bridge.current = channel;
+    const last = history.reopen();
+    if (!openPending() && last) {
+      channel.open(last);
+    }
     return () => {
       channel.close();
       bridge.current = null;
       share(null);
     };
-  }, [html, offline, locale, isEditing]);
+  }, [connected, offline, isEditing, address, target, locale]);
 
   async function append(destination?: string): Promise<void> {
     const reference = current.current;
@@ -366,7 +361,7 @@ function Panel(props: Props): ReactElement {
 
   function update(): void {
     share(null);
-    setHtml('');
+    setConnected(false);
     setConfirm(false);
     setState('updating');
     void send({ ...scope, key: key.current, line: 'index' }).then((accepted) => {
@@ -400,207 +395,300 @@ function Panel(props: Props): ReactElement {
   }
 
   const saved = SAVED.get(address);
-  const mobileChannel = bridge.current && 'select' in bridge.current ? bridge.current : null;
-  function rows(ids: unknown[], incoming = false): ReactElement[] {
-    return ids.map((entry) => {
-      const id = Number(typeof entry === 'object' && entry ? (entry as Fields).id : entry);
-      const row = mobile.rows[id];
-      if (!row) {
-        return <View key={id} />;
-      }
-      const name = String(incoming ? row.caller || row.name : (row.clang as Fields)?.name || row.name);
-      return (
-        <Pressable
-          accessibilityRole="button"
-          key={id}
-          disabled={mobile.pending}
-          onPress={() => mobileChannel?.select(id)}
-          style={{ backgroundColor: mobile.selected === id ? colors.surface2 : colors.surface1, padding: 12,
-            borderRadius: 8, gap: 4 }}
-        >
-          <Text style={{ color: colors.foreground, fontWeight: '600' }}>{name}</Text>
-          <Text style={{ color: colors.foregroundMuted }}>
-            {String(row.path).split(/[\\/]/).pop()}:{String(row.line)} · {String(row.resolution || row.kind)}
-          </Text>
-        </Pressable>
-      );
-    });
-  }
   const japanese = locale.startsWith('ja');
   const origin = destinationId === workspace && agents.find((agent) =>
     agent.id === sourceAgent && agent.hostId === host.id);
-  const graph = mobile.graph;
-  const outgoing = (graph?.byDefinition as Fields)?.[String(mobile.selected)] ?? graph?.outgoing;
+  const history = historyFor(address, target);
+  const channel = bridge.current;
+  const color = colors.foreground;
+  const muted = colors.foregroundMuted;
+  const available = connected && !offline;
+  const compact = size.width < 640;
+  const events = (mobile.events ?? []).filter((event) => !session || event.session === session);
+  const marks = new Map<string, number>();
+  if (drawer === 'activity' || highlight) {
+    [...events].reverse().forEach((event, index) => {
+      if (event.name && (!highlight || Number(event.id) <= highlight)) {
+        marks.set(String(event.name), index + 1);
+      }
+    });
+  }
+
+  function close(): void {
+    setDrawer('');
+    setMenu(undefined);
+    setSourceAgent('');
+    setConfirm(false);
+    setPlaying(false);
+    if (review) {
+      share(null);
+    }
+  }
+
+  function open(name: string, mode = 'declarations'): void {
+    if (mobile.pending || !name.trim()) {
+      return;
+    }
+    close();
+    setHighlight(0);
+    setSymbol(name);
+    if (name.startsWith('ucg://v1/activity?')) {
+      setDrawer('activity');
+      setSession('');
+    }
+    channel?.open({ name, mode });
+  }
+
+  const title = review ? t('review') : menu ? menu.name :
+    drawer === 'settings' ? (japanese ? '索引と接続' : 'Index and connection') :
+    drawer === 'activity' ? (japanese ? 'AI の探索履歴' : 'AI activity') :
+    (japanese ? '検索履歴' : 'Recent searches');
+  const width = Math.min(size.width - 12, review ? 490 : menu ? 300 : 370);
+  const popup = Boolean(review || menu || drawer);
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface0, padding: 6, gap: 6 }}>
-      {hint}
-      {html && !offline && origin && props.navigation && (
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Text style={{ color: colors.foreground }}>{japanese ? '調査チャットを開く' : 'Open investigation'}</Text>
-          <Destination id={origin.id} color={colors.foreground}
-            choose={async () => {
-              const latest = await paseo.agents.ref(origin.id).refresh().catch(() => undefined);
-              if (
-                mounted.current && latest?.agent.id === origin.id &&
-                latest.agent.workspaceId === workspace && latest.agent.status !== 'closed'
-              ) {
-                props.navigation?.openAgent({ agentId: origin.id, serverId: host.id });
-              } else {
-                setSourceAgent('');
-              }
-            }} />
-        </View>
-      )}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        <Text selectable style={{ color: colors.foreground }}>{target} {t(offline ? 'offline' : state)}</Text>
-        {typeof binding.files === 'number' && (
-          <Text style={{ color: colors.foregroundMuted }}>{t('files')} {binding.files} · {health}</Text>
-        )}
-        {choices.map((option) => (
-          <View key={option.selector}>{action(option.title, () => restart(option.selector, pending.current))}</View>
-        ))}
-        {state !== 'updating' && action('⚙ ' + t('setup'), () => setEditing(true))}
-        {state !== 'updating' && action(t('reconnect'), () => restart(selector))}
-        {target && state !== 'updating' ? action(t('switch'), () => restart('')) : null}
-        {saved && html && action(t('restore'), () => bridge.current?.open(saved))}
-        {binding.allowIndex === true && !offline && state !== 'updating' && action(t('update'), () => setConfirm(true))}
-      </View>
-      {html && !offline ? (
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          <TextInput
-            autoCorrect={false}
-            autoCapitalize="none"
-            accessibilityLabel={t('search')}
-            placeholder="Class::Method"
-            placeholderTextColor={colors.foregroundMuted}
-            style={{ flex: 1, color: colors.foreground, backgroundColor: colors.surface1, padding: 8, borderRadius: 6 }}
-            value={symbol}
-            maxLength={2048}
-            onChangeText={setSymbol}
-            onSubmitEditing={() => bridge.current?.open({ name: symbol.trim() })}
-          />
-          {action(t('search'), () => bridge.current?.open({ name: symbol.trim() }))}
-        </View>
-      ) : null}
-      {confirm && (
-        <View style={{ gap: 4 }}>
-          <Text selectable style={{ color: colors.foreground }}>{directory} · {target}</Text>
-          {action(t('confirm'), update)}
-          {action(t('cancel'), () => setConfirm(false))}
-        </View>
-      )}
-      {review && !offline ? (
-        <ScrollView style={{ maxHeight: '55%' }} contentContainerStyle={{ gap: 6 }}>
-          <Text style={{ color: colors.foreground }}>{t('review')} · {host.label} · {destinationRoot}</Text>
-          <Text selectable style={{ color: colors.foreground, padding: 8, backgroundColor: colors.surface1 }}>{review}</Text>
-          {action(japanese ? '検索名・ハッシュ・位置の付加を切替' : 'Toggle query, hash and position', () => {
-            if (current.current) {
-              try {
-                setReview(draft(current.current, japanese, !review.includes('&hash=')));
-              } catch {
-                setState('reselect');
-              }
-            }
-          })}
-          {action(t('cancel'), () => share(null))}
-          {action(t('copy'), () => {
-            void copyText(review).then(() => setState('copied')).catch(() => setState('unavailable'));
-          })}
-          {action(t('workspace'), () => setChoosing(!choosing))}
-          {choosing && destinations.map(({ id }) => (
-            <WorkspaceChoice
-              key={id}
-              id={id}
-              color={colors.foreground}
-              choose={() => {
-                if (!writing.current) {
-                  setDestination(id);
-                  setChoosing(false);
-                }
-              }}
-            />
+    <View style={{ flex: 1, backgroundColor: colors.surface0, position: 'relative' }}
+      onLayout={(event) => {
+        const { width, height } = event.nativeEvent.layout;
+        setSize({ width, height });
+      }}>
+      {!available ? (
+        <ScrollView contentContainerStyle={{ gap: 10, padding: 12 }}>
+          {hint}
+          <Text style={{ color }}>{t(offline ? 'offline' : state)}</Text>
+          {choices.map((option) => (
+            <View key={option.selector}>{action(option.title, () => restart(option.selector, pending.current))}</View>
           ))}
-          {!choosing && destinationRoot && action(t('newChat'), () => void append())}
-          {!choosing && agents.map(({ id }) => (
-            <Destination key={id} id={id} choose={() => void append(id)} color={colors.foreground} />
-          ))}
+          {state !== 'updating' && action(t('reconnect'), () => restart(selector))}
+          {state !== 'updating' && action(t('setup'), () => setEditing(true))}
         </ScrollView>
-      ) : null}
-      {html && !offline && native ? (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {action(japanese ? '探索履歴' : 'AI activity', () => {
+      ) : (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', padding: 6, gap: 4 }}>
+            {action('◷', () => setDrawer('recent'))}
+            <TextInput autoCorrect={false} autoCapitalize="none" accessibilityLabel={t('search')}
+              placeholder={japanese ? 'シンボルまたはリンク' : 'Symbol or link'} placeholderTextColor={muted}
+              style={{ flex: 1, minWidth: 0, color, backgroundColor: colors.surface1, padding: 9, borderRadius: 7 }}
+              value={symbol} maxLength={2048} onChangeText={setSymbol} returnKeyType="search"
+              onSubmitEditing={() => open(symbol)} />
+            {action('↵', () => open(symbol))}
+            {action(japanese ? '履歴' : 'Activity', () => {
               setSession('');
-              setSourceAgent('');
-              mobileChannel?.activity();
+              setHighlight(0);
+              setDrawer('activity');
+              channel?.activity();
             })}
-            {action(japanese ? '呼び出し' : 'Calls', () => mobileChannel?.open({ name: symbol, mode: 'calls' }))}
-            {action(japanese ? '関連' : 'Related', () => mobileChannel?.open({ name: symbol, mode: 'related' }))}
+            {action('•••', () => setDrawer('settings'))}
           </View>
-          {mobile.events && (
-            <View style={{ gap: 6 }}>
-              {Boolean(session) && action(japanese ? '全セッション' : 'All sessions', () => {
-                setSession('');
-                setSourceAgent('');
-              })}
-              {!mobile.events.length && <Text style={{ color: colors.foregroundMuted }}>
-                {japanese ? '履歴なし、または閲覧不可' : 'No activity or access disabled'}
-              </Text>}
-              {mobile.events.filter((event) => !session || event.session === session).map((event) => (
-                <View key={String(event.id)} style={{ gap: 4, padding: 6, backgroundColor: colors.surface1 }}>
-                  <Text style={{ color: colors.foregroundMuted }}>
-                    {new Date(Number(event.time)).toLocaleString()} · {String(event.status)}
-                  </Text>
-                  {action((String(event.session).startsWith('connection-') ?
-                    (japanese ? '接続単位' : 'Connection') : String(event.title || event.client || 'MCP')) + ' · ' + String(event.session).slice(-10), () => {
-                    setSession(String(event.session));
-                    setSourceAgent(event.agent === event.session ? String(event.agent || '') : '');
-                  })}
-                  {Boolean(event.name) && action(String(event.name), () => {
-                    setSymbol(String(event.name));
-                    mobileChannel?.open({ name: event.name });
-                  })}
-                </View>
-              ))}
-            </View>
-          )}
-          <Text style={{ color: colors.foregroundMuted }}>
-            {mobile.pending ? t('waiting') : mobile.lookup ?
-              String(mobile.lookup.name) + ' · ' + mobile.count + ' · ' + mobile.status : 'Class::Method'}
+          <View style={{ flexDirection: 'row', gap: 4, paddingHorizontal: 6, flexWrap: 'wrap' }}>
+            {action(japanese ? '定義' : 'Definitions', () => open(symbol))}
+            {action(japanese ? '呼び出し' : 'Calls', () => open(symbol, 'calls'))}
+            {action(japanese ? '関連' : 'Related', () => open(symbol, 'related'))}
+          </View>
+          <Graph view={mobile} colors={colors} japanese={japanese} menu={setMenu}
+            select={(id) => channel?.select(id)} marks={marks} />
+          <Text selectable style={{ padding: 6, color: state === 'ready' ? muted : color, fontSize: 12 }}>
+            {target} · {mobile.pending ? (japanese ? '取得中…' : 'Loading…') :
+              state !== 'ready' ? t(state) : [mobile.status, health].filter(Boolean).join(' · ')}
           </Text>
-          {Boolean(mobile.source) && (
-            <View style={{ padding: 10, gap: 8, backgroundColor: colors.surface1 }}>
-              <ScrollView horizontal>
-                <Text selectable style={{ color: colors.foreground, fontFamily: 'monospace' }}>{mobile.source}</Text>
-              </ScrollView>
-              {mobile.reference && action(t('review'), () => mobileChannel?.review())}
-              {mobile.reference && action(japanese ? 'シンボルを探索' : 'Explore symbol', () => {
-                const row = mobile.rows[Number(mobile.selected)];
-                const name = String((row.clang as Fields)?.name || mobile.reference?.name);
-                setSymbol(name);
-                mobileChannel?.open({ name });
-              })}
+          {popup && (
+            <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+              <Pressable accessibilityLabel={t('cancel')} onPress={close}
+                style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+                  backgroundColor: drawer === 'activity' ? 'transparent' : '#0003' }} />
+              <View style={{
+                position: 'absolute', width: Math.max(0, width), maxHeight: '90%', padding: 10,
+                backgroundColor: colors.surface1, borderWidth: 1, borderColor: colors.surface2, borderRadius: 12,
+                ...(compact ? { left: 6, bottom: 6 } : menu ?
+                  { left: Math.max(6, Math.min(menu.x || size.width / 2 - width / 2, size.width - width - 6)),
+                    top: Math.max(6, Math.min(menu.y || size.height / 3, size.height - 310)) } :
+                  review ? { left: (size.width - width) / 2, top: '5%' } : { right: 6, top: 8 }),
+              }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                  <Text numberOfLines={2} style={{ flex: 1, color, fontWeight: '600' }}>{title}</Text>
+                  {action('×', close)}
+                </View>
+                <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 7 }}>
+                  {review ? (
+                    <>
+                      {state !== 'ready' && <Text style={{ color }}>{t(state)}</Text>}
+                      <Text style={{ color: colors.foreground }}>{t('review')} · {host.label} · {destinationRoot}</Text>
+                      <Text selectable style={{ color: colors.foreground, padding: 8, backgroundColor: colors.surface1 }}>{review}</Text>
+                      {action(japanese ? '検索名・ハッシュ・位置の付加を切替' : 'Toggle query, hash and position', () => {
+                        if (current.current) {
+                          try {
+                            setReview(draft(current.current, japanese, !review.includes('&hash=')));
+                          } catch {
+                            setState('reselect');
+                          }
+                        }
+                      })}
+
+                      {action(japanese ? 'リンクだけコピー' : 'Copy link only', () => {
+                        void copyText(review.split('\n').at(-1) ?? '').then(() => setState('copied')).catch(() => setState('unavailable'));
+                      })}
+                      {action(t('copy'), () => {
+                        void copyText(review).then(() => setState('copied')).catch(() => setState('unavailable'));
+                      })}
+                      {action(t('workspace'), () => setChoosing(!choosing))}
+                      {choosing && destinations.map(({ id }) => (
+                        <WorkspaceChoice
+                          key={id}
+                          id={id}
+                          color={colors.foreground}
+                          choose={() => {
+                            if (!writing.current) {
+                              setDestination(id);
+                              setChoosing(false);
+                            }
+                          }}
+                        />
+                      ))}
+                      {!choosing && destinationRoot && action(t('newChat'), () => void append())}
+                      {!choosing && agents.map(({ id }) => (
+                        <Destination key={id} id={id} choose={() => void append(id)} color={colors.foreground} />
+                      ))}
+                    </>
+                  ) : menu ? (
+                    <>
+                      {action(japanese ? 'チャットに共有…' : 'Share to chat…', () => {
+                        setMenu(undefined);
+                        channel?.review(menu.id);
+                      })}
+                      {action(japanese ? 'このシンボルを中心に表示' : 'Focus symbol', () => open(menu.name))}
+                      {action(japanese ? '呼び出し元を検索' : 'Find callers', () => open(menu.name, 'calls'))}
+                      {action(japanese ? 'シンボル名をコピー' : 'Copy symbol name', () => {
+                        void copyText(menu.name).then(() => setState('copied')).catch(() => setState('unavailable'));
+                        close();
+                      })}
+                    </>
+                  ) : drawer === 'settings' ? (
+                    <>
+                      <Text style={{ color }}>{target} · {String(binding.files ?? '—')} · {health}</Text>
+                      {hint}
+                      {state !== 'updating' && action('⚙ ' + t('setup'), () => setEditing(true))}
+                      {state !== 'updating' && action(t('reconnect'), () => restart(selector))}
+                      {target && state !== 'updating' ? action(t('switch'), () => restart('')) : null}
+                      {saved && connected && action(t('restore'), () => { close(); bridge.current?.open(saved); })}
+                      {binding.allowIndex === true && !offline && state !== 'updating' && action(t('update'), () => setConfirm(true))}
+                      {confirm && (
+                        <>
+                          <Text style={{ color }}>{directory} · {target}</Text>
+                          {action(t('confirm'), update)}
+                        </>
+                      )}
+                    </>
+                  ) : drawer === 'recent' ? (
+                    <>
+                      {history.recent().map((entry, index) => (
+                        <View key={index}>{action(String(entry.name) + ' · ' + entry.mode, () => open(String(entry.name), String(entry.mode)))}</View>
+                      ))}
+                      {action(japanese ? '検索履歴を消去' : 'Clear search history', () => {
+                        history.clear();
+                        SAVED.delete(address);
+                        close();
+                      })}
+                    </>
+                  ) : (
+                    <>
+                      {events.length > 0 && action(playing ? (japanese ? '一時停止' : 'Pause') : (japanese ? '再生' : 'Replay'), () => {
+                        if (!playing && highlight === Number(events[0].id)) {
+                          setHighlight(0);
+                        }
+                        setPlaying(!playing);
+                      })}
+                      {action(japanese ? '再取得' : 'Refresh', () => channel?.activity())}
+                      {session ? action(japanese ? '全セッション' : 'All sessions', () => {
+                        setSession('');
+                        setSourceAgent('');
+                        setHighlight(0);
+                      }) : null}
+                      {!offline && origin && props.navigation && (
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                          <Text style={{ color: colors.foreground }}>{japanese ? '調査チャットを開く' : 'Open investigation'}</Text>
+                          <Destination id={origin.id} color={colors.foreground}
+                            choose={async () => {
+                              const latest = await paseo.agents.ref(origin.id).refresh().catch(() => undefined);
+                              if (
+                                mounted.current && latest?.agent.id === origin.id &&
+                                latest.agent.workspaceId === workspace && latest.agent.status !== 'closed'
+                              ) {
+                                props.navigation?.openAgent({ agentId: origin.id, serverId: host.id });
+                              } else {
+                                setSourceAgent('');
+                              }
+                            }} />
+                        </View>
+                      )}
+                      {!events.length && !mobile.pending && <Text style={{ color: muted }}>
+                        {japanese ? '履歴なし、または閲覧不可' : 'No activity or access disabled'}
+                      </Text>}
+                      {events.map((event) => (
+                        <View key={String(event.id)} style={{ gap: 4, padding: 6, borderRadius: 6, backgroundColor: Number(event.id) === highlight ? colors.surface2 : colors.surface1 }}>
+                          <Text style={{ color: muted }}>{new Date(Number(event.time)).toLocaleString()} · {String(event.status)}</Text>
+                          {action(String(event.title || event.client || 'MCP') + ' · ' + String(event.session).slice(-10), () => {
+                            setSession(String(event.session));
+                            setHighlight(Number(event.id));
+                            setSourceAgent(String(event.agent || ''));
+                          })}
+                          {Boolean(event.name) && action(String(event.name), () => {
+                            setHighlight(Number(event.id));
+                            setSession(String(event.session));
+                            setSymbol(String(event.name));
+                            channel?.open({ name: event.name, mode: event.calls ? 'calls' : 'declarations' });
+                            if (compact) {
+                              setDrawer('');
+                            }
+                          })}
+                        </View>
+                      ))}
+                    </>
+                  )}
+                </ScrollView>
+              </View>
             </View>
           )}
-          {graph && <Text style={{ color: colors.foreground }}>{japanese ? '呼び出し元 ↓' : 'Callers ↓'}</Text>}
-          {rows(Array.isArray(graph?.incoming) ? graph.incoming : [], true)}
-          {graph && <Text style={{ color: colors.foreground }}>{String(graph.name)}</Text>}
-          {rows(mobile.rows.slice(0, mobile.count).map((_, index) => index))}
-          {graph && <Text style={{ color: colors.foreground }}>{japanese ? '↓ 呼び出し先' : '↓ Callees'}</Text>}
-          {rows(Array.isArray(outgoing) ? outgoing : [])}
-        </ScrollView>
-      ) : html && !offline ? (
-        <iframe ref={frame} sandbox="allow-scripts" title="Code Graph" style={{ width: '100%', flex: 1, border: 0 }} />
-      ) : null}
+        </>
+      )}
     </View>
   );
 }
 
-/** Native clients render structured results only. Web clients require a sandboxed frame. */
+/** Use the same structured protocol and native panel on every platform. */
 export default function contribute(client: PluginClientContext): () => void {
   const inbox = linkInbox();
+  const schema = z.object({ text: z.string(), messageId: z.string().nullable() });
+  client.addTimelineRenderer({
+    kind: 'ucg-citations',
+    version: 1,
+    schema,
+    Component({ item, agentId, theme }: PluginTimelineItemProps<z.infer<typeof schema>>) {
+      return (
+        <View style={{ gap: 6 }}>
+          <Markdown>{displayText(item.data.text)}</Markdown>
+          <CitationCards {...item.data} agentId={agentId} theme={theme} />
+        </View>
+      );
+    },
+  });
+  client.addTimelineTransformer({
+    id: 'ucg-citations',
+    query: { itemType: 'assistant_message' },
+    transform({ item, phase }) {
+      // Command Buttons owns recommendations and executable blocks, including their citations.
+      if (phase !== 'complete' || !item.text.includes('ucg://v1/') ||
+        /【次の推奨コマンド】|^ {0,3}(?:`{3,}|~{3,})\s*(?:powershell|pwsh|ps1?|cmd|bat|batch|bash|sh|zsh|shell)\b/imu.test(item.text) ||
+        !replyLinks([item.text]).length) {
+        return undefined;
+      }
+      return { items: [{ type: 'plugin', kind: 'ucg-citations', version: 1,
+        data: { text: item.text, messageId: item.messageId ?? null } }] };
+    },
+  });
   client.addWorkspacePanel({
-    params: z.object({ request: z.number().optional() }),
+    params: z.object({
+      request: z.number().optional(), sourceAgent: z.string().optional(), reply: z.string().optional(),
+      citation: z.string().optional(), issued: z.number().optional(),
+    }),
     id: 'code-graph',
     title: 'Code Graph',
     locations: ['workspace', 'explorer'],
@@ -610,6 +698,7 @@ export default function contribute(client: PluginClientContext): () => void {
       const directory = useWorkspace(props.workspaceId, (workspace) => workspace.directory);
       const { t } = useTranslation(MESSAGES);
       const scope = JSON.stringify([props.host.id, props.workspaceId, directory]);
+      const paseo = usePaseo();
       const [menu, setMenu] = useState<{ scope: string; links: string[] }>();
       useEffect(() => {
         const token = props.params.request;
@@ -626,14 +715,37 @@ export default function contribute(client: PluginClientContext): () => void {
         target: readLocal(JSON.stringify([props.host.id, props.workspaceId])),
         revision: 0,
       }));
-      if (
-        props.layout.platform === 'web' && (
-        typeof document === 'undefined' ||
-        typeof MessageChannel === 'undefined' ||
-        !('srcdoc' in document.createElement('iframe')))
-      ) {
-        return <Text style={{ color: props.theme.colors.foreground }}>{t('unsupported')}</Text>;
-      }
+      useEffect(() => {
+        const { sourceAgent, reply, citation, issued } = props.params;
+        if (!sourceAgent || !directory || !citation || !issued || Math.abs(Date.now() - issued) > 60000) {
+          return;
+        }
+        let cancelled = false;
+        void (async () => {
+          const agent = paseo.agents.ref(sourceAgent);
+          const current = (await agent.refresh())?.agent;
+          if (!current || current.workspaceId !== props.workspaceId || current.id !== sourceAgent) {
+            throw new Error('workspace');
+          }
+          const page = await agent.timeline.refetch({ direction: 'tail', limit: 100 });
+          const matches = page.error || page.staleCursor ? [] : replyLinks(page.entries.flatMap(({ item }) =>
+            item.type === 'assistant_message' && (item.messageId ?? '') === reply ? [item.text] : []
+          )).filter((link) => citationKey(link) === citation);
+          if (matches.length !== 1) {
+            throw new Error('expired');
+          }
+          if (!cancelled) {
+            const link = matches[0];
+            setMenu(undefined);
+            setSession((last) => ({ scope, target: parseLink(link).label, link, revision: last.revision + 1 }));
+          }
+        })().catch(() => {
+          if (!cancelled) {
+            setMenu({ scope, links: [] });
+          }
+        });
+        return () => { cancelled = true; };
+      }, [scope, props.revision, props.params.issued]);
 
       if (!directory) {
         return <Text style={{ color: props.theme.colors.foreground }}>{t('offline')}</Text>;

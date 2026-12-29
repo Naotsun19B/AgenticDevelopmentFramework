@@ -135,6 +135,8 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
         key = String(data.key);
       }
       if (data.type === 'ready') {
+        assert.equal(data.dataOnly, true);
+        assert.equal(data.html, undefined);
         ready.resolve();
       }
       if (data.type === 'result') {

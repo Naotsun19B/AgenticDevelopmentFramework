@@ -10,6 +10,7 @@ export function connect(
   failed: () => void,
 ): { send(line: string): boolean; close(): void } {
   const child = spawn(desktop(target), ['--embed', '--db', target.database, '--label', target.label], {
+    env: { ...process.env, UCG_EMBED_DATA_ONLY: '1' },
     windowsHide: true,
     shell: false,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -66,11 +67,13 @@ export function connect(
         message.type !== 'ready' ||
         message.version !== 1 ||
         message.label !== target.label ||
-        typeof message.html !== 'string' ||
-        !message.html.includes('ucg.connect')
+        (message.dataOnly !== true && (typeof message.html !== 'string' || !message.html.includes('ucg.connect')))
       ) {
         throw new Error('old');
       }
+      // Older UCG releases include a complete application. Never send it to this panel.
+      delete message.html;
+      message.dataOnly = true;
       isReady = true;
     } else {
       if (!active || message.type !== 'result' || message.id !== active) {

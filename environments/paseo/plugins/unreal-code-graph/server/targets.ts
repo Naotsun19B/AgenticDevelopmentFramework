@@ -97,7 +97,7 @@ export function desktop(target: Binding): string {
   }
 
   const image = readFileSync(executable);
-  if (!image.includes('ucg.connect') || !image.includes('--embed')) {
+  if ((!image.includes('UCG_EMBED_DATA_ONLY') && !image.includes('ucg.connect')) || !image.includes('--embed')) {
     throw new Error('old');
   }
   return executable;

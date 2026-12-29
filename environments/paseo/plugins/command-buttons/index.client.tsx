@@ -4,6 +4,8 @@ import { type ReactElement, useState } from 'react';
 import { Text, View } from 'react-native';
 import { z } from 'zod';
 
+import { CitationCards } from './client/vendored-modules/graph-citations/cards';
+import { displayText } from './client/vendored-modules/graph-citations/links';
 import { createClearPills } from './client/clear-pill';
 import { CommandBlock } from './client/command-block';
 import { RunnableMessage } from './client/terminals/client/runnable-message';
@@ -74,15 +76,20 @@ export default function contribute(client: PluginClientContext): () => void {
 
     const renderSection = (content: string, section: string): ReactElement => {
       if (settings.status !== 'ready' || !settings.values.showTerminalButtons || !hasShellBlock(content)) {
-        return <Markdown>{content}</Markdown>;
+        return <Markdown>{displayText(content)}</Markdown>;
       }
 
-      return <RunnableMessage text={content} {...{ agentId, theme, section, messageId }} />;
+      return <RunnableMessage text={displayText(content)} {...{ agentId, theme, section, messageId }} />;
     };
 
     const parsed = splitRecommendation(text);
     if (!parsed || (settings.status === 'ready' && !settings.values.showRecommendations)) {
-      return renderSection(text, 'whole');
+      return (
+        <View>
+          {renderSection(text, 'whole')}
+          <CitationCards {...{ agentId, text, messageId, theme }} />
+        </View>
+      );
     }
 
     const { beforeRecommended, beforeAlternatives, trailing, batches } = parsed;
@@ -93,6 +100,7 @@ export default function contribute(client: PluginClientContext): () => void {
         <CommandBlock {...actions} batches={[batches[0]]} />
         {beforeAlternatives && renderSection(beforeAlternatives, 'alternatives')}
         {batches.length > 1 && <CommandBlock {...actions} batches={batches.slice(1)} />}
+        <CitationCards {...{ agentId, text, messageId, theme }} />
         {failure && <Text style={{ color: colors.foreground }}>{t('failed')} {failure}</Text>}
         {trailing && renderSection(trailing, 'trailing')}
       </View>

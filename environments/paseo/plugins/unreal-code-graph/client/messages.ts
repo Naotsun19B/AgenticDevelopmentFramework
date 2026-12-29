@@ -132,7 +132,7 @@ const JA: Record<keyof typeof EN, string> = {
   ready: '接続済み',
 };
 
-/** Localized host controls. The embedded UI owns its own translations. */
+/** Localized host controls. */
 export const MESSAGES = defineTranslations({ resources: { en: EN, ja: JA } });
 
 /** Safe UI keys, never raw errors. */

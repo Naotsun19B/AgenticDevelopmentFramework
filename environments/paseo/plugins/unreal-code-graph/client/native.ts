@@ -1,6 +1,7 @@
 import type { Fields } from '../shared/protocol';
 import { record, requestLine } from '../shared/protocol';
 import { parseLink } from './links';
+import type { historyFor } from './history';
 import { selection } from './reference';
 
 export type MobileView = {
@@ -8,6 +9,7 @@ export type MobileView = {
   count: number;
   graph?: Fields;
   selected?: number;
+  focus?: number;
   source?: string;
   reference?: Fields;
   lookup?: Fields;
@@ -25,6 +27,7 @@ export function nativeBridge(
   share: (reference: Fields | null) => void,
   update: (view: MobileView) => void,
   notify: (message: 'ready' | 'offline' | 'reselect') => void,
+  history?: ReturnType<typeof historyFor>,
 ) {
   const evidence = selection(label, engine);
   let view: MobileView = { rows: [], count: 0 };
@@ -33,12 +36,14 @@ export function nativeBridge(
   let pending: Fields | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
+  let shouldShare = false;
 
   function fail(): void {
     if (!closed) {
       clearTimeout(timer);
       pending = undefined;
       evidence.clear();
+      shouldShare = false;
       share(null);
       view = { rows: [], count: 0 };
       update(view);
@@ -108,8 +113,14 @@ export function nativeBridge(
     select(id: number) {
       request({ op: 'preview', generation: view.generation, id });
     },
-    review() {
-      if (view.reference) {
+    review(id = view.selected) {
+      if (pending || id === undefined) {
+        return;
+      }
+      if (id !== view.selected) {
+        shouldShare = true;
+        request({ op: 'preview', generation: view.generation, id });
+      } else if (view.reference) {
         request({ op: 'reference', generation: view.generation, id: view.selected });
       }
     },
@@ -135,9 +146,11 @@ export function nativeBridge(
             fail();
             return;
           }
-          view = { rows: [], count: 0, events: visible };
+          view = { ...view, events: visible };
         } else if (command.op === 'search') {
+          history?.response(command, data);
           view = {
+            events: view.events,
             rows: (data.rows as unknown[]).map(record),
             count: Number(data.count),
             graph: data.graph ? record(data.graph) : undefined,
@@ -157,13 +170,27 @@ export function nativeBridge(
             }
             request({ op: 'preview', generation: view.generation, id: view.rows.indexOf(matches[0]) });
             return;
+          } else if (history && view.count) {
+            request({ op: 'preview', generation: view.generation, id: Number(view.graph?.focus ?? 0) });
+            return;
           }
         } else if (command.op === 'preview') {
           const reference = data.reference ? { ...record(data.reference), lookup: view.lookup } : undefined;
           if (reference) {
             evidence.accept({ type: 'selected', reference });
+            history?.select(reference);
           }
-          view = { ...view, selected: Number(command.id), source: String(data.source), reference };
+          const id = Number(command.id);
+          view = { ...view, selected: id, focus: id < view.count ? id : view.focus, source: String(data.source), reference };
+          if (shouldShare) {
+            shouldShare = false;
+            if (!reference) {
+              fail();
+              return;
+            }
+            request({ op: 'reference', generation: view.generation, id });
+            return;
+          }
         } else if (command.op === 'reference') {
           share(evidence.accept({ type: 'share', reference: view.reference }));
         }

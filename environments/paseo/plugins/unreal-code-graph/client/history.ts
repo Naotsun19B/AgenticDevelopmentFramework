@@ -72,6 +72,12 @@ export function historyFor(key: string, label: string) {
   }
 
   return {
+    recent(): Fields[] {
+      return read().items;
+    },
+    clear(): void {
+      writeLocal(key, '');
+    },
     reopen(): Fields | undefined {
       const { items, selected } = read();
       if (items.length) {
