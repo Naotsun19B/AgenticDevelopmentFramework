@@ -84,6 +84,7 @@ export const EN_MESSAGES = {
     failed: 'Could not save. Reload the work order.',
     allStagesDone: 'Every stage of the work order is done.',
     parallel: 'Parallel OK',
+    prerequisites: 'Prerequisites',
     inProgress: 'In progress',
     checkByHand: 'Check it off by hand when done',
     untitledStage: '(untitled stage)',

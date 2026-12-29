@@ -400,9 +400,9 @@ if (!failures) ok('parser handles current and legacy documents');
         '## 1. 作業順',
         '### 段階 A',
         '- [x] D-002 済んだ判断',
-        '- [ ] Specs の承認',
+        '- [ ] Specs の承認（D-001 / D-002 の決定。参考 B-010。実装は B-002 のコミットの後）',
         '- [ ] D-001 判断する（並行可）',
-        '- [ ] B-003 / B-002 束ねた作業',
+        '- [ ] B-003 / B-002 束ねた作業（前提: D-002 / D-001、D-099, D-001）',
         '',
         '次へ進む条件: **動く**',
         '',
@@ -414,7 +414,7 @@ if (!failures) ok('parser handles current and legacy documents');
         '```',
         '',
         '## 2. 未配置',
-        '- B-010',
+        '- B-010（依存先：B-003 の設計。参考 B-099）',
         '',
         '## 3. 順序の外にあるもの',
         '| ID | 扱い |',
@@ -455,6 +455,14 @@ if (!failures) ok('parser handles current and legacy documents');
     expectOrder('parallel', first.steps[2].parallel, true);
     expectOrder('bundle ids', first.steps[3].ids.map((id) => id.id), ['B-003', 'B-002']);
     expectOrder('bundle command', first.steps[3].command, '/workflow:discuss-draft B-003 / B-002');
+    expectOrder('prerequisites in prose', first.steps[1].dependencies.map((item) => item.id),
+        ['D-001', 'D-002', 'B-002']);
+    expectOrder('distinct dependencies', first.steps[3].dependencies.map((item) => [item.id, item.state, item.target]),
+        [['D-002', 'closed', first.steps[0].ids[0].target], ['D-001', 'open', first.steps[2].ids[0].target],
+            ['D-099', 'unknown', undefined]]);
+    expectOrder('no redundant list', first.steps[3].text, '束ねた作業');
+    expectOrder('keep conditions', order.unplaced[0].text, '（依存先：B-003 の設計。参考 B-099）');
+    expectOrder('exclude incidental references', order.unplaced[0].dependencies.map((item) => item.id), ['B-003']);
     expectOrder('feature in progress', first.steps[3].feature, 'B-003-Bundle');
     expectOrder('step line (0-based)', first.steps[3].line, 11);
     expectOrder('stage B steps (bullet and fence skipped)', second.steps.map((s) => s.ids[0].id), ['D-003']);
@@ -462,6 +470,35 @@ if (!failures) ok('parser handles current and legacy documents');
     expectOrder('unplaced', order.unplaced.map((e) => e.ids[0].id), ['B-010']);
     expectOrder('outside', order.outside.map((e) => [e.ids[0].id, e.ids[0].state, e.note]),
         [['B-098', 'unknown', '様子見']]);
+
+    // Exercise the actual template so that changing the marker or the example
+    // without updating the shared parser breaks this test.
+    const template = fs.readFileSync(path.join(REPOSITORY_ROOT, 'plugins/workflow/references/templates',
+        'common/.agents/workflow/knowledge/work-order.md.template'), 'utf8');
+    const example = template.split(/\r?\n/).find((line) => line.startsWith('- [ ] B-003 / B-004 '));
+    fs.writeFileSync(order.file, template.split('## 1. 作業順')[0] + [
+        '## 1. 作業順',
+        '### Stage',
+        example,
+        '- [ ] B-003 / B-002 束（前提: D-002 / D-001 / D-002 / B-003 / B-099）（B-010 の決定）（並行可）',
+        '- [ ] 承認（B-010 のコミットの後）',
+        '- [ ] 確認（前提: B-010 の設計）',
+        '## 2. 未配置',
+        '- B-010 題（前提: D-002）',
+        '## 3. 順序の外',
+        '| D-003 題（前提: B-002） | D-001 の決定 |',
+    ].join('\n'));
+    const migrated = parser.readWorkOrder(orderRoot);
+    const [sample, bundle, manual, malformed] = migrated.stages[0].steps;
+    expectOrder('template example', sample.dependencies.map((item) => item.id), ['D-001', 'B-002']);
+    expectOrder('explicit field only', bundle.dependencies.map((item) => [item.id, item.state]),
+        [['D-002', 'closed'], ['D-001', 'open'], ['B-099', 'unknown']]);
+    expectOrder('keep prose and ownership', [bundle.text, bundle.command, bundle.parallel],
+        ['束（B-010 の決定）（並行可）', '/workflow:discuss-draft B-003 / B-002', true]);
+    expectOrder('no field or malformed field', [manual.dependencies, malformed.dependencies, malformed.text],
+        [[], [], '確認（前提: B-010 の設計）']);
+    expectOrder('unplaced and outside', [...migrated.unplaced, ...migrated.outside].map((entry) =>
+        entry.dependencies.map((item) => item.id)), [['D-002'], ['B-002']]);
 
     fs.rmSync(orderRoot, { recursive: true, force: true });
     if (failures === before) ok('parser reads WorkOrder.md and derives the next steps');

@@ -12,21 +12,25 @@ import { messages } from './translations';
 
 /** Props of {@link IdChips}. */
 interface IdChipsProps {
-  // The IDs a line owns.
+  // The IDs in one group.
   ids: readonly WorkOrderId[];
+
+  // Indicate prerequisite status independently of theme colors.
+  isPrerequisite?: boolean;
 }
 
 /** One chip per ID: a closed ID reads as done, one no registry knows reads as an error. */
-function IdChips({ ids }: IdChipsProps): ReactElement {
+function IdChips({ ids, isPrerequisite }: IdChipsProps): ReactElement {
   const { openDocument } = usePanelServices();
 
   return (
     <>
       {ids.map(({ id, state, target }) => {
+        const prefix = (state === 'closed' ? '✔ ' : (isPrerequisite ? (state === 'open' ? '☐ ' : '? ') : ''));
         const pill = (
           <Pill
             key={id}
-            label={(state === 'closed' ? `✔ ${id}` : id)}
+            label={prefix + id}
             tone={(state === 'unknown' ? 'danger' : (state === 'closed' ? 'success' : 'accent'))}
           />
         );
@@ -66,6 +70,7 @@ interface OrderLineProps {
 /** One line of the work order; pressing it opens WorkOrder.md in the reader. */
 function OrderLine({ entry, file, tags }: OrderLineProps): ReactElement {
   const { styles, openDocument } = usePanelServices();
+  const { t } = useTranslation(messages);
   const isChecked = 'checked' in entry && entry.checked;
   const hasCheckbox = 'checked' in entry;
   return (
@@ -74,6 +79,13 @@ function OrderLine({ entry, file, tags }: OrderLineProps): ReactElement {
       <View style={{ flex: 1, gap: 3 }}>
         <View style={styles.inline}>
           <IdChips ids={entry.ids} />
+          {(entry.dependencies?.length ?
+            <View style={styles.inline}>
+              <Text style={styles.muted}>{t('workOrder.prerequisites')}</Text>
+              <IdChips ids={entry.dependencies} isPrerequisite />
+            </View> :
+            null
+          )}
           <Text style={[styles.text, { flexShrink: 1 }]}>{workOrderText(entry)}</Text>
         </View>
         {('note' in entry && entry.note ? <Text style={styles.muted}>{entry.note}</Text> : null)}

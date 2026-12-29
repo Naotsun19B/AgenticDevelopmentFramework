@@ -765,6 +765,45 @@ function workOrderCommand(openIds) {
     return '/workflow:discuss-draft ' + openIds.join(' / ');
 }
 
+// A migrated document never infers prerequisites from its prose or handling notes.
+const ORDER_PREREQUISITES_VERSION = '<!-- work-order: prerequisites-v1 -->';
+const ORDER_PREREQUISITES = /（前提: ([DB]-\d{3}(?: \/ [DB]-\d{3})*)）/g;
+
+// In legacy documents a marked list or a timing/decision clause denotes prerequisites. Other IDs
+// in the explanation can refer to examples, follow-up work or editing history.
+const ORDER_ID_LIST = /[DB]-\d{3}\b(?:\s*(?:[/+／,、，・]|と|および)\s*[DB]-\d{3}\b)*/;
+const ORDER_DEPENDENCY = new RegExp(
+    '(?:前提条件|前提|依存先|依存)\\s*(?:[:：]|の|は)\\s*(' + ORDER_ID_LIST.source + ')' +
+    '|\\b(' + ORDER_ID_LIST.source + ')(?=\\s*(?:の決定|(?:の)?(?:コミット|完了|実装|承認|マージ)?(?:の)?後|に依存|が前提))',
+    'g'
+);
+const ORDER_ID_ONLY_NOTE = new RegExp(
+    '[（(]\\s*(?:前提条件|前提|依存先|依存)\\s*[:：]\\s*' + ORDER_ID_LIST.source + '\\s*[）)]', 'g'
+);
+
+/** Keep prerequisites separate from the IDs that determine commands and progress. */
+function orderDescription(rawText, ownedIds, describeId, hasExplicitPrerequisites, note = '') {
+    const text = stripMarkdown(rawText);
+    const dependencies = new Set();
+    const matches = hasExplicitPrerequisites
+        ? rawText.matchAll(ORDER_PREREQUISITES)
+        : (text + '\n' + note).matchAll(ORDER_DEPENDENCY);
+    for (const match of matches) {
+        for (const id of (match[1] || match[2]).match(/[DB]-\d{3}/g)) {
+            if (!ownedIds.includes(id)) {
+                dependencies.add(id);
+            }
+        }
+    }
+    return {
+        ids: ownedIds.map(describeId),
+        dependencies: Array.from(dependencies, describeId),
+        text: hasExplicitPrerequisites
+            ? stripMarkdown(rawText.replace(ORDER_PREREQUISITES, ''))
+            : text.replace(ORDER_ID_ONLY_NOTE, '').trim(),
+    };
+}
+
 /** Read .ai-work/Knowledge/WorkOrder.md into stages, parked entries and the steps to take up next. */
 function readWorkOrder(workspaceRoot) {
     const file = workflowPath(workspaceRoot, 'Knowledge', 'WorkOrder.md');
@@ -776,6 +815,9 @@ function readWorkOrder(workspaceRoot) {
     const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/);
     const flags = exampleLineFlags(lines);
     const registry = registryState(workspaceRoot);
+    const hasExplicitPrerequisites = lines.some((line, index) =>
+        !flags[index] && line.trim() === ORDER_PREREQUISITES_VERSION
+    );
     const describeId = (id) => ({
         id: id,
         state: registry.open.has(id) ? 'open' : registry.closed.has(id) ? 'closed' : 'unknown',
@@ -825,11 +867,11 @@ function readWorkOrder(workspaceRoot) {
             }
             const leading = WORK_ORDER_LEADING_IDS.exec(checkbox[2]);
             const ids = leading ? leading[1].match(/[DB]-\d{3}/g) : [];
+            const description = leading ? checkbox[2].slice(leading[0].length) : checkbox[2];
             stage.steps.push({
                 line: index,
                 checked: checkbox[1] !== ' ',
-                ids: ids.map(describeId),
-                text: stripMarkdown(leading ? checkbox[2].slice(leading[0].length) : checkbox[2]),
+                ...orderDescription(description, ids, describeId, hasExplicitPrerequisites),
                 parallel: checkbox[2].includes(WORK_ORDER_PARALLEL),
             });
             return;
@@ -844,10 +886,10 @@ function readWorkOrder(workspaceRoot) {
             // A table row's handling sits in its second cell.
             const cells = line.split('|').map((cell) => cell.trim());
             const note = WORK_ORDER_ROW.test(line) && cells.length > 2 ? stripMarkdown(cells[2]) : '';
+            const ids = leading[1].match(/[DB]-\d{3}/g);
             const entry = {
                 line: index,
-                ids: leading[1].match(/[DB]-\d{3}/g).map(describeId),
-                text: stripMarkdown(rest.slice(leading[0].length)),
+                ...orderDescription(rest.slice(leading[0].length), ids, describeId, hasExplicitPrerequisites, note),
                 note: note,
             };
             (section === 'unplaced' ? unplaced : outside).push(entry);

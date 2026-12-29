@@ -500,10 +500,10 @@
 
     // One chip per ID the line owns; a closed ID reads as done, an ID neither
     // registry knows is the audit's error and is shown as one.
-    function workOrderIds(ids) {
+    function workOrderIds(ids, dependencies = []) {
         const row = el('span', 'wo-ids');
-        ids.forEach((id) => {
-            const chip = el(id.target ? 'button' : 'span', 'id wo-id ' + id.state, id.id);
+        function appendChip(id, prefix) {
+            const chip = el(id.target ? 'button' : 'span', 'id wo-id ' + id.state, prefix + id.id);
             if (id.target) {
                 chip.addEventListener('click', (event) => {
                     event.stopPropagation();
@@ -514,7 +514,12 @@
                 : id.state === 'unknown' ? 'ID found in neither the ledger nor the archive'
                 : id.title;
             row.appendChild(chip);
-        });
+        }
+        ids.forEach((id) => appendChip(id, ''));
+        if (dependencies.length) {
+            row.appendChild(el('span', 'sub', 'Prerequisites'));
+            dependencies.forEach((id) => appendChip(id, id.state === 'closed' ? '✔ ' : id.state === 'open' ? '☐ ' : '? '));
+        }
         return row;
     }
 
@@ -573,7 +578,7 @@
         steps.forEach((entry) => {
             const step = entry.step;
             const li = el('li', 'wo-step');
-            li.appendChild(workOrderIds(step.ids));
+            li.appendChild(workOrderIds(step.ids, step.dependencies));
             li.appendChild(el('span', 'tx', workOrderText(step)));
             if (step.parallel) {
                 li.appendChild(el('span', 'tag', 'Parallel OK'));
@@ -640,8 +645,8 @@
         stage.steps.forEach((step) => {
             const li = el('li', (step.checked ? 'done' : 'todo') + (step.isNext ? ' wo-current' : ''));
             li.appendChild(el('span', 'bx', step.checked ? '✔' : '☐'));
-            if (step.ids.length > 0) {
-                li.appendChild(workOrderIds(step.ids));
+            if (step.ids.length > 0 || step.dependencies?.length) {
+                li.appendChild(workOrderIds(step.ids, step.dependencies));
             }
             li.appendChild(el('span', 'tx', workOrderText(step)));
             if (step.parallel && !step.checked) {
@@ -674,7 +679,7 @@
         const list = el('ul', 'items');
         entries.forEach((entry) => {
             const li = el('li', 'todo');
-            li.appendChild(workOrderIds(entry.ids));
+            li.appendChild(workOrderIds(entry.ids, entry.dependencies));
             li.appendChild(el('span', 'tx', workOrderText(entry)));
             if (entry.note) {
                 li.appendChild(el('span', 'sub wo-note', entry.note));

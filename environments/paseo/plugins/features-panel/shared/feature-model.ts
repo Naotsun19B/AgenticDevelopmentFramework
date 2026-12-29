@@ -329,6 +329,9 @@ export interface WorkOrderStep {
   /** The IDs the line owns. */
   ids: readonly WorkOrderId[];
 
+  /** Prerequisites in mention order, excluded from commands. */
+  dependencies?: readonly WorkOrderId[];
+
   /** The line's text; empty when the line is bare IDs. */
   text: string;
 
@@ -373,6 +376,9 @@ export interface WorkOrderEntry {
 
   /** The IDs the line owns. */
   ids: readonly WorkOrderId[];
+
+  /** Prerequisites mentioned in the title or handling note. */
+  dependencies?: readonly WorkOrderId[];
 
   /** The line's text; empty when the line is bare IDs. */
   text: string;

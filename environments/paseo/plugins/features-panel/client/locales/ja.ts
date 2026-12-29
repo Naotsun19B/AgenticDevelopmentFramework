@@ -86,6 +86,7 @@ export const JA_MESSAGES = {
     failed: '保存できませんでした。作業順を再読み込みしてください。',
     allStagesDone: 'すべての段階が完了しました。',
     parallel: '並行可',
+    prerequisites: '前提',
     inProgress: '進行中',
     checkByHand: '完了したら手動でチェックを付けてください。',
     untitledStage: '（名前のない段階）',

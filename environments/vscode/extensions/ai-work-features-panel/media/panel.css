@@ -595,9 +595,15 @@ ul.wo-list li.wo-step:hover .tx {
 }
 
 .wo-ids {
-    flex: none;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    max-width: 50%;
     display: inline-flex;
     gap: 4px;
+}
+
+.wo-id {
+    white-space: nowrap;
 }
 
 button.wo-id {
