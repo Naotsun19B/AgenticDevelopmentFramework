@@ -1,3 +1,4 @@
+import { locationOf, query } from '../shared/history';
 import { record, type Fields } from '../shared/protocol';
 
 const MEMORY = new Map<string, string>();
@@ -27,31 +28,6 @@ export function writeLocal(key: string, value: string): void {
   } catch {
     MEMORY.set(key, value);
   }
-}
-
-function query(value: unknown, label: string): Fields {
-  const item = record(value);
-  const { name, mode } = item;
-  if (
-    item.label !== label || typeof name !== 'string' || !name.trim() || name.length > 2048 ||
-    !['declarations', 'calls', 'related'].includes(String(mode)) || typeof mode !== 'string'
-  ) {
-    throw new Error('invalid');
-  }
-  return { label, mode, name, other: '' };
-}
-
-// Keep only the identity fields required by UCG to revalidate a selection against fresh results.
-function locationOf(value: unknown): Fields {
-  const { name, kind, origin, path, line, column, hash, configuration } = record(value);
-  if (
-    ![name, kind, origin, path, hash].every((item) => typeof item === 'string' && item.length <= 4096) ||
-    !Number.isSafeInteger(line) || !Number.isSafeInteger(column) ||
-    (configuration != null && typeof configuration !== 'string')
-  ) {
-    throw new Error('invalid');
-  }
-  return { name, kind, origin, path, line, column, hash, configuration };
 }
 
 /** Reconcile the embedded process's transient history with the latest client-side searches. */

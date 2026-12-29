@@ -30,6 +30,7 @@ import { Registration } from './client/registration';
 import { isTemplateCandidate, openEmptyChat } from './client/vendored-modules/chat-starter/chat-starter';
 import { useLatestChatTemplate } from './client/vendored-modules/chat-starter/latest-template';
 import { DEFAULTS, SEND, SETUP, WATCH } from './shared/contracts';
+import { snapshot, symbolName } from './shared/history';
 import { lines, type Fields } from './shared/protocol';
 
 // Keep full references local to this client, even when a workspace tab is remounted.
@@ -130,6 +131,12 @@ function Panel(props: Props): ReactElement {
   const target = String(binding.label ?? selector);
   const pending = useRef(props.link);
   const address = JSON.stringify([host.id, binding.historyId]);
+  const shared = useRef<ReturnType<typeof snapshot> | undefined>(undefined);
+  const [recent, setRecent] = useState<ReturnType<typeof snapshot>>();
+  const [follow, setFollow] = useState(false);
+  const [incoming, setIncoming] = useState<Fields>();
+  const [typing, setTyping] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
   const [health, setHealth] = useState('');
   const [connected, setConnected] = useState(false);
   const [drawer, setDrawer] = useState('');
@@ -229,6 +236,26 @@ function Panel(props: Props): ReactElement {
         setHealth(t('checking'));
         setState(message.files === null ? 'missingDatabase' : 'waiting');
         return;
+      case 'history': {
+        setHistoryError(!!message.unavailable);
+        if (message.unavailable) {
+          return;
+        }
+
+        const state = snapshot(message, activeLabel.current);
+        if (message.cleared) {
+          historyFor(address, activeLabel.current).clear();
+          SAVED.delete(address);
+        }
+
+        // WATCH delivers the initial snapshot before ready. An explicit citation always wins.
+        shared.current = (message.initial && !message.saved ? undefined : state);
+        setRecent(shared.current);
+        if (message.moved || message.cleared || message.initial) {
+          setIncoming(follow && message.remote && message.moved ? state.position : undefined);
+        }
+        return;
+      }
       case 'health':
         setHealth(t(message.fresh ? 'fresh' : 'stale') + ' · ' + (message.units === 0 ? t('syntaxOnly') : t('units') + ' ' + message.complete + '/' + message.units));
         return;
@@ -297,9 +324,10 @@ function Panel(props: Props): ReactElement {
       history,
     );
     bridge.current = channel;
-    const last = history.reopen();
+    const saved = shared.current;
+    const last = (saved ? saved.position ?? saved.items[0] : history.reopen());
     if (!openPending() && last) {
-      channel.open(last);
+      channel.open(last, true);
     }
     return () => {
       channel.close();
@@ -307,6 +335,17 @@ function Panel(props: Props): ReactElement {
       share(null);
     };
   }, [connected, offline, isEditing, address, target, locale]);
+
+  // Never interrupt a draft, menu, activity inspection or an outstanding local request.
+  useEffect(() => {
+    if (!incoming || !follow || offline || !connected || mobile.pending || typing ||
+      drawer || review || menu || busy || isEditing || !bridge.current) {
+      return;
+    }
+
+    setIncoming(undefined);
+    bridge.current.open(incoming, true);
+  }, [incoming, follow, connected, offline, mobile.pending, typing, drawer, review, menu, busy, isEditing]);
 
   async function append(destination?: string): Promise<void> {
     const reference = current.current;
@@ -431,6 +470,7 @@ function Panel(props: Props): ReactElement {
       return;
     }
     close();
+    setIncoming(undefined);
     setHighlight(0);
     setSymbol(name);
     if (name.startsWith('ucg://v1/activity?')) {
@@ -469,7 +509,8 @@ function Panel(props: Props): ReactElement {
             <TextInput autoCorrect={false} autoCapitalize="none" accessibilityLabel={t('search')}
               placeholder={japanese ? 'シンボルまたはリンク' : 'Symbol or link'} placeholderTextColor={muted}
               style={{ flex: 1, minWidth: 0, color, backgroundColor: colors.surface1, padding: 9, borderRadius: 7 }}
-              value={symbol} maxLength={2048} onChangeText={setSymbol} returnKeyType="search"
+              value={symbol} maxLength={2048} onChangeText={(value) => { setSymbol(value); setIncoming(undefined); }}
+              onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} returnKeyType="search"
               onSubmitEditing={() => open(symbol)} />
             {action('↵', () => open(symbol))}
             {action(japanese ? '履歴' : 'Activity', () => {
@@ -492,7 +533,8 @@ function Panel(props: Props): ReactElement {
               }
               container.current.measureInWindow((left, top) => setMenu({ ...item, x: item.x - left, y: item.y - top }));
             }}
-            select={(id) => channel?.select(id)} marks={marks} />
+            select={(id) => { setIncoming(undefined); channel?.select(id); }}
+            jump={(name) => open(symbolName(name))} marks={marks} />
           <Text selectable style={{ padding: 6, color: state === 'ready' ? muted : color, fontSize: 12 }}>
             {target} · {mobile.pending ? (japanese ? '取得中…' : 'Loading…') :
               state !== 'ready' ? t(state) : [mobile.status, health].filter(Boolean).join(' · ')}
@@ -561,8 +603,8 @@ function Panel(props: Props): ReactElement {
                         setMenu(undefined);
                         channel?.review(menu.id);
                       })}
-                      {action(japanese ? 'このシンボルを中心に表示' : 'Focus symbol', () => open(menu.name))}
-                      {action(japanese ? '呼び出し元を検索' : 'Find callers', () => open(menu.name, 'calls'))}
+                      {action(japanese ? 'このシンボルを中心に表示' : 'Focus symbol', () => open(symbolName(menu.name)))}
+                      {action(japanese ? '呼び出し元を検索' : 'Find callers', () => open(symbolName(menu.name), 'calls'))}
                       {action(japanese ? 'シンボル名をコピー' : 'Copy symbol name', () => {
                         void copyText(menu.name).then(() => setState('copied')).catch(() => setState('unavailable'));
                         close();
@@ -586,13 +628,38 @@ function Panel(props: Props): ReactElement {
                     </>
                   ) : drawer === 'recent' ? (
                     <>
-                      {history.recent().map((entry, index) => (
+                      <Text style={{ color: muted }}>
+                        {japanese ? 'この索引の検索履歴と最後の位置を端末間で共有します。' :
+                          'Searches and the last position are shared across devices for this index.'}
+                      </Text>
+                      {historyError && <Text style={{ color }}>{japanese ? 'ホストの履歴を利用できません' :
+                        'Host history unavailable'}</Text>}
+                      {action((japanese ? 'このタブで他の端末を追従' : 'Follow other devices in this tab') +
+                        (follow ? ' · ON' : ' · OFF'), () => {
+                        setIncoming(undefined);
+                        setFollow(!follow);
+                      })}
+                      {recent?.position && action((japanese ? '最後の位置を開く' : 'Resume') + ' · ' +
+                        String(recent.position.name) + ':' + String(recent.position.line), () => {
+                        if (!mobile.pending && recent.position) {
+                          setIncoming(undefined);
+                          close();
+                          channel?.open(recent.position, true);
+                        }
+                      })}
+                      {(recent?.items ?? history.recent()).map((entry, index) => (
                         <View key={index}>{action(String(entry.name) + ' · ' + entry.mode, () => open(String(entry.name), String(entry.mode)))}</View>
                       ))}
-                      {action(japanese ? '検索履歴を消去' : 'Clear search history', () => {
-                        history.clear();
-                        SAVED.delete(address);
-                        close();
+                      {action(japanese ? '全端末の検索履歴を消去…' : 'Clear searches on all devices…', () => setConfirm(true))}
+                      {confirm && action(japanese ? '履歴と最後の位置を消去する' : 'Clear searches and last position', () => {
+                        setConfirm(false);
+                        void send({ ...scope, key: key.current, line: 'clear-history' }).then((ok) => {
+                          if (ok) {
+                            close();
+                          } else {
+                            setHistoryError(true);
+                          }
+                        }).catch(() => setHistoryError(true));
                       })}
                     </>
                   ) : (

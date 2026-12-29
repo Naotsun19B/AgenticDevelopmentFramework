@@ -6,7 +6,7 @@ import { desktop, type Binding } from './targets';
 /** Own one ordered pipe. Invalid or late replies cannot move to a replacement connection. */
 export function connect(
   target: Binding,
-  deliver: (message: Fields) => Promise<void>,
+  deliver: (message: Fields, command?: Fields, replay?: boolean) => Promise<void>,
   failed: () => void,
 ): { send(line: string): boolean; close(): void } {
   const child = spawn(desktop(target), ['--embed', '--db', target.database, '--label', target.label], {
@@ -16,7 +16,9 @@ export function connect(
     stdio: ['pipe', 'pipe', 'pipe'],
     cwd: target.bin,
   });
-  const queue: string[] = [];
+  const queue: { line: string; replay: boolean }[] = [];
+  let current: Fields | undefined;
+  let restoring = false;
   let isClosed = false;
   let isReady = false;
   let delivering = false;
@@ -50,8 +52,11 @@ export function connect(
 
   function pump(): void {
     if (!isClosed && !delivering && !active && queue.length) {
-      const line = queue.shift()!;
-      active = JSON.parse(line).id;
+      const { line, replay } = queue.shift()!;
+      const request = JSON.parse(line);
+      current = request.command;
+      restoring = replay;
+      active = request.id;
       timer = setTimeout(fail, 50000);
       child.stdin.write(line);
     }
@@ -84,7 +89,7 @@ export function connect(
     clearTimeout(timer);
     active = 0;
     delivering = true;
-    void deliver(message).then(() => {
+    void deliver(message, current, restoring).then(() => {
       delivering = false;
       pump();
     }).catch(fail);
@@ -111,7 +116,7 @@ export function connect(
         return false;
       }
       last = Number(request.id);
-      queue.push(validated);
+      queue.push({ line: validated, replay: request.replay === true });
       pump();
       return true;
     },

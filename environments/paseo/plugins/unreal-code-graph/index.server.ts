@@ -2,6 +2,7 @@ import type { PluginServerContext } from '@getpaseo/plugin/server';
 import { createHash, randomBytes } from 'node:crypto';
 
 import { inlineSetup } from './server/approval';
+import { sharedHistory } from './server/history';
 import { connect } from './server/process';
 import { configure } from './server/setup';
 import { hasSetup } from './server/skill';
@@ -23,6 +24,7 @@ export default function contribute(server: PluginServerContext): () => void {
   const listeners = new Set<(changed: string) => void>();
   let isEditing = false;
   const propose = inlineSetup();
+  const subscribe = sharedHistory();
   server.handle(SETUP, async ({ workspace, proposal }, { paseo, signal, push }) => {
     if (process.platform !== 'win32' || isEditing) {
       await push((isEditing ? 'busySetup' : 'windowsOnly'));
@@ -66,6 +68,7 @@ export default function contribute(server: PluginServerContext): () => void {
     const scope = JSON.stringify([workspace, panel, target]);
     const lifetime = new AbortController();
     let pipe: ReturnType<typeof connect> | undefined;
+    let history: ReturnType<typeof subscribe> | undefined;
     let output = Promise.resolve();
     let isUpdating = false;
     function invalidate(changed: string): void {
@@ -78,6 +81,7 @@ export default function contribute(server: PluginServerContext): () => void {
     function close(): void {
       listeners.delete(invalidate);
       sessions.delete(key);
+      history?.close();
       lifetime.abort();
       pipe?.close();
     }
@@ -144,6 +148,10 @@ export default function contribute(server: PluginServerContext): () => void {
             return false;
           }
 
+          if (line === 'clear-history') {
+            return history?.clear() ?? false;
+          }
+
           if (line === 'index' && selected.allowIndex) {
             isUpdating = true;
             void update().catch(close);
@@ -157,7 +165,15 @@ export default function contribute(server: PluginServerContext): () => void {
       ])).digest('hex');
       await emit({ type: 'binding', label: selected.label, key, historyId, files, allowIndex: selected.allowIndex, engine: selected.engine?.label });
       if (files !== null && !lifetime.signal.aborted) {
-        pipe = connect(selected, emit, () => {
+        history = subscribe(historyId, selected.label, key, (state) => {
+          void emit(state).catch(close);
+        });
+        pipe = connect(selected, (message, command, replay) => {
+          if (command && !isUpdating && !lifetime.signal.aborted) {
+            history?.observe(command, message.data as Fields, !!replay);
+          }
+          return emit(message);
+        }, () => {
           void emit({ type: 'offline' }).catch(close);
         });
         void health(selected, lifetime.signal).then((summary) => {

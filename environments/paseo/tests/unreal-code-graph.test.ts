@@ -95,6 +95,50 @@ test('native selection requires fresh evidence and isolates activity from manage
   bridge.close();
 });
 
+test('share bounded searches only within one registration and survive a new host', async (context) => {
+  const { sharedHistory } = await import(pathToFileURL(join(ROOT, 'server/history.ts')).href);
+  const { symbolName } = await import(pathToFileURL(join(ROOT, 'shared/history.ts')).href);
+  assert.equal(symbolName('Registry.ResolveNames'), 'ResolveNames');
+  assert.equal(symbolName('Registry::ResolveNames'), 'ResolveNames');
+  assert.equal(symbolName('Registry->ResolveNames'), 'ResolveNames');
+  const previous = process.env.ADF_HOME;
+  process.env.ADF_HOME = GENERATED;
+  context.after(() => {
+    if (previous === undefined) {
+      delete process.env.ADF_HOME;
+    } else {
+      process.env.ADF_HOME = previous;
+    }
+  });
+
+  const host = sharedHistory();
+  const first = 'a'.repeat(64);
+  const messages: Record<string, unknown>[] = [];
+  const other: Record<string, unknown>[] = [];
+  const writer = host(first, 'demo', 'one', () => {});
+  const reader = host(first, 'demo', 'two', (state: Record<string, unknown>) => messages.push(state));
+  const isolated = host('b'.repeat(64), 'demo', 'three', (state: Record<string, unknown>) => other.push(state));
+  for (let index = 0; index < 34; index++) {
+    writer.observe({ ...SEARCH, name: 'Query' + index }, {}, false);
+  }
+  writer.observe(SEARCH, {}, false);
+  writer.observe({ op: 'preview' }, { reference: FACT, source: 'private' }, false);
+  const last = messages.at(-1)!;
+  assert.equal((last.items as unknown[]).length, 30);
+  assert.doesNotMatch(JSON.stringify(last), /private|Query0"/);
+  assert.equal(other.length, 1);
+  assert.deepEqual(other[0].items, []);
+  reader.close();
+  writer.close();
+  isolated.close();
+
+  const restarted = sharedHistory()(first, 'demo', 'new', (state: Record<string, unknown>) => messages.push(state));
+  assert.deepEqual(messages.at(-1)?.position, last.position);
+  assert.equal(restarted.clear(), true);
+  restarted.close();
+  assert.equal(restarted.clear(), false);
+});
+
 test('reopened tabs restore a bounded history and a verified position without retaining previews', async () => {
   const { historyFor, readLocal, writeLocal } = await import(pathToFileURL(join(ROOT, 'client/history.ts')).href);
   const first = historyFor('first', 'demo');

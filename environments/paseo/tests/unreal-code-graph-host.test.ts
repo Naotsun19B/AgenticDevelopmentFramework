@@ -130,7 +130,11 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
     const result = Promise.withResolvers<void>();
     let key = '';
     let replies = 0;
+    const snapshots: Record<string, unknown>[] = [];
     const push = lines((data: Record<string, unknown>) => {
+      if (data.type === 'history') {
+        snapshots.push(data);
+      }
       if (data.type === 'binding') {
         key = String(data.key);
       }
@@ -147,7 +151,7 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
     });
     await watch(scope, { paseo, signal: controller.signal, push });
     await ready.promise;
-    return { controller, key, result: result.promise, count: () => replies };
+    return { controller, key, snapshots, result: result.promise, count: () => replies };
   }
   try {
     const [first, second] = await Promise.all([subscribe(), subscribe()]);
@@ -190,6 +194,34 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
       const preview = await step.promise;
       assert.match(String(preview.source), /void Run/);
       assert.equal(reference, null);
+      const latest = second.snapshots.at(-1)!;
+      assert.equal(latest.remote, true);
+      assert.equal(latest.moved, true);
+      assert.equal(third.snapshots.at(-1)?.remote, false);
+      assert.equal((latest.position as { name: string }).name, 'Run');
+      assert.doesNotMatch(JSON.stringify(latest), /void Run|parameters|source"|generation/);
+
+      // A new device restores the same verified row without publishing it again.
+      const restored = Promise.withResolvers<Record<string, unknown>>();
+      const fourth = await subscribe((data) => follower.receive(data));
+      const before = second.snapshots.length;
+      const follower = nativeBridge('sample', undefined,
+        async (line: string) => send({ ...scope, line, key: fourth.key }),
+        (value: unknown) => assert.equal(value, null),
+        (view: Record<string, unknown>) => {
+          if (!view.pending) {
+            restored.resolve(view);
+          }
+        }, () => {});
+      try {
+        assert.deepEqual(fourth.snapshots[0].position, latest.position);
+        follower.open(fourth.snapshots[0].position, true);
+        assert.equal((await restored.promise).source, preview.source);
+        assert.equal(second.snapshots.length, before);
+      } finally {
+        follower.close();
+        fourth.controller.abort();
+      }
       step = Promise.withResolvers();
       mobile.review();
       await step.promise;
@@ -197,6 +229,12 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
       step = Promise.withResolvers();
       mobile.activity();
       assert.deepEqual((await step.promise).events, []);
+      assert.equal(send({ ...scope, key: first.key, line: 'clear-history' }), false);
+      assert.equal(send({ ...scope, key: third.key, line: 'clear-history' }), true);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(second.snapshots.at(-1)?.cleared, true);
+      assert.deepEqual(second.snapshots.at(-1)?.items, []);
+      assert.equal(second.snapshots.at(-1)?.position, undefined);
     } finally {
       mobile.close();
       third.controller.abort();

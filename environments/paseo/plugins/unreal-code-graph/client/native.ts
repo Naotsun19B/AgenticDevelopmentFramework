@@ -37,6 +37,7 @@ export function nativeBridge(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   let shouldShare = false;
+  let restoring = false;
 
   function fail(): void {
     if (!closed) {
@@ -44,6 +45,7 @@ export function nativeBridge(
       pending = undefined;
       evidence.clear();
       shouldShare = false;
+      restoring = false;
       share(null);
       view = { rows: [], count: 0 };
       update(view);
@@ -62,7 +64,8 @@ export function nativeBridge(
     timer = setTimeout(fail, 55000);
     try {
       const line = requestLine({ type: 'request', id, command }, label);
-      void send(line).then((accepted) => {
+      const wire = (restoring ? JSON.stringify({ ...JSON.parse(line), replay: true }) : line);
+      void send(wire).then((accepted) => {
         if (!accepted && id === sequence && pending) {
           fail();
         }
@@ -83,11 +86,12 @@ export function nativeBridge(
       clearTimeout(timer);
       evidence.clear();
     },
-    open(reference: Fields) {
+    open(reference: Fields, replay = false) {
       if (closed || pending) {
         return;
       }
       try {
+        restoring = replay;
         const input = String(reference.name ?? '').trim();
         preferred = input.startsWith('ucg:') ? parseLink(input, label) : reference;
         if (preferred.batch) {
@@ -194,6 +198,7 @@ export function nativeBridge(
         } else if (command.op === 'reference') {
           share(evidence.accept({ type: 'share', reference: view.reference }));
         }
+        restoring = false;
         update({ ...view });
         notify('ready');
       } catch {

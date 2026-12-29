@@ -24,11 +24,12 @@ export function graphColumns(view: MobileView) {
 }
 
 /** Keep the same graph coordinates at all viewport sizes. */
-export function Graph({ view, colors, japanese, select, menu, marks }: {
+export function Graph({ view, colors, japanese, select, jump, menu, marks }: {
   view: MobileView;
   colors: PluginTheme['colors'];
   japanese: boolean;
   select(id: number): void;
+  jump(name: string): void;
   menu(value: NodeMenu): void;
   marks: Map<string, number>;
 }): ReactElement {
@@ -108,7 +109,12 @@ export function Graph({ view, colors, japanese, select, menu, marks }: {
               {step ? '#' + step : related ? '↔' : 'ƒ'}
             </Text>
             <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={{ color, fontSize: 14, fontWeight: '600' }}>
+              <Text numberOfLines={1} accessibilityRole={list || focus ? undefined : 'link'}
+                onPress={list || focus || view.pending ? undefined : (event) => {
+                  event.stopPropagation();
+                  jump(name);
+                }}
+                style={{ color, fontSize: 14, fontWeight: '600' }}>
                 {list ? name : symbol}
               </Text>
               {list && Boolean(row.parameters) && (
