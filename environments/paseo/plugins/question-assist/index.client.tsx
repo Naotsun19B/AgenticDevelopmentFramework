@@ -19,10 +19,11 @@ import {
   buildNativeAnswerRow,
 } from './client/answer-row';
 import { antigravityQuestions } from './shared/antigravity';
+import { installImagePaste } from './client/image-paste';
 import { messages } from './client/translations';
 import { createAgentPills } from './client/vendored-modules/agent-pills/agent-pills';
 import { QuestionBackgroundView } from './client/vendored-modules/question-background/question-background-view';
-import { pendingQuestionsWatch, type PendingQuestion } from './shared/contracts';
+import { pendingQuestionsWatch, saveQuestionImage, type PendingQuestion } from './shared/contracts';
 
 /** The pill's label and tooltip, shown in the app's language. */
 const PILL_TITLE = messages.message('pill.title');
@@ -138,7 +139,14 @@ export default function contribute(client: PluginClientContext): () => void {
   const pills = new Map<string, ShownPill>();
   const group = createAgentPills(client, 'question-assist', messages.message('pill.title'));
 
+  let waiting: readonly PendingQuestion[] = [];
+  const removePaste = installImagePaste(
+    () => waiting,
+    (requestId, image) => client.rpc(saveQuestionImage, { requestId, image }),
+    (key) => client.i18n.t(messages, key),
+  );
   const subscription = client.subscribe(pendingQuestionsWatch, {}, (event) => {
+    waiting = event.pending;
     const waitingAgents = new Set<string>();
     for (const pending of event.pending) {
       waitingAgents.add(pending.agentId);
@@ -171,6 +179,8 @@ export default function contribute(client: PluginClientContext): () => void {
     void removeRenderer();
     void removeAntigravityRenderer();
     subscription();
+    waiting = [];
+    removePaste();
     for (const shown of pills.values()) {
       shown.registration.remove();
     }

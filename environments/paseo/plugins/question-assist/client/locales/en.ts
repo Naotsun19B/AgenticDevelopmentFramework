@@ -2,6 +2,11 @@
 
 /** Every UI message of the plugin, in English. */
 export const EN_MESSAGES = {
+  image: {
+    saving: 'Attaching image…',
+    remove: 'Remove image from answer',
+    failed: 'Could not attach the image. Paste a PNG, JPEG or WebP up to 10 MiB and try again.',
+  },
   pill: {
     title: 'Question context',
   },

@@ -23,6 +23,12 @@ Antigravity では、質問ツールの実行前のフック（`scripts/native-q
 | `scripts/native-question-check.ts` / `hooks/hooks.json` | Antigravity の質問ツールの実行前のフック（検査と 1 回の差し戻し） |
 | `environments/paseo/plugins/question-assist/` | Paseo のプラグイン（待っている質問の背景のピル、答え終わった質問の行の描き直し、モデルを選ぶ設定のタブ） |
 
+## Paseo の質問に画像で答える
+
+デスクトップ版と Web 版では、回答待ちの質問の Other 欄に Ctrl+V で画像を貼り付けられる。画像だけでも、説明文と一緒でも回答できる。複数枚を貼り付けたときは、サムネイルの × で個別に回答から外せる。PNG、JPEG、WebP に対応し、上限は 1 枚 10 MiB。
+
+貼り付けた時点で画像をデーモン側の `$PASEO_HOME/paseo-attachments/question-assist/`（既定は `~/.paseo/paseo-attachments/question-assist/`）に保存し、回答欄に引用符付きのパスを追加する。回答から外した場合や質問をキャンセルした場合も保存したファイルは残る。不要になった画像はこのフォルダーから削除できる。
+
 ## Paseo のチャットでの回答の表示
 
 Paseo は答え終わった質問の行に、入力と結果をそのまま出す。Paseo のプラグインはその行を、問ごとに「見出し・質問・選んだ答え（ラベル）とその説明・メモ」の形に描き直し、選ばなかった選択肢は畳む（「N other options」を押すと開く）。

@@ -6,6 +6,11 @@ import type { EN_MESSAGES } from './en';
 
 /** Every UI message of the plugin, in Japanese. */
 export const JA_MESSAGES = {
+  image: {
+    saving: '画像を添付しています…',
+    remove: '回答から画像を外す',
+    failed: '画像を添付できませんでした。10 MiB 以下の PNG、JPEG、WebP をもう一度貼り付けてください。',
+  },
   pill: {
     title: '質問の背景',
   },

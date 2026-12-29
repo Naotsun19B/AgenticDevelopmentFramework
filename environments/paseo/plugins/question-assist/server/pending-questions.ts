@@ -8,7 +8,13 @@
 import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
 
 import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
-import { pendingQuestionsWatch, type PendingQuestion, type PendingQuestionsEvent } from '../shared/contracts';
+import {
+  pendingQuestionsWatch,
+  saveQuestionImage,
+  type PendingQuestion,
+  type PendingQuestionsEvent,
+} from '../shared/contracts';
+import { storeQuestionImage } from './question-images';
 import { closeNativeQuestion, type NativeQuestionLog, openNativeQuestion } from './native-question-log';
 
 /** Claude has an existing writer. Codex and Antigravity use the native log bridge. */
@@ -44,6 +50,14 @@ function toolUseIdOf(metadata: unknown): string {
 export function registerPendingQuestions(server: PluginServerContext): void {
   // The waiting question of each agent, by agent ID.
   const pendingByAgent = new Map<string, PendingQuestion>();
+  server.handle(saveQuestionImage, async ({ requestId, image }) => {
+    if (!Array.from(pendingByAgent.values()).some((pending) => pending.requestId === requestId)) {
+      throw new Error('Question is no longer pending');
+    }
+
+    return await storeQuestionImage(image);
+  });
+
   const nativeLogs = new Map<string, Promise<NativeQuestionLog | undefined>>();
 
   // The push function of each subscribed client.

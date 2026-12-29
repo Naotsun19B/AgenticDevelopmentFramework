@@ -1,6 +1,18 @@
 import { defineRpc, defineSubscription } from '@getpaseo/plugin';
 import { z } from 'zod';
 
+import { MAX_IMAGE_BYTES } from './image-limits';
+
+/** Only the daemon chooses the filename, on the machine running the agent. */
+export const saveQuestionImage = defineRpc({
+  name: 'question-assist.save-image',
+  input: z.object({
+    requestId: z.string().min(1),
+    image: z.string().min(1).max(4 * Math.ceil(MAX_IMAGE_BYTES / 3)),
+  }),
+  output: z.string().min(1),
+});
+
 /** Only the daemon resolves the agent's working directory. */
 export const readAntigravityAnswers = defineRpc({
   name: 'question-assist.answers',
