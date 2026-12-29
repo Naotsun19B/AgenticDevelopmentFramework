@@ -136,6 +136,7 @@ function Panel(props: Props): ReactElement {
   const [menu, setMenu] = useState<NodeMenu>();
   const [highlight, setHighlight] = useState(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const container = useRef<View>(null);
   const [symbol, setSymbol] = useState('');
   const [review, setReview] = useState('');
   const [confirm, setConfirm] = useState(false);
@@ -446,7 +447,7 @@ function Panel(props: Props): ReactElement {
   const width = Math.min(size.width - 12, review ? 490 : menu ? 300 : 370);
   const popup = Boolean(review || menu || drawer);
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface0, position: 'relative' }}
+    <View ref={container} style={{ flex: 1, backgroundColor: colors.surface0, position: 'relative' }}
       onLayout={(event) => {
         const { width, height } = event.nativeEvent.layout;
         setSize({ width, height });
@@ -484,7 +485,13 @@ function Panel(props: Props): ReactElement {
             {action(japanese ? '呼び出し' : 'Calls', () => open(symbol, 'calls'))}
             {action(japanese ? '関連' : 'Related', () => open(symbol, 'related'))}
           </View>
-          <Graph view={mobile} colors={colors} japanese={japanese} menu={setMenu}
+          <Graph key={mobile.generation} view={mobile} colors={colors} japanese={japanese} menu={(item) => {
+              if (compact || !item.x || !container.current) {
+                setMenu(item);
+                return;
+              }
+              container.current.measureInWindow((left, top) => setMenu({ ...item, x: item.x - left, y: item.y - top }));
+            }}
             select={(id) => channel?.select(id)} marks={marks} />
           <Text selectable style={{ padding: 6, color: state === 'ready' ? muted : color, fontSize: 12 }}>
             {target} · {mobile.pending ? (japanese ? '取得中…' : 'Loading…') :
