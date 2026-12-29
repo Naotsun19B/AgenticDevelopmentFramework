@@ -273,3 +273,23 @@ test('citations preserve markdown and code examples without delegating valid URI
   assert.notEqual(citationKey(link), citationKey(link + '2'));
   assert.equal(displayText('[Other](https://example.org)'), '[Other](https://example.org)');
 });
+
+test('preserve source and separate the selected gutter from C++ tokens', async () => {
+  const { highlight } = await import(pathToFileURL(join(ROOT, 'client/syntax.ts')).href);
+  const code = 'const FString Name = TEXT("日本語 //"); /* note';
+  const lines = highlight('>  32  ' + code + '\r\n   33  continued */ return Find(0xff);\r\n   34  ');
+  assert.equal(lines[0].number, '32');
+  assert.equal(lines[0].marked, true);
+  assert.equal(lines[1].marked, false);
+  assert.equal(lines[0].spans.map((span: { value: string }) => span.value).join(''), code);
+  const tokens = [...lines[0].spans, ...lines[1].spans];
+  for (const [value, kind] of [
+    ['const', 'keyword'], ['FString', 'type'], ['TEXT', 'macro'], ['"日本語 //"', 'string'],
+    ['continued */', 'comment'], ['return', 'keyword'], ['Find', 'function'], ['0xff', 'number'],
+  ]) {
+    assert.ok(tokens.some((span) => span.value === value && span.kind === kind), value);
+  }
+
+  assert.deepEqual(lines[2].spans, []);
+  assert.equal(highlight('unavailable')[0].spans[0].value, 'unavailable');
+});
