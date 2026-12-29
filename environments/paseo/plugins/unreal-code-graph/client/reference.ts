@@ -13,7 +13,7 @@ function safe(value: unknown): string {
 }
 
 /** Keep the complete original locally. Only render the explicitly allowed fields. */
-export function draft(reference: Fields, isJapanese: boolean): string {
+export function draft(reference: Fields, isJapanese: boolean, pin = false): string {
   const { name, label, origin, path, line, column, resolution } = reference;
   if (
     reference.version !== 1 ||
@@ -33,11 +33,20 @@ export function draft(reference: Fields, isJapanese: boolean): string {
     (Array.isArray(reference.conditions) && reference.conditions.length > 0)
   );
   const status = (uncertain ? (isJapanese ? '候補' : 'candidate') : (isJapanese ? '静的解析' : 'static analysis'));
+  const lookup = pin && reference.lookup ? record(reference.lookup) : { name, mode: reference.kind === 'call' ? 'calls' : 'declarations' };
+  safe(lookup.name);
+  if (!['declarations', 'calls', 'related'].includes(String(lookup.mode))) {
+    throw new Error('invalid');
+  }
+  const link = 'ucg://v1/symbol?label=' + encodeURIComponent(String(label)) +
+    '&name=' + encodeURIComponent(String(lookup.name)) + '&mode=' + lookup.mode +
+    (pin ? '&hash=' + reference.hash + '&line=' + line + '&column=' + column : '');
   return [
     '[' + safe(label) + '] ' + safe(name) + ' (' + kind + ')',
     safe(origin) + ' / ' + safe(path) + ' ' + line + ':' + column,
     ...(signature === safe(name) ? [] : [signature]),
     status + ' (' + safe(resolution) + ')',
+    link,
   ].join('\n');
 }
 

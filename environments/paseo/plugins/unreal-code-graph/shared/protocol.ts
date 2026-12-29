@@ -9,7 +9,7 @@ export function record(value: unknown): Fields {
   return value as Fields;
 }
 
-const OPERATIONS = new Set(['init', 'search', 'neighbors', 'preview', 'pair', 'reference', 'clear', 'check']);
+const OPERATIONS = new Set(['init', 'search', 'neighbors', 'preview', 'pair', 'reference', 'clear', 'check', 'activity']);
 
 /** Preserve correlation while stripping transport fields the frame cannot control. */
 export function requestLine(value: unknown, label: string): string {
@@ -27,7 +27,7 @@ export function requestLine(value: unknown, label: string): string {
   }
 
   const line = JSON.stringify({ type: 'request', id: message.id, command }) + '\n';
-  if (new TextEncoder().encode(line).length > 32768) {
+  if (encodeURIComponent(line).replace(/%[\da-f]{2}/gi, '.').length > 32768) {
     throw new Error('invalid');
   }
   return line;
@@ -35,10 +35,10 @@ export function requestLine(value: unknown, label: string): string {
 
 /** Handle arbitrary UTF-8 chunks including splits within a character or between several replies. */
 export function lines(receive: (message: Fields) => void): (chunk: Uint8Array | string) => void {
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let decoder: TextDecoder | undefined;
   let pending = '';
   return (chunk) => {
-    const text = (typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true }));
+    const text = (typeof chunk === 'string' ? chunk : (decoder ??= new TextDecoder('utf-8', { fatal: true })).decode(chunk, { stream: true }));
     const parts = text.split('\n');
     for (const [index, part] of parts.entries()) {
       pending += part;

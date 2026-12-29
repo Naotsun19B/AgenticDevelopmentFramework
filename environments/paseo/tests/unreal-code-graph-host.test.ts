@@ -118,7 +118,7 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
   const scope = { workspace: 'demo', panel: 'same-tab-id', target: 'sample' };
   const workspace = { id: 'demo', workspaceDirectory: directory };
   const paseo = { workspaces: { ref: () => ({ refresh: async () => workspace }) } };
-  async function subscribe() {
+  async function subscribe(receive?: (data: Record<string, unknown>) => void) {
     const controller = new AbortController();
     const ready = Promise.withResolvers<void>();
     const result = Promise.withResolvers<void>();
@@ -133,6 +133,7 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
       }
       if (data.type === 'result') {
         replies++;
+        receive?.(data);
         result.resolve();
       }
     });
@@ -157,6 +158,41 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
     assert.equal(send({ ...request, key: second.key }), true);
     await second.result;
     assert.equal(second.count(), 1);
+
+    // Use a separate subscription to exercise native navigation through the real process.
+    const { nativeBridge } = await import(pathToFileURL(join(GENERATED!, 'client/native.ts')).href);
+    let step = Promise.withResolvers<Record<string, unknown>>();
+    let reference;
+    const third = await subscribe((data) => mobile.receive(data));
+    const mobile = nativeBridge('sample', undefined,
+      async (line: string) => send({ ...scope, line, key: third.key }),
+      (value: unknown) => { reference = value; },
+      (view: Record<string, unknown>) => {
+        if (!view.pending) {
+          step.resolve(view);
+        }
+      }, () => {});
+    try {
+      mobile.open({ name: 'Run' });
+      const result = await step.promise;
+      assert.equal(result.count, 1);
+      assert.ok(result.graph);
+      step = Promise.withResolvers();
+      mobile.select(0);
+      const preview = await step.promise;
+      assert.match(String(preview.source), /void Run/);
+      assert.equal(reference, null);
+      step = Promise.withResolvers();
+      mobile.review();
+      await step.promise;
+      assert.equal(reference?.name, 'Run');
+      step = Promise.withResolvers();
+      mobile.activity();
+      assert.deepEqual((await step.promise).events, []);
+    } finally {
+      mobile.close();
+      third.controller.abort();
+    }
   } finally {
     stop();
   }

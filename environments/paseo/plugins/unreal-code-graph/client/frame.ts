@@ -15,6 +15,7 @@ export function frameBridge(
   notify: (reason: 'ready' | 'offline' | 'reselect') => void,
   history: ReturnType<typeof historyFor>,
   clearHistory: () => void,
+  session?: (id: string) => void,
 ) {
   const { port1, port2 } = new MessageChannel();
   const evidence = selection(label, engine);
@@ -91,6 +92,8 @@ export function frameBridge(
         evidence.clear();
         share(null);
         notify('reselect');
+      } else if (isReady && message.type === 'activitySession' && typeof message.agent === 'string') {
+        session?.(message.agent);
       } else if (isReady && (message.type === 'share' || message.type === 'selected')) {
         share(evidence.accept(message));
         if (message.type === 'selected' && message.reference) {

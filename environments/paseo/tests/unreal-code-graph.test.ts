@@ -16,6 +16,7 @@ const { hasSetup } = await import(pathToFileURL(join(ROOT, 'server/skill.ts')).h
 
 const { lines, requestLine } = await import(pathToFileURL(join(ROOT, 'shared/protocol.ts')).href);
 const { selection, draft, once } = await import(pathToFileURL(join(ROOT, 'client/reference.ts')).href);
+const { nativeBridge } = await import(pathToFileURL(join(ROOT, 'client/native.ts')).href);
 const SEARCH = { op: 'search', name: 'Run', mode: 'declarations', label: 'demo' };
 const FACT = {
   label: 'demo',
@@ -30,6 +31,52 @@ const FACT = {
   hash: 'a'.repeat(64),
 };
 const SHARE = { type: 'share', reference: { ...FACT, lookup: { name: 'Run', mode: 'declarations' } } };
+
+test('native selection requires fresh evidence and isolates activity from management', () => {
+  let request;
+  let view;
+  let shared;
+  const bridge = nativeBridge('demo', undefined, async (line) => {
+    request = JSON.parse(line);
+    return true;
+  }, (value) => { shared = value; }, (value) => { view = value; }, () => {});
+  const respond = (data) => bridge.receive({ id: request.id, data });
+  bridge.open({ name: 'Run' });
+  assert.deepEqual(request.command, SEARCH);
+  respond({ status: { kind: 'candidate' }, generation: 2, rows: [FACT], count: 1 });
+  bridge.select(0);
+  assert.equal(request.command.generation, 2);
+  respond({ reference: FACT, source: 'example' });
+  assert.equal(view.source, 'example');
+  assert.equal(shared, null);
+  bridge.review();
+  respond(FACT);
+  assert.deepEqual(shared, SHARE.reference);
+  bridge.review();
+  respond({ ...FACT, hash: 'b'.repeat(64) });
+  assert.equal(shared, null);
+  assert.equal(view.source, undefined);
+  bridge.activity();
+  assert.deepEqual(request.command, { op: 'activity', label: 'demo' });
+  respond({ events: [{ id: 3 }] });
+  assert.equal(view.events[0].id, 3);
+  const link = draft(SHARE.reference, false, true).split('\n').at(-1);
+  bridge.open({ name: link });
+  assert.deepEqual(request.command, SEARCH);
+  respond({ status: { kind: 'candidate' }, generation: 4, rows: [FACT], count: 1 });
+  assert.deepEqual(request.command, { op: 'preview', generation: 4, id: 0 });
+  respond({ reference: FACT, source: 'confirmed' });
+  assert.equal(view.source, 'confirmed');
+  bridge.open({ name: link });
+  respond({ status: { kind: 'candidate' }, generation: 5, rows: [FACT, FACT], count: 2 });
+  assert.equal(view.source, undefined);
+  assert.equal(view.count, 0);
+  bridge.open({ name: 'ucg://v1/activity?label=demo&id=4&batch=1-2-3' });
+  respond({ events: [{ id: 4, batch: '1-2-3' }, { id: 5, batch: '1-2-3' }] });
+  assert.deepEqual(view.events, [{ id: 4, batch: '1-2-3' }]);
+  assert.throws(() => requestLine({ type: 'request', id: 1, command: { op: 'activitySettings' } }, 'demo'));
+  bridge.close();
+});
 
 test('reopened tabs restore a bounded history and a verified position without retaining previews', async () => {
   const { historyFor, readLocal, writeLocal } = await import(pathToFileURL(join(ROOT, 'client/history.ts')).href);
@@ -101,6 +148,8 @@ test('format only portable fields, excluding source and private lookup data', ()
   assert.match(result, /Source\/Run.cpp 5:7/);
   assert.match(result, /候補/);
   assert.doesNotMatch(result, /private|secret|lookup|aaaa/);
+  assert.ok(result.endsWith('ucg://v1/symbol?label=demo&name=Run&mode=declarations'));
+  assert.ok(draft(SHARE.reference, false, true).endsWith('&hash=' + FACT.hash + '&line=5&column=7'));
   for (const path of ['../private', '/root', 'D:/Source', 'x\ntext', '<script>', 'x'.repeat(513)]) {
     assert.throws(() => draft({ ...FACT, path }, false));
   }

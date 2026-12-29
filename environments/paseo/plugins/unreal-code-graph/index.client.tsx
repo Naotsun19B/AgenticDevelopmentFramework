@@ -16,6 +16,7 @@ import { copyText } from '@getpaseo/plugin/client/ui';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { nativeBridge, type MobileView } from './client/native';
 import { frameBridge } from './client/frame';
 import { historyFor, readLocal, writeLocal } from './client/history';
 import { MESSAGES, type Message } from './client/messages';
@@ -122,7 +123,11 @@ function Panel(props: Props): ReactElement {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
-  const bridge = useRef<ReturnType<typeof frameBridge> | null>(null);
+  const native = props.layout.platform !== 'web';
+  const [sourceAgent, setSourceAgent] = useState('');
+  const [session, setSession] = useState('');
+  const [mobile, setMobile] = useState<MobileView>({ rows: [], count: 0 });
+  const bridge = useRef<ReturnType<typeof frameBridge | typeof nativeBridge> | null>(null);
   const current = useRef<Fields | null>(null);
   const writing = useRef(false);
   const mounted = useRef(true);
@@ -179,7 +184,7 @@ function Panel(props: Props): ReactElement {
         if (message.label !== target || message.version !== 1 || typeof message.html !== 'string') {
           throw new Error('invalid');
         }
-        setHtml(message.html);
+        setHtml(native ? 'native' : message.html);
         return;
       case 'result':
         bridge.current?.receive(message);
@@ -217,6 +222,28 @@ function Panel(props: Props): ReactElement {
   }, []);
 
   useEffect(() => {
+    if (native && html && !offline && !isEditing) {
+      setMobile({ rows: [], count: 0 });
+      const channel = nativeBridge(
+        target,
+        binding.engine as string | undefined,
+        (line) => rpc.current({ ...scope, key: key.current, line }),
+        share,
+        (next) => {
+          setMobile(next);
+          if (next.events?.length === 1) {
+            setSession('');
+          }
+        },
+        setState,
+      );
+      bridge.current = channel;
+      return () => {
+        channel.close();
+        bridge.current = null;
+        share(null);
+      };
+    }
     if (!frame.current || !html || offline || isEditing) {
       return;
     }
@@ -241,6 +268,7 @@ function Panel(props: Props): ReactElement {
         SAVED.delete(address);
         setSymbol('');
       },
+      setSourceAgent,
     );
     bridge.current = channel;
     return () => {
@@ -335,9 +363,46 @@ function Panel(props: Props): ReactElement {
   }
 
   const saved = SAVED.get(address);
+  const mobileChannel = bridge.current && 'select' in bridge.current ? bridge.current : null;
+  function rows(ids: unknown[], incoming = false): ReactElement[] {
+    return ids.map((entry) => {
+      const id = Number(typeof entry === 'object' && entry ? (entry as Fields).id : entry);
+      const row = mobile.rows[id];
+      if (!row) {
+        return <View key={id} />;
+      }
+      const name = String(incoming ? row.caller || row.name : (row.clang as Fields)?.name || row.name);
+      return (
+        <Pressable
+          accessibilityRole="button"
+          key={id}
+          disabled={mobile.pending}
+          onPress={() => mobileChannel?.select(id)}
+          style={{ backgroundColor: mobile.selected === id ? colors.surface2 : colors.surface1, padding: 12,
+            borderRadius: 8, gap: 4 }}
+        >
+          <Text style={{ color: colors.foreground, fontWeight: '600' }}>{name}</Text>
+          <Text style={{ color: colors.foregroundMuted }}>
+            {String(row.path).split(/[\\/]/).pop()}:{String(row.line)} · {String(row.resolution || row.kind)}
+          </Text>
+        </Pressable>
+      );
+    });
+  }
+  const japanese = locale.startsWith('ja');
+  const origin = destinationId === workspace && agents.find((agent) => agent.id === sourceAgent);
+  const graph = mobile.graph;
+  const outgoing = (graph?.byDefinition as Fields)?.[String(mobile.selected)] ?? graph?.outgoing;
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0, padding: 6, gap: 6 }}>
       {hint}
+      {html && !offline && origin && props.navigation && (
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={{ color: colors.foreground }}>{japanese ? '調査チャットを開く' : 'Open investigation'}</Text>
+          <Destination id={origin.id} color={colors.foreground}
+            choose={() => props.navigation?.openAgent({ agentId: origin.id, serverId: host.id })} />
+        </View>
+      )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         <Text selectable style={{ color: colors.foreground }}>{target} {t(offline ? 'offline' : state)}</Text>
         {typeof binding.files === 'number' && (
@@ -353,6 +418,8 @@ function Panel(props: Props): ReactElement {
       {html && !offline ? (
         <View style={{ flexDirection: 'row', gap: 6 }}>
           <TextInput
+            autoCorrect={false}
+            autoCapitalize="none"
             accessibilityLabel={t('search')}
             placeholder="Class::Method"
             placeholderTextColor={colors.foregroundMuted}
@@ -376,6 +443,15 @@ function Panel(props: Props): ReactElement {
         <ScrollView style={{ maxHeight: '55%' }} contentContainerStyle={{ gap: 6 }}>
           <Text style={{ color: colors.foreground }}>{t('review')} · {host.label} · {destinationRoot}</Text>
           <Text selectable style={{ color: colors.foreground, padding: 8, backgroundColor: colors.surface1 }}>{review}</Text>
+          {action(japanese ? '検索名・ハッシュ・位置の付加を切替' : 'Toggle query, hash and position', () => {
+            if (current.current) {
+              try {
+                setReview(draft(current.current, japanese, !review.includes('&hash=')));
+              } catch {
+                setState('reselect');
+              }
+            }
+          })}
           {action(t('cancel'), () => share(null))}
           {action(t('copy'), () => {
             void copyText(review).then(() => setState('copied')).catch(() => setState('unavailable'));
@@ -400,20 +476,82 @@ function Panel(props: Props): ReactElement {
           ))}
         </ScrollView>
       ) : null}
-      {html && !offline ? (
+      {html && !offline && native ? (
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {action(japanese ? '探索履歴' : 'AI activity', () => {
+              setSession('');
+              setSourceAgent('');
+              mobileChannel?.activity();
+            })}
+            {action(japanese ? '呼び出し' : 'Calls', () => mobileChannel?.open({ name: symbol, mode: 'calls' }))}
+            {action(japanese ? '関連' : 'Related', () => mobileChannel?.open({ name: symbol, mode: 'related' }))}
+          </View>
+          {mobile.events && (
+            <View style={{ gap: 6 }}>
+              {Boolean(session) && action(japanese ? '全セッション' : 'All sessions', () => {
+                setSession('');
+                setSourceAgent('');
+              })}
+              {!mobile.events.length && <Text style={{ color: colors.foregroundMuted }}>
+                {japanese ? '履歴なし、または閲覧不可' : 'No activity or access disabled'}
+              </Text>}
+              {mobile.events.filter((event) => !session || event.session === session).map((event) => (
+                <View key={String(event.id)} style={{ gap: 4, padding: 6, backgroundColor: colors.surface1 }}>
+                  <Text style={{ color: colors.foregroundMuted }}>
+                    {new Date(Number(event.time)).toLocaleString()} · {String(event.status)}
+                  </Text>
+                  {action(String(event.title || event.client || 'MCP') + ' · ' + String(event.session).slice(-10), () => {
+                    setSession(String(event.session));
+                    setSourceAgent(String(event.agent || ''));
+                  })}
+                  {Boolean(event.name) && action(String(event.name), () => {
+                    setSymbol(String(event.name));
+                    mobileChannel?.open({ name: event.name });
+                  })}
+                </View>
+              ))}
+            </View>
+          )}
+          <Text style={{ color: colors.foregroundMuted }}>
+            {mobile.pending ? t('waiting') : mobile.lookup ?
+              String(mobile.lookup.name) + ' · ' + mobile.count + ' · ' + mobile.status : 'Class::Method'}
+          </Text>
+          {Boolean(mobile.source) && (
+            <View style={{ padding: 10, gap: 8, backgroundColor: colors.surface1 }}>
+              <ScrollView horizontal>
+                <Text selectable style={{ color: colors.foreground, fontFamily: 'monospace' }}>{mobile.source}</Text>
+              </ScrollView>
+              {mobile.reference && action(t('review'), () => mobileChannel?.review())}
+              {mobile.reference && action(japanese ? 'シンボルを探索' : 'Explore symbol', () => {
+                const row = mobile.rows[Number(mobile.selected)];
+                const name = String((row.clang as Fields)?.name || mobile.reference?.name);
+                setSymbol(name);
+                mobileChannel?.open({ name });
+              })}
+            </View>
+          )}
+          {graph && <Text style={{ color: colors.foreground }}>{japanese ? '呼び出し元 ↓' : 'Callers ↓'}</Text>}
+          {rows(Array.isArray(graph?.incoming) ? graph.incoming : [], true)}
+          {graph && <Text style={{ color: colors.foreground }}>{String(graph.name)}</Text>}
+          {rows(mobile.rows.slice(0, mobile.count).map((_, index) => index))}
+          {graph && <Text style={{ color: colors.foreground }}>{japanese ? '↓ 呼び出し先' : '↓ Callees'}</Text>}
+          {rows(Array.isArray(outgoing) ? outgoing : [])}
+        </ScrollView>
+      ) : html && !offline ? (
         <iframe ref={frame} sandbox="allow-scripts" title="Code Graph" style={{ width: '100%', flex: 1, border: 0 }} />
       ) : null}
     </View>
   );
 }
 
-/** Register a workspace tab. Native clients without an isolated web frame never request the DB. */
+/** Native clients render structured results only. Web clients require a sandboxed frame. */
 export default function contribute(client: PluginClientContext): () => void {
   client.addWorkspacePanel({
     id: 'code-graph',
     title: 'Code Graph',
     locations: ['workspace', 'explorer'],
-    minWidth: 420,
+    minWidth: 300,
     icon: 'Network',
     Component(props) {
       const directory = useWorkspace(props.workspaceId, (workspace) => workspace.directory);
@@ -423,10 +561,10 @@ export default function contribute(client: PluginClientContext): () => void {
         revision: 0,
       }));
       if (
-        props.layout.platform !== 'web' ||
+        props.layout.platform === 'web' && (
         typeof document === 'undefined' ||
         typeof MessageChannel === 'undefined' ||
-        !('srcdoc' in document.createElement('iframe'))
+        !('srcdoc' in document.createElement('iframe')))
       ) {
         return <Text style={{ color: props.theme.colors.foreground }}>{t('unsupported')}</Text>;
       }
