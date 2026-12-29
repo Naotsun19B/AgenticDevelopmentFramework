@@ -9,7 +9,8 @@ const WORDS = new Map(Object.entries(require('./words.json')));
  * @returns {string}
  */
 function featureDisplayName(name) {
-    const match = /^([bd]-\d+)(?:-([a-z0-9]+(?:-[a-z0-9]+)*))?$/.exec(name);
+    // Only backlog folders can bundle IDs. Keep the separators before converting title words.
+    const match = /^(b-\d+(?:-\d{3,})*|d-\d+)(?:-([a-z0-9]+(?:-[a-z0-9]+)*))?$/.exec(name);
     if (!match) {
         return name;
     }

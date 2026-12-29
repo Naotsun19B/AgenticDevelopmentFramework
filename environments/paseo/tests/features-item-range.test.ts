@@ -36,6 +36,12 @@ test('numbered feature labels preserve folder keys and both Q&A search spellings
 
   assert.equal(readSnapshot(directory).features[0].name, feature);
   assert.equal(featureDisplayName(feature), 'B-084-ImproveUI');
+  assert.equal(
+    featureDisplayName('b-247-250-307-asset-and-subobject-write-gates'),
+    'B-247-250-307-AssetAndSubobjectWriteGates',
+  );
+  assert.equal(featureDisplayName('b-001-002-1000-123abc-ui'), 'B-001-002-1000-123abcUI');
+  assert.equal(featureDisplayName('b-001-002'), 'B-001-002');
   assert.equal(featureDisplayName('d-003-api-key'), 'D-003-APIKey');
   assert.equal(featureDisplayName('B-123-OldName'), 'B-123-OldName');
   assert.equal(featureDisplayName('other-name'), 'other-name');
