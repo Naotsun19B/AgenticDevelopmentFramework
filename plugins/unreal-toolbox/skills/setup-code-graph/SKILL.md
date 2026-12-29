@@ -20,3 +20,5 @@ description: "現在の UE プロジェクトで UnrealCodeGraph の索引、プ
 ```
 
 成功時は root、label、DB、設定先、接続試験の結果、監視の有無を報告する。開いているクライアントでは MCP を再接続し、Code Graph タブを開き直す。接続中は更新許可がある場合に限り 120 秒間隔で構文索引を更新する。変更時は古い Clang 解析が失効する。調査中に再解析しない。
+
+適用後に `.agents/unreal-code-graph/setup.json` の symbolLinks と executable を確認する。登録先と一致する検証版に再接続した場合だけ {{adf:reference unreal-toolbox:unreal-code-graph.md}} の「回答の根拠と再照会」を案内する。Codex のプロジェクト設定は Paseo のチャット識別情報をローカルの起動スクリプトに渡す。履歴の記録と埋め込み閲覧は別々の許可で、初期値はオフ。ID や設定済みのセッション名も閲覧対象になることを説明し、勝手に有効化しない。

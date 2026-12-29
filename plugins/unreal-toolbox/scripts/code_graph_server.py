@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
@@ -66,6 +67,43 @@ def _watch(command: list[str], label: str, lock: Path, stopped: threading.Event)
         stopped.wait(3)
 
 
+def _activity_environment(target: dict, environment: dict[str, str]) -> dict[str, str]:
+    """Forward only verified per-chat identity. Unattributed clients get a fresh connection ID."""
+    excluded = {
+        "UCG_SESSION_ID", "UCG_SESSION_NAME", "PASEO_AGENT_ID", "PASEO_WORKSPACE_ID", "PASEO_AGENT_CWD",
+        "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
+    }
+    child = {key: value for key, value in environment.items() if key.upper() not in excluded}
+    agent = environment.get("PASEO_AGENT_ID", "")
+    directory = environment.get("PASEO_AGENT_CWD", "")
+    workspace = environment.get("PASEO_WORKSPACE_ID", "")
+    if (
+        not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", agent) or
+        not workspace or workspace != target.get("workspace") or
+        not directory or Path(directory) != Path(target["root"])
+    ):
+        return child
+
+    paseo = Path(environment.get("PASEO_HOME") or Path.home() / ".paseo")
+    try:
+        if (paseo / "server-id").read_text(encoding="utf-8-sig").strip() != target.get("daemon"):
+            return child
+
+        # A shared provider runtime is not evidence of a particular conversation.
+        path, = (paseo / "agents").glob(f"*/{agent}.json")
+        record = json.loads(path.read_text(encoding="utf-8-sig"))
+        if (
+            record["id"] == agent and record["workspaceId"] == workspace and
+            Path(record["cwd"]) == Path(directory) and not record.get("archivedAt") and
+            record["provider"] in ("codex", "codex-custom")
+        ):
+            child.update(UCG_SESSION_ID=agent, PASEO_AGENT_ID=agent)
+    except (OSError, ValueError, KeyError, TypeError):
+        # History is optional and must never prevent an ordinary search.
+        return child
+    return child
+
+
 def serve(root: Path, registry: Path, label: str) -> None:
     """Resolve executable and DB exclusively from the local user's approved binding."""
     records = json.loads(registry.read_text(encoding="utf-8-sig"))
@@ -88,7 +126,8 @@ def serve(root: Path, registry: Path, label: str) -> None:
     if lock.resolve() != lock:
         raise ValueError("Unexpected watch lock location")
     worker = threading.Thread(target=_watch, args=(command, label, lock, stopped))
-    with subprocess.Popen([*command, "mcp", "--brief"], stdin=subprocess.PIPE) as server:
+    environment = _activity_environment(target, dict(os.environ))
+    with subprocess.Popen([*command, "mcp", "--brief"], stdin=subprocess.PIPE, env=environment) as server:
         assert server.stdin is not None
         if target.get("allowIndex") is True and not os.environ.get("ADF_UCG_PROBE"):
             worker.start()

@@ -46,3 +46,10 @@
 - 呼び出し名の一致は候補。必要な場合に explore の label, mode, name で related（関連宣言）、dependencies（モジュール）、symbol、impact、flow、overrides を使う。経路は trace の label, from, to。後者と symbol / impact / flow / overrides には任意で configuration を渡せる。既存の analyze または doctor の指紋に完全一致させる。Development や UnrealEditor を代入しない。解析未実施、構成違い、skipped と未解決を明記し、複数構成を混ぜない。静的経路から動的呼び出し先やリンク成功を断定しない。
 - 2 版は against、3 版以上は explore の mode=history、label は古い順にカンマ区切り。欠測をまたぐ初出、追加、削除は未確認。未導入の版や厳密な導入コミットは Git 履歴や実ソースへ戻す。inspect 専用で追加調査が必要な場合も従来手段を使う。
 - 報告に版、根拠のファイルと行、確定範囲、未確認事項を残す。外部 CLI の出力をプログラムで読む場合だけ、--json-schema のルートを object にし、全配列を子キーに置き、入れ子も含めて items を指定する。結果の形とエラーを検証し、不完全な結果を正答に数えない。通常の会話に評価スキーマは使わない。
+
+## 回答の根拠と再照会
+
+プロジェクトの `.agents/unreal-code-graph/setup.json` の `symbolLinks` が true で、label・DB・executable が利用者設定の登録と一致し、接続中の MCP も同じ版と確認できる場合だけ使う。検証版 ucg.exe の SHA-256 は `5fc4fe1a1f7dd3ff5f344d7a2705ebfb3ab16d29718d6f6bc5adac1c51ed365f`。版番号だけでは区別できない。確認できないときは通常の名前で検索する。プロジェクトの記録を実行許可に使わない。
+
+- 共有された `ucg://v1/symbol` は同じ label の `inspect.items[].name` に全文をそのまま渡す。calls と against は省く。related は GUI 専用で、activity も MCP に渡さない。位置固定時は 0 始まりの `linked_match` を確認する。`missing_reference` なら別候補で代用せず、fallback や動的呼び出しは候補と明示し原文を確認する。
+- 回答に根拠を示す時だけ `{"items":[{"label":"game","name":"Run","link":true}]}` のように指定し、選んだ少数の `matches[].link` をそのまま引用する。名前と根拠も文章に残す。ID、位置、ハッシュは生成しない。通常の探索では link を省く。

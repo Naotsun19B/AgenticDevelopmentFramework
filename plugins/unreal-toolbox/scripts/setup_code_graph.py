@@ -15,6 +15,13 @@ import tomllib
 from code_graph_server import validate_index
 
 
+def _supports_links(executable: Path) -> bool:
+    """The local preview and earlier release report the same version number."""
+    return hashlib.sha256(executable.read_bytes()).hexdigest() == (
+        "5fc4fe1a1f7dd3ff5f344d7a2705ebfb3ab16d29718d6f6bc5adac1c51ed365f"
+    )
+
+
 def _read(path: Path) -> bytes:
     return (path.read_bytes() if path.exists() else b"")
 
@@ -47,19 +54,36 @@ def _merge(path: Path, original: bytes, server: dict) -> bytes:
     is_toml = path.suffix == ".toml"
     config = (tomllib.loads(text) if is_toml else json.loads(text or "{}"))
     servers = config.setdefault(("mcp_servers" if is_toml else "mcpServers"), {})
+    if is_toml:
+        names = ["PASEO_AGENT_ID", "PASEO_AGENT_CWD", "PASEO_WORKSPACE_ID", "PASEO_HOME"]
+        desired = {**server, "env_vars": names}
+        if servers.get("ucg") == desired:
+            return original
+
+        if "ucg" in servers and servers["ucg"] != server:
+            raise ValueError(f"Conflicting project ucg entry: {path}")
+
+        if "ucg" in servers:
+            # Upgrade only an exact registration emitted by the previous setup.
+            header = "[mcp_servers.ucg]"
+            if text.count(header) != 1:
+                raise ValueError(f"Cannot safely upgrade {path}")
+            result = text.replace(header, header + "\nenv_vars = " + json.dumps(names), 1)
+        else:
+            body = "\n".join(f"{key} = {json.dumps(value, ensure_ascii=False)}" for key, value in desired.items())
+            result = text + ("\n\n" if text else "") + "[mcp_servers.ucg]\n" + body + "\n"
+        servers["ucg"] = desired
+        if tomllib.loads(result) != config:
+            raise ValueError(f"Invalid MCP entry in {path}")
+        return _encode(result, original)
+
     if "ucg" in servers:
         if servers["ucg"] != server:
             raise ValueError(f"Conflicting project ucg entry: {path}")
         return original
 
-    if is_toml:
-        body = "\n".join(f"{key} = {json.dumps(value, ensure_ascii=False)}" for key, value in server.items())
-        result = text + ("\n\n" if text else "") + "[mcp_servers.ucg]\n" + body + "\n"
-        if tomllib.loads(result)["mcp_servers"]["ucg"] != server:
-            raise ValueError(f"Invalid MCP entry in {path}")
-    else:
-        servers["ucg"] = server
-        result = json.dumps(config, ensure_ascii=False, indent=2) + "\n"
+    servers["ucg"] = server
+    result = json.dumps(config, ensure_ascii=False, indent=2) + "\n"
     return _encode(result, original)
 
 
@@ -266,7 +290,13 @@ def main() -> None:
         raise ValueError("Client settings changed during registration")
 
     receipt = folder / "setup.json"
-    proof = {"label": entry["label"], "database": str(database), "files": signatures}
+    proof = {
+        "label": entry["label"],
+        "database": str(database),
+        "files": signatures,
+        "executable": str(executable),
+        "symbolLinks": _supports_links(executable),
+    }
     _write(receipt, _read(receipt), (json.dumps(proof, indent=2) + "\n").encode())
     print(json.dumps({"changed": sum(before != after for _, before, after in changes), "verified": len(settings)}))
 
