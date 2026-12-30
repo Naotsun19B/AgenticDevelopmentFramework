@@ -8,16 +8,15 @@ import {
   type PluginWorkspaceRowBadgeItemProps,
   useTranslation,
 } from '@getpaseo/plugin/client';
-import { WorkspaceRowBadge } from '@getpaseo/plugin/client/ui';
 import type { ComponentType, ReactElement } from 'react';
-
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { BuildDetail } from './client/build-detail';
 import { BuildStore, mostPressingFirst, useWorkspaceBuilds } from './client/build-store';
 import { iconOf, isLive, shortLabelOf, toneOf } from './client/build-text';
 import { StopForm, TestForm } from './client/task-forms';
 import { messages } from './client/translations';
+import { WorkspaceActionBadge } from './client/vendored-modules/workspace-action-badge';
 import {
   unrealBuildWatch,
   unrealTaskRun,
@@ -35,7 +34,7 @@ function buildBadge(
   store: BuildStore,
   openLog: (task: UnrealBuildState) => void,
 ): ComponentType<PluginWorkspaceRowBadgeItemProps> {
-  return function UnrealBuildBadge({ workspaceId }: PluginWorkspaceRowBadgeItemProps): ReactElement | null {
+  return function UnrealBuildBadge({ workspaceId, theme }: PluginWorkspaceRowBadgeItemProps): ReactElement | null {
     const { t } = useTranslation(messages);
     const { builds } = useWorkspaceBuilds(store, workspaceId);
     const visible = builds.filter((task) => task.showBadge !== false);
@@ -53,18 +52,16 @@ function buildBadge(
     return (
       <View style={{ flexShrink: 1, minWidth: 0, gap: 2 }}>
         {visible.map((task) => (
-          <Pressable
+          <WorkspaceActionBadge
             key={taskKeyOf(task)}
+            theme={theme}
+            icon={iconOf(task)}
+            tone={toneOf(task)}
+            label={labelOf(task)}
             accessibilityRole='button'
             accessibilityLabel={t('log.open', { label: labelOf(task) })}
-            style={{ flexShrink: 1 }}
-            onPress={(event) => {
-              event.stopPropagation();
-              openLog(task);
-            }}
-          >
-            <WorkspaceRowBadge icon={iconOf(task)} label={labelOf(task)} tone={toneOf(task)} />
-          </Pressable>
+            onPress={() => openLog(task)}
+          />
         ))}
       </View>
     );

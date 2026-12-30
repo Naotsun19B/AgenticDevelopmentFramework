@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "client/vendored-modules/workspace-action-badge.tsx",
+      "from": "shared:workspace-badge/workspace-action-badge.tsx"
+    },
+    {
       "to": "server/vendored-modules/unreal-toolbox/build-status.js",
       "from": "pack:unreal-toolbox/core/build-status.js"
     },

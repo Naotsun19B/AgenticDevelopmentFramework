@@ -9,15 +9,16 @@ import { runInNewContext } from 'node:vm';
 const GENERATED = process.env.ADF_TEST_UNREAL_PLUGIN;
 
 /** Exercise the source contribution with a synchronous host and a small JSX renderer. */
-function loadClient() {
+function loadClient(openExternalUrl) {
   const typescript = createRequire(join(GENERATED, 'package.json'))('typescript');
   const message = (key, values) => JSON.stringify([key, values]);
   const jsx = (type, props) => ({ type, props });
   const modules = {
-    '@getpaseo/plugin/client': { useTranslation: () => ({ t: message }) },
+    '@getpaseo/plugin/client': { useTranslation: () => ({ t: message }), openExternalUrl },
     '@getpaseo/plugin/client/ui': {},
     'react/jsx-runtime': { jsx, jsxs: jsx },
     react: {
+      useState: (initial) => [hovered ?? initial, (value) => { hovered = value; }],
       useSyncExternalStore: (_, read) => read(),
       useRef: (current) => ({ current }),
       useEffect: (effect) => effect(),
@@ -30,6 +31,7 @@ function loadClient() {
     '../shared/contracts': { LIVE_PHASES: ['waiting', 'running', 'stalled'] },
     './shared/contracts': {},
   };
+  let hovered;
   const load = (fileName) => {
     const source = readFileSync(new URL('../plugins/unreal-tasks/' + fileName, import.meta.url), 'utf8');
     const { outputText } = typescript.transpileModule(source, {
@@ -41,9 +43,16 @@ function loadClient() {
       },
     });
     const exports = {};
-    runInNewContext(outputText, { exports, require: (name) => modules[name] });
+    runInNewContext(outputText, { exports, require: (name) => modules[name], setTimeout, clearTimeout });
     return exports;
   };
+  modules['./client/vendored-modules/workspace-action-badge'] =
+    load('../../shared/workspace-badge/workspace-action-badge.tsx');
+  if (openExternalUrl) {
+    modules['./shared/vendored-modules/github-actions/runs'] = { describeRun: (run) => run.name };
+    return load('../github-actions/index.client.tsx').default;
+  }
+
   modules['./client/build-store'] = load('client/build-store.ts');
   modules['./client/build-text'] = load('client/build-text.ts');
   modules['./build-store'] = modules['./client/build-store'];
@@ -52,6 +61,54 @@ function loadClient() {
   modules['./client/build-detail'] = load('client/build-detail.tsx');
   return load('index.client.tsx').default;
 }
+
+/** The status badge keeps its footprint while the hover layer shows the link. */
+function checkHover(element, icon, tone) {
+  const render = () => element.type(element.props).props;
+  const idle = render();
+  assert.equal(idle.children[0].props.children.props.icon, icon);
+  assert.equal(idle.children[0].props.children.props.tone, tone);
+  assert.equal(idle.children[1], false);
+  idle.onHoverIn();
+  const active = render();
+  assert.equal(active.children[0].props.style.opacity, 0);
+  const [link, text] = active.children[1].props.children;
+  assert.equal(link.props.name, 'ExternalLink');
+  assert.equal(link.props.color, element.props.theme.colors.foreground);
+  assert.equal(text.props.style.color, link.props.color);
+  assert.equal(text.props.children, element.props.label);
+  active.onHoverOut();
+  assert.equal(render().children[0].props.style.opacity, 1);
+  assert.equal(render().children[1], false);
+}
+
+test('GitHub Actions badge retains its run link after hover', { skip: !GENERATED }, async () => {
+  let badge;
+  let url;
+  const dispose = loadClient(async (target) => { url = target; })({
+    addWorkspaceRowBadgeItem({ Component }) {
+      badge = Component;
+      return () => {};
+    },
+    addHeaderButton: () => ({ remove() {} }),
+    rpc: async () => [{
+      workspaceId: 'wks_main',
+      repository: 'owner/project',
+      workflows: [{ id: 1, name: 'Tests' }],
+      current: { id: 42, name: 'Tests', status: 'completed', conclusion: 'success' },
+    }],
+  });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    const row = badge({ workspaceId: 'wks_main', theme: { colors: { foreground: '#123456' } } });
+    checkHover(row, 'Workflow', 'success');
+    assert.equal(url, undefined);
+    row.type(row.props).props.onPress({ stopPropagation() {} });
+    assert.equal(url, 'https://github.com/owner/project/actions/runs/42');
+  } finally {
+    dispose();
+  }
+});
 
 test('progress updates badges without replacing actions and reuses only the selected log', {
   skip: !GENERATED,
@@ -100,11 +157,16 @@ test('progress updates badges without replacing actions and reuses only the sele
       ...project, kind, phase, runId: kind, startedAt: '2026-01-01', progress: { done, total: 100 },
     })),
   });
-  const rows = () => badge(project).props.children;
+  const rows = () => badge({ ...project, theme: { colors: { foreground: '#eeeeee' } } }).props.children;
   let presses = 0;
-  const click = (index) => rows()[index].props.onPress({ stopPropagation: () => presses++ });
+  const click = (index) => {
+    const row = rows()[index];
+    row.type(row.props).props.onPress({ stopPropagation: () => presses++ });
+  };
   send(1);
   assert.equal(rows().length, 2);
+  checkHover(rows()[0], 'Hammer', 'info');
+  checkHover(rows()[1], 'FlaskConical', 'info');
   click(0);
   send(42);
   assert.match(rows()[0].props.accessibilityLabel, /42/);

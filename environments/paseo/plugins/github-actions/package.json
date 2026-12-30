@@ -6,6 +6,7 @@
     "paseo-plugin.json",
     "index.client.tsx",
     "index.server.ts",
+    "client/",
     "server/",
     "shared/"
   ],

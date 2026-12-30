@@ -7,13 +7,14 @@ import {
   openExternalUrl,
   useRpc,
 } from '@getpaseo/plugin/client';
-import { Icon, ScrollView, WorkspaceRowBadge } from '@getpaseo/plugin/client/ui';
+import { Icon, ScrollView } from '@getpaseo/plugin/client/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactElement, useState, useSyncExternalStore } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { DISPATCH, HISTORY, JOBS, LOG, OVERVIEW, type Summary, type Target } from './shared/contracts';
 import { describeRun, runDuration, runState, type Workflow } from './shared/vendored-modules/github-actions/runs';
+import { WorkspaceActionBadge } from './client/vendored-modules/workspace-action-badge';
 
 const TITLE = 'GitHub Actions';
 const ICON = 'Workflow';
@@ -27,6 +28,13 @@ const RUN_ICONS = {
   neutral: ['CircleMinus', 'foregroundMuted'],
 } as const;
 
+/** The sidebar and history links open the same GitHub run. */
+function openRun(repository: string, runId: number): void {
+  void openExternalUrl(`https://github.com/${repository}/actions/runs/${runId}`).catch((error) => {
+    console.warn('Failed to open GitHub Actions run', error);
+  });
+}
+
 /** Keep the external action separate from workspace and history selection. */
 function runLink(repository: string, runId: number, label: string, content: ReactElement): ReactElement {
   return (
@@ -36,9 +44,7 @@ function runLink(repository: string, runId: number, label: string, content: Reac
       style={{ flexShrink: 1 }}
       onPress={(event) => {
         event.stopPropagation();
-        void openExternalUrl(`https://github.com/${repository}/actions/runs/${runId}`).catch((error) => {
-          console.warn('Failed to open GitHub Actions run', error);
-        });
+        openRun(repository, runId);
       }}
     >
       {content}
@@ -264,7 +270,7 @@ export default function contribute(client: PluginClientContext): () => void {
     id: 'github-actions',
     title: TITLE,
     icon: ICON,
-    Component: ({ workspaceId }) => {
+    Component: ({ workspaceId, theme }) => {
       const snapshot = useSyncExternalStore(listen, () => summaries);
       const summary = snapshot.find((entry) => entry.workspaceId === workspaceId);
       if (!summary?.current) {
@@ -276,7 +282,17 @@ export default function contribute(client: PluginClientContext): () => void {
 
       const label = describeRun(run, summary.jobs);
 
-      return runLink(summary.repository, run.id, label, <WorkspaceRowBadge icon={ICON} label={label} tone={tone} />);
+      return (
+        <WorkspaceActionBadge
+          theme={theme}
+          icon={ICON}
+          tone={tone}
+          label={label}
+          accessibilityRole='link'
+          accessibilityLabel={`Open ${label} on GitHub`}
+          onPress={() => openRun(summary.repository, run.id)}
+        />
+      );
     },
   });
 
