@@ -1,5 +1,7 @@
 # Usage Analytics と Development Wrapped
 
+[English](README.en.md)
+
 Claude Code と Codex のローカル履歴から、利用量と活動を集計する ADF パックです。CLI はエージェントや Paseo を起動せずに動きます。Paseo プラグインは選択中のホストで同じ CLI を実行します。
 
 ## 導入と操作
