@@ -1,19 +1,17 @@
-// The header menu's details popover: every UE build the workspace shows, with
-// its progress, what it waits for, its errors and the end of its log. It only
-// reads; the menu's other entries start and stop builds.
+// One run per workspace tab. The menu owns the start and stop actions.
 
 import { type PluginHostProps, useRpc, useTranslation } from '@getpaseo/plugin/client';
 import { ScrollView } from '@getpaseo/plugin/client/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState, type ReactElement } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { type ScrollView as NativeScrollView, Text, View } from 'react-native';
 
 import { unrealBuildLogTail, type UnrealBuildState } from '../shared/contracts';
 import { type BuildStore, useWorkspaceBuilds } from './build-store';
 import { elapsedNowMs, formatClock, headingOf, shortLabelOf, isLive, percentOf, selectionOf } from './build-text';
 import { messages } from './translations';
 
-/** The theme colours the popover draws with. */
+/** The theme colours the tab draws with. */
 type ThemeColors = PluginHostProps['theme']['colors'];
 
 /** How often a live build's clock and log are refreshed. */
@@ -22,29 +20,19 @@ const LIVE_REFRESH_MS = 3000;
 /** How many error lines a failed build lists. */
 const SHOWN_ERROR_LIMIT = 10;
 
-/** How many log lines the popover shows. */
-const SHOWN_LOG_LINES = 30;
-
-/** The log file whose end the popover shows. */
+/** Native builds share this file across successive runs. */
 const LOG_FILE_NAME = 'last-build.log';
 
-/**
- * The popover's size on a wide window; on a phone the host shows it as a sheet.
- * The host caps a plugin popover at 420 wide and 440 high, so a wider view is
- * cut off instead of wrapping; this leaves room for the host's own padding.
- */
-const POPOVER_SIZE = { width: 380, maxHeight: 400 } as const;
-
-/** The properties of the popover. */
+/** A log tab bound to the run selected in the sidebar. */
 export interface BuildDetailProps {
-  /** Limit an activity menu entry to the chosen run. */
-  taskKey?: string;
+  /** Last observed snapshot, including updates while the tab was in the background. */
+  initial: UnrealBuildState;
 
-  /** The list every badge and popover reads. */
+  /** Match the same run in subsequent snapshots. */
+  matches: (candidate: UnrealBuildState) => boolean;
+
+  /** The shared watch subscription. */
   store: BuildStore;
-
-  /** The workspace whose header holds the button. */
-  workspaceId: string;
 
   /** The host's colours. */
   colors: ThemeColors;
@@ -96,25 +84,45 @@ function ProgressBar({ share, colors }: { share: number; colors: ThemeColors }):
 }
 
 /** The end of a build's log, refetched while the build is live. */
-function LogTail({ build, colors }: { build: UnrealBuildState; colors: ThemeColors }): ReactElement {
+function LogTail({ build, colors, isCurrent }: {
+  // The native build selected in this tab.
+  build: UnrealBuildState;
+
+  // The host theme.
+  colors: ThemeColors;
+
+  // Only the latest native build can read the shared log.
+  isCurrent: boolean;
+}): ReactElement {
   const { t } = useTranslation(messages);
   const readTail = useRpc(unrealBuildLogTail);
   const isBuildLive = isLive(build);
   const tail = useQuery({
     queryKey: ['unreal-tasks-log', build.projectRoot, build.startedAt],
-    queryFn: () => readTail({ projectRoot: build.projectRoot }),
+    queryFn: () => readTail({ projectRoot: build.projectRoot, startedAt: build.startedAt }),
+    enabled: isCurrent,
+    refetchOnWindowFocus: false,
     refetchInterval: (isBuildLive ? LIVE_REFRESH_MS : false),
   });
 
+  // Fetch the final lines even if completion falls between two polling ticks.
+  const wasLive = useRef(isBuildLive);
+  useEffect(() => {
+    if (wasLive.current && !isBuildLive && isCurrent) {
+      void tail.refetch();
+    }
+    wasLive.current = isBuildLive;
+  }, [isBuildLive, isCurrent, tail.refetch]);
+
   let body = '';
-  if (tail.isError) {
+  if (tail.isError && !tail.data) {
     body = t('log.readFailed', { error: String(tail.error) });
   } else if (tail.data === undefined) {
-    body = t('common.loading');
+    body = (isCurrent ? t('common.loading') : t('log.empty'));
   } else if (tail.data.lines.length === 0) {
     body = t('log.empty');
   } else {
-    body = tail.data.lines.slice(-SHOWN_LOG_LINES).join('\n');
+    body = tail.data.lines.join('\n');
   }
 
   return (
@@ -130,14 +138,17 @@ function LogTail({ build, colors }: { build: UnrealBuildState; colors: ThemeColo
 }
 
 /** One build: heading, selection, progress or result, and the log tail. */
-function BuildCard({ build, receivedAtMs, colors }: {
+function BuildCard({ build, receivedAtMs, colors, isCurrent }: {
+  // False after the run leaves the watch snapshot.
+  isCurrent: boolean;
+
   build: UnrealBuildState;
   receivedAtMs: number;
   colors: ThemeColors;
 }): ReactElement {
   const { t } = useTranslation(messages);
   const isBuildLive = isLive(build);
-  const nowMs = useNow(isBuildLive);
+  const nowMs = useNow(isBuildLive && isCurrent);
   const elapsed = formatClock(elapsedNowMs(build, receivedAtMs, nowMs));
   const progress = build.progress;
   const percent = (progress === undefined ? undefined : percentOf(progress.done, progress.total));
@@ -226,28 +237,47 @@ function BuildCard({ build, receivedAtMs, colors }: {
 
       {build.lines !== undefined ? (
         <Text selectable style={{ ...mutedText, fontFamily: 'monospace' }}>{build.lines.join('\n')}</Text>
-      ) : (build.phase !== 'waiting' && <LogTail build={build} colors={colors} />)}
+      ) : (build.phase !== 'waiting' && <LogTail build={build} colors={colors} isCurrent={isCurrent} />)}
     </View>
   );
 }
 
-/** Every build of the workspace, live first. */
-export function BuildDetail({ taskKey, store, workspaceId, colors, isCompact }: BuildDetailProps): ReactElement {
-  const { t } = useTranslation(messages);
-  const { builds: tasks, receivedAtMs } = useWorkspaceBuilds(store, workspaceId);
-  const builds = tasks.filter((task) => !taskKey || (task.runId ?? task.projectRoot + task.startedAt) === taskKey);
+/** Follow the tail until the user scrolls up to read older output. */
+export function BuildDetail({ initial, matches, store, colors, isCompact }: BuildDetailProps): ReactElement {
+  const { builds, receivedAtMs } = useWorkspaceBuilds(store, initial.workspaceId);
+  const current = builds.find(matches);
+  const last = useRef({ build: initial, receivedAtMs });
+  const scroll = useRef<NativeScrollView>(null);
+  const shouldFollow = useRef(true);
+
+  useEffect(() => {
+    if (current) {
+      last.current = { build: current, receivedAtMs };
+    }
+  }, [current, receivedAtMs]);
 
   return (
-    <View style={[(isCompact ? { flex: 1 } : POPOVER_SIZE), { backgroundColor: colors.surface0 }]}>
-      <ScrollView contentContainerStyle={{ padding: (isCompact ? 16 : 12), gap: 4 }}>
-        {(
-          builds.length === 0 ?
-          <Text style={{ color: colors.foregroundMuted }}>{t('detail.empty')}</Text> :
-          builds.map((build) => (
-            <BuildCard key={build.runId ?? build.projectRoot + build.startedAt} build={build} receivedAtMs={receivedAtMs} colors={colors} />
-          ))
-        )}
-      </ScrollView>
-    </View>
+    <ScrollView
+      ref={scroll}
+      style={{ flex: 1, backgroundColor: colors.surface0 }}
+      contentContainerStyle={{ padding: (isCompact ? 16 : 12) }}
+      scrollEventThrottle={16}
+      onScroll={({ nativeEvent }) => {
+        const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+        shouldFollow.current = contentSize.height - contentOffset.y - layoutMeasurement.height <= 24;
+      }}
+      onContentSizeChange={() => {
+        if (shouldFollow.current) {
+          scroll.current?.scrollToEnd({ animated: false });
+        }
+      }}
+    >
+      <BuildCard
+        build={current ?? last.current.build}
+        receivedAtMs={(current ? receivedAtMs : last.current.receivedAtMs)}
+        colors={colors}
+        isCurrent={current !== undefined}
+      />
+    </ScrollView>
   );
 }

@@ -1,5 +1,4 @@
-// How a build is worded and coloured on the badge, the header button and in
-// the popover. Pure functions of a build state.
+// How a build is worded and coloured on the badge and in its log tab.
 
 import type { WorkspaceRowBadgeTone } from '@getpaseo/plugin/client/ui';
 
@@ -39,7 +38,7 @@ const PHASE_TONES: Readonly<Record<UnrealBuildPhase, WorkspaceRowBadgeTone>> = {
   cancelled: 'muted',
 };
 
-/** The message of each phase's heading in the popover. */
+/** The message of each phase's heading in the log tab. */
 const PHASE_HEADING_KEYS = {
   waiting: 'phase.waiting',
   running: 'phase.running',
@@ -65,7 +64,7 @@ export function toneOf(build: UnrealBuildState): WorkspaceRowBadgeTone {
   return PHASE_TONES[build.phase];
 }
 
-/** The popover heading for a build. */
+/** The log heading for a build. */
 export function headingOf(build: UnrealBuildState, t: Translate): string {
   if (build.phase === 'failed' && build.isHookFailure) {
     return t('phase.hookFailed');
@@ -85,7 +84,7 @@ export function percentOf(done: number, total: number): number | undefined {
 }
 
 /**
- * The short label on the badge and the header button, such as `UE Building 42%`
+ * The short label on the badge, such as `UE Building 42%`
  * or `UE Build Failed · 3 errors`, worded by `word`.
  */
 export function shortLabelOf<TText>(build: UnrealBuildState, word: Wording<TText>): TText {

@@ -209,7 +209,7 @@ export async function readProjectBuild(projectRoot: string, nowMs: number): Prom
 }
 
 /** Reads the last lines of a project's build log, oldest first; empty when there is no log. */
-export async function readLogTail(projectRoot: string): Promise<string[]> {
+export async function readLogTail(projectRoot: string, startedAt?: string): Promise<string[]> {
   let handle;
   try {
     handle = await open(resultPath(projectRoot, LOG_FILE_NAME), 'r');
@@ -222,6 +222,14 @@ export async function readLogTail(projectRoot: string): Promise<string[]> {
     const start = Math.max(0, size - LOG_TAIL_BYTES);
     const buffer = Buffer.alloc(size - start);
     await handle.read(buffer, 0, buffer.length, start);
+
+    // Check after reading because the next run reuses the same log path.
+    if (startedAt !== undefined) {
+      const record = await readTextFile(resultPath(projectRoot, RESULT_FILE_NAME));
+      if (record === undefined || parseBuildResult(record)?.startedAt !== startedAt) {
+        throw new Error('Build log is no longer available for this run');
+      }
+    }
 
     const lines = buffer.toString('utf8').replace(/\r/g, '').split('\n');
 

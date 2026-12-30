@@ -37,6 +37,9 @@ type ProjectBuildRead = { kind: 'none' } | { kind: 'unreadable' } | { kind: 'bui
 
 /** The generated build-files module. */
 interface BuildFilesModule {
+  /** Reads only the log of the expected run. */
+  readLogTail: (projectRoot: string, startedAt: string) => Promise<string[]>;
+
   /** Reads the latest build of a project, as of `nowMs`. */
   readProjectBuild: (projectRoot: string, nowMs: number) => Promise<ProjectBuildRead>;
 
@@ -104,6 +107,22 @@ describe('the records every display reads the same way', () => {
       assert.equal(read.kind === 'build' ? read.build.phase : read.kind, expectedPhaseOf(testCase, true));
     });
   }
+});
+
+test('a tab cannot read the next native build through the shared log file', async () => {
+  const nowMs = Date.now();
+  const startedAt = new Date(nowMs).toISOString();
+  const projectRoot = writeProject('log-rollover', {
+    resultText: JSON.stringify({ state: 'running', started_at: startedAt, pid: process.pid }),
+    resultModifiedMs: nowMs,
+    progressText: undefined,
+    logText: 'current run\n',
+    logModifiedMs: nowMs,
+    isWriterAlive: true,
+  });
+
+  assert.deepEqual(await buildFiles.readLogTail(projectRoot, startedAt), ['current run']);
+  await assert.rejects(buildFiles.readLogTail(projectRoot, new Date(nowMs - 1000).toISOString()), /no longer available/);
 });
 
 describe('a dead build on this plugin', () => {

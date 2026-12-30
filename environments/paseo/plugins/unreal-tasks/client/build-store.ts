@@ -1,5 +1,5 @@
-// The latest build list the daemon sent, shared by every badge and header
-// popover of this client. One subscription feeds it; components read it through
+// The latest build list shared by badges, log tabs and stop forms.
+// One subscription feeds it; components read it through
 // useSyncExternalStore, so a new list redraws only what reads it.
 
 import { useSyncExternalStore } from 'react';

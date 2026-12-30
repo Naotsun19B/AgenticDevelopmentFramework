@@ -4,17 +4,18 @@ import {
   type PluginButtonRegistration,
   type PluginClientContext,
   type PluginText,
+  type PluginWorkspacePanelProps,
   type PluginWorkspaceRowBadgeItemProps,
   useTranslation,
 } from '@getpaseo/plugin/client';
 import { WorkspaceRowBadge } from '@getpaseo/plugin/client/ui';
 import type { ComponentType, ReactElement } from 'react';
 
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { BuildDetail } from './client/build-detail';
 import { BuildStore, mostPressingFirst, useWorkspaceBuilds } from './client/build-store';
-import { type Wording, iconOf, isLive, shortLabelOf, toneOf } from './client/build-text';
+import { iconOf, isLive, shortLabelOf, toneOf } from './client/build-text';
 import { StopForm, TestForm } from './client/task-forms';
 import { messages } from './client/translations';
 import {
@@ -30,7 +31,10 @@ import {
 const ITEM_ICON = 'Hammer';
 
 /** The badge on a workspace row: each task owned by this workspace. */
-function buildBadge(store: BuildStore): ComponentType<PluginWorkspaceRowBadgeItemProps> {
+function buildBadge(
+  store: BuildStore,
+  openLog: (task: UnrealBuildState) => void,
+): ComponentType<PluginWorkspaceRowBadgeItemProps> {
   return function UnrealBuildBadge({ workspaceId }: PluginWorkspaceRowBadgeItemProps): ReactElement | null {
     const { t } = useTranslation(messages);
     const { builds } = useWorkspaceBuilds(store, workspaceId);
@@ -49,35 +53,46 @@ function buildBadge(store: BuildStore): ComponentType<PluginWorkspaceRowBadgeIte
     return (
       <View style={{ flexShrink: 1, minWidth: 0, gap: 2 }}>
         {visible.map((task) => (
-          <WorkspaceRowBadge
-            key={task.runId ?? task.projectRoot + task.startedAt}
-            icon={iconOf(task)}
-            label={labelOf(task)}
-            tone={toneOf(task)}
-          />
+          <Pressable
+            key={taskKeyOf(task)}
+            accessibilityRole='button'
+            accessibilityLabel={t('log.open', { label: labelOf(task) })}
+            style={{ flexShrink: 1 }}
+            onPress={(event) => {
+              event.stopPropagation();
+              openLog(task);
+            }}
+          >
+            <WorkspaceRowBadge icon={iconOf(task)} label={labelOf(task)} tone={toneOf(task)} />
+          </Pressable>
         ))}
       </View>
     );
   };
 }
 
-/** The popover with every build of the workspace. */
-function buildPopover(store: BuildStore, taskKey?: string): ComponentType<PluginButtonContentProps> {
-  return function UnrealBuildPopover({ workspaceId, theme, layout }: PluginButtonContentProps): ReactElement {
-    return <BuildDetail taskKey={taskKey} store={store} workspaceId={workspaceId} colors={theme.colors} isCompact={layout.compact} />;
-  };
+/** Native builds may acquire a run ID after the first watch event. */
+function taskKeyOf(task: UnrealBuildState): string {
+  const run = (task.kind === 'test' || task.kind === 'build' ? task.runId : null);
+  return JSON.stringify([task.workspaceId, task.projectRoot, task.startedAt, run]);
+}
+
+/** Keep progress out of tab titles and stop commands. */
+function taskTitle(task: UnrealBuildState): string {
+  const name = (
+    task.environment?.endsWith('/' + task.projectName) ?
+    task.environment :
+    [task.environment, task.projectName].filter(Boolean).join(' / ')
+  );
+  const time = new Date(task.startedAt);
+  const started = (Number.isNaN(time.getTime()) ? task.startedAt : time.toLocaleTimeString());
+  return [(task.kind === 'test' ? 'Test' : 'Build'), name, started].join(' · ');
 }
 
 /** One header button on screen. */
 interface ShownButton {
   // The handle that updates or removes it.
   registration: PluginButtonRegistration<PluginText>;
-
-  // The label it shows, as its message key and values, to skip updates that change nothing.
-  labelKey: string;
-
-  // The icon it shows.
-  icon: string;
 
   // What its menu was built from, to rebuild the menu only when that changes.
   menuKey: string;
@@ -120,21 +135,11 @@ function entriesByWorkspace(snapshot: UnrealBuildSnapshot): Map<string, Workspac
   return grouped;
 }
 
-/** The header button's label: the build's short label, or the idle label while no build is shown. */
-function buttonLabelOf<TText>(build: UnrealBuildState | undefined, word: Wording<TText>): TText {
-  return (build === undefined ? word('header.idleLabel') : shortLabelOf(build, word));
-}
-
-/** What a message says before it is worded, as text that is equal for equal messages. */
-function messageKeyOf(...message: unknown[]): string {
-  return JSON.stringify(message);
-}
-
 /**
  * Shows the UE projects and builds the daemon watches: a badge on each
  * workspace row that has a build, and on each workspace that holds a UE
  * project a header button whose menu starts the build, editor, tests and
- * clean in a Paseo terminal, stops a running build, and opens the details.
+ * clean in a Paseo terminal, and stops running tasks. The badges open log tabs.
  * The daemon sends the whole list on every change; one subscription feeds
  * every badge and popover, and each event adds, updates and removes buttons.
  */
@@ -147,11 +152,85 @@ export default function contribute(client: PluginClientContext): () => void {
   // The popover components by what they act on, made once so an updated menu does not remount them.
   const popovers = new Map<string, ComponentType<PluginButtonContentProps>>();
 
+  // Each workspace panel has one identity. Register only the logs the user opens.
+  const logs = new Map<string, {
+    // Paseo's panel identity.
+    id: string;
+
+    // Release the registration and subscriptions together.
+    dispose: () => void;
+  }>();
+  let nextLog = 0;
+  const openLog = (task: UnrealBuildState): void => {
+    const key = taskKeyOf(task);
+    const { workspaceId } = task;
+    const known = logs.get(key);
+    if (known) {
+      client.openPanel(known.id, { workspaceId, location: 'workspace' });
+      return;
+    }
+
+    const id = 'log-' + Date.now() + '-' + ++nextLog;
+    const layout = client.workspaceLayout(workspaceId);
+    const matches = (candidate: UnrealBuildState): boolean => taskKeyOf(candidate) === key;
+    let latest = task;
+    const removePanel = client.addWorkspacePanel({
+      id,
+      title: taskTitle(task),
+      icon: 'ScrollText',
+      locations: ['workspace'],
+      Component({ theme, layout: panelLayout, workspaceId: owner }: PluginWorkspacePanelProps) {
+        if (owner !== workspaceId) {
+          return null;
+        }
+
+        return (
+          <BuildDetail
+            store={store}
+            initial={latest}
+            matches={matches}
+            colors={theme.colors}
+            isCompact={panelLayout.compact}
+          />
+        );
+      },
+    });
+
+    // A background tab may unmount before the final snapshot arrives.
+    const stopTracking = store.listen(() => {
+      latest = store.read().builds.find(matches) ?? latest;
+    });
+    const dispose = (): void => {
+      stopWatching();
+      stopTracking();
+      logs.delete(key);
+      removePanel();
+    };
+    // Navigation may change the focused workspace before it adds the tab.
+    const hasTab = (): boolean => layout.get().tabs.some((tab) => tab.panelId === 'unreal-tasks/' + id);
+    let hasOpened = false;
+    const stopWatching = layout.subscribe(() => {
+      if (hasTab()) {
+        hasOpened = true;
+      } else if (hasOpened) {
+        dispose();
+      }
+    });
+    logs.set(key, { id, dispose });
+    try {
+      client.openPanel(id, { workspaceId, location: 'workspace' });
+      hasOpened = hasOpened || hasTab();
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  };
+
   const removeBadge = client.addWorkspaceRowBadgeItem({
     id: 'unreal-tasks',
     title: messages.message('header.title'),
     icon: ITEM_ICON,
-    Component: buildBadge(store),
+    Component: buildBadge(store, openLog),
   });
 
   const popoverOf = (
@@ -227,7 +306,7 @@ export default function contribute(client: PluginClientContext): () => void {
         {
           kind: 'item',
           id: 'stop',
-          title: messages.message('menu.stop'),
+          title: messages.message('menu.stopTask', { label: taskTitle(build) }),
           icon: 'OctagonX',
           behavior: { kind: 'popover', Content: stopPopover(project) },
         } :
@@ -278,69 +357,34 @@ export default function contribute(client: PluginClientContext): () => void {
   type Entry = PluginButtonMenuEntry<PluginText>;
   const menuOf = (entries: WorkspaceEntries): Entry[] => {
     const items: Entry[] = [];
-    const tasks = mostPressingFirst(entries.builds);
-    const activity = tasks.map((task): Entry => {
-      const taskKey = task.runId ?? task.projectRoot + task.startedAt;
-      const details = popoverOf('detail|' + taskKey, () => buildPopover(store, taskKey));
-      const actions: Entry[] = [{
-        kind: 'item',
-        id: 'log',
-        title: messages.message('menu.log'),
-        icon: 'ScrollText',
-        behavior: { kind: 'popover', Content: details },
-      }];
-      if (isLive(task) && (task.kind !== 'native' || task.acceptsStopRequest)) {
-        actions.push({
-          kind: 'item',
-          id: 'cancel',
-          title: messages.message('menu.stop'),
-          icon: 'OctagonX',
-          behavior: { kind: 'popover', Content: stopPopover({
-            workspaceId: task.workspaceId,
-            projectRoot: task.projectRoot,
-            projectName: task.projectName,
-            taskKey,
-          }) },
-        });
-      }
-
-      const label = (task.environment?.endsWith('/' + task.projectName) ?
-        task.environment :
-        [task.environment, task.projectName].filter(Boolean).join(' / ')
-      );
-      const progress = task.progress;
-      const fraction = (progress?.total ? ` ${progress.done}/${progress.total}` : '');
-      const state = (task.kind === 'test' ? 'Test' : 'Build') + fraction;
-      actions.unshift({
-        kind: 'item',
-        id: 'phase',
-        title: shortLabelOf(task, messages.message),
-        disabled: true,
-        icon: iconOf(task),
-        behavior: { kind: 'action', onPress: () => undefined },
-      });
-      return {
-        kind: 'item',
-        id: 'task-' + taskKey,
-        title: messages.message('menu.task', { label, state }),
-        icon: iconOf(task),
-        behavior: { kind: 'menu', items: actions },
-      };
-    });
+    const tasks = entries.builds;
     const sorted = [...entries.projects].sort((left, right) => Number(!!right.isCurrent) - Number(!!left.isCurrent));
     const trees = [...new Set(sorted.map((project) => project.treeRoot))];
     const hasMultipleTrees = trees.length > 1;
-    if (activity.length > 0 && (hasMultipleTrees || activity.length > 1)) {
+    // Keep stop actions for concurrent runs and projects outside the launch list.
+    for (const task of tasks) {
+      const primary = tasks.find((candidate) => candidate.projectRoot === task.projectRoot);
+      if (primary === task && entries.projects.some((project) => project.projectRoot === task.projectRoot)) {
+        continue;
+      }
+
+      if (task.kind === 'native' && !task.acceptsStopRequest) {
+        continue;
+      }
+
+      const taskKey = task.runId ?? task.projectRoot + task.startedAt;
       items.push({
         kind: 'item',
-        id: 'activity',
-        title: messages.message('menu.status'),
-        icon: 'Activity',
-        behavior: { kind: 'menu', items: activity },
+        id: 'stop-' + taskKey,
+        title: messages.message('menu.stopTask', { label: taskTitle(task) }),
+        icon: 'OctagonX',
+        behavior: { kind: 'popover', Content: stopPopover({
+          workspaceId: task.workspaceId,
+          projectRoot: task.projectRoot,
+          projectName: task.projectName,
+          taskKey,
+        }) },
       });
-      if (trees.length) {
-        items.push({ kind: 'separator', id: 'tasks-separator' });
-      }
     }
 
     for (const root of trees) {
@@ -383,21 +427,6 @@ export default function contribute(client: PluginClientContext): () => void {
       }
     }
 
-    if (!hasMultipleTrees && activity.length === 1) {
-      const task = tasks[0];
-      const taskKey = task.runId ?? task.projectRoot + task.startedAt;
-      if (trees.length === 1 && entries.projects.some((project) => project.projectRoot === task.projectRoot)) {
-        items.push({
-          kind: 'item',
-          id: 'details',
-          title: messages.message(task.kind === 'test' ? 'menu.testDetails' : 'menu.details'),
-          icon: 'ScrollText',
-          behavior: { kind: 'popover', Content: popoverOf('detail|' + taskKey, () => buildPopover(store, taskKey)) },
-        });
-      } else {
-        items.push(...activity);
-      }
-    }
     return items;
   };
 
@@ -406,22 +435,17 @@ export default function contribute(client: PluginClientContext): () => void {
     const grouped = entriesByWorkspace(event);
 
     for (const [workspaceId, entries] of grouped) {
-      // A recent failure stays visible when another command finishes successfully.
-      const ordered = mostPressingFirst(entries.builds);
-      const build = ordered.find(isLive) ?? ordered.find((task) => task.phase === 'failed') ?? ordered[0];
-      const active = entries.builds.filter(isLive);
-      const tests = active.filter((task) => task.kind === 'test').length;
-      const label = (
-        active.length > 1 ?
-        messages.message('menu.active', { builds: active.length - tests, tests }) :
-        buttonLabelOf(build, messages.message)
-      );
-      const labelKey = JSON.stringify(label);
-      const icon = (build === undefined ? ITEM_ICON : iconOf(build));
+      // Only changes to available actions should replace an open menu.
+      entries.builds = mostPressingFirst(entries.builds.filter(isLive));
+      if (!entries.projects.length && !entries.builds.some((task) => task.kind !== 'native' || task.acceptsStopRequest)) {
+        grouped.delete(workspaceId);
+        continue;
+      }
+
       const menuKey = JSON.stringify({
         projects: entries.projects,
         tasks: entries.builds.map((task) => [
-          task.runId, task.projectRoot, task.environment, task.startedAt, task.phase, shortLabelOf(task, messageKeyOf),
+          task.runId, task.projectRoot, task.environment, task.startedAt, task.kind, task.acceptsStopRequest,
         ]),
       });
       const shown = buttons.get(workspaceId);
@@ -432,19 +456,13 @@ export default function contribute(client: PluginClientContext): () => void {
           workspaceId,
           button: {
             title: messages.message('header.title'),
-            label,
-            icon,
+            label: messages.message('header.idleLabel'),
+            icon: ITEM_ICON,
             behavior: { kind: 'menu', items: menuOf(entries) },
           },
         });
-        buttons.set(workspaceId, { registration, labelKey, icon, menuKey });
+        buttons.set(workspaceId, { registration, menuKey });
         continue;
-      }
-
-      if (shown.labelKey !== labelKey || shown.icon !== icon) {
-        shown.registration.update({ label, icon });
-        shown.labelKey = labelKey;
-        shown.icon = icon;
       }
 
       if (shown.menuKey !== menuKey) {
@@ -464,6 +482,9 @@ export default function contribute(client: PluginClientContext): () => void {
   return () => {
     unsubscribe();
     removeBadge();
+    for (const log of logs.values()) {
+      log.dispose();
+    }
     for (const shown of buttons.values()) {
       shown.registration.remove();
     }

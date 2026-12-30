@@ -16,13 +16,9 @@ export const JA_MESSAGES = {
     idleLabel: 'Unreal Engine',
   },
   menu: {
-    testDetails: 'Automation Test の詳細とログ',
-    status: '実行状況と結果',
     stop: 'タスクを中止…',
+    stopTask: '{{label}} を中止…',
     stopExplanation: 'このタスクの実行プロセスを停止します。',
-    log: '詳細とログ',
-    active: 'Build {{builds}} · Test {{tests}}',
-    task: '{{label}} · {{state}}',
     timeout: 'タイムアウト',
     preparing: 'Test 準備中 {{progress}}',
     testing: 'Test 実行中 {{progress}}',
@@ -36,7 +32,6 @@ export const JA_MESSAGES = {
     launch: 'エディタを起動',
     runTests: 'Automation Test を実行…',
     clean: 'クリーン',
-    details: 'ビルドの詳細とログ',
   },
   shortLabel: {
     building: 'UE ビルド中',
@@ -78,6 +73,7 @@ export const JA_MESSAGES = {
     problemCounts: '{{errors}} · {{warnings}}',
   },
   log: {
+    open: '{{label}} のログを開く',
     heading: 'ログの末尾（{{fileName}}）',
     readFailed: 'ログを読み込めませんでした：{{error}}',
     empty: 'ログなし',

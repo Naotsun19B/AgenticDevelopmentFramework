@@ -185,6 +185,8 @@ export const unrealBuildWatch = defineSubscription({
 export const unrealBuildLogTail = defineRpc({
   name: 'unreal-tasks.log-tail',
   input: z.object({
+    // Older clients omit the run timestamp.
+    startedAt: z.string().optional(),
     // The project root, as a build state named it.
     projectRoot: z.string(),
   }),

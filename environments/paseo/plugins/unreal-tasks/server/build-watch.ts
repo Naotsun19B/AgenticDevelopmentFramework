@@ -319,8 +319,9 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
     return project;
   };
 
-  server.handle(unrealBuildLogTail, async ({ projectRoot }) => {
-    return { lines: await readLogTail(watchedProject(projectRoot, false).projectRoot) };
+  server.handle(unrealBuildLogTail, async ({ projectRoot, startedAt }) => {
+    const root = watchedProject(projectRoot, false).projectRoot;
+    return { lines: await readLogTail(root, startedAt) };
   });
 
   server.handle(unrealTaskRun, async ({ workspaceId, projectRoot, action, testPattern }, { paseo: client }) => {

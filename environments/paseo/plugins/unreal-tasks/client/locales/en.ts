@@ -12,13 +12,9 @@ export const EN_MESSAGES = {
     idleLabel: 'Unreal Engine',
   },
   menu: {
-    testDetails: 'Automation Test details and log',
-    status: 'Activity and results',
     stop: 'Cancel task…',
+    stopTask: 'Cancel {{label}}…',
     stopExplanation: 'Stop this task and its child processes.',
-    log: 'Details and log',
-    active: 'Build {{builds}} · Test {{tests}}',
-    task: '{{label}} · {{state}}',
     timeout: 'Timeout',
     preparing: 'Test Preparing {{progress}}',
     testing: 'Test Running {{progress}}',
@@ -32,7 +28,6 @@ export const EN_MESSAGES = {
     launch: 'Launch Editor',
     runTests: 'Run Automation Tests…',
     clean: 'Clean',
-    details: 'Build Details and Log',
   },
   shortLabel: {
     building: 'UE Building',
@@ -78,6 +73,7 @@ export const EN_MESSAGES = {
     problemCounts: '{{errors}} · {{warnings}}',
   },
   log: {
+    open: 'Open log for {{label}}',
     heading: 'End of the log ({{fileName}})',
     readFailed: 'Could not read the log: {{error}}',
     empty: 'No log yet',
