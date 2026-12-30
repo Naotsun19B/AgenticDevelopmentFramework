@@ -4,7 +4,7 @@ Unreal Engine の C++ プロジェクトを対象にした開発支援のパッ�
 
 Windows と、Epic Games Launcher で導入したエンジン（Windows Registry に登録されるもの）を前提にしている。
 
-C++ のシンボル探索と両調査担当は [UnrealCodeGraph の任意連携](references/unreal-code-graph.md) に対応する。[setup-code-graph](skills/setup-code-graph/SKILL.md) でプロジェクト専用 MCP と接続中の索引更新を設定する。[展開・再測定の手順](../../docs/unreal-code-graph.md)も参照。調査中は読み取り専用。実機テストは環境変数 `ADF_TEST_UCG` に実行ファイルの絶対パスを指定してパックの unittest を実行する。合成データは一時ディレクトリ内で作成する。
+C++ のシンボル探索と両調査担当は [UnrealCodeGraph の任意連携](references/unreal-code-graph.md) に対応する。[setup-code-graph](skills/setup-code-graph/SKILL.md) でプロジェクト専用 MCP と接続中の索引更新を設定する。[展開・再測定の手順](../../docs/unreal-code-graph.md)、[Paseo で Code Graph を開く](../../docs/paseo-code-graph.md)、および [UnrealCodeGraph 本体](https://github.com/Naotsun19B/UnrealCodeGraph/blob/master/README_JP.md) も参照。調査中は読み取り専用。実機テストは環境変数 `ADF_TEST_UCG` に実行ファイルの絶対パスを指定してパックの unittest を実行する。合成データは一時ディレクトリ内で作成する。
 
 ## 1. 構成
 
@@ -18,6 +18,7 @@ C++ のシンボル探索と両調査担当は [UnrealCodeGraph の任意連携]
 | スキル | `regenerate-project` | プロジェクトファイルを再生成する |
 | スキル | `setup-project-cache` | プロジェクトのキャッシュを作る・更新する |
 | スキル | `setup-global-cache` | PC 全体で共有する設定を登録する |
+| スキル | `setup-code-graph` | UnrealCodeGraph の索引、プロジェクト専用 MCP、接続中の自動更新、Paseo の Code Graph をセットアップする |
 | 役割 | `builder` | ビルドし、失敗したら原因を分類して、ソース起因のエラーは 3 回まで直す（書き込みあり） |
 | 役割 | `automation-test-runner` | テストを実行し、失敗を分類して報告する |
 | 役割 | `source-explorer` | エンジンソースを読み、事実を報告する（読み取り専用） |

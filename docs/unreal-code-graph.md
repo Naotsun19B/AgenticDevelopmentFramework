@@ -1,6 +1,9 @@
 # UnrealCodeGraph をプロジェクトごとに設定する
 
-ADF の unreal-toolbox を導入した Windows PC で、対象の .uproject があるワークスペースを開く。Python 3.11 以上と信頼できる UCG のポータブル版を用意する。Paseo では埋め込み表示に対応した ucg-desktop.exe も必要。
+ADF の `unreal-toolbox` を導入した Windows PC で、対象の `.uproject` があるワークスペースを開く。Python 3.11 以上と信頼できる [UnrealCodeGraph（UCG）](https://github.com/Naotsun19B/UnrealCodeGraph) の Windows x64 ポータブル版（`bin/ucg.exe` と `bin/ucg-desktop.exe`、および同梱の `lib/` 一式）を用意する。
+
+- **対応版:** Paseo の専用画面（`UCG_EMBED_DATA_ONLY=1`）、AI の探索履歴、および `ucg://` 引用の再照合を使うには、これらに対応した **UCG v0.2.0 以降**（または `master` の対応ビルド）が必要。公開済みの `v0.1.0` ZIP には未収録。
+- **関連文書:** UCG 本体の導入・CLI・MCP・埋め込み仕様は [UnrealCodeGraph README（日本語）](https://github.com/Naotsun19B/UnrealCodeGraph/blob/master/README_JP.md) と [CLI・MCP リファレンス](https://github.com/Naotsun19B/UnrealCodeGraph/blob/master/REFERENCE_JP.md) を参照。AI による探索・照合・フォールバックの運用規約は [UnrealCodeGraph の任意連携](../plugins/unreal-toolbox/references/unreal-code-graph.md)、Paseo の画面操作・端末間履歴共有・閲覧権限は [Paseo で Code Graph を開く](paseo-code-graph.md) を参照。
 
 ## 初回設定と再実行
 
@@ -24,7 +27,7 @@ Code Graph タブに案内が出たらクライアントを選び、コマンド
 
 MCP は接続ごとに読み取り専用の UCG を起動する。更新が許可されていれば同じプロジェクトの接続間でロックを共有し、初回と以降 120 秒間隔で構文索引を確認する。最後の接続が閉じると監視も終了する。常駐プロセスの手動起動は不要。変更があれば UCG は古い Clang 解析を無効化する。再解析や UBT の実行は行わない。
 
-接続試験は StartupModule を inspect し、応答とラベルを確認する。候補多数や未検出でも応答自体は成功し得る。実際の調査ではプロジェクト固有のシンボルを確認し、曖昧な項目は原文に戻る。
+接続試験は `StartupModule` を `inspect` し、応答とラベルを確認する。候補多数や未検出でも応答自体は成功し得る。実際の調査ではプロジェクト固有のシンボルを確認し、`fallback`・`stale`・`truncated`・複数候補が出た項目は原文に戻る。AI の探索手順、照合、フォールバック、および `ucg://` 引用の扱いについては [UnrealCodeGraph の任意連携](../plugins/unreal-toolbox/references/unreal-code-graph.md) を参照。Paseo での登録権限と画面操作は [Paseo で Code Graph を開く](paseo-code-graph.md) にまとめている。
 
 以下の測定用スクリプトは ADF リポジトリのルートから使う。Paseo の登録中でラベルが一意のものが対象。game は登録したラベルに置き換える。
 

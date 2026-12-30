@@ -90,6 +90,8 @@ python deploy/adf_deploy.py apply            # 導入を適用します
 | [デプロイ](docs/deploy.md) | デプロイツールが何を生成し、どこに配置し、どの範囲を管理するかの仕様 |
 | [規約](docs/conventions.md) | パック・スキル・役割・フック・`core/` の記述規約（`validate` の検査対象） |
 | [機能対応表](docs/features.md) | 層ごとの機能一覧と、各ハーネス・開発環境での対応状況および検証範囲 |
+| [UnrealCodeGraph 設定](docs/unreal-code-graph.md) | UE プロジェクトごとの UCG 専用 MCP・自動索引更新・測定の手順 |
+| [Paseo で Code Graph を開く](docs/paseo-code-graph.md) | Paseo のネイティブ Code Graph パネルの登録・操作・端末間履歴共有・AI 連携 |
 
 ## パック
 
@@ -119,7 +121,7 @@ python deploy/adf_deploy.py apply            # 導入を適用します
 | [session-coordination](plugins/session-coordination/README.md) | 同じリポジトリを扱う複数セッション間で協調します（ビルド・git index・エディタのリース、エンジン窓） |
 | [todo](plugins/todo/README.md) | TODO、添付ファイル、タグ、期日、通知状態を管理します |
 | [unreal-plugin-release](plugins/unreal-plugin-release/README.md) | UE プラグインを複数のエンジンバージョンでビルドし、zip 化・アップロード・バージョン更新を行います |
-| [unreal-toolbox](plugins/unreal-toolbox/README.md) | UE 開発を支援します（ビルド、AutomationTest、エンジンソース調査、API 履歴、Clang 向け静的解析） |
+| [unreal-toolbox](plugins/unreal-toolbox/README.md) | UE 開発を支援します（ビルド、AutomationTest、エンジンソース調査、API 履歴、Clang 向け静的解析、UnrealCodeGraph 連携） |
 | [usage-analytics](plugins/usage-analytics/README.md) | Claude Code や Codex のローカル履歴から、利用量や活動状況を集計します |
 | [video-edit](plugins/video-edit/README.md) | 台本作成から公開準備までの動画編集パイプラインを支援します |
 | [workflow](plugins/workflow/README.md) | 設計・実装・テスト・完了処理を、プロジェクトの `.agents/workflow/`（旧 `.ai-work/`）の文書で進めます |
