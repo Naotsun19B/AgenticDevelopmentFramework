@@ -532,6 +532,37 @@ describe('a failed turn that is not resumed', () => {
 });
 
 describe('a pending resume', () => {
+  test('keeps one quota reset through autonomous notifications', async () => {
+    const host = createHost();
+    host.usageWindows = [usedUpWindow(host, HOUR_MS)];
+    await failTurn(host, 'turn-1', 'rate_limit');
+
+    await host.advance(49);
+    host.supervisor.turnStarted(AGENT, true);
+    host.supervisor.turnCompleted(AGENT, true);
+    await settle();
+    assert.equal(host.phase(), 'waiting');
+    await host.advance(HOUR_MS);
+    assert.equal(host.sent.length, 0);
+    await host.advance(60_000);
+    assert.equal(host.sent.length, 1);
+    assert.deepEqual(host.events(), ['scheduled', 'sent']);
+  });
+
+  test('a foreground turn still cancels a quota reset after a notification', async () => {
+    const host = createHost();
+    host.usageWindows = [usedUpWindow(host, HOUR_MS)];
+    await failTurn(host, 'turn-1', 'rate_limit');
+
+    host.supervisor.turnStarted(AGENT, true);
+    await settle();
+    assert.equal(host.phase(), 'waiting');
+    host.supervisor.turnStarted(AGENT);
+    await host.advance(2 * HOUR_MS);
+    assert.deepEqual(host.events(), ['scheduled', 'cancelled']);
+    assert.equal(host.sent.length, 0);
+  });
+
   test('is dropped when a new turn starts', async () => {
     const host = createHost();
     await failTurn(host, 'turn-1');

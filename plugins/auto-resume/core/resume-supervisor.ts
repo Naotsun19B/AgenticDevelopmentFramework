@@ -30,7 +30,13 @@ import {
   runOfStatus,
   statusOfRun,
 } from './resume-controller';
-import { classifyFailure, needsUsageReading, type ReportedFailure, resumePrompt } from './resume-policy';
+import {
+  classifyFailure,
+  needsUsageReading,
+  type ReportedFailure,
+  resumePrompt,
+  USAGE_LIMIT_LABEL,
+} from './resume-policy';
 import { isUsageLimitResumed, parseResumeSettings, type ResumeSettings } from './resume-settings';
 import {
   type ActiveTurnBehavior,
@@ -197,10 +203,10 @@ export interface ResumeSupervisor {
   turnFailed(agent: string, sessionId: string | undefined, turnId: string | null): Promise<void>;
 
   /** A turn of the agent started: a person, a scheduled message or the agent itself has taken over. */
-  turnStarted(agent: string): void;
+  turnStarted(agent: string, isAutonomous?: boolean): void;
 
   /** A turn of the agent ended with an answer. */
-  turnCompleted(agent: string): void;
+  turnCompleted(agent: string, isAutonomous?: boolean): void;
 
   /** Some hosts deliver failures as answers. Only a matching hook report overrides completion. */
   checkCompletedTurn(agent: string, sessionId: string, turnId: string | null, startedAtMs: number): Promise<void>;
@@ -612,9 +618,14 @@ export function createResumeSupervisor(
     }
   };
 
-  const completeTurn = (agent: string): void => {
+  // Background notifications can start and finish turns even while the provider refuses new work.
+  const shouldKeepReset = (agent: string, isAutonomous: boolean): boolean => {
+    return isAutonomous && entries.get(agent)?.run.pending?.label === USAGE_LIMIT_LABEL;
+  };
+
+  const completeTurn = (agent: string, isAutonomous = false): void => {
     const entry = entries.get(agent);
-    if (entry === undefined) {
+    if (entry === undefined || shouldKeepReset(agent, isAutonomous)) {
       return;
     }
 
@@ -871,9 +882,9 @@ export function createResumeSupervisor(
       });
     },
 
-    turnStarted(agent) {
+    turnStarted(agent, isAutonomous = false) {
       const entry = entries.get(agent);
-      if (entry === undefined) {
+      if (entry === undefined || shouldKeepReset(agent, isAutonomous)) {
         return;
       }
 

@@ -450,12 +450,17 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
     }
   };
 
+  // Claude's task notifications have their own turn IDs. Unknown IDs retain foreground cancellation.
+  const isAutonomous = (provider: string, turnId: string | null): boolean => {
+    return baseProviderId(provider) === 'claude' && turnId?.startsWith('autonomous-turn-') === true;
+  };
+
   // Paseo does not wait for these hooks, and none of them holds a turn up.
-  server.addHook('agent.turn.before', async ({ agent }, { paseo: client }) => {
+  server.addHook('agent.turn.before', async ({ agent, turnId }, { paseo: client }) => {
     takeClient(client);
     providers.set(agent.id, agent.provider);
     turnStarts.set(agent.id, Date.now());
-    supervisor.turnStarted(agent.id);
+    supervisor.turnStarted(agent.id, isAutonomous(agent.provider, turnId));
   });
 
   server.addHook('agent.turn.after', async ({ agent, turnId, outcome }, { paseo: client }) => {
@@ -471,7 +476,7 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
     if (outcome.kind === 'completed' && baseProviderId(agent.provider) === 'antigravity') {
       void checkTurn(agent.id, turnId, true);
     } else if (outcome.kind === 'completed') {
-      supervisor.turnCompleted(agent.id);
+      supervisor.turnCompleted(agent.id, isAutonomous(agent.provider, turnId));
     } else if (outcome.kind === 'failed') {
       // Only what classifies the failure is logged, never its text.
       log(agent.id, 'turn-failed', `code ${outcome.error.code ?? 'none'}, message of ${outcome.error.message.length}`);
