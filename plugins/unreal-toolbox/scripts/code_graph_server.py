@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -17,6 +18,20 @@ def validate_index(command: list[str], root: Path, label: str) -> None:
     row, = listing["labels"]
     if row["label"] != label or not Path(row["root"]).samefile(root) or row["files"] < 1:
         raise ValueError("Index does not match this project")
+
+
+def read_paseo_records(paseo: Path, query: str, parameters: tuple[str, ...] = ()) -> list[dict] | None:
+    """Return the JSON records a query selects, or None before Paseo 0.23, which has no database."""
+    database = paseo / "paseo.db"
+    if not database.exists():
+        return None
+
+    # Read-only, because the running daemon owns the database.
+    connection = sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        return [json.loads(content) for content, in connection.execute(query, parameters)]
+    finally:
+        connection.close()
 
 
 def _claim(stream: BinaryIO) -> bool:
@@ -90,15 +105,18 @@ def _activity_environment(target: dict, environment: dict[str, str]) -> dict[str
             return child
 
         # A shared provider runtime is not evidence of a particular conversation.
-        path, = (paseo / "agents").glob(f"*/{agent}.json")
-        record = json.loads(path.read_text(encoding="utf-8-sig"))
+        records = read_paseo_records(paseo, "SELECT record_json FROM agents WHERE id = ?", (agent,))
+        if records is None:
+            path, = (paseo / "agents").glob(f"*/{agent}.json")
+            records = [json.loads(path.read_text(encoding="utf-8-sig"))]
+        record, = records
         if (
             record["id"] == agent and record["workspaceId"] == workspace and
             Path(record["cwd"]) == Path(directory) and not record.get("archivedAt") and
             record["provider"] in ("codex", "codex-custom")
         ):
             child.update(UCG_SESSION_ID=agent, PASEO_AGENT_ID=agent)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
         # History is optional and must never prevent an ordinary search.
         return child
     return child

@@ -12,7 +12,7 @@ import sys
 import tempfile
 import tomllib
 
-from code_graph_server import validate_index
+from code_graph_server import read_paseo_records, validate_index
 
 
 def _supports_links(executable: Path) -> bool:
@@ -88,15 +88,22 @@ def _merge(path: Path, original: bytes, server: dict) -> bytes:
 
 
 def _workspace(root: Path, paseo: Path) -> dict:
-    projects = paseo / "projects"
-    path = projects / "workspaces.v2.json"
-    if not path.exists():
-        path = projects / "workspaces.json"
-    if not path.exists():
-        return {}
+    workspaces = read_paseo_records(paseo, "SELECT record_json FROM workspaces")
+    if workspaces is None:
+        projects = paseo / "projects"
+        path = projects / "workspaces.v2.json"
+        if not path.exists():
+            path = projects / "workspaces.json"
+        if not path.exists():
+            return {}
 
-    workspaces = json.loads(path.read_text(encoding="utf-8-sig"))
-    matches = [row for row in workspaces if Path(row["cwd"]).resolve() == root]
+        workspaces = json.loads(path.read_text(encoding="utf-8-sig"))
+
+    # An archived workspace may share its folder with the open one.
+    matches = [
+        row for row in workspaces
+        if not row.get("archivedAt") and Path(row["cwd"]).resolve() == root
+    ]
     if not matches:
         return {}
 

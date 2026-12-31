@@ -4,6 +4,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -97,6 +98,75 @@ class ProjectTests(unittest.TestCase):
                 self.assertEqual(_activity_environment(target, source), {"PASEO_HOME": str(paseo)})
 
             self.assertEqual(_activity_environment(target, {}), {})
+
+    def write_database(self, table: str, records: list[dict]) -> None:
+        """Store records the way Paseo 0.23 and later do, as JSON in a column of its database."""
+        paseo = Path(self.environment["PASEO_HOME"])
+        paseo.mkdir(parents=True, exist_ok=True)
+        (paseo / "server-id").write_text("daemon", encoding="utf-8")
+        connection = sqlite3.connect(paseo / "paseo.db")
+        try:
+            identity = {"agents": "id", "workspaces": "workspace_id"}[table]
+            connection.execute(f"DROP TABLE IF EXISTS {table}")
+            connection.execute(f"CREATE TABLE {table} ({identity} TEXT, record_json TEXT)")
+            for record in records:
+                row = (record.get("id") or record.get("workspaceId"), json.dumps(record))
+                connection.execute(f"INSERT INTO {table} VALUES (?, ?)", row)
+            connection.commit()
+        finally:
+            connection.close()
+
+    def test_identity_database(self) -> None:
+        """Verify an agent against the database that replaced the agent files."""
+        sys.path.insert(0, str(_SCRIPTS))
+        try:
+            from code_graph_server import _activity_environment
+        finally:
+            sys.path.pop(0)
+
+        agent = "12345678-aaaa-aaaa-aaaa-000000000001"
+        target = {"root": str(self.root), "daemon": "daemon", "workspace": "work"}
+        source = {
+            "PASEO_HOME": self.environment["PASEO_HOME"],
+            "PASEO_AGENT_CWD": str(self.root),
+            "PASEO_WORKSPACE_ID": "work",
+            "PASEO_AGENT_ID": agent,
+        }
+        record = {"id": agent, "workspaceId": "work", "cwd": str(self.root), "provider": "codex-custom"}
+        self.write_database("agents", [record])
+        self.assertEqual(_activity_environment(target, source).get("UCG_SESSION_ID"), agent)
+
+        self.write_database("agents", [record | {"archivedAt": "2026-01-01"}])
+        self.assertNotIn("UCG_SESSION_ID", _activity_environment(target, source))
+
+        self.write_database("agents", [])
+        self.assertNotIn("UCG_SESSION_ID", _activity_environment(target, source))
+
+        # A database without the table must not stop an ordinary search either.
+        self.write_database("workspaces", [])
+        connection = sqlite3.connect(Path(self.environment["PASEO_HOME"]) / "paseo.db")
+        try:
+            connection.execute("DROP TABLE agents")
+            connection.commit()
+        finally:
+            connection.close()
+        self.assertNotIn("UCG_SESSION_ID", _activity_environment(target, source))
+
+    def test_workspace_database(self) -> None:
+        """Bind to the open workspace of the database, not to an archived one of the same folder."""
+        self.write_database("workspaces", [
+            {"workspaceId": "old", "cwd": str(self.root), "archivedAt": "2026-01-01"},
+            {"workspaceId": "work", "cwd": str(self.root), "archivedAt": None},
+            {"workspaceId": "other", "cwd": str(self.home), "archivedAt": None},
+        ])
+        sys.path.insert(0, str(_SCRIPTS))
+        try:
+            from setup_code_graph import _workspace
+        finally:
+            sys.path.pop(0)
+
+        identity = _workspace(self.root.resolve(), Path(self.environment["PASEO_HOME"]))
+        self.assertEqual(identity, {"daemon": "daemon", "workspace": "work"})
 
     def test_conflict(self) -> None:
         """Do not touch the first client when the second already owns the name."""
