@@ -19,6 +19,7 @@ export function sharedHistory() {
     const path = join(root, id + '.json');
     const members = listeners.get(id) ?? new Set();
     let lookup: Fields | undefined;
+    let rows: Fields[] = [];
     let closed = false;
     function receive(state: Fields, sender: string): void {
       notify({ type: 'history', ...state, remote: sender !== owner });
@@ -81,6 +82,7 @@ export function sharedHistory() {
 
         try {
           if (command.op === 'search') {
+            rows = (Array.isArray(result.rows) ? result.rows.map(record) : []);
             lookup = query({ ...command, label }, label);
           }
 
@@ -96,7 +98,12 @@ export function sharedHistory() {
 
           const current = lookup;
           const rest = state.items.filter((item) => item.name !== current.name || item.mode !== current.mode);
-          const position = (moved ? { ...locationOf(record(result.reference)), lookup, label } : state.position);
+          const link = rows[Number(command.id)]?.link;
+          const position = (
+            moved ?
+            { ...locationOf({ ...record(result.reference), link }), lookup, label } :
+            state.position
+          );
           save({ items: [lookup, ...rest.slice(0, 29)], position }, moved);
         } catch {
           notify({ type: 'history', unavailable: true });

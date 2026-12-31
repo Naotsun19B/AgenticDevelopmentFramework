@@ -130,6 +130,40 @@ class BinaryTests(unittest.TestCase):
         self.assertEqual(stale["review"], [0])
         self.assertTrue(stale["evidence"]["results"][0]["matches"][0]["stale"])
 
+    def test_citations_and_comparison(self) -> None:
+        """Round-trip the engine's URI and keep comparisons advisory on both transports."""
+        source = self.root / "Demo.cpp"
+        source.write_text("void Run(){}\n", encoding="utf-8")
+        for label in ("old", "game"):
+            self._run("index", label, str(source))
+
+        command = [_BINARY, "--db", self.service["database"], "mcp", "--brief"]
+        listing = b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+        tools = json.loads(subprocess.check_output(command, input=listing, timeout=15))["result"]["tools"]
+        has_comparison = any(tool["name"] == "graph_diff" for tool in tools)
+        request = {"left": "old", "right": "Demo", "name": "Run"}
+        self.assertNotIn("evidence", self._query("inspect-only", "graph_diff", request))
+        for transport in ("cli", "mcp"):
+            result = self._query(transport, "inspect", {"items": [_ITEM | {"link": True}]})
+            link = result["evidence"]["results"][0]["matches"][0]["link"]
+            replay = self._query(transport, "inspect", {"items": [_ITEM | {"name": link}]})
+            self.assertEqual(replay["review"], [0])
+            self.assertEqual(replay["evidence"]["results"][0]["linked_match"], 0)
+            if has_comparison:
+                comparison = self._query(transport, "graph_diff", request)
+                self.assertEqual(comparison["review"], "all")
+                self.assertEqual(comparison["evidence"]["right"]["label"], "game")
+
+        source.write_text("\n\nvoid Run(){}\n", encoding="utf-8")
+        self._run("index", "game", str(source))
+        replay = self._query("mcp", "inspect", {"items": [_ITEM | {"name": link}]})
+        result = replay["evidence"]["results"][0]
+        if "&identity=" in link:
+            self.assertEqual(result["resolution"], "moved")
+            self.assertEqual(result["matches"][result["linked_match"]]["line"], 3)
+        else:
+            self.assertEqual(result["status"], "missing_reference")
+
     def test_corrupt_database(self) -> None:
         """A broken index is never refreshed as part of a query."""
         database = Path(self.service["database"])
@@ -156,7 +190,10 @@ class BinaryTests(unittest.TestCase):
             listing, invalid, valid = map(json.loads, lines)
             names = {tool["name"] for tool in listing["result"]["tools"]}
             full = {"inspect", "explore", "trace", "unit", "query", "compare", "path"}
-            self.assertEqual(names, ({"inspect"} if options else full))
+            if options:
+                self.assertEqual(names, {"inspect"})
+            else:
+                self.assertIn(names, (full, full | {"graph_diff"}))
             self.assertEqual(invalid["error"]["code"], -32602)
             self.assertFalse(json.loads(valid["result"]["content"][0]["text"])["fallback"])
 

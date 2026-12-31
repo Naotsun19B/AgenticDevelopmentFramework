@@ -509,7 +509,7 @@ function Panel(props: Props): ReactElement {
             <TextInput autoCorrect={false} autoCapitalize="none" accessibilityLabel={t('search')}
               placeholder={japanese ? 'シンボルまたはリンク' : 'Symbol or link'} placeholderTextColor={muted}
               style={{ flex: 1, minWidth: 0, color, backgroundColor: colors.surface1, padding: 9, borderRadius: 7 }}
-              value={symbol} maxLength={2048} onChangeText={(value) => { setSymbol(value); setIncoming(undefined); }}
+              value={symbol} maxLength={8192} onChangeText={(value) => { setSymbol(value); setIncoming(undefined); }}
               onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} returnKeyType="search"
               onSubmitEditing={() => open(symbol)} />
             {action('↵', () => open(symbol))}

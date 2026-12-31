@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins/unreal-toolbox/scripts"))
 import unreal_code_graph  # noqa: E402
+from code_graph_server import validate_index  # noqa: E402
 
 
 def _target(settings: Path, label: str) -> dict:
@@ -31,17 +32,8 @@ def _target(settings: Path, label: str) -> dict:
 
 
 def _verify(target: dict, command: list[str]) -> None:
-    listing = subprocess.check_output([*command, "list"], timeout=30)
-    labels = json.loads(listing)["labels"]
-    # Native MCP exposes the whole database, including labels outside the requested project.
-    if (
-        len(labels) != 1 or
-        labels[0]["label"] != target["label"] or
-        not Path(labels[0]["root"]).samefile(target["root"]) or
-        labels[0]["files"] < 1
-    ):
-        raise ValueError("Expected a single populated label matching the project root")
-    print(json.dumps(labels[0]), flush=True)
+    project = validate_index(command, Path(target["root"]), target["label"])
+    print(json.dumps(project), flush=True)
 
 
 def _session_counts(session: Path, root: Path) -> dict[str, int]:

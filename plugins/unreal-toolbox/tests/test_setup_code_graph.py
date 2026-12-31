@@ -236,3 +236,53 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue((self.root / ".agents/unreal-code-graph/setup.json").exists())
         entry, = json.loads((self.home / "config/unreal-code-graph.json").read_bytes())
         self.assertEqual(entry["workspace"], "workspace")
+
+    @unittest.skipUnless(_BINARY and os.environ.get("ADF_TEST_UCG_OLD"), "Requires both portable builds")
+    def test_update(self) -> None:
+        """Preserve all other settings and undo an interrupted replacement."""
+        old = os.environ["ADF_TEST_UCG_OLD"]
+        first = self.run_setup("--executable", old, "--apply")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        registry = self.home / "config/unreal-code-graph-local.json"
+        receipt = self.root / ".agents/unreal-code-graph/setup.json"
+        original = receipt.read_bytes()
+        self.assertTrue(json.loads(original)["symbolLinks"])
+        self.assertFalse(json.loads(original)["graphDiff"])
+        entry, = json.loads(registry.read_bytes())
+        entry["allowIndex"] = False
+        other = entry | {"root": str(self.home), "label": "other", "allowIndex": True}
+        registry.write_text(json.dumps([entry, other]), encoding="utf-8")
+        before = registry.read_bytes()
+        arguments = ("--executable", str(_BINARY), "--update-executable")
+        mismatch = self.run_setup(*arguments, "--sha256", "0" * 64, "--apply")
+        self.assertIn(b"Unexpected executable SHA-256", mismatch.stderr)
+        self.assertNotEqual(self.run_setup(*arguments[:2], "--apply").returncode, 0)
+        preview = self.run_setup(*arguments)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(json.loads(preview.stdout)["previousBin"], entry["bin"])
+        self.assertEqual(registry.read_bytes(), before)
+
+        # Force the launcher to fail after registration without touching either binary.
+        injection = (
+            "import sys, unittest.mock as mock; "
+            f"sys.path.insert(0, {str(_SCRIPTS)!r}); "
+            "import setup_code_graph as setup; "
+            "setup._probe = mock.Mock(side_effect=ValueError('probe failed')); setup.main()"
+        )
+        failure = subprocess.run(
+            [sys.executable, "-c", injection, *arguments, "--apply"],
+            cwd=self.root,
+            env=self.environment,
+            capture_output=True,
+            timeout=60,
+        )
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertIn(b"ValueError: probe failed", failure.stderr)
+        self.assertEqual(registry.read_bytes(), before)
+        self.assertEqual(receipt.read_bytes(), original)
+        result = self.run_setup(*arguments, "--apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(registry.read_bytes()), [entry | {"bin": str(Path(_BINARY).parent)}, other])
+        proof = json.loads(receipt.read_bytes())
+        self.assertTrue(proof["symbolLinks"])
+        self.assertTrue(proof["graphDiff"])

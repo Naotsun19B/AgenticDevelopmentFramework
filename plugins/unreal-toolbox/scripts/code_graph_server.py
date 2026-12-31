@@ -12,12 +12,25 @@ import time
 from typing import BinaryIO
 
 
-def validate_index(command: list[str], root: Path, label: str) -> None:
+def validate_index(command: list[str], root: Path, label: str) -> dict:
     """Refuse unrelated labels because the native server exposes its entire database."""
     listing = json.loads(subprocess.check_output([*command, "list"], timeout=30))
-    row, = listing["labels"]
-    if row["label"] != label or not Path(row["root"]).samefile(root) or row["files"] < 1:
+    row, = [item for item in listing["labels"] if item["label"] == label]
+    if row.get("frozen") or not Path(row["root"]).samefile(root) or row["files"] < 1:
         raise ValueError("Index does not match this project")
+
+    # Native MCP exposes every label. Only accept snapshots in this project's namespace and root.
+    for item in listing["labels"]:
+        if item is row:
+            continue
+
+        if (
+            item.get("frozen") is not True or
+            not item["label"].startswith(label + "@") or
+            not Path(item["root"]).samefile(root)
+        ):
+            raise ValueError("Unexpected label in project database")
+    return row
 
 
 def read_paseo_records(paseo: Path, query: str, parameters: tuple[str, ...] = ()) -> list[dict] | None:

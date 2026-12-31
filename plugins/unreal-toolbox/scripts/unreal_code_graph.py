@@ -41,7 +41,8 @@ def _prepare(tool: str, request: dict, targets: dict) -> dict:
         _require(len(request) == 1 and isinstance(items, list) and 1 <= len(items) <= 12)
         batch: list[dict | None] = []
         for item in items:
-            _require(isinstance(item, dict) and item.keys() <= {"label", "name", "against", "calls"})
+            _require(isinstance(item, dict) and item.keys() <= {"label", "name", "against", "calls", "link"})
+            _require("link" not in item or (isinstance(item["link"], bool) and "against" not in item))
             _require(_string(item["name"]) and _string(item["label"]))
             _require("calls" not in item or (isinstance(item["calls"], bool) and "against" not in item))
             if item["label"] not in targets or ("against" in item and _string(item["against"]) not in targets):
@@ -49,12 +50,19 @@ def _prepare(tool: str, request: dict, targets: dict) -> dict:
                 continue
 
             entry: dict = {"label": label(item["label"]), "name": _string(item["name"])}
+            if "link" in item:
+                entry["link"] = item["link"]
+
             if "calls" in item:
                 entry["calls"] = item["calls"]
             elif "against" in item:
                 entry["against"] = label(item["against"])
             batch.append(entry)
         return {"items": batch}
+
+    if tool == "graph_diff":
+        _require(request.keys() == {"left", "right", "name"})
+        return {"left": label(request["left"]), "right": label(request["right"]), "name": _string(request["name"])}
 
     _require(tool in ("explore", "trace"))
     arguments = {key: _string(value) for key, value in request.items()}
@@ -81,6 +89,11 @@ def _invoke(service: dict, tool: str, arguments: dict) -> dict:
     command = [_file(service["executable"]), "--db", _file(service["database"])]
     transport = service["transport"]
     if transport == "cli":
+        if tool == "graph_diff":
+            _require(not arguments["name"].startswith("-"))
+            parameters = [arguments[key] for key in ("left", "right", "name")]
+            return json.loads(_execute([*command, "graph-diff", *parameters]))
+
         if tool == "inspect":
             parameters = [json.dumps(item) for item in arguments["items"]]
         else:
@@ -112,6 +125,9 @@ def _invoke(service: dict, tool: str, arguments: dict) -> dict:
     _require(greeting["result"]["serverInfo"]["name"] == "UnrealCodeGraph")
     result = reply["result"]
     _require(isinstance(result, dict) and not result.get("isError"))
+    if tool == "graph_diff" and "structuredContent" in result:
+        return result["structuredContent"]
+
     content, = result["content"]
     _require(content["type"] == "text")
     return json.loads(content["text"])
@@ -159,7 +175,10 @@ def _inspect(arguments: dict, output: dict) -> dict:
         try:
             result = ordered[index]
             _require(isinstance(result, dict) and "error" not in result)
-            if "against" in item:
+            if item["name"].startswith("ucg://"):
+                # A position match alone cannot establish the meaning of a cited symbol.
+                should_review = True
+            elif "against" in item:
                 should_review = (
                     result["fallback"] is not False or
                     not isinstance(result["changes"], list) or
@@ -188,6 +207,14 @@ def query(service: dict, tool: str, request: dict) -> dict:
         _require(isinstance(output, dict) and "error" not in output)
         if tool == "inspect":
             return _inspect(arguments, output)
+
+        if tool == "graph_diff":
+            _require(output["name"] == arguments["name"])
+            for side in ("left", "right"):
+                _require(output[side]["label"] == arguments[side])
+            for group in ("callers", "callees"):
+                _require(isinstance(output[group]["candidates"], list))
+            return {"review": "all", "evidence": output}
 
         _require(output["fallback"] is True)
         if arguments.get("mode") == "history":

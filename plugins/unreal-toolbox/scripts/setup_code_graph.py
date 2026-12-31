@@ -15,11 +15,14 @@ import tomllib
 from code_graph_server import read_paseo_records, validate_index
 
 
-def _supports_links(executable: Path) -> bool:
-    """The local preview and earlier release report the same version number."""
-    return hashlib.sha256(executable.read_bytes()).hexdigest() == (
-        "5fc4fe1a1f7dd3ff5f344d7a2705ebfb3ab16d29718d6f6bc5adac1c51ed365f"
-    )
+def _supports_links(inspect: dict) -> bool:
+    """Discover the optional input even when the index has no matching symbols."""
+    schema = inspect
+    for key in ("inputSchema", "properties", "items", "items", "properties", "link"):
+        if not isinstance(schema, dict):
+            return False
+        schema = schema.get(key)
+    return isinstance(schema, dict) and schema.get("type") == "boolean"
 
 
 def _read(path: Path) -> bytes:
@@ -112,13 +115,26 @@ def _workspace(root: Path, paseo: Path) -> dict:
     return {"daemon": daemon, "workspace": workspace["workspaceId"]}
 
 
-def _binding(root: Path, home: Path, project: Path, binary: Path | None, requested: str | None) -> tuple:
+def _binding(
+    root: Path,
+    home: Path,
+    project: Path,
+    binary: Path | None,
+    requested: str | None,
+    should_update: bool = False,
+) -> tuple:
+    if should_update and not binary:
+        raise ValueError("--update-executable requires --executable")
+
+    if binary and (not binary.is_absolute() or binary.name.lower() != "ucg.exe" or binary.resolve() != binary):
+        raise ValueError("Expected an absolute, unlinked path to ucg.exe")
+
     registry = home / "config/unreal-code-graph.json"
     original = _read(registry)
     records = json.loads(original.decode("utf-8-sig") or "[]")
     identity = _workspace(root, Path(os.environ.get("PASEO_HOME") or Path.home() / ".paseo"))
     matches = [record for record in records if Path(record["root"]) == root]
-    if not identity and not matches:
+    if not matches and (should_update or not identity):
         registry = home / "config/unreal-code-graph-local.json"
         original = _read(registry)
         local = json.loads(original.decode("utf-8-sig") or "[]")
@@ -128,13 +144,27 @@ def _binding(root: Path, home: Path, project: Path, binary: Path | None, request
 
     if matches:
         entry, = matches
-        if any(entry.get(key) != value for key, value in identity.items()):
+        if registry.name != "unreal-code-graph-local.json" and any(
+            entry.get(key) != value for key, value in identity.items()
+        ):
             raise ValueError("Paseo workspace identity changed")
         if requested and requested != entry["label"]:
             raise ValueError("Existing project label differs")
-        if binary and binary.resolve() != Path(entry["bin"]) / "ucg.exe":
-            raise ValueError("Existing project executable differs")
+        if should_update and not Path(entry["database"]).is_file():
+            raise ValueError("Updating requires the existing database")
+
+        if binary and binary != Path(entry["bin"]) / "ucg.exe":
+            if not should_update:
+                raise ValueError("Existing project executable differs. Specify --update-executable to replace it")
+
+            entry["bin"] = str(binary.parent)
+            content = json.dumps(local, ensure_ascii=False, indent=2) + "\n"
+            return registry, original, _encode(content, original), entry
+
         return registry, original, original, entry
+
+    if should_update:
+        raise ValueError("No existing registration to update")
 
     label = requested or project.stem
     if not re.fullmatch(r"\w[\w.-]{0,79}", label):
@@ -193,12 +223,13 @@ def _exclude(root: Path, paths: list[str]) -> tuple[Path, bytes, bytes] | None:
     return exclude, original, _encode(content, original)
 
 
-def _probe(server: dict, label: str) -> None:
+def _probe(server: dict, label: str) -> dict:
     initialization = {"protocolVersion": "2025-06-18", "clientInfo": {"name": "adf", "version": "1"}, "capabilities": {}}
     query = {"name": "inspect", "arguments": {"items": [{"label": label, "name": "StartupModule"}]}}
     messages = (
         {"method": "initialize", "id": 1, "params": initialization},
         {"method": "notifications/initialized"},
+        {"method": "tools/list", "id": 3},
         {"method": "tools/call", "id": 2, "params": query},
     )
     payload = "".join(json.dumps({"jsonrpc": "2.0", **message}) + "\n" for message in messages)
@@ -208,11 +239,14 @@ def _probe(server: dict, label: str) -> None:
         timeout=45,
         env=os.environ | {"ADF_UCG_PROBE": "1"},
     )
-    greeting, reply = [json.loads(line)["result"] for line in output.splitlines()]
+    results = {item["id"]: item["result"] for item in map(json.loads, output.splitlines())}
+    greeting, reply = results[1], results[2]
+    tools = {tool["name"]: tool for tool in results[3]["tools"]}
     evidence = json.loads(reply["content"][0]["text"])
     if greeting["serverInfo"]["name"] != "UnrealCodeGraph" or evidence["results"][0]["label"] != label:
         raise ValueError("Unexpected MCP response")
     print(json.dumps({"probe": evidence["results"][0]["status"]}))
+    return {"symbolLinks": _supports_links(tools["inspect"]), "graphDiff": "graph_diff" in tools}
 
 
 def main() -> None:
@@ -220,6 +254,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--executable", type=Path)
+    parser.add_argument("--update-executable", action="store_true")
+    parser.add_argument("--sha256", help="Verify a trusted ucg.exe digest before invoking it")
     parser.add_argument("--label")
     options = parser.parse_args()
     home = Path(os.environ.get("ADF_HOME") or Path.home() / ".adf").resolve()
@@ -230,7 +266,14 @@ def main() -> None:
     if len(projects) != 1:
         raise ValueError("Expected a single .uproject in the selected directory")
     project = projects[0]
-    registry, original, updated, entry = _binding(root, home, project, options.executable, options.label)
+    registry, original, updated, entry = _binding(
+        root,
+        home,
+        project,
+        options.executable,
+        options.label,
+        options.update_executable,
+    )
     executable = Path(entry["bin"]) / "ucg.exe"
     database = Path(entry["database"])
     if not executable.is_absolute() or not executable.is_file() or executable.resolve().is_relative_to(root):
@@ -238,7 +281,11 @@ def main() -> None:
 
     if entry.get("workspace"):
         desktop = executable.with_name("ucg-desktop.exe")
-        if not desktop.is_file() or b"ucg.connect" not in desktop.read_bytes():
+        if not desktop.is_file() or desktop.resolve().is_relative_to(root):
+            raise ValueError("Expected an installed UCG desktop outside the project")
+
+        image = desktop.read_bytes()
+        if b"--embed" not in image or (b"UCG_EMBED_DATA_ONLY" not in image and b"ucg.connect" not in image):
             raise ValueError("Paseo requires a portable build with embedded browser support")
 
     folder = root / ".agents/unreal-code-graph"
@@ -269,7 +316,15 @@ def main() -> None:
         signatures[name] = hashlib.sha256(content).hexdigest()
 
     excluded = _exclude(root, [*settings, ".agents/unreal-code-graph/"])
-    print(json.dumps({"target": entry, "settings": settings, "apply": options.apply}), flush=True)
+    with executable.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if options.sha256 is not None and digest != options.sha256.lower():
+        raise ValueError("Unexpected executable SHA-256")
+
+    plan = {"target": entry, "settings": settings, "apply": options.apply, "executableSha256": digest}
+    if options.update_executable:
+        plan["previousBin"], = [row["bin"] for row in json.loads(original) if Path(row["root"]) == root]
+    print(json.dumps(plan), flush=True)
     command = [str(executable), "--db", str(database)]
     if database.exists():
         validate_index(command, root, entry["label"])
@@ -277,34 +332,67 @@ def main() -> None:
     if not options.apply:
         return
 
-    if excluded:
-        _write(*excluded)
-        for name in [*settings, ".agents/unreal-code-graph/"]:
-            subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", name], check=True)
-
-    folder.mkdir(parents=True, exist_ok=True)
-    if not database.exists():
-        if entry.get("allowIndex") is not True or database.parent != folder:
-            raise ValueError("Cannot create this database")
-        subprocess.run([*command, "index", entry["label"], str(root)], check=True)
-        validate_index(command, root, entry["label"])
-
-    _write(registry, original, updated)
-    _probe(server, entry["label"])
-    for change in changes:
-        _write(*change)
-    if any(_read(path) != content for path, _, content in changes):
-        raise ValueError("Client settings changed during registration")
-
     receipt = folder / "setup.json"
-    proof = {
-        "label": entry["label"],
-        "database": str(database),
-        "files": signatures,
-        "executable": str(executable),
-        "symbolLinks": _supports_links(executable),
-    }
-    _write(receipt, _read(receipt), (json.dumps(proof, indent=2) + "\n").encode())
+    if receipt.resolve() != receipt:
+        raise ValueError("Unexpected setup receipt location")
+
+    previous = _read(receipt)
+    applied: list[tuple[Path, bytes, bytes, bool]] = []
+
+    def install(path: Path, before: bytes, after: bytes) -> None:
+        """Remember only our writes so a failed probe can restore the binding."""
+        has_original = path.exists()
+        _write(path, before, after)
+        if before != after:
+            applied.append((path, after, before, has_original))
+
+    try:
+        if excluded:
+            install(*excluded)
+            for name in [*settings, ".agents/unreal-code-graph/"]:
+                subprocess.run(["git", "-C", str(root), "check-ignore", "-q", "--", name], check=True)
+
+        folder.mkdir(parents=True, exist_ok=True)
+        if not database.exists():
+            if options.update_executable or entry.get("allowIndex") is not True or database.parent != folder:
+                raise ValueError("Cannot create this database")
+            subprocess.run([*command, "index", entry["label"], str(root)], check=True)
+            validate_index(command, root, entry["label"])
+
+        install(registry, original, updated)
+        capabilities = _probe(server, entry["label"])
+        for change in changes:
+            install(*change)
+
+        if _read(registry) != updated or any(_read(path) != content for path, _, content in changes):
+            raise ValueError("Settings changed during registration")
+
+        with executable.open("rb") as stream:
+            if digest != hashlib.file_digest(stream, "sha256").hexdigest():
+                raise ValueError("Executable changed during registration")
+
+        proof = {
+            "label": entry["label"],
+            "database": str(database),
+            "files": signatures,
+            "executable": str(executable),
+            "executableSha256": digest,
+            **capabilities,
+        }
+        install(receipt, previous, (json.dumps(proof, indent=2) + "\n").encode())
+    except BaseException:
+        # Roll back interruptions too, preserving later edits and propagating the original failure.
+        for path, expected, before, has_original in reversed(applied):
+            try:
+                if has_original:
+                    _write(path, expected, before)
+                elif _read(path) == expected:
+                    path.unlink()
+                else:
+                    raise ValueError(f"Concurrent edit: {path}")
+            except (OSError, ValueError) as error:
+                print(f"Rollback incomplete: {error}", file=sys.stderr)
+        raise
     print(json.dumps({"changed": sum(before != after for _, before, after in changes), "verified": len(settings)}))
 
 

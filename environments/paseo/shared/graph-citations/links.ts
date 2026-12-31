@@ -1,6 +1,6 @@
 /** Parse only in-panel references. React Native may provide a partial URL implementation. */
 export function parseLink(text: string, label?: string): Record<string, string> {
-  if (text.length > 2048 || /[\s\x00-\x1f]/u.test(text)) {
+  if (text.length > 8192 || /[\s\x00-\x1f]/u.test(text)) {
     throw new Error('invalid');
   }
   const parts = /^ucg:\/\/v1\/(symbol|activity)\?([^#]+)$/.exec(text);
@@ -8,7 +8,8 @@ export function parseLink(text: string, label?: string): Record<string, string> 
     throw new Error('invalid');
   }
   const fields = new Map<string, string>();
-  const keys = parts[1] === 'activity' ? ['label', 'id', 'batch'] : ['label', 'name', 'mode', 'hash', 'line', 'column'];
+  const keys = parts[1] === 'activity' ? ['label', 'id', 'batch'] :
+    ['label', 'name', 'mode', 'hash', 'line', 'column', 'identity'];
   for (const pair of parts[2].split('&')) {
     const separator = pair.indexOf('=');
     const key = pair.slice(0, separator);
@@ -27,7 +28,8 @@ export function parseLink(text: string, label?: string): Record<string, string> 
       throw new Error('invalid');
     }
   } else if (!data.name || !data.mode || /[\\/]/.test(data.name) || !['declarations', 'calls', 'related'].includes(data.mode) ||
-    (fields.size !== 3 && (fields.size !== 6 || !Number.isSafeInteger(Number(data.line)) ||
+    (data.identity && (data.mode !== 'declarations' || !/^[\w.-]+\.[\w-]+$/.test(data.identity))) ||
+    (fields.size !== 3 && (fields.size !== (data.identity ? 7 : 6) || !Number.isSafeInteger(Number(data.line)) ||
       !Number.isSafeInteger(Number(data.column)) || !/^[a-f0-9]{64}$/.test(data.hash) ||
       !/^[1-9]\d*$/.test(data.line) || !/^[1-9]\d*$/.test(data.column)))) {
     throw new Error('invalid');

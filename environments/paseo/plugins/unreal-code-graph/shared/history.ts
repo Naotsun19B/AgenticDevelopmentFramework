@@ -23,7 +23,13 @@ export function locationOf(value: unknown): Fields {
   ) {
     throw new Error('invalid');
   }
-  return { name, kind, origin, path, line, column, hash, configuration };
+  const link = record(value).link;
+  const position = { name, kind, origin, path, line, column, hash, configuration };
+  return (
+    typeof link === 'string' && link.startsWith('ucg://v1/symbol?') && link.length <= 8192 ?
+    { ...position, link } :
+    position
+  );
 }
 
 /** Normalize a host snapshot without carrying any raw process response. */

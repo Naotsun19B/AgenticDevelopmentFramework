@@ -92,7 +92,7 @@ export function nativeBridge(
       }
       try {
         restoring = replay;
-        const input = String(reference.name ?? '').trim();
+        const input = String(reference.link ?? reference.name ?? '').trim();
         preferred = input.startsWith('ucg:') ? parseLink(input, label) : reference;
         if (preferred.batch) {
           request({ op: 'activity', label });
@@ -101,7 +101,8 @@ export function nativeBridge(
         const query = preferred.lookup ? record(preferred.lookup) : preferred;
         const name = String(query.name ?? '').trim();
         if (name) {
-          request({ op: 'search', label, name, mode: query.mode ?? 'declarations' });
+          const link = (preferred.identity && input.startsWith('ucg:') ? input : undefined);
+          request({ op: 'search', label, name, mode: query.mode ?? 'declarations', link });
         }
       } catch {
         fail();
@@ -162,7 +163,25 @@ export function nativeBridge(
             lookup: { name: command.name, mode: command.mode },
             status: String(record(data.status).kind),
           };
-          if (preferred?.hash) {
+          const resolution = record(data.status).reference;
+          if (command.link && (resolution || preferred?.identity)) {
+            // Only the engine can validate a role or follow a move. Keep ambiguous rows selectable.
+            const result = record(resolution ?? {});
+            const index = result.linked_match;
+            view.status = String(result.resolution ?? 'not_found');
+            if (
+              (result.resolution === 'exact' || result.resolution === 'moved') &&
+              typeof index === 'number' &&
+              Number.isSafeInteger(index) &&
+              index >= 0 &&
+              index < view.count &&
+              view.rows[index] &&
+              !view.rows[index].stale
+            ) {
+              request({ op: 'preview', generation: view.generation, id: index });
+              return;
+            }
+          } else if (preferred?.hash) {
             const matches = view.rows.filter((row) => row.hash === preferred?.hash && !row.stale &&
               row.line === Number(preferred?.line) && row.column === Number(preferred?.column) &&
               (!preferred?.path || (row.origin === preferred.origin && row.kind === preferred.kind &&
@@ -179,12 +198,17 @@ export function nativeBridge(
             return;
           }
         } else if (command.op === 'preview') {
-          const reference = data.reference ? { ...record(data.reference), lookup: view.lookup } : undefined;
+          const id = Number(command.id);
+          const link = view.rows[id]?.link;
+          const reference = (data.reference ? {
+            ...record(data.reference),
+            lookup: view.lookup,
+            ...(typeof link === 'string' ? { link } : {}),
+          } : undefined);
           if (reference) {
             evidence.accept({ type: 'selected', reference });
             history?.select(reference);
           }
-          const id = Number(command.id);
           view = { ...view, selected: id, focus: id < view.count ? id : view.focus, source: String(data.source), reference };
           if (shouldShare) {
             shouldShare = false;

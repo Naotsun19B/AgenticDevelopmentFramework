@@ -72,6 +72,25 @@ test('native selection requires fresh evidence and isolates activity from manage
   respond({ events: [{ id: 3 }] });
   assert.equal(view.events[0].id, 3);
   const link = draft(SHARE.reference, false, true).split('\n').at(-1);
+  const persistent = link + '&identity=name.signature..decl.binding';
+  for (const resolution of ['candidates', 'not_found', 'moved', 'exact']) {
+    bridge.open({ name: persistent });
+    assert.deepEqual(request.command, { ...SEARCH, link: persistent });
+    const reference = { resolution, linked_match: 1 };
+    const rows = [FACT, { ...FACT, link: persistent }];
+    respond({ status: { kind: 'multiple', reference }, generation: 3, rows, count: 2 });
+    if (resolution === 'moved' || resolution === 'exact') {
+      assert.deepEqual(request.command, { op: 'preview', generation: 3, id: 1 });
+      respond({ reference: FACT, source: 'verified' });
+      bridge.review();
+      respond(FACT);
+      assert.equal(draft(shared, false, true).split('\n').at(-1), persistent);
+    } else {
+      assert.equal(request.command.op, 'search');
+      assert.equal(view.selected, undefined);
+      assert.equal(view.status, resolution);
+    }
+  }
   bridge.open({ name: link });
   assert.deepEqual(request.command, SEARCH);
   respond({ status: { kind: 'candidate' }, generation: 4, rows: [FACT], count: 1 });
@@ -260,6 +279,12 @@ test('collect only complete citations outside fences and deliver once to the sel
   const link = 'ucg://v1/symbol?label=demo&name=Job%3A%3ARun&mode=calls';
   const event = 'ucg://v1/activity?label=demo&id=4&batch=1-2-3';
   assert.equal(parseLink(link, 'demo').name, 'Job::Run');
+  const pinned = link + '&hash=' + FACT.hash + '&line=5&column=7&identity=key..def.binding';
+  assert.throws(() => parseLink(pinned));
+  const persistent = pinned.replace('calls', 'declarations');
+  assert.deepEqual(replyLinks(['[Run](' + persistent + ')']), [persistent]);
+  assert.throws(() => parseLink(persistent + '&identity=other.token'));
+  assert.throws(() => parseLink(persistent.replace('&line=5', '')));
   assert.throws(() => parseLink(link, 'other'));
   for (const invalid of [link + '&line=2', link + '&name=X', link.replace('ucg:', 'https:'), event + '&id=1']) {
     assert.throws(() => parseLink(invalid));

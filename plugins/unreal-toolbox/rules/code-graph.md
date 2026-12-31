@@ -10,7 +10,13 @@ UE エンジン調査の委譲条件を先に守る。軽い確認、プロジ�
 
 ## 回答の根拠と再照会
 
-プロジェクトの `.agents/unreal-code-graph/setup.json` の `symbolLinks` が true で、label・DB・executable が利用者設定の登録と一致し、接続中の MCP も同じ版と確認できる場合だけ使う。検証版 ucg.exe の SHA-256 は `5fc4fe1a1f7dd3ff5f344d7a2705ebfb3ab16d29718d6f6bc5adac1c51ed365f`。版番号だけでは区別できない。確認できないときは通常の名前で検索する。プロジェクトの記録を実行許可に使わない。
+利用者が信頼した登録と `.agents/unreal-code-graph/setup.json` の label・database・executable・executableSha256 が一致し、symbolLinks が true で再接続した MCP の inspect が link を公開している場合に使う。版番号やプロジェクトの記録だけで実行を許可しない。不明なら通常の名前で検索する。
 
-- 共有された `ucg://v1/symbol` は同じ label の `inspect.items[].name` に全文をそのまま渡す。calls と against は省く。related は GUI 専用で、activity も MCP に渡さない。位置固定時は 0 始まりの `linked_match` を確認する。`missing_reference` なら別候補で代用せず、fallback や動的呼び出しは候補と明示し原文を確認する。
+- 同じ label の `inspect.items[].name` に `ucg://v1/symbol` 全文を identity ごと渡す。calls と against は省く。related と activity は GUI 専用。位置固定は exact・moved の有効な 0 始まりの linked_match だけを参照し、宣言と定義を区別する。candidates は選択保留、not_found・missing_reference は未発見。旧版で resolution がなければ旧位置の一意な一致だけを使う。
 - 回答に根拠を示す時だけ `{"items":[{"label":"game","name":"Run","link":true}]}` のように指定し、選んだ少数の `matches[].link` をそのまま引用する。名前と根拠も文章に残す。ID、位置、ハッシュは生成しない。通常の探索では link を省く。
+
+## 呼び出し関係の比較
+
+- 同じ DB の許可された 2 ラベルを比較するとき、通常 MCP の tools/list に graph_diff があれば `{"left":"game@before","right":"game","name":"Run"}` を渡す。inspect 専用接続では使えない。callers と callees は直接の相手で、回数ではない。
+- fallback、truncated、candidates、解析モードの相違、受け手が未確定のメンバー呼び出しは原文で確認する。右側で見つからないだけで削除と断定しない。
+- freeze は調査中に実行しない。DB・元ラベル・新しい保存先ラベルを明示した依頼と書き込み権限がある場合のみ、容量増加（関連エンジン分も含む）を確認して CLI の `ucg --db DB freeze game game@before` を使う。凍結非対応版でその DB を更新しない。

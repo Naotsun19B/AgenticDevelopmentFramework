@@ -18,6 +18,16 @@ class SetupTests(unittest.TestCase):
         """Reject a foreign root, empty index and extra labels."""
         target = {"root": str(Path.cwd()), "label": "game"}
         entry = {**target, "files": 1}
+        snapshot = entry | {"label": "game@before", "frozen": True}
+        with patch.object(setup.subprocess, "check_output", return_value=json.dumps({"labels": [snapshot, entry]})):
+            setup._verify(target, ["ucg"])
+
+        for change in ({"frozen": False}, {"label": "another@before"}, {"root": str(Path.cwd().parent)}):
+            listing = json.dumps({"labels": [entry, snapshot | change]})
+            with patch.object(setup.subprocess, "check_output", return_value=listing):
+                with self.assertRaises(ValueError):
+                    setup._verify(target, ["ucg"])
+
         cases = ([], [entry, entry], [entry | {"files": 0}], [entry | {"root": str(Path.cwd().parent)}])
         for labels in cases:
             with patch.object(setup.subprocess, "check_output", return_value=json.dumps({"labels": labels})):

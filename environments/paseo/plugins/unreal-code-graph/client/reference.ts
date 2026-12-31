@@ -1,4 +1,5 @@
 import { record, type Fields } from '../shared/protocol';
+import { parseLink } from './links';
 
 function safe(value: unknown): string {
   if (
@@ -58,9 +59,19 @@ export function draft(reference: Fields, isJapanese: boolean, pin = false): stri
   if (!['declarations', 'calls', 'related'].includes(String(lookup.mode))) {
     throw new Error('invalid');
   }
-  const link = 'ucg://v1/symbol?label=' + encodeURIComponent(String(label)) +
+  const legacy = 'ucg://v1/symbol?label=' + encodeURIComponent(String(label)) +
     '&name=' + encodeURIComponent(String(lookup.name)) + '&mode=' + lookup.mode +
     (pin ? '&hash=' + reference.hash + '&line=' + line + '&column=' + column : '');
+  const link = (pin && typeof reference.link === 'string' ? reference.link : legacy);
+  if (link !== legacy) {
+    const fields = parseLink(link, String(label));
+    if (
+      fields.name !== lookup.name || fields.mode !== lookup.mode || fields.hash !== reference.hash ||
+      Number(fields.line) !== line || Number(fields.column) !== column || /[<>`()]/u.test(link)
+    ) {
+      throw new Error('invalid');
+    }
+  }
   return [
     '[' + safe(label) + '] ' + safe(name) + ' (' + kind + ')',
     safe(origin) + ' / ' + safe(path) + ' ' + line + ':' + column,
@@ -86,7 +97,7 @@ export function selection(label: string, engine?: string) {
     if (reference.label !== label || (reference.origin !== label && reference.origin !== engine)) {
       throw new Error('invalid');
     }
-    return JSON.stringify({ ...reference, lookup: undefined });
+    return JSON.stringify({ ...reference, lookup: undefined, link: undefined });
   }
   return {
     clear,
