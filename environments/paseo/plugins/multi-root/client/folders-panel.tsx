@@ -689,7 +689,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
   const workspaceLayout = useWorkspaceLayout(workspaceId);
   const workspaceDirectory = useWorkspace(workspaceId, (workspace) => workspace.directory);
   const hostId = useWorkspace(workspaceId, (workspace) => workspace.hostId);
-  const projectId = useWorkspace(workspaceId, (workspace) => workspace.project.id);
+  const projectId = useWorkspace(workspaceId, (workspace) => workspace.project?.id ?? null);
   const move = useRpc(rootMove);
   const list = useRpc(listFolders);
   const readFolder = useMemo(

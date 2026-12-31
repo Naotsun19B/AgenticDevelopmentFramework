@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
+import type { PluginServerContext } from '@getpaseo/plugin/server';
 
 import { type LrAgentStatus, type LrStatusEvent, lrStatusWatch } from '../shared/contracts';
 import { nativeSessionId } from './vendored-modules/provider-sessions/session-id';
@@ -24,8 +24,8 @@ const STATUS_DIRECTORY = path.join(USER_DATA_DIRECTORY, ...SESSION_STATUS_DIRECT
 /** How often the agents and their files are read while a client is subscribed. */
 const POLL_INTERVAL_MS = 3000;
 
-/** The Paseo client handed to subscription handlers. */
-type PaseoClient = PluginSubscriptionContext['paseo'];
+/** The plugin's own Paseo client. A subscription's client ends with it, while the poll serves them all. */
+type PaseoClient = PluginServerContext['paseo'];
 
 /** What a status file holds; a file an older writer left may lack any field. */
 type PublishedStatus = Partial<SessionStatus>;
@@ -81,21 +81,18 @@ export function registerStatusWatch(server: PluginServerContext): void {
   let lastEvent: LrStatusEvent = { agents: [] };
   let lastKey = '';
 
-  // The client the poll lists agents with, kept from the latest subscription.
-  let latestPaseo: PaseoClient | undefined;
-
   // The running poll, and whether one read is in flight.
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let isPolling = false;
 
   const poll = async (): Promise<void> => {
-    if (isPolling || latestPaseo === undefined) {
+    if (isPolling || subscribers.size === 0) {
       return;
     }
 
     isPolling = true;
     try {
-      const agents = await readAgentStatuses(latestPaseo);
+      const agents = await readAgentStatuses(server.paseo);
       const key = JSON.stringify(agents);
       if (key !== lastKey) {
         lastKey = key;
@@ -118,8 +115,7 @@ export function registerStatusWatch(server: PluginServerContext): void {
 
   // Not async: Paseo closes a subscription once its handler's promise settles, so
   // an async handler would end the stream right after the first list.
-  server.handle(lrStatusWatch, (_input, { push, signal, paseo }) => {
-    latestPaseo = paseo;
+  server.handle(lrStatusWatch, (_input, { push, signal }) => {
     subscribers.add(push);
     signal.addEventListener('abort', () => {
       subscribers.delete(push);

@@ -1,8 +1,7 @@
 // A client of the daemon the plugin opens for itself, using the local
 // endpoint like the bundled CLI (the provider-status plugin
 // reads the usage the same way). The plugin SDK offers no call for an agent's
-// usage, and a hook's client is in hand only once a hook arrives, while a
-// restore right after the daemon starts needs to look agents up before that.
+// usage. Agents are looked up through it as well.
 //
 // The client connects on first use and is closed once it has not been used for
 // a while, or as soon as a use fails, so a dropped connection is never reused.

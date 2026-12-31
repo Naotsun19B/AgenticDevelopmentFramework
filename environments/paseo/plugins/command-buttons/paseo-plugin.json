@@ -3,6 +3,6 @@
   "name": "Command buttons",
   "description": "Run recommended commands and shell blocks in completed replies, including earlier replies. Shell output and interactive input appear inline. Workflow skills follow Plugin Settings. The separate clear pill requires a second press.",
   "requirements": {
-    "paseo": ">=0.21.3"
+    "paseo": ">=0.23.0"
   }
 }

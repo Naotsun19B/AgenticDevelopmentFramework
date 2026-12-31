@@ -10,16 +10,16 @@
 //
 // Agents are looked up and their usage read through a client of the daemon the
 // plugin opens for itself, so a restore right after the daemon starts can tell
-// which agents are still there. Prompts go through the client a hook or a
-// handler brought along when there is one: it is the daemon's own, which can
-// queue a prompt behind a running turn. Until one arrives, or where the daemon
-// cannot queue, a queued prompt waits here for the agent's turn to end.
+// which agents are still there. Prompts go through the client Paseo gives the
+// plugin itself, which can queue a prompt behind a running turn; a handler's
+// client would have ended by the time a prompt is due. Where the daemon cannot
+// queue, a queued prompt waits here for the agent's turn to end.
 
 import { appendFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin/server';
+import type { PluginServerContext } from '@getpaseo/plugin/server';
 
 import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import { nativeSessionId } from './vendored-modules/provider-sessions/session-id';
@@ -76,9 +76,6 @@ const IDLE_RECHECK_MS = 30 * 1000;
 /** How long after a turn ended the agent is looked at again, so its state has caught up. */
 const TURN_SETTLE_MS = 1000;
 
-/** The Paseo client handlers and hooks receive. */
-type PaseoClient = PluginHandlerContext['paseo'];
-
 /** What the plugin's other parts may ask of the running resumes and scheduled posts. */
 export interface ResumeExecutor {
   /** Drops an agent's pending resume. Returns whether there was one. */
@@ -104,9 +101,6 @@ export interface ResumeExecutor {
 
   /** Calls the listener whenever the scheduled posts may have changed; returns what stops it. */
   onScheduledPostsChanged(listener: () => void): () => void;
-
-  /** Hands over a Paseo client a handler received, for sending prompts. */
-  takeClient(client: PaseoClient): void;
 
   /** Stops every pending resume and post; nothing is sent afterwards. */
   stop(): void;
@@ -176,11 +170,11 @@ function isAgentPresent(snapshot: Readonly<AgentSnapshot> | null): boolean {
 
 /** Starts the supervisor and feeds it the daemon's agent events; returns what controls it. */
 export function registerResumeExecutor(server: PluginServerContext): ResumeExecutor {
-  // The plugin's own client of the daemon.
+  // The client of the daemon the plugin opens for itself.
   const link = createDaemonLink();
 
-  // The latest Paseo client a hook or a handler received.
-  let paseo: PaseoClient | undefined;
+  // The client Paseo gives the plugin, for sending prompts.
+  const { paseo } = server;
 
   // Each agent's provider as the hooks named it.
   const providers = new Map<string, string>();
@@ -229,20 +223,12 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
     }
   };
 
-  const takeClient = (client: PaseoClient): void => {
-    paseo = client;
-  };
-
-  // Looks the agent up through the plugin's own client, else through a hook's.
+  // Looks the agent up through the client the plugin opened, else through the one Paseo gave it.
   // Throws when neither can tell; null only when the daemon does not know the agent.
   const snapshotOf = async (agentId: string): Promise<AgentSnapshot | null> => {
     try {
       return await fetchAgentSnapshot(link, agentId);
     } catch (error) {
-      if (paseo === undefined) {
-        throw error;
-      }
-
       const listing = await paseo.agents.list();
       const listed = listing.entries.find((entry) => entry.agent.id === agentId)?.agent;
       if (listed === undefined) {
@@ -302,20 +288,11 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
 
   const sendNow = async (agentId: string, prompt: string, isInterrupt: boolean): Promise<void> => {
     const options = (isInterrupt ? { activeTurnBehavior: 'interrupt' as const } : {});
-    if (paseo !== undefined) {
-      await paseo.agents.ref(agentId).send(prompt, options);
-      return;
-    }
-
-    await link.use((client) => client.sendAgentMessage(agentId, prompt, options));
+    await paseo.agents.ref(agentId).send(prompt, options);
   };
 
   // Asks the daemon to queue the prompt behind a running turn. Returns false when the client cannot.
   const sendQueuedByDaemon = async (agentId: string, prompt: string): Promise<boolean> => {
-    if (paseo === undefined) {
-      return false;
-    }
-
     try {
       await paseo.agents.ref(agentId).send(prompt, { activeTurnBehavior: 'queue' });
       return true;
@@ -456,15 +433,13 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
   };
 
   // Paseo does not wait for these hooks, and none of them holds a turn up.
-  server.addHook('agent.turn.before', async ({ agent, turnId }, { paseo: client }) => {
-    takeClient(client);
+  server.addHook('agent.turn.before', async ({ agent, turnId }) => {
     providers.set(agent.id, agent.provider);
     turnStarts.set(agent.id, Date.now());
     supervisor.turnStarted(agent.id, isAutonomous(agent.provider, turnId));
   });
 
-  server.addHook('agent.turn.after', async ({ agent, turnId, outcome }, { paseo: client }) => {
-    takeClient(client);
+  server.addHook('agent.turn.after', async ({ agent, turnId, outcome }) => {
     providers.set(agent.id, agent.provider);
     wakeTurnEndWaiters(agent.id);
     // A helper agent hidden from the person is nobody's work to resume.
@@ -568,8 +543,6 @@ export function registerResumeExecutor(server: PluginServerContext): ResumeExecu
         postListeners.delete(listener);
       };
     },
-
-    takeClient,
 
     stop() {
       isStopped = true;

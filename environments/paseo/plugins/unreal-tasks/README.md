@@ -4,7 +4,7 @@ Unreal Engine プロジェクト（入れ子構成や Git worktree を含む）�
 
 ## 要件と導入
 
-- **Paseo:** 0.19.0 以降
+- **Paseo:** 0.23.0 以降
 - **対象環境:** Windows 上の Unreal Engine プロジェクト
 - **導入:** `~/.adf/config/deploy.json` の `packs` に `unreal-toolbox`、`environments.paseo.plugins` に `unreal-tasks` を追加してデプロイします（[デプロイ手順](../../../../docs/deploy.md)）。
 

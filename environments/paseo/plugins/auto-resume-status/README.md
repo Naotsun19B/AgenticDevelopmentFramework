@@ -4,7 +4,7 @@ API の一時エラーや利用上限で停止したターンを自動で再開�
 
 ## 要件と導入
 
-- **Paseo:** 0.19.0 以降
+- **Paseo:** 0.23.0 以降
 - **導入:** `~/.adf/config/deploy.json` の `packs` に `auto-resume`、`environments.paseo.plugins` に `auto-resume-status` を追加してデプロイします（[デプロイ手順](../../../../docs/deploy.md)）。
 
 ## 主な機能

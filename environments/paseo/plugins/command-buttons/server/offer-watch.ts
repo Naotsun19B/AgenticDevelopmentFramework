@@ -41,7 +41,7 @@ function messageOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error));
 }
 
-/** The Paseo client handed to subscription and RPC handlers. */
+/** A Paseo client: a handler's own, which ends with the handler, or the plugin's. */
 type PaseoClient = PluginSubscriptionContext['paseo'];
 
 /**
@@ -110,9 +110,6 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
 
   // The agents a press is sending commands to; their pills stay hidden meanwhile.
   const pressedAgents = new Set<string>();
-
-  // The client the poll lists agents with, kept from the latest subscription.
-  let latestPaseo: PaseoClient | undefined;
 
   // The running poll, and whether one read is in flight.
   let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -185,13 +182,13 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
   };
 
   const poll = async (): Promise<void> => {
-    if (isPolling || latestPaseo === undefined) {
+    if (isPolling || subscribers.size === 0) {
       return;
     }
 
     isPolling = true;
     try {
-      const clearableAgents = await readAgents(latestPaseo);
+      const clearableAgents = await readAgents(server.paseo);
       publish({ clearableAgents, clearConfirmSeconds, workflowRouting });
     } catch (error: unknown) {
       console.error('[command-buttons] could not read the agents:', error);
@@ -202,9 +199,10 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
 
   // Sends the lines in order, each once the turn of the one before has finished.
   // A step that ends in an error, a permission request or a timeout stops the
-  // rest, since they were recommended for a session where it had run.
-  const sendLines = async (paseo: PaseoClient, agentId: string, lines: readonly string[]): Promise<void> => {
-    const agent = paseo.agents.ref(agentId);
+  // rest, since they were recommended for a session where it had run. The turns outlast the
+  // press that asked for them, so they are sent with the plugin's own client.
+  const sendLines = async (agentId: string, lines: readonly string[]): Promise<void> => {
+    const agent = server.paseo.agents.ref(agentId);
     for (const line of lines) {
       const result = await agent.run(line);
       if (result.status !== 'idle') {
@@ -286,8 +284,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
 
   // Not async: Paseo closes a subscription once its handler's promise settles, so
   // an async handler would end the stream right after the first list.
-  server.handle(commandOffersWatch, (_input, { push, signal, paseo }) => {
-    latestPaseo = paseo;
+  server.handle(commandOffersWatch, (_input, { push, signal }) => {
     subscribers.add(push);
     signal.addEventListener('abort', () => {
       subscribers.delete(push);
@@ -390,7 +387,7 @@ export function registerOfferWatch(server: PluginServerContext): () => void {
     }
 
     pressedAgents.add(agentId);
-    void sendLines(paseo, agentId, prompts)
+    void sendLines(agentId, prompts)
       .catch((error: unknown) => console.error('[command-buttons] could not send the commands:', error))
       .finally(() => {
         pressedAgents.delete(agentId);

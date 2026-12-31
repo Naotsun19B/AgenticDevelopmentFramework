@@ -10,7 +10,6 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 
 import {
-  type PluginHandlerContext,
   type PluginServerContext,
   spawnProcess,
   terminateProcess,
@@ -31,9 +30,6 @@ import { restartServer, supervisorsOf } from './supervisors';
 import { baseProviderId } from '../shared/vendored-modules/provider-aliases/providers';
 import { codexHomeOf, codexSpecsOf } from './vendored-modules/mcp-status/codex-servers';
 import { type ProbeOptions, probeServer } from './vendored-modules/mcp-status/mcp-probe';
-
-/** The Paseo client a handler receives. */
-type PaseoClient = PluginHandlerContext['paseo'];
 
 /** Optional session API. Released SDKs without it keep independent checks. */
 type Inventory = {
@@ -125,8 +121,9 @@ export function startMcpService(server: PluginServerContext): () => void {
   let pillAgents: McpPillAgent[] = [];
   let pillKey = '';
 
-  // The latest Paseo client a handler received, for the agent polling.
-  let latestPaseo: PaseoClient | undefined;
+  // Checks, reloads and the polling go on after the handler that started them has answered, when
+  // that handler's own client no longer works, so they use the plugin's.
+  const { paseo } = server;
 
   const viewOf = (agentId: string): McpSessionView => views.get(agentId) ?? EMPTY_VIEW;
 
@@ -139,7 +136,6 @@ export function startMcpService(server: PluginServerContext): () => void {
 
   /** Reading settings is passive. Only a probe may spawn a separate server. */
   const check = (
-    paseo: PaseoClient,
     agentId: string,
     action = 'refresh',
     name?: string,
@@ -301,12 +297,12 @@ export function startMcpService(server: PluginServerContext): () => void {
   };
 
   const pollAgents = async (): Promise<void> => {
-    if (latestPaseo === undefined || pillWatchers.size === 0) {
+    if (pillWatchers.size === 0) {
       return;
     }
 
     try {
-      const listing = await latestPaseo.agents.list();
+      const listing = await paseo.agents.list();
       const agents: McpPillAgent[] = [];
       for (const { agent } of listing.entries) {
         if (agent.workspaceId && !agent.background && !agent.archivedAt) {
@@ -328,7 +324,7 @@ export function startMcpService(server: PluginServerContext): () => void {
   };
 
   // Not async: Paseo closes a subscription once its handler's promise settles.
-  server.handle(mcpSessionWatch, ({ agentId }, { push, signal, paseo }) => {
+  server.handle(mcpSessionWatch, ({ agentId }, { push, signal }) => {
     const pushes = watchers.get(agentId) ?? new Set();
     pushes.add(push);
     watchers.set(agentId, pushes);
@@ -341,14 +337,14 @@ export function startMcpService(server: PluginServerContext): () => void {
 
     const current = viewOf(agentId);
     void push(current);
-    check(paseo, agentId);
+    check(agentId);
   });
 
-  server.handle(mcpSessionCheck, async ({ agentId, name, scope, action }, { paseo }) => ({
-    isStarted: check(paseo, agentId, action ?? 'probe', name, scope),
+  server.handle(mcpSessionCheck, async ({ agentId, name, scope, action }) => ({
+    isStarted: check(agentId, action ?? 'probe', name, scope),
   }));
 
-  server.handle(mcpSessionReload, async ({ agentId }, { paseo }) => {
+  server.handle(mcpSessionReload, async ({ agentId }) => {
     const current = viewOf(agentId);
     if (current.isReloading || current.isChecking) {
       return { isStarted: false };
@@ -364,7 +360,7 @@ export function startMcpService(server: PluginServerContext): () => void {
     })
       .then(() => {
         publish(agentId, { ...viewOf(agentId), isReloading: false });
-        check(paseo, agentId);
+        check(agentId);
       })
       .catch((error: unknown) => {
         publish(agentId, { ...viewOf(agentId), isReloading: false, error: `Reload failed: ${messageOf(error)}` });
@@ -373,8 +369,7 @@ export function startMcpService(server: PluginServerContext): () => void {
   });
 
   // Not async, for the same reason as the watch above.
-  server.handle(mcpPillAgentsWatch, (_input, { push, signal, paseo }) => {
-    latestPaseo = paseo;
+  server.handle(mcpPillAgentsWatch, (_input, { push, signal }) => {
     pillWatchers.add(push);
     signal.addEventListener('abort', () => pillWatchers.delete(push), { once: true });
     void push({ agents: pillAgents });

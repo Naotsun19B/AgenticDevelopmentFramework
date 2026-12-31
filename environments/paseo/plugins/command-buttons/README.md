@@ -4,7 +4,7 @@
 
 ## 要件と導入
 
-- **Paseo:** 0.21.3 以降
+- **Paseo:** 0.23.0 以降
 - **対象エージェント:** Claude Code、Codex、Antigravity
 - **導入:** `~/.adf/config/deploy.json` の `packs` に `command-buttons`、`environments.paseo.plugins` に `command-buttons` を追加してデプロイします（[デプロイ手順](../../../../docs/deploy.md)）。
 

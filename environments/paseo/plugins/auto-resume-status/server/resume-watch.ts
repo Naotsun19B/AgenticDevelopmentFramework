@@ -7,15 +7,13 @@
 // the same thing whoever wrote them.
 //
 // The folder is polled even with no client subscribed, so the notification goes
-// out while the app is closed. The plugin's server has no Paseo client of its own:
-// one arrives with every subscription and every agent hook, and the latest is
-// kept to list agents. A failed turn is a turn, so a client is in hand by then.
+// out while the app is closed. Agents are listed with the plugin's own Paseo client.
 
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin/server';
+import type { PluginServerContext } from '@getpaseo/plugin/server';
 
 import {
   type ResumeAgentStatus,
@@ -48,9 +46,6 @@ const GAVE_UP_SHOWN_MS = 60 * 60 * 1000;
 
 /** How old a file may be when first seen and still notify: an old run seen after a daemon restart stays quiet. */
 const NOTIFY_FRESHNESS_MS = 2 * 60 * 1000;
-
-/** The Paseo client handlers and hooks receive. */
-type PaseoClient = PluginHandlerContext['paseo'];
 
 /** What a status file holds; a file an older writer left may lack any field. */
 type PublishedStatus = Partial<ResumeSessionStatus>;
@@ -132,9 +127,6 @@ export function registerResumeWatch(
   server: PluginServerContext,
   cancelResume: (agentId: string) => boolean,
 ): () => void {
-  // The latest Paseo client a handler or hook received.
-  let paseo: PaseoClient | undefined;
-
   // Each session's file as last read, by session ID.
   const files = new Map<string, ReadFile>();
 
@@ -232,8 +224,8 @@ export function registerResumeWatch(
       }
 
       const agents: ResumeAgentStatus[] = [];
-      if (active.size > 0 && paseo !== undefined) {
-        const listing = await paseo.agents.list();
+      if (active.size > 0) {
+        const listing = await server.paseo.agents.list();
         for (const { agent } of listing.entries) {
           const sessionId = nativeSessionId(agent.provider, agent.persistence?.sessionId ?? undefined);
           const session = active.get(sessionId ?? '');
@@ -275,32 +267,14 @@ export function registerResumeWatch(
     }
   };
 
-  const takeClient = (client: PaseoClient): void => {
-    const isFirst = (paseo === undefined);
-    paseo = client;
-    if (isFirst) {
-      void poll();
-    }
-  };
-
-  // Every agent hook carries a client.
-  server.addHook('agent.turn.before', async (_payload, { paseo: client }) => {
-    takeClient(client);
-  });
-  server.addHook('agent.create.after', async (_payload, { paseo: client }) => {
-    takeClient(client);
-  });
-
   // Not async: Paseo closes a subscription once its handler's promise settles.
-  server.handle(resumeStatusWatch, (_input, { push, signal, paseo: client }) => {
+  server.handle(resumeStatusWatch, (_input, { push, signal }) => {
     subscribers.add(push);
     signal.addEventListener('abort', () => subscribers.delete(push), { once: true });
     void push(lastEvent);
-    takeClient(client);
   });
 
-  server.handle(resumeCancel, async ({ agentId }, { paseo: client }) => {
-    takeClient(client);
+  server.handle(resumeCancel, async ({ agentId }) => {
     if (!cancelResume(agentId)) {
       return { isCancelled: false, reason: 'This agent has no pending resume.' };
     }

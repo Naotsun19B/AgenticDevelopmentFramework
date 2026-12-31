@@ -134,16 +134,14 @@ export function registerScheduledPostWatch(server: PluginServerContext, executor
   });
 
   // Not async: Paseo closes a subscription once its handler's promise settles.
-  server.handle(scheduledPostsWatch, (_input, { push, signal, paseo: client }) => {
-    executor.takeClient(client);
+  server.handle(scheduledPostsWatch, (_input, { push, signal }) => {
     subscribers.add(push);
     signal.addEventListener('abort', () => subscribers.delete(push), { once: true });
     void push(lastEvent).catch(() => undefined);
     void refresh();
   });
 
-  server.handle(scheduledPostCreate, async (input, { paseo: client }) => {
-    executor.takeClient(client);
+  server.handle(scheduledPostCreate, async (input) => {
     if (!isSafeAgentId(input.agentId)) {
       return { isScheduled: false, reason: 'This agent cannot have scheduled posts.' };
     }
@@ -166,8 +164,7 @@ export function registerScheduledPostWatch(server: PluginServerContext, executor
     return { isScheduled: true, postId: result.post.id, dueAt: new Date(result.post.dueAtMs).toISOString() };
   });
 
-  server.handle(scheduledPostCancel, async ({ agentId, postId }, { paseo: client }) => {
-    executor.takeClient(client);
+  server.handle(scheduledPostCancel, async ({ agentId, postId }) => {
     if (!executor.cancelScheduledPost(agentId, postId)) {
       return { isCancelled: false, reason: 'This post was already sent or cancelled.' };
     }
@@ -176,8 +173,7 @@ export function registerScheduledPostWatch(server: PluginServerContext, executor
     return { isCancelled: true };
   });
 
-  server.handle(usageResetLookup, async ({ agentId }, { paseo: client }) => {
-    executor.takeClient(client);
+  server.handle(usageResetLookup, async ({ agentId }) => {
     // The reason the usage could not be read is not passed on: it may name the daemon's connection.
     const windows = await executor.readUsageWindows(agentId).catch(() => undefined);
     if (windows === undefined) {

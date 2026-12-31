@@ -3,6 +3,6 @@
   "name": "Lightweight Router status",
   "description": "Shows Lightweight Router verdicts above the composer in Claude Code, Codex, and Antigravity chats.",
   "requirements": {
-    "paseo": ">=0.19.0"
+    "paseo": ">=0.23.0"
   }
 }

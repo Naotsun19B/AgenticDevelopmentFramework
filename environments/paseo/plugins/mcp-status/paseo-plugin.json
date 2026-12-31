@@ -3,6 +3,6 @@
   "name": "MCP status",
   "description": "Inspect MCP settings and tool names, check individual servers, change enabled state and restart supervised servers for the selected chat.",
   "requirements": {
-    "paseo": ">=0.19.0"
+    "paseo": ">=0.23.0"
   }
 }

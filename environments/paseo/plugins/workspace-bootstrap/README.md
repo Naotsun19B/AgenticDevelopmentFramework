@@ -4,7 +4,7 @@ Paseo に新しく追加されたプロジェクトに対して、チャット�
 
 ## 要件と導入
 
-- **Paseo:** 0.18.1 以降
+- **Paseo:** 0.23.0 以降
 - **導入:** `~/.adf/config/deploy.json` の `environments.paseo.plugins` に `workspace-bootstrap` を追加してデプロイします（[デプロイ手順](../../../../docs/deploy.md)）。自動オープン連携には `multi-root` と `features-panel` も導入します。
 
 ## 主な機能

@@ -8,15 +8,13 @@
 // agent's build is not announced unless the agent was asked to. The header
 // menu's RPCs start tasks in a terminal and stop builds, for watched projects only.
 //
-// The plugin's server has no Paseo client of its own: one arrives with every
-// subscription and every agent hook, and the latest is kept to list workspaces.
-// Until the first arrives (an app connects or an agent starts a turn) there is
-// nothing to watch.
+// The workspaces are listed with the plugin's own Paseo client, so builds are
+// watched from the start of the daemon, whether or not an app is connected.
 
 import { discoverProjects, folderKey, type WatchedProject } from './projects';
 import { distribute, readRuns, requestStop, stateOf } from './runs';
 
-import type { PluginHandlerContext, PluginServerContext } from '@getpaseo/plugin/server';
+import type { PluginServerContext } from '@getpaseo/plugin/server';
 
 import {
   LIVE_PHASES,
@@ -45,9 +43,6 @@ const WORKSPACE_PAGE_LIMIT = 200;
 
 /** The longest notification body sent. */
 const NOTIFICATION_BODY_LIMIT = 300;
-
-/** The Paseo client handlers and hooks receive. */
-type PaseoClient = PluginHandlerContext['paseo'];
 
 /** The notification for a build that was seen running and has now ended; undefined for no notification. */
 function finishNotice(build: ProjectBuild): { title: string; body: string } | undefined {
@@ -79,9 +74,6 @@ function finishNotice(build: ProjectBuild): { title: string; body: string } | un
 
 /** Starts the watch and serves it; returns the cleanup that stops the polling. */
 export function registerBuildWatch(server: PluginServerContext): () => void {
-  // The latest Paseo client a handler or hook received.
-  let paseo: PaseoClient | undefined;
-
   // The watched projects by folder key.
   let workspaces = new Map<string, string>();
   let monitored = new Map<string, WatchedProject>();
@@ -107,11 +99,11 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
   let isPolling = false;
   let isDiscovering = false;
 
-  const refreshWorkspaces = async (client: PaseoClient): Promise<void> => {
+  const refreshWorkspaces = async (): Promise<void> => {
     const found = new Map<string, string>();
     let cursor: string | undefined;
     do {
-      const listing = await client.workspaces.list({ page: { limit: WORKSPACE_PAGE_LIMIT, cursor } });
+      const listing = await server.paseo.workspaces.list({ page: { limit: WORKSPACE_PAGE_LIMIT, cursor } });
       for (const workspace of listing.entries) {
         const directory = workspace.workspaceDirectory ?? workspace.projectRootPath;
         if (workspace.archivingAt || !directory) {
@@ -174,11 +166,11 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
     isPolling = true;
     try {
       const nowMs = Date.now();
-      if (!isDiscovering && paseo !== undefined && nowMs - workspacesReadAtMs > WORKSPACE_REFRESH_MS) {
+      if (!isDiscovering && nowMs - workspacesReadAtMs > WORKSPACE_REFRESH_MS) {
         workspacesReadAtMs = nowMs;
         // Keep reading progress during slow or remote directory walks.
         isDiscovering = true;
-        void refreshWorkspaces(paseo).catch((error: unknown) => {
+        void refreshWorkspaces().catch((error: unknown) => {
           console.error('[unreal-tasks] could not list the workspaces:', error);
         }).finally(() => {
           isDiscovering = false;
@@ -277,36 +269,19 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
     }
   };
 
-  const takeClient = (client: PaseoClient): void => {
-    const isFirst = (paseo === undefined);
-    paseo = client;
-    if (isFirst) {
-      void poll();
-    }
-  };
-
-  // Every agent hook carries a client; a new or archived workspace also changes what to watch.
-  server.addHook('agent.turn.before', async (_payload, { paseo: client }) => {
-    takeClient(client);
-  });
-  server.addHook('agent.create.after', async (_payload, { paseo: client }) => {
-    takeClient(client);
-  });
-  server.addHook('workspace.create.after', async (_payload, { paseo: client }) => {
+  // A new or archived workspace changes what to watch.
+  server.addHook('workspace.create.after', async () => {
     workspacesReadAtMs = 0;
-    takeClient(client);
   });
-  server.addHook('workspace.archive.after', async (_payload, { paseo: client }) => {
+  server.addHook('workspace.archive.after', async () => {
     workspacesReadAtMs = 0;
-    takeClient(client);
   });
 
   // Not async: Paseo closes a subscription once its handler's promise settles.
-  server.handle(unrealBuildWatch, (_input, { push, signal, paseo: client }) => {
+  server.handle(unrealBuildWatch, (_input, { push, signal }) => {
     subscribers.add(push);
     signal.addEventListener('abort', () => subscribers.delete(push), { once: true });
     void push(snapshot);
-    takeClient(client);
   });
 
   // Only a watched folder is read or acted on, whatever path a client sends.
@@ -379,6 +354,7 @@ export function registerBuildWatch(server: PluginServerContext): () => void {
   });
 
   const timer = setInterval(() => void poll(), POLL_INTERVAL_MS);
+  void poll();
 
   return () => clearInterval(timer);
 }

@@ -7,15 +7,15 @@
 // archived on purpose is not given a new one. The first run records the
 // projects that exist and creates nothing.
 //
-// The daemon hands a plugin its Paseo client only inside a handler, so the
-// watch runs while at least one app holds the subscription open. A project
-// added while no app is connected is caught when the next one connects.
+// The watch runs while at least one app holds the subscription open. A project
+// added while no app is connected is caught when the next one connects. A pass
+// outlives the subscription that started it, so it uses the plugin's own client.
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-import type { PluginServerContext, PluginSubscriptionContext } from '@getpaseo/plugin/server';
+import type { PluginServerContext } from '@getpaseo/plugin/server';
 
 import { workspaceBootstrapWatch } from '../shared/contracts';
 import { openOnCreatePatch } from './vendored-modules/open-on-create/marks';
@@ -44,8 +44,8 @@ const SETTLE_DELAY_MS = 5000;
 /** How many of a project's workspaces are read to tell whether it has one. */
 const WORKSPACE_PAGE_LIMIT = 20;
 
-/** The Paseo client handed to subscription handlers. */
-type PaseoClient = PluginSubscriptionContext['paseo'];
+/** The plugin's own Paseo client. */
+type PaseoClient = PluginServerContext['paseo'];
 
 /** One project as the daemon lists it. */
 type ListedProject = Awaited<ReturnType<PaseoClient['projects']['list']>>['projects'][number];
@@ -172,8 +172,8 @@ async function reconcile(paseo: PaseoClient): Promise<void> {
 
 /** Serves the watch subscription; one poll runs while at least one app holds it. */
 export function registerProjectWatch(server: PluginServerContext): void {
-  // The Paseo client of each open subscription, newest last.
-  const clients: PaseoClient[] = [];
+  // How many apps hold the subscription open.
+  let subscriberCount = 0;
 
   // The running poll.
   let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -192,13 +192,8 @@ export function registerProjectWatch(server: PluginServerContext): void {
     try {
       do {
         isRerunWanted = false;
-        const paseo = clients.at(-1);
-        if (paseo === undefined) {
-          return;
-        }
-
         try {
-          await reconcile(paseo);
+          await reconcile(server.paseo);
         } catch (error: unknown) {
           console.error('[workspace-bootstrap] could not check the projects:', error);
         }
@@ -210,7 +205,7 @@ export function registerProjectWatch(server: PluginServerContext): void {
 
   // Not async: Paseo closes a subscription once its handler's promise settles.
   server.handle(workspaceBootstrapWatch, (_input, { signal, paseo }) => {
-    clients.push(paseo);
+    subscriberCount += 1;
     // A project event is a hint to look now instead of at the next poll.
     const stopListening = paseo.projects.subscribe((update) => {
       if (update.kind === 'upsert') {
@@ -220,12 +215,8 @@ export function registerProjectWatch(server: PluginServerContext): void {
 
     signal.addEventListener('abort', () => {
       stopListening();
-      const index = clients.indexOf(paseo);
-      if (index !== -1) {
-        clients.splice(index, 1);
-      }
-
-      if (clients.length === 0) {
+      subscriberCount -= 1;
+      if (subscriberCount === 0) {
         clearInterval(pollTimer);
         pollTimer = undefined;
       }
