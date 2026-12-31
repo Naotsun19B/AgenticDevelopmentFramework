@@ -1,19 +1,28 @@
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { Platform, Pressable, Text, View, type GestureResponderEvent } from 'react-native';
+import { Platform, Pressable, processColor, Text, View, type GestureResponderEvent } from 'react-native';
 
-import type { dark, light } from './syntax';
+import { dark, light } from './syntax';
 
 type Palette = typeof dark | typeof light;
 
+/** Keep content readable when it first opens. The user can still zoom out further. */
+const MINIMUM_START_SCALE = 0.55;
+
+/** Follow the brightness of the host's surface, whatever theme it uses. */
+export function paletteOf(colors: { surface0: string }): Palette {
+  const background = processColor(colors.surface0);
+  return (typeof background === 'number' && ((background >> 8) & 255) > 135 ? light : dark);
+}
+
 /** Join each neighbor to the focused definition, in canvas coordinates. */
-export function Connection({ x, from, to, active, paint }: {
+export function Connection({ x, from, to, active, paint, color = paint.accent }: {
   x: number;
   from: number;
   to: number;
   active: boolean;
   paint: Palette;
+  color?: string;
 }): ReactElement {
-  const color = paint.accent;
   const weight = (active ? 3 : 1.6);
   const opacity = (active ? 1 : 0.65);
   if (Platform.OS === 'web') {
@@ -58,11 +67,15 @@ function gesture(event: GestureResponderEvent) {
 }
 
 /** Pan relative to the center so resizes and fit never leave the canvas out of reach. */
-export function Canvas({ width, height, paint, japanese, children }: {
+export function Canvas({ width, height, paint, zoomLabel, startsAtTop = false, children }: {
   width: number;
   height: number;
   paint: Palette;
-  japanese: boolean;
+  // Text of the button that shows the whole canvas.
+  zoomLabel: string;
+
+  // Fit the width and show the first rows, instead of centering at 100%.
+  startsAtTop?: boolean;
   children: ReactNode;
 }): ReactElement {
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -75,6 +88,20 @@ export function Canvas({ width, height, paint, japanese, children }: {
     setCamera({
       x: clamp(x, Math.max(0, (width * scale - size.width) / 2)),
       y: clamp(y, Math.max(0, (height * scale - size.height) / 2)),
+      scale,
+    });
+  }
+
+  function resize(next: { width: number; height: number }): void {
+    setSize(next);
+    if (!startsAtTop || size.width || !next.width) {
+      return;
+    }
+
+    const scale = Math.max(MINIMUM_START_SCALE, Math.min(1, next.width / width));
+    setCamera({
+      x: Math.max(0, (width * scale - next.width) / 2),
+      y: Math.max(0, (height * scale - next.height) / 2),
       scale,
     });
   }
@@ -104,7 +131,7 @@ export function Canvas({ width, height, paint, japanese, children }: {
 
   return (
     <View style={{ flex: 1, overflow: 'hidden', backgroundColor: paint.bgCanvas }}
-      onLayout={(event) => setSize(event.nativeEvent.layout)}>
+      onLayout={(event) => resize(event.nativeEvent.layout)}>
       <View {...web} style={{ flex: 1, ...gestures }}
         onStartShouldSetResponderCapture={(event) => {
           start.current = { ...gesture(event), camera };
@@ -142,7 +169,7 @@ export function Canvas({ width, height, paint, japanese, children }: {
         {control('−', camera.scale / 1.2)}
         {control(Math.round(camera.scale * 100) + '%', 1, true)}
         {control('+', camera.scale * 1.2)}
-        {control(japanese ? '全体' : 'Fit', fit, true)}
+        {control(zoomLabel, fit, true)}
       </View>
     </View>
   );

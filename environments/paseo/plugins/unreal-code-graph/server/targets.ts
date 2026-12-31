@@ -103,7 +103,8 @@ export function desktop(target: Binding): string {
   return executable;
 }
 
-async function run(target: Binding, args: readonly string[], signal: AbortSignal): Promise<unknown> {
+/** Run the registered CLI on the registered DB and parse its JSON output. */
+export async function run(target: Binding, args: readonly string[], signal: AbortSignal): Promise<unknown> {
   const { stdout } = await EXECUTE(join(target.bin, 'ucg.exe'), ['--db', target.database, ...args], {
     cwd: target.bin,
     windowsHide: true,
@@ -116,10 +117,14 @@ async function run(target: Binding, args: readonly string[], signal: AbortSignal
   return JSON.parse(stdout);
 }
 
-const ROW = z.object({ label: z.string(), root: z.string(), engine: z.string().nullable(), files: z.number() });
+const ROW = z.object({ label: z.string(), root: z.string(), engine: z.string().nullable(), files: z.number(),
+  frozen: z.boolean().optional() });
+
+/** Local DB metadata of one label. */
+export type IndexLabel = z.infer<typeof ROW>;
 
 /** Enumerate trusted local DB metadata without returning it to the client. */
-export async function labelsOf(target: Binding, signal: AbortSignal): Promise<z.infer<typeof ROW>[]> {
+export async function labelsOf(target: Binding, signal: AbortSignal): Promise<IndexLabel[]> {
   return z.object({ labels: z.array(ROW) }).parse(await run(target, ['list'], signal)).labels;
 }
 

@@ -54,6 +54,7 @@ export const EDITORS = { code: 'VS Code', rider: 'Rider', visual: 'Visual Studio
 /** An editor from the fixed list. Clients never send a program or an argument. */
 export type EditorId = keyof typeof EDITORS;
 
+const PRINTABLE = z.string().trim().min(1).regex(/^[^\x00-\x1f]+$/);
 const ROW_NUMBER = z.number().int().nonnegative();
 /** Requests the daemon answers itself instead of passing them to the UCG process. */
 export const HOST_ACTION = z.discriminatedUnion('type', [
@@ -62,6 +63,14 @@ export const HOST_ACTION = z.discriminatedUnion('type', [
     editor: z.enum(['code', 'rider', 'visual']),
     generation: ROW_NUMBER,
     id: ROW_NUMBER,
+  }).strict(),
+  z.object({ type: z.literal('baselines'), request: ROW_NUMBER }).strict(),
+  z.object({
+    type: z.literal('compare'),
+    request: ROW_NUMBER,
+    // Frozen labels contain "@". The daemon only accepts one that it lists itself.
+    baseline: PRINTABLE.max(256),
+    name: PRINTABLE.max(2048),
   }).strict(),
 ]);
 

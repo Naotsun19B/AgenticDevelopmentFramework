@@ -1,10 +1,10 @@
 import type { PluginTheme } from '@getpaseo/plugin';
 import { useMemo, useRef, useState, type ReactElement } from 'react';
-import { Platform, processColor, Pressable, ScrollView, Text, View, type TextStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View, type TextStyle } from 'react-native';
 
 import type { Fields } from '../shared/protocol';
-import { Canvas, Connection } from './canvas';
-import { dark, highlight, light } from './syntax';
+import { Canvas, Connection, paletteOf } from './canvas';
+import { highlight } from './syntax';
 import type { MobileView } from './native';
 
 export type NodeMenu = { id: number; name: string; x: number; y: number };
@@ -44,8 +44,7 @@ export function Graph({ view, colors, japanese, select, jump, menu, marks }: {
   const gutter = { position: 'sticky', left: 0, zIndex: 1, userSelect: 'none' } as unknown as TextStyle;
   const [metrics, setMetrics] = useState<readonly { y: number; height: number }[]>([]);
   const target = String(view.lookup?.name ?? '').split(/::|->|\./).pop();
-  const background = processColor(colors.surface0);
-  const paint = (typeof background === 'number' && ((background >> 8) & 255) > 135 ? light : dark);
+  const paint = paletteOf(colors);
   const color = paint.textPrimary;
   const muted = paint.textSecondary;
   const tokens = (line: typeof lines[number]): ReactElement[] => line.spans.map(({ value, kind }, key) => (
@@ -166,7 +165,7 @@ export function Graph({ view, colors, japanese, select, jump, menu, marks }: {
         </View>
       )}
       {view.graph && !showMatches ? (
-        <Canvas width={center * 2 + nodeWidth} height={height} paint={paint} japanese={japanese}>
+        <Canvas width={center * 2 + nodeWidth} height={height} paint={paint} zoomLabel={(japanese ? '全体' : 'Fit')}>
           {columns.incoming.map((item, index, items) => node(item, 'left', index, items.length))}
           {columns.outgoing.map((item, index, items) => node(item, 'right', index, items.length))}
           {node(columns.focus, 'center', 0, 1)}

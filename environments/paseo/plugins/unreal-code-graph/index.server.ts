@@ -2,6 +2,7 @@ import type { PluginServerContext } from '@getpaseo/plugin/server';
 import { createHash, randomBytes } from 'node:crypto';
 
 import { inlineSetup } from './server/approval';
+import { baselines, compare } from './server/comparison';
 import { installedEditors, openInEditor, searchedRows, sourceLocation } from './server/editors';
 import { sharedHistory } from './server/history';
 import { connect } from './server/process';
@@ -73,6 +74,7 @@ export default function contribute(server: PluginServerContext): () => void {
     let output = Promise.resolve();
     let isUpdating = false;
     let isOpening = false;
+    let comparing: AbortController | undefined;
     const searched = searchedRows();
     function invalidate(changed: string): void {
       if (changed === workspace) {
@@ -147,7 +149,7 @@ export default function contribute(server: PluginServerContext): () => void {
       }
 
       // The row is looked up here, so a client cannot make the daemon open an arbitrary path.
-      async function openSource({ editor, generation, id }: HostAction): Promise<void> {
+      async function openSource({ editor, generation, id }: Extract<HostAction, { type: 'editor' }>): Promise<void> {
         isOpening = true;
         let isOpened = false;
         try {
@@ -159,6 +161,29 @@ export default function contribute(server: PluginServerContext): () => void {
           isOpening = false;
         }
         await emit({ type: 'editor', isOpened });
+      }
+
+      // Only the latest comparison matters, so a new request stops the process of the previous one.
+      async function answer(request: Exclude<HostAction, { type: 'editor' }>): Promise<void> {
+        comparing?.abort();
+        const own = new AbortController();
+        comparing = own;
+        const limit = AbortSignal.any([lifetime.signal, own.signal]);
+        const reply: Fields = { type: 'comparison', request: request.request };
+        try {
+          if (request.type === 'baselines') {
+            reply.baselines = await baselines(selected, limit);
+          } else {
+            reply.report = await compare(selected, request.baseline, request.name, limit);
+          }
+        } catch {
+          // An older UCG has no graph-diff. Its message may contain paths, so only report the failure.
+          reply.hasFailed = true;
+        }
+
+        if (!own.signal.aborted) {
+          await emit(reply);
+        }
       }
 
       sessions.set(key, {
@@ -180,7 +205,16 @@ export default function contribute(server: PluginServerContext): () => void {
 
           const action = HOST_ACTION.safeParse(JSON.parse(line));
           if (action.success) {
-            if (isOpening || !pipe) {
+            if (!pipe) {
+              return false;
+            }
+
+            if (action.data.type !== 'editor') {
+              void answer(action.data).catch(close);
+              return true;
+            }
+
+            if (isOpening) {
               return false;
             }
             void openSource(action.data).catch(close);

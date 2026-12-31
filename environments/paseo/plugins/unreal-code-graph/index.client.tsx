@@ -22,6 +22,8 @@ import { CitationCards } from './client/vendored-modules/graph-citations/cards';
 import { citationKey, displayText } from './client/vendored-modules/graph-citations/links';
 import { linkInbox, parseLink, replyLinks } from './client/links';
 import { nativeBridge, type MobileView } from './client/native';
+import { Comparison, receiveComparison, type ComparisonState } from './client/comparison';
+import { neighborName } from './client/difference';
 import { Graph, type NodeMenu } from './client/graph';
 import { historyFor, readLocal, writeLocal } from './client/history';
 import { MESSAGES, type Message } from './client/messages';
@@ -162,6 +164,8 @@ function Panel(props: Props): ReactElement {
   const [session, setSession] = useState('');
   const [mobile, setMobile] = useState<MobileView>({ rows: [], count: 0 });
   const [playing, setPlaying] = useState(false);
+  const [comparison, setComparison] = useState<ComparisonState>();
+  const lastComparison = useRef(0);
   useEffect(() => {
     if (!playing || drawer !== 'activity' || !mobile.events) {
       return;
@@ -214,6 +218,28 @@ function Panel(props: Props): ReactElement {
       const text = draft(reference, locale.startsWith('ja'));
       SAVED.set(address, reference);
       setReview(text);
+    }
+  }
+
+  function requestComparison(name: string, request: { type: 'baselines' } | { type: 'compare'; baseline: string }): void {
+    const number = ++lastComparison.current;
+    const baseline = (request.type === 'compare' ? request.baseline : undefined);
+    setComparison((last) => ({ request: number, name, baselines: last?.baselines, baseline, isPending: true, hasFailed: false }));
+    const line = JSON.stringify({ ...request, request: number, ...(baseline ? { name } : {}) });
+    const fail = (): void => setComparison((last) => receiveComparison(last, { request: number, hasFailed: true }));
+    void rpc.current({ ...scope, key: key.current, line }).then((isAccepted) => {
+      if (!isAccepted) {
+        fail();
+      }
+    }).catch(fail);
+  }
+
+  /** Continue with the first baseline, which is a frozen index when there is one. */
+  function showBaselines(message: Fields): void {
+    const next = receiveComparison(comparison, message);
+    setComparison(next);
+    if (next && next !== comparison && Array.isArray(message.baselines) && next.baselines?.length) {
+      requestComparison(next.name, { type: 'compare', baseline: next.baselines[0] });
     }
   }
 
@@ -281,6 +307,9 @@ function Panel(props: Props): ReactElement {
       case 'editor':
         setState(message.isOpened === true ? 'openedEditor' : 'editorFailed');
         return;
+      case 'comparison':
+        showBaselines(message);
+        return;
       case 'result':
         bridge.current?.receive(message);
         return;
@@ -333,6 +362,11 @@ function Panel(props: Props): ReactElement {
       share,
       (next) => {
         setMobile(next);
+        // History, activity and links navigate the graph, which the comparison would cover.
+        if (next.pending) {
+          setComparison(undefined);
+        }
+
         if (next.lookup && !next.pending) {
           setSymbol(String(next.lookup.name));
         }
@@ -358,25 +392,25 @@ function Panel(props: Props): ReactElement {
     const link = mobile.retryLink;
     if (
       !link || mobile.status !== 'stale' || mobile.pending || !connected || offline ||
-      typing || drawer || review || menu || busy || isEditing || incoming
+      typing || drawer || review || menu || busy || isEditing || incoming || comparison
     ) {
       return;
     }
 
     const timer = setTimeout(() => bridge.current?.open({ name: link }, true), 30000);
     return () => clearTimeout(timer);
-  }, [mobile, connected, offline, typing, drawer, review, menu, busy, isEditing, incoming]);
+  }, [mobile, connected, offline, typing, drawer, review, menu, busy, isEditing, incoming, comparison]);
 
   // Never interrupt a draft, menu, activity inspection or an outstanding local request.
   useEffect(() => {
     if (!incoming || !follow || offline || !connected || mobile.pending || typing ||
-      drawer || review || menu || busy || isEditing || !bridge.current) {
+      drawer || review || menu || busy || isEditing || comparison || !bridge.current) {
       return;
     }
 
     setIncoming(undefined);
     bridge.current.open(incoming, true);
-  }, [incoming, follow, connected, offline, mobile.pending, typing, drawer, review, menu, busy, isEditing]);
+  }, [incoming, follow, connected, offline, mobile.pending, typing, drawer, review, menu, busy, isEditing, comparison]);
 
   async function append(destination?: string): Promise<void> {
     const reference = current.current;
@@ -514,6 +548,7 @@ function Panel(props: Props): ReactElement {
       return;
     }
     close();
+    setComparison(undefined);
     setIncoming(undefined);
     setHighlight(0);
     setSymbol(name);
@@ -524,6 +559,21 @@ function Panel(props: Props): ReactElement {
     channel?.open({ name, mode });
   }
 
+  function compare(name: string): void {
+    const symbolToCompare = neighborName(name.trim());
+    if (!symbolToCompare || symbolToCompare.startsWith('ucg:')) {
+      return;
+    }
+
+    close();
+    setIncoming(undefined);
+    requestComparison(symbolToCompare, (comparison?.baseline ?
+      { type: 'compare', baseline: comparison.baseline } :
+      { type: 'baselines' }));
+  }
+
+  // A pasted link is not a name. Use the selected row, which also keeps its scope.
+  const comparedName = (symbol.startsWith('ucg:') ? String(mobile.rows[mobile.selected ?? 0]?.name ?? '') : symbol);
   const editors = (isPhone() ? [] : (binding.editors ?? []) as EditorId[]);
 
   /** Name the row only. The daemon looks up its path. */
@@ -593,8 +643,13 @@ function Panel(props: Props): ReactElement {
             {action(japanese ? '定義' : 'Definitions', () => open(symbol))}
             {action(japanese ? '呼び出し' : 'Calls', () => open(symbol, 'calls'))}
             {action(japanese ? '関連' : 'Related', () => open(symbol, 'related'))}
+            {action(t('diffTitle'), () => compare(comparedName))}
           </View>
-          <Graph key={mobile.generation} view={mobile} colors={colors} japanese={japanese} menu={(item) => {
+          {comparison ? (
+            <Comparison state={comparison} label={target} width={size.width} colors={colors} translate={t}
+              choose={(baseline) => requestComparison(comparison.name, { type: 'compare', baseline })}
+              follow={compare} open={(name) => open(name)} close={() => setComparison(undefined)} />
+          ) : <Graph key={mobile.generation} view={mobile} colors={colors} japanese={japanese} menu={(item) => {
               if (compact || !item.x || !container.current) {
                 setMenu(item);
                 return;
@@ -602,8 +657,8 @@ function Panel(props: Props): ReactElement {
               container.current.measureInWindow((left, top) => setMenu({ ...item, x: item.x - left, y: item.y - top }));
             }}
             select={(id) => { setIncoming(undefined); channel?.select(id); }}
-            jump={(name) => open(symbolName(name))} marks={marks} />
-          {!mobile.pending && mobile.selected === undefined &&
+            jump={(name) => open(symbolName(name))} marks={marks} />}
+          {!comparison && !mobile.pending && mobile.selected === undefined &&
             (mobile.status === 'stale' || mobile.status === 'candidates' || mobile.status === 'not_found') && (
             <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderColor: colors.surface2 }}>
               {mobile.status === 'stale' ? (
@@ -694,6 +749,7 @@ function Panel(props: Props): ReactElement {
                       })}
                       {action(japanese ? 'このシンボルを中心に表示' : 'Focus symbol', () => open(symbolName(menu.name)))}
                       {action(japanese ? '呼び出し元を検索' : 'Find callers', () => open(symbolName(menu.name), 'calls'))}
+                      {action(t('diffOpen'), () => compare(menu.name))}
                       {action(japanese ? 'シンボル名をコピー' : 'Copy symbol name', () => {
                         void copyText(menu.name).then(() => setState('copied')).catch(() => setState('unavailable'));
                         close();

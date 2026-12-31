@@ -138,6 +138,83 @@ test('open only rows of the latest search inside an exposed root, with a fixed e
   assert.equal(HOST_ACTION.safeParse({ ...action, path: 'C:/Windows/notepad.exe' }).success, false);
 });
 
+test('compare only with labels that index the exposed roots, on one row order', OPTIONS, async (context) => {
+  const { baselines, comparableLabels, compare } = await import(pathToFileURL(join(GENERATED!, 'server/comparison.ts')).href);
+  const { differenceColumns } = await import(pathToFileURL(join(GENERATED!, 'client/difference.ts')).href);
+  const { HOST_ACTION } = await import(pathToFileURL(join(GENERATED!, 'shared/contracts.ts')).href);
+  const folder = mkdtempSync(join(tmpdir(), 'graph comparison '));
+  context.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
+  const [root, outside, engine] = ['project', 'other', 'engine'].map((name) => {
+    const directory = join(folder, name);
+    mkdirSync(directory);
+    return directory;
+  });
+  const database = join(folder, 'test.db');
+  const ucg = (...args: string[]) => childProcess.execFileSync(join(BIN!, 'ucg.exe'), ['--db', database, ...args]);
+  writeFileSync(join(outside, 'Demo.cpp'), 'void Private(){}', 'utf8');
+  writeFileSync(join(root, 'Demo.cpp'),
+    'void Leaf(){}\nvoid Old(){}\nvoid Run(){Leaf();Old();}\nvoid Start(){Run();}\nvoid Legacy(){Run();}\n', 'utf8');
+  ucg('index', 'sample', root);
+  ucg('freeze', 'sample', 'sample@before');
+  ucg('index', 'private', outside);
+  writeFileSync(join(root, 'Demo.cpp'),
+    '\nvoid Leaf(){}\nvoid New(){}\nvoid Run(){Leaf();New();}\nvoid Start(){Run();}\nvoid Added(){Run();}\n', 'utf8');
+  ucg('index', 'sample', root);
+
+  const target = { bin: BIN, root, database, label: 'sample' };
+  assert.deepEqual(await baselines(target, context.signal), ['sample@before']);
+  await assert.rejects(compare(target, 'private', 'Run', context.signal), /mismatch/);
+  await assert.rejects(compare(target, 'sample', 'Run', context.signal), /mismatch/);
+  const report = await compare(target, 'sample@before', 'Run', context.signal);
+  const names = (rows: { kind: string; left?: { name: string }; right?: { name: string } }[]) =>
+    rows.map(({ kind, left, right }) => [kind, left?.name, right?.name]);
+  const { columns, omitted } = differenceColumns(report, true);
+  assert.deepEqual(names(columns.incoming), [
+    ['not_found_on_right', 'Legacy', undefined], ['added', undefined, 'Added'], ['common', 'Start', 'Start'],
+  ]);
+  assert.deepEqual(names(columns.outgoing), [
+    ['not_found_on_right', 'Old', undefined], ['added', undefined, 'New'], ['common', 'Leaf', 'Leaf'],
+  ]);
+  assert.equal(omitted, 0);
+  // The line of the older side is either its own or absent, never the current one.
+  assert.ok([undefined, null, 1].includes(columns.outgoing[2].left.line));
+  assert.equal(columns.outgoing[2].right.line, 2);
+  const changes = differenceColumns(report, false).columns;
+  assert.equal(changes.incoming.length, 2);
+  assert.equal(changes.focus.length, 1);
+
+  const group = (items: unknown[] = [], count = items.length) => ({ items, count });
+  const none = { added: group(), not_found_on_right: group(), candidates: group(), common: group() };
+  const many = Array.from({ length: 200 }, (_, index) => ({ name: 'Added' + index }));
+  const candidates = [{ name: 'Pair', side: 'left' }, { name: 'Pair', side: 'right' }, { name: 'Pair', side: 'right' }];
+  const large = differenceColumns({
+    symbol: none, callers: { ...none, added: group(many, 250) }, callees: { ...none, candidates: group(candidates) },
+    related: { ...none, added: group([{ name: 'base: A' }, { name: 'derived: B' }]) },
+  }, true);
+  assert.equal(large.columns.incoming.length + large.omitted, 251);
+  assert.deepEqual(names(large.columns.outgoing), [
+    ['candidates', undefined, 'Pair'], ['candidates', 'Pair', 'Pair'], ['added', undefined, 'derived: B'],
+  ]);
+
+  const rows = [
+    { label: 'sample', root, engine: 'UE', files: 1 },
+    { label: 'plain', root, engine: null, files: 1 },
+    { label: 'hidden', root, engine: 'Secret', files: 1 },
+    { label: 'sample@before', root, engine: 'UE@before', files: 1, frozen: true },
+    { label: 'UE', root: engine, engine: null, files: 1 },
+    { label: 'UE@before', root: engine, engine: null, files: 1, frozen: true },
+    { label: 'Secret', root: outside, engine: null, files: 1 },
+  ];
+  const approved = { ...target, engine: { label: 'UE', root: engine } };
+  assert.deepEqual(comparableLabels(rows, approved), ['sample@before', 'plain']);
+  assert.throws(() => comparableLabels(rows, target), /mismatch/);
+
+  const action = { type: 'compare', request: 1, baseline: 'sample@before', name: 'Demo::Run' };
+  assert.equal(HOST_ACTION.safeParse(action).success, true);
+  assert.equal(HOST_ACTION.safeParse({ ...action, name: ' ' }).success, false);
+  assert.equal(HOST_ACTION.safeParse({ ...action, database }).success, false);
+});
+
 test('two subscribers have independent pipes and revoked keys cannot address a new panel', OPTIONS, async (context) => {
   const { default: register } = await import(pathToFileURL(join(GENERATED!, 'index.server.ts')).href);
   const { lines } = await import(pathToFileURL(join(GENERATED!, 'shared/protocol.ts')).href);
@@ -185,6 +262,8 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
     let key = '';
     let replies = 0;
     const snapshots: Record<string, unknown>[] = [];
+    const comparisons: Record<string, unknown>[] = [];
+    const compared = Promise.withResolvers<void>();
     const push = lines((data: Record<string, unknown>) => {
       if (data.type === 'history') {
         snapshots.push(data);
@@ -197,6 +276,10 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
         assert.equal(data.html, undefined);
         ready.resolve();
       }
+      if (data.type === 'comparison') {
+        comparisons.push(data);
+        compared.resolve();
+      }
       if (data.type === 'result') {
         replies++;
         receive?.(data);
@@ -205,7 +288,7 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
     });
     await watch(scope, { paseo, signal: controller.signal, push });
     await ready.promise;
-    return { controller, key, snapshots, result: result.promise, count: () => replies };
+    return { controller, key, snapshots, comparisons, compared: compared.promise, result: result.promise, count: () => replies };
   }
   try {
     const [first, second] = await Promise.all([subscribe(), subscribe()]);
@@ -219,6 +302,11 @@ test('two subscribers have independent pipes and revoked keys cannot address a n
     await first.result;
     assert.equal(first.count(), 1);
     assert.equal(second.count(), 0);
+    const comparison = { type: 'compare', request: 7, baseline: 'other', name: 'Run' };
+    assert.equal(send({ ...request, line: JSON.stringify(comparison) }), true);
+    await first.compared;
+    assert.deepEqual(first.comparisons, [{ type: 'comparison', request: 7, hasFailed: true }]);
+    assert.equal(second.comparisons.length, 0);
     first.controller.abort();
     assert.equal(send({ ...request, line: 'index' }), false);
     assert.equal(send({ ...request, key: second.key }), true);
