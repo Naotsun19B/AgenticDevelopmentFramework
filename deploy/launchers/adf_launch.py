@@ -282,6 +282,20 @@ def main(arguments: list[str]) -> int:
 
     os.environ.setdefault(PYTHON_VARIABLE, python_command(user_data_root().joinpath(*_RUNTIME_FACTS_PATH)))
 
+    # Attach only the roots of managed tasks, before they start any children.
+    task_names = {
+        ("unreal-toolbox", "build.py"): "Build",
+        ("unreal-toolbox", "automation_test.py"): "AutomationTest",
+        ("unreal-plugin-release", "build_plugin.py"): "BuildPlugin",
+    }
+    task_name = task_names.get((pack_name, resolved_script.name))
+    controller = user_data_root() / "bin" / "resource_control.py"
+    if os.name == "nt" and task_name and not os.environ.get("ADF_CPU_JOB") and controller.is_file():
+        try:
+            runpy.run_path(str(controller))["start"](user_data_root(), task_name)
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"Resource Control: {error}", file=sys.stderr)
+
     interpreter = (
         shell_command()
         if resolved_script.suffix == _SHELL_SUFFIX

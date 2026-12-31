@@ -1,0 +1,6 @@
+{
+  "id": "resource-control",
+  "name": "Resource Control",
+  "description": "Manage the shared CPU budget of ADF builds and automation tests on Windows.",
+  "requirements": { "paseo": ">=0.23.0" }
+}

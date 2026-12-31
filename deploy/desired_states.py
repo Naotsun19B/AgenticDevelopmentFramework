@@ -312,6 +312,8 @@ def build_desired_state(
     for paseo_plugin in paseo_plugins:
         notes.extend(_missing_asset_notes(f"Paseo plugin '{paseo_plugin.plugin_id}'", paseo_plugin.imports, locations))
         plugin_files = paseo_plugin_files(repository.root, paseo_plugin, assets_directory)
+        if paseo_plugin.plugin_id == "resource-control":
+            files[(ROOT_ADF, "bin/resource_control.py")] = plugin_files.pop("resource_control.py")
         for relative_path, content in plugin_files.items():
             files[(ROOT_ADF, f"{PASEO_PLUGINS_DIRECTORY}/{paseo_plugin.plugin_id}/{relative_path}")] = content
 

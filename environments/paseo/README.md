@@ -19,7 +19,8 @@ ADF が [Paseo](https://paseo.sh/) 向けに提供するプラグイン、暫定
 | [new-chat-defaults](plugins/new-chat-defaults/README.md) | 新規チャットの下書きに、提供元ごとの既定モードと思考の強さ（Effort）を初回適用します |
 | [peer-message-view](plugins/peer-message-view/README.md) | セッション間メッセージ送信のタイムライン行を、宛先・本文・配達結果として見やすく描き直します |
 | [plugin-settings](plugins/plugin-settings/README.md) | ADF が Paseo に追加した各機能の設定を 1 画面に集約して表示・編集します |
-| [provider-status](plugins/provider-status/README.md) | サイドバー下部に提供元ごとの利用枠ゲージと公式障害状況を表示します |
+| [resource-control](plugins/resource-control/README.md) | Windows で ADF のビルドと AutomationTest の CPU 上限・優先度を調整します |
+| [provider-status](plugins/provider-status/README.md) | PC のサイドバー下部とスマホのプラグイン欄に提供元ごとの利用枠ゲージと公式障害状況を表示します |
 | [question-assist](plugins/question-assist/README.md) | 質問待機中の背景表示・解説生成・Q&A ログ記録と、回答済み質問行の整形を行います |
 | [todo-panel](plugins/todo-panel/README.md) | デーモン内で共有する TODO、添付ファイル、タグ、期日通知を管理します |
 | [unreal-code-graph](plugins/unreal-code-graph/README.md) | UnrealCodeGraph の索引を閲覧し、シンボル参照を未送信下書きへ共有します（[English](plugins/unreal-code-graph/README.en.md)） |

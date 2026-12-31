@@ -19,6 +19,7 @@ import {
   providerStatusRefresh,
   providerStatusWatch,
 } from './shared/contracts';
+import { registerMeter } from './client/vendored-modules/sidebar-meters/register';
 
 /** The start of each provider row's ID; the usage source's ID follows. */
 const ITEM_ID_PREFIX = 'provider-status-';
@@ -99,7 +100,7 @@ function providerItem(
       return null;
     }
 
-    // The More sheet centers its icon in a fixed square. Use the entire button for the meter and text.
+    // Use the full row for the meter and text on touch screens.
     if (layout.compact || layout.platform !== 'web') {
       return (
         <>
@@ -137,7 +138,7 @@ function providerItem(
 }
 
 /**
- * Adds a sidebar footer row per connected provider with its usage and service
+ * Adds a responsive sidebar row per connected provider with its usage and service
  * status on one line. The windows the rows show are chosen in Plugin Settings,
  * which writes the settings file the daemon side follows. A row
  * is registered when its provider first appears in the usage reports, so each
@@ -163,7 +164,7 @@ export default function contribute(client: PluginClientContext): () => void {
         continue;
       }
 
-      removeItems.set(report.sourceId, client.addSidebarFooterItem({
+      removeItems.set(report.sourceId, registerMeter(client, {
         id: itemIdOf(report.sourceId),
         title: itemTitleOf(report.sourceLabel),
         Component: providerItem(store, client, report.sourceId),
