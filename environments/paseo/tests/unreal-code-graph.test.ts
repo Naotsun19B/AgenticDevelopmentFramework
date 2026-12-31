@@ -14,6 +14,27 @@ const TOOL = fileURLToPath(new URL('../tools/lay_out_plugins.py', import.meta.ur
 execFileSync(process.env.ADF_TEST_PYTHON || 'python', [TOOL, GENERATED]);
 const ROOT = join(GENERATED, 'unreal-code-graph');
 
+const { hasSetup } = await import(pathToFileURL(join(ROOT, 'server/skill.ts')).href);
+
+const { lines, requestLine } = await import(pathToFileURL(join(ROOT, 'shared/protocol.ts')).href);
+const { selection, draft, once, sameWorkspacePath } = await import(pathToFileURL(join(ROOT, 'client/reference.ts')).href);
+const { nativeBridge } = await import(pathToFileURL(join(ROOT, 'client/native.ts')).href);
+const SEARCH = { op: 'search', name: 'Run', mode: 'declarations', label: 'demo' };
+const FACT = {
+  label: 'demo',
+  origin: 'demo',
+  version: 1,
+  kind: 'function',
+  name: 'Run',
+  resolution: 'candidate',
+  path: 'Source/Run.cpp',
+  line: 5,
+  column: 7,
+  hash: 'a'.repeat(64),
+};
+const SHARE = { type: 'share', reference: { ...FACT, lookup: { name: 'Run', mode: 'declarations' } } };
+
+// Load modules before registering the first test: cleanup starts once every registered test has ended.
 // Opt in with a directory containing esbuild, playwright-core, react, react-dom and react-native-web.
 const BROWSER_MODULES = process.env.ADF_TEST_GRAPH_WEB_MODULES;
 test('preview rows keep their baseline, selection and sticky gutter under zoom', { skip: !BROWSER_MODULES }, async () => {
@@ -113,25 +134,6 @@ test('preview rows keep their baseline, selection and sticky gutter under zoom',
     await browser.close();
   }
 });
-const { hasSetup } = await import(pathToFileURL(join(ROOT, 'server/skill.ts')).href);
-
-const { lines, requestLine } = await import(pathToFileURL(join(ROOT, 'shared/protocol.ts')).href);
-const { selection, draft, once, sameWorkspacePath } = await import(pathToFileURL(join(ROOT, 'client/reference.ts')).href);
-const { nativeBridge } = await import(pathToFileURL(join(ROOT, 'client/native.ts')).href);
-const SEARCH = { op: 'search', name: 'Run', mode: 'declarations', label: 'demo' };
-const FACT = {
-  label: 'demo',
-  origin: 'demo',
-  version: 1,
-  kind: 'function',
-  name: 'Run',
-  resolution: 'candidate',
-  path: 'Source/Run.cpp',
-  line: 5,
-  column: 7,
-  hash: 'a'.repeat(64),
-};
-const SHARE = { type: 'share', reference: { ...FACT, lookup: { name: 'Run', mode: 'declarations' } } };
 
 test('a restored declaration can be stale at a different hash and line while the definition remains usable', () => {
   let request;
