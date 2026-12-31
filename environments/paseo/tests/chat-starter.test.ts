@@ -12,52 +12,57 @@ const TEMPLATE = { provider: 'codex', model: 'model', modeId: 'mode', thinkingOp
 
 // The native editor can already have taken its initial snapshot by the time a later
 // draft write is persisted. Reopening the app then shows the saved command.
-test('Features supplies the first visible draft even when the agent arrives late', async () => {
-  let saved = '';
-  let visible = '';
-  let attempts = 0;
-  const creations: unknown[] = [];
-  const host = {
-    paseo: {
-      providers: { snapshot: async () => ({ entries: [{ provider: 'claude' }] }) },
-      workspaces: {
-        ref: () => ({
-          agents: {
-            create: async (options: unknown) => {
-              creations.push(options);
-              return { id: 'fresh' };
+for (const [name, start, title] of [
+  ['Features', startChatWithCommand, '/workflow:discuss-draft'],
+  ['TODO', startChatWithText, undefined],
+] as const) {
+  void test(name + ' supplies the first visible draft even when the agent arrives late', async () => {
+    let saved = '';
+    let visible = '';
+    let attempts = 0;
+    const creations: unknown[] = [];
+    const host = {
+      paseo: {
+        providers: { snapshot: async () => ({ entries: [{ provider: 'claude' }] }) },
+        workspaces: {
+          ref: () => ({
+            agents: {
+              create: async (options: unknown) => {
+                creations.push(options);
+                return { id: 'fresh' };
+              },
             },
-          },
-        }),
+          }),
+        },
       },
-    },
-    workspaceLayout: {
-      open: () => {
-        visible = saved;
+      workspaceLayout: {
+        open: () => {
+          visible = saved;
+        },
       },
-    },
-    composers: (selector: unknown) => {
-      assert.deepEqual(selector, { agentId: 'fresh' });
-      if (++attempts === 1) {
-        return [];
-      }
+      composers: (selector: unknown) => {
+        assert.deepEqual(selector, { agentId: 'fresh' });
+        if (++attempts === 1) {
+          return [];
+        }
 
-      return [{
-        prompt: saved,
-        setPrompt: (text: string) => { saved = text; },
-        focus: async () => {},
-      }];
-    },
-  } as unknown as ChatStarterHost;
-  const command = '/workflow:discuss-draft B-003 / B-002';
-  await startChatWithCommand(host, 'selected', '/project', { ...TEMPLATE, provider: 'claude' }, command);
-  assert.equal(saved, command);
-  assert.equal(visible, command);
-  assert.deepEqual(creations, [{
-    config: { provider: 'claude/model', modeId: 'mode', thinkingOptionId: 'high' },
-    title: '/workflow:discuss-draft',
-  }]);
-});
+        return [{
+          prompt: saved,
+          setPrompt: (text: string) => { saved = text; },
+          focus: async () => {},
+        }];
+      },
+    } as unknown as ChatStarterHost;
+    const command = '/workflow:discuss-draft B-003 / B-002';
+    await start(host, 'selected', '/project', { ...TEMPLATE, provider: 'claude' }, command);
+    assert.equal(saved, command);
+    assert.equal(visible, command);
+    assert.deepEqual(creations, [{
+      config: { provider: 'claude/model', modeId: 'mode', thinkingOptionId: 'high' },
+      ...(title ? { title } : {}),
+    }]);
+  });
+}
 
 test('a first frame share opens the new chat without sending or overwriting its draft', async () => {
   const composer = { prompt: 'existing draft' };
@@ -141,7 +146,8 @@ for (const [name, start, prefix, provider, destination] of [
     const isCommand = start === startChatWithCommand;
     assert.deepEqual(events, [
       ['create', 'selected', (isCommand ? { config, title: '$workflow:test' } : { config })],
-      ...(isCommand ? [...draft, ...open] : [...open, ...draft]),
+      ...draft,
+      ...open,
       ['focus', { selection: { start: end, end } }],
     ]);
   });

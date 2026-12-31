@@ -179,6 +179,29 @@ export async function startChatWithCommand(
   const text = commandForProvider(command, provider);
   // An unnamed agent has a loading tab until the first turn. Keep arguments local to the draft.
   const title = text.match(/^[/$][\w:-]+(?=\s|$)/)?.[0];
+  await startChatWithDraft(host, workspaceId, directory, template, text, title);
+}
+
+/** Leave arbitrary text unchanged, including anything resembling a workflow invocation. */
+export async function startChatWithText(
+  host: ChatStarterHost,
+  workspaceId: string,
+  directory: string,
+  template: ChatTemplate | null,
+  text: string,
+): Promise<void> {
+  await startChatWithDraft(host, workspaceId, directory, template, text);
+}
+
+/** Create an unsent chat whose draft is already in place when its tab first appears. */
+async function startChatWithDraft(
+  host: ChatStarterHost,
+  workspaceId: string,
+  directory: string,
+  template: ChatTemplate | null,
+  text: string,
+  title?: string,
+): Promise<void> {
   const agentId = await createEmptyAgent(host, workspaceId, directory, template, title);
   const end = text.length;
   let composer: PluginComposer;
@@ -196,19 +219,6 @@ export async function startChatWithCommand(
   }
 
   await composer.focus({ selection: { start: end, end } });
-}
-
-/** Leave arbitrary text unchanged, including anything resembling a workflow invocation. */
-export async function startChatWithText(
-  host: ChatStarterHost,
-  workspaceId: string,
-  directory: string,
-  template: ChatTemplate | null,
-  text: string,
-): Promise<void> {
-  const { composer } = await openEmptyChat(host, workspaceId, directory, template);
-  composer.setPrompt(text);
-  await composer.focus({ selection: { start: text.length, end: text.length } });
 }
 
 /** Open an unsent chat and return its exact destination for callers that also attach files. */
