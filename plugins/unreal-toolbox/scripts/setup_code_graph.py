@@ -1,6 +1,7 @@
 """Install workspace-local MCP entries for a single Unreal project."""
 
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -113,6 +114,18 @@ def _workspace(root: Path, paseo: Path) -> dict:
     workspace, = matches
     daemon = (paseo / "server-id").read_text(encoding="utf-8-sig").strip()
     return {"daemon": daemon, "workspace": workspace["workspaceId"]}
+
+
+def _executable_path(value: str) -> Path:
+    """Expand Windows short names without following links before the binding check."""
+    path = Path(value)
+    if os.name == "nt" and path.is_absolute() and "~" in value:
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetLongPathNameW(value, buffer, len(buffer))
+        if 0 < length < len(buffer):
+            return Path(buffer.value)
+
+    return path
 
 
 def _binding(
@@ -253,7 +266,7 @@ def main() -> None:
     """Plan the complete registration before modifying local settings."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--executable", type=Path)
+    parser.add_argument("--executable", type=_executable_path)
     parser.add_argument("--update-executable", action="store_true")
     parser.add_argument("--sha256", help="Verify a trusted ucg.exe digest before invoking it")
     parser.add_argument("--label")

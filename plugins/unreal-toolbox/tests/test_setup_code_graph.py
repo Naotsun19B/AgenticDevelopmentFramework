@@ -190,8 +190,12 @@ class ProjectTests(unittest.TestCase):
         executable = self.home / "ucg.exe"
         executable.touch()
         self.root = Path(buffer.value)
-        preview = self.run_setup("--executable", str(executable))
+        length = ctypes.windll.kernel32.GetShortPathNameW(str(executable), buffer, len(buffer))
+        self.assertTrue(0 < length < len(buffer))
+        self.assertNotEqual(Path(buffer.value), executable.resolve())
+        preview = self.run_setup("--executable", buffer.value)
         self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(Path(json.loads(preview.stdout)["target"]["bin"]), self.home.resolve())
         self.assertEqual(Path(json.loads(preview.stdout)["target"]["root"]), self.root.resolve())
         self.assertFalse((self.root / ".agents").exists())
 
