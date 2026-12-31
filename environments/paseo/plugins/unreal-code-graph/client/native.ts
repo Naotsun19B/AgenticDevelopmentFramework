@@ -21,6 +21,49 @@ export type MobileView = {
   events?: Fields[];
 };
 
+/** A stale row has no URI. Use a unique fresh counterpart only to suggest a refresh, never to select a row. */
+function hasStaleCounterpart(rows: readonly Fields[], identity: unknown, label: string): boolean {
+  if (typeof identity !== 'string') {
+    return false;
+  }
+
+  const [nameKey, , , role] = identity.split('.');
+  if (role !== 'decl' && role !== 'def') {
+    return false;
+  }
+
+  const isDefinition = role === 'def';
+  const anchors = rows.filter((row) => {
+    if (row.kind !== 'function' || row.stale || row.definition !== !isDefinition || typeof row.link !== 'string') {
+      return false;
+    }
+    try {
+      return parseLink(row.link, label).identity?.split('.')[0] === nameKey;
+    } catch {
+      return false;
+    }
+  });
+  if (anchors.length !== 1) {
+    return false;
+  }
+
+  const [anchor] = anchors;
+  const peers = rows.filter((row) =>
+    row.kind === 'function' && row.name === anchor.name && row.origin === anchor.origin &&
+    row.definition === isDefinition);
+  if (peers.length !== 1 || peers[0].stale !== true || typeof anchor.parameters !== 'string') {
+    return false;
+  }
+
+  // Definitions can wrap arguments and omit declaration-only specifiers.
+  const signature = (row: Fields): string => JSON.stringify([
+    String(row.parameters).replace(/\s+/gu, ''),
+    String(row.qualifiers ?? '').replace(/\b(?:override|final)\b/gu, '').trim(),
+    row.template,
+  ]);
+  return signature(peers[0]) === signature(anchor);
+}
+
 /** Use only the existing fixed-label protocol. Never evaluate the panel HTML on native. */
 export function nativeBridge(
   label: string,
@@ -192,7 +235,7 @@ export function nativeBridge(
             // Only the engine can validate a role or follow a move. Keep ambiguous rows selectable.
             const result = record(resolution ?? {});
             const index = result.linked_match;
-            view.status = (hasStalePin ? 'stale' : String(result.resolution ?? 'not_found'));
+            view.status = String(result.resolution ?? 'not_found');
             view.retryLink = originalLink;
             if (
               (result.resolution === 'exact' || result.resolution === 'moved') &&
@@ -203,9 +246,15 @@ export function nativeBridge(
               view.rows[index] &&
               !view.rows[index].stale
             ) {
-              view.status = String(result.resolution);
               request({ op: 'preview', generation: view.generation, id: index });
               return;
+            }
+            if (
+              hasStalePin ||
+              (result.resolution === 'candidates' &&
+                hasStaleCounterpart(view.rows.slice(0, view.count), preferred?.identity, label))
+            ) {
+              view.status = 'stale';
             }
           } else if (hasStalePin && originalLink) {
             view.status = 'stale';

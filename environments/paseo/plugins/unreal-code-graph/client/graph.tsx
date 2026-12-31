@@ -1,6 +1,6 @@
 import type { PluginTheme } from '@getpaseo/plugin';
 import { useMemo, useRef, useState, type ReactElement } from 'react';
-import { Platform, processColor, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, processColor, Pressable, ScrollView, Text, View, type TextStyle } from 'react-native';
 
 import type { Fields } from '../shared/protocol';
 import { Canvas, Connection } from './canvas';
@@ -38,11 +38,23 @@ export function Graph({ view, colors, japanese, select, jump, menu, marks }: {
   const source = useRef<ScrollView>(null);
   const lines = useMemo(() => highlight(view.source ?? ''), [view.source]);
   const marked = lines.findIndex((line) => line.marked);
+  const digits = Math.max(...lines.map((line) => line.number.length));
+  const font = { fontFamily: (Platform.OS === 'ios' ? 'Menlo' : 'monospace'), fontSize: 13, lineHeight: 21 };
+  // React Native Web supports sticky positioning outside the native TextStyle type.
+  const gutter = { position: 'sticky', left: 0, zIndex: 1, userSelect: 'none' } as unknown as TextStyle;
+  const [metrics, setMetrics] = useState<readonly { y: number; height: number }[]>([]);
   const target = String(view.lookup?.name ?? '').split(/::|->|\./).pop();
   const background = processColor(colors.surface0);
   const paint = (typeof background === 'number' && ((background >> 8) & 255) > 135 ? light : dark);
   const color = paint.textPrimary;
   const muted = paint.textSecondary;
+  const tokens = (line: typeof lines[number]): ReactElement[] => line.spans.map(({ value, kind }, key) => (
+    <Text key={key} style={[font, {
+      color: paint[kind],
+      fontStyle: (kind === 'comment' ? 'italic' : 'normal'),
+      backgroundColor: (value === target ? paint.accentContainer : 'transparent'),
+    }]}>{value}</Text>
+  ));
   const selected = view.rows[view.selected ?? -1];
   const nodeWidth = 260;
   const stride = 68;
@@ -184,38 +196,79 @@ export function Graph({ view, colors, japanese, select, jump, menu, marks }: {
             )}
           </View>
           <ScrollView ref={source} key={String(view.generation) + '-' + view.selected}
-            onContentSizeChange={() => source.current?.scrollTo({ y: Math.max(0, marked - 2) * 21, animated: false })}
             style={{ backgroundColor: paint.codeBg }}>
-            <View style={{ flexDirection: 'row', paddingVertical: 6 }}>
-              <View>
-                {lines.map((line, index) => (
-                  <Text key={index} style={{ fontFamily: (Platform.OS === 'ios' ? 'Menlo' : 'monospace'), fontSize: 13, textAlign: 'right', paddingHorizontal: 9,
-                    lineHeight: 21, color: (line.marked ? paint.accent : muted), borderLeftWidth: 3,
-                    borderLeftColor: (line.marked ? paint.accent : 'transparent'),
-                    backgroundColor: (line.marked ? paint.current : paint.codeBg) }}>
-                    {line.number}
-                  </Text>
-                ))}
-              </View>
-              <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
+            {Platform.OS === 'web' ? (
+              <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, paddingVertical: 6 }}>
                 <View style={{ flexGrow: 1 }}>
-                  {marked >= 0 && <View pointerEvents="none" style={{ position: 'absolute', top: marked * 21,
-                    height: 21, left: 0, right: 0, backgroundColor: paint.current }} />}
-                  <Text selectable style={{ fontFamily: (Platform.OS === 'ios' ? 'Menlo' : 'monospace'),
-                    fontSize: 13, lineHeight: 21, paddingHorizontal: 8 }}>
-                    {lines.map((line, index) => (
-                      <Text key={index}>
-                        {line.spans.map(({ value, kind }, key) => (
-                          <Text key={key} style={{ color: paint[kind], fontStyle: (kind === 'comment' ? 'italic' : 'normal'),
-                            backgroundColor: (value === target ? paint.accentContainer : 'transparent') }}>{value}</Text>
-                        ))}
-                        {index < lines.length - 1 ? '\n' : ''}
+                  {lines.map((line, index) => (
+                    <View key={index}
+                      onLayout={index === Math.max(0, marked - 2) ? ({ nativeEvent }) => {
+                        source.current?.scrollTo({ y: nativeEvent.layout.y, animated: false });
+                      } : undefined}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'baseline',
+                        backgroundColor: (line.marked ? paint.current : paint.codeBg),
+                      }}>
+                      <Text selectable={false} style={[font, gutter, {
+                        textAlign: 'right',
+                        paddingHorizontal: 9,
+                        color: (line.marked ? paint.accent : muted),
+                        borderLeftWidth: 3,
+                        borderLeftColor: (line.marked ? paint.accent : 'transparent'),
+                        backgroundColor: (line.marked ? paint.current : paint.codeBg),
+                      }]}>
+                        {line.number.padStart(digits)}
                       </Text>
-                    ))}
-                  </Text>
+                      <Text selectable style={[font, { paddingHorizontal: 8 }]}>
+                        {!line.spans.length && '\n'}
+                        {tokens(line)}
+                      </Text>
+                    </View>
+                  ))}
                 </View>
               </ScrollView>
-            </View>
+            ) : (
+              // Native selection cannot cross Text roots. Align the gutter to the measured text lines.
+              <View style={{ flexDirection: 'row', paddingVertical: 6 }}>
+                <View>
+                  <Text style={[font, { paddingHorizontal: 10, opacity: 0 }]}>{'0'.repeat(digits)}</Text>
+                  {lines.map((line, index) => metrics[index] && (
+                    <View key={index} style={{
+                      position: 'absolute', top: metrics[index].y, height: metrics[index].height,
+                      left: 0, right: 0, justifyContent: 'center',
+                      backgroundColor: (line.marked ? paint.current : paint.codeBg),
+                    }}>
+                      <Text style={[font, { textAlign: 'right', paddingRight: 8, color: (line.marked ? paint.accent : muted) }]}>
+                        {line.number}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+                <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
+                  <View style={{ flexGrow: 1 }}>
+                    {metrics[marked] && <View pointerEvents="none" style={{
+                      position: 'absolute', top: metrics[marked].y, height: metrics[marked].height,
+                      left: 0, right: 0, backgroundColor: paint.current,
+                    }} />}
+                    <Text selectable style={[font, { paddingHorizontal: 8 }]} onTextLayout={({ nativeEvent }) => {
+                      const measured = nativeEvent.lines;
+                      setMetrics((previous) => (
+                        previous.length === measured.length && measured.every((line, index) =>
+                          previous[index].y === line.y && previous[index].height === line.height) ?
+                        previous :
+                        measured.map(({ y, height }) => ({ y, height }))
+                      ));
+                      source.current?.scrollTo({ y: measured[Math.max(0, marked - 2)]?.y ?? 0, animated: false });
+                    }}>
+                      {lines.map((line, index) => (
+                        <Text key={index}>{tokens(line)}{index < lines.length - 1 ? '\n' : ''}</Text>
+                      ))}
+                    </Text>
+                  </View>
+                </ScrollView>
+              </View>
+            )}
           </ScrollView>
         </View>
       )}

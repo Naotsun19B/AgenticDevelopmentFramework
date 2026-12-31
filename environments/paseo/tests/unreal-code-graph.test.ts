@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,6 +13,106 @@ after(() => rmSync(GENERATED, { recursive: true, force: true }));
 const TOOL = fileURLToPath(new URL('../tools/lay_out_plugins.py', import.meta.url));
 execFileSync(process.env.ADF_TEST_PYTHON || 'python', [TOOL, GENERATED]);
 const ROOT = join(GENERATED, 'unreal-code-graph');
+
+// Opt in with a directory containing esbuild, playwright-core, react, react-dom and react-native-web.
+const BROWSER_MODULES = process.env.ADF_TEST_GRAPH_WEB_MODULES;
+test('preview rows keep their baseline, selection and sticky gutter under zoom', { skip: !BROWSER_MODULES }, async () => {
+  const requireModule = createRequire(join(BROWSER_MODULES!, 'preview.cjs'));
+  const { chromium } = requireModule('playwright-core');
+  const { buildSync } = requireModule('esbuild');
+  const source = Array.from({ length: 30 }, (_, index) => {
+    const prefix = (index === 12 ? '> ' : '  ') + (24 + index) + '  ';
+    if (index === 11) {
+      return prefix;
+    }
+    if (index === 12) {
+      return prefix + '\tvirtual void Execute(int a);';
+    }
+    return prefix + (index === 14 ? '// ' + 'long'.repeat(80) : '\tint Value' + index + ';');
+  }).join('\n');
+  const preview = {
+    rows: [{ name: 'Execute', line: 36, path: 'Demo.h' }],
+    selected: 0,
+    count: 1,
+    source,
+    lookup: { name: 'Execute' },
+  };
+  const bundle = buildSync({
+    stdin: {
+      resolveDir: join(ROOT, 'client'),
+      loader: 'tsx',
+      contents: `
+        import { Graph } from './graph';
+        import { createRoot } from 'react-dom/client';
+        const view = ${JSON.stringify(preview)};
+        createRoot(document.getElementById('root')).render(
+          <Graph view={view} colors={{surface0:'#12141b'}} marks={new Map()} />
+        );
+      `,
+    },
+    bundle: true,
+    write: false,
+    alias: { 'react-native': 'react-native-web' },
+    nodePaths: [BROWSER_MODULES],
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
+  }).outputFiles[0].text;
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage();
+    // Simulate nested text with a taller line box than the surrounding host.
+    await page.setContent('<style>span{line-height:22px!important}</style><div id="root" style="display:flex;width:720px;height:760px"></div>');
+    await page.addScriptTag({ content: bundle });
+    await page.getByText('Value10', { exact: true }).waitFor();
+    for (const zoom of [1, 1.25, 1.5]) {
+      const result = await page.evaluate((scale: number) => {
+        document.body.style.zoom = String(scale);
+        const token = (text: string) => Array.from(document.querySelectorAll('*'))
+          .find((element) => !element.children.length && element.textContent === text)!;
+        const range = document.createRange();
+        const center = (element: Element) => {
+          range.selectNodeContents(element);
+          const bounds = range.getBoundingClientRect();
+          return bounds.y + bounds.height / 2;
+        };
+        const number = token('36');
+        const symbol = token('virtual').parentElement!.querySelectorAll('span');
+        const execute = Array.from(symbol).find((element) => element.textContent === 'Execute')!;
+        const offset = center(execute) - center(number);
+        const row = number.parentElement!;
+        const bounds = row.getBoundingClientRect();
+        const stripe = center(execute) - bounds.y - bounds.height / 2;
+        range.setStartBefore(token('Value10'));
+        range.setEndAfter(token('Value13'));
+        const selection = window.getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+        let scroll = row;
+        while (scroll && !['scroll', 'auto'].includes(getComputedStyle(scroll).overflowX)) {
+          scroll = scroll.parentElement!;
+        }
+        const left = number.getBoundingClientRect().left;
+        scroll.scrollLeft = 150;
+        const shift = number.getBoundingClientRect().left - left;
+        const distance = scroll.scrollLeft;
+        scroll.scrollLeft = 0;
+        return {
+          offset, stripe, distance, shift, text: selection.toString(),
+          highlight: getComputedStyle(row).backgroundColor,
+          keyword: getComputedStyle(token('virtual')).color,
+        };
+      }, zoom);
+      assert.ok(Math.abs(result.offset) <= 1 && Math.abs(result.stripe) <= 1, JSON.stringify(result));
+      assert.equal(result.highlight, 'rgb(35, 38, 54)');
+      assert.equal(result.keyword, 'rgb(199, 146, 234)');
+      assert.equal(result.text, 'Value10;\n\n\tvirtual void Execute(int a);\n\tint Value13');
+      assert.ok(result.distance > 100);
+      assert.equal(result.shift, 0);
+    }
+  } finally {
+    await browser.close();
+  }
+});
 const { hasSetup } = await import(pathToFileURL(join(ROOT, 'server/skill.ts')).href);
 
 const { lines, requestLine } = await import(pathToFileURL(join(ROOT, 'shared/protocol.ts')).href);
@@ -31,6 +132,51 @@ const FACT = {
   hash: 'a'.repeat(64),
 };
 const SHARE = { type: 'share', reference: { ...FACT, lookup: { name: 'Run', mode: 'declarations' } } };
+
+test('a restored declaration can be stale at a different hash and line while the definition remains usable', () => {
+  let request;
+  let view;
+  const bridge = nativeBridge('demo', undefined, async (line) => {
+    request = JSON.parse(line);
+    return true;
+  }, () => {}, (next) => { view = next; }, () => {});
+  const respond = (data) => bridge.receive({ id: request.id, data });
+  const original = { ...FACT, line: 36, definition: false, parameters: '(int a)', qualifiers: 'override' };
+  const uri = draft(original, false, true).split('\n').at(-1) + '&identity=name.signature..decl.binding';
+  const header = { ...original, line: 37, stale: true, hash: 'b'.repeat(64) };
+  const body = { ...FACT, line: 100, definition: true, parameters: '(\n int a\n)' };
+  const link = draft(body, false, true).split('\n').at(-1) + '&identity=name.other..def.binding';
+  const definition = { ...body, link };
+  const search = (rows, reference = { resolution: 'candidates' }) =>
+    respond({ rows, count: rows.length, status: { kind: 'multiple', reference }, generation: 1 });
+  for (const other of [{ name: 'Another::Run' }, { parameters: '(float a)' }, { definition: true }]) {
+    bridge.open({ name: uri });
+    search([definition, { ...header, ...other }]);
+    assert.equal(view.status, 'candidates');
+    assert.equal(request.command.op, 'search');
+  }
+  bridge.open({ name: uri });
+  search([definition, header, { ...header, line: 50 }]);
+  assert.equal(view.status, 'candidates');
+  bridge.open({ name: link });
+  search([definition, header], { resolution: 'exact', linked_match: 0 });
+  assert.equal(request.command.id, 0);
+  respond({ reference: body, source: 'definition' });
+  assert.equal(view.source, 'definition');
+  bridge.open({ name: uri });
+  search([definition, header]);
+  assert.equal(view.status, 'stale');
+  assert.equal(view.selected, undefined);
+  assert.equal(view.retryLink, uri);
+  bridge.open({ name: view.retryLink }, true);
+  assert.equal(request.command.link, uri);
+  search([definition, original], { resolution: 'exact', linked_match: 1 });
+  assert.equal(request.command.id, 1);
+  respond({ reference: original, source: 'declaration' });
+  assert.equal(view.reference.line, 36);
+  assert.equal(view.source, 'declaration');
+  bridge.close();
+});
 
 test('share multiline C++ templates without weakening destination or path checks', () => {
   const result = draft({ ...FACT, return: 'TArray<FString>', parameters: '(\n\tconst TSet<FString>& Names,\r\n int Index)' }, false);
