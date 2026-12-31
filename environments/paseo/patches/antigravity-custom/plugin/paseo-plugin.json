@@ -1,4 +1,4 @@
 {
   "id": "antigravity-custom",
-  "requirements": { "paseo": ">=0.23.2 <0.24.0" }
+  "requirements": { "paseo": ">=0.23.2" }
 }
