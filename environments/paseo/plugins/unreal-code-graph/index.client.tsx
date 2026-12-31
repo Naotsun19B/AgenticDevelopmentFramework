@@ -130,6 +130,9 @@ function Panel(props: Props): ReactElement {
   const activeLabel = useRef(selector);
   const target = String(binding.label ?? selector);
   const pending = useRef(props.link);
+  const refreshTarget = useRef<string | undefined>(undefined);
+  const isRefreshing = useRef(false);
+  const [hasRefreshError, setRefreshError] = useState(false);
   const address = JSON.stringify([host.id, binding.historyId]);
   const shared = useRef<ReturnType<typeof snapshot> | undefined>(undefined);
   const [recent, setRecent] = useState<ReturnType<typeof snapshot>>();
@@ -272,9 +275,13 @@ function Panel(props: Props): ReactElement {
         bridge.current?.receive(message);
         return;
       case 'updated':
-        restart(selector);
+        restart(selector, refreshTarget.current);
         return;
       default:
+        if (isRefreshing.current) {
+          isRefreshing.current = false;
+          setRefreshError(true);
+        }
         share(null);
         setConnected(false);
         setState(message.type as Message);
@@ -335,6 +342,20 @@ function Panel(props: Props): ReactElement {
       share(null);
     };
   }, [connected, offline, isEditing, address, target, locale]);
+
+  // External watchers can refresh this DB without a panel event. Replay only a blocked pin, read-only.
+  useEffect(() => {
+    const link = mobile.retryLink;
+    if (
+      !link || mobile.status !== 'stale' || mobile.pending || !connected || offline ||
+      typing || drawer || review || menu || busy || isEditing || incoming
+    ) {
+      return;
+    }
+
+    const timer = setTimeout(() => bridge.current?.open({ name: link }, true), 30000);
+    return () => clearTimeout(timer);
+  }, [mobile, connected, offline, typing, drawer, review, menu, busy, isEditing, incoming]);
 
   // Never interrupt a draft, menu, activity inspection or an outstanding local request.
   useEffect(() => {
@@ -400,15 +421,28 @@ function Panel(props: Props): ReactElement {
   }
 
   function update(): void {
+    if (isRefreshing.current || binding.allowIndex !== true || offline) {
+      return;
+    }
+
+    isRefreshing.current = true;
+    refreshTarget.current = mobile.retryLink;
+    setRefreshError(false);
+    setDrawer('');
     share(null);
     setConnected(false);
     setConfirm(false);
     setState('updating');
     void send({ ...scope, key: key.current, line: 'index' }).then((accepted) => {
       if (!accepted) {
+        isRefreshing.current = false;
+        setRefreshError(true);
         setState('denied');
       }
-    }).catch(() => setState('offline'));
+    }).catch(() => {
+      isRefreshing.current = false;
+      setState('offline');
+    });
   }
 
   const hint = needsSetup && (
@@ -499,7 +533,8 @@ function Panel(props: Props): ReactElement {
           {choices.map((option) => (
             <View key={option.selector}>{action(option.title, () => restart(option.selector, pending.current))}</View>
           ))}
-          {state !== 'updating' && action(t('reconnect'), () => restart(selector))}
+          {hasRefreshError && !offline && binding.allowIndex === true && action(t('retryUpdate'), update)}
+          {state !== 'updating' && action(t('reconnect'), () => restart(selector, refreshTarget.current))}
           {state !== 'updating' && action(t('setup'), () => setEditing(true))}
         </ScrollView>
       ) : (
@@ -535,9 +570,23 @@ function Panel(props: Props): ReactElement {
             }}
             select={(id) => { setIncoming(undefined); channel?.select(id); }}
             jump={(name) => open(symbolName(name))} marks={marks} />
+          {!mobile.pending && mobile.selected === undefined &&
+            (mobile.status === 'stale' || mobile.status === 'candidates' || mobile.status === 'not_found') && (
+            <View style={{ padding: 12, gap: 8, borderTopWidth: 1, borderColor: colors.surface2 }}>
+              {mobile.status === 'stale' ? (
+                <>
+                  <Text style={{ color }}>{t('changedFile')}</Text>
+                  {binding.allowIndex === true ? action(t('update'), () => {
+                    setDrawer('settings');
+                    setConfirm(true);
+                  }) : <Text style={{ color: muted }}>{t('readOnly')}</Text>}
+                </>
+              ) : <Text style={{ color }}>{t(mobile.status === 'candidates' ? 'candidates' : 'notFound')}</Text>}
+            </View>
+          )}
           <Text selectable style={{ padding: 6, color: state === 'ready' ? muted : color, fontSize: 12 }}>
             {target} · {mobile.pending ? (japanese ? '取得中…' : 'Loading…') :
-              state !== 'ready' ? t(state) : [mobile.status, health].filter(Boolean).join(' · ')}
+              state !== 'ready' ? t(state) : [mobile.status === 'moved' ? t('moved') : mobile.status, health].filter(Boolean).join(' · ')}
           </Text>
           {popup && (
             <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>

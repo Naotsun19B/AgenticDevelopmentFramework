@@ -34,7 +34,7 @@ export function Graph({ view, colors, japanese, select, jump, menu, marks }: {
   marks: Map<string, number>;
 }): ReactElement {
   const columns = graphColumns(view);
-  const [showMatches, setShowMatches] = useState(false);
+  const [showMatches, setShowMatches] = useState(view.status === 'candidates');
   const source = useRef<ScrollView>(null);
   const lines = useMemo(() => highlight(view.source ?? ''), [view.source]);
   const marked = lines.findIndex((line) => line.marked);

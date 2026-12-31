@@ -15,6 +15,8 @@ export type MobileView = {
   lookup?: Fields;
   generation?: number;
   status?: string;
+  /** Original pinned URI retained across a refresh, including the engine's role token. */
+  retryLink?: string;
   pending?: boolean;
   events?: Fields[];
 };
@@ -32,6 +34,7 @@ export function nativeBridge(
   const evidence = selection(label, engine);
   let view: MobileView = { rows: [], count: 0 };
   let preferred: Fields | undefined;
+  let originalLink: string | undefined;
   let sequence = 0;
   let pending: Fields | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -94,6 +97,7 @@ export function nativeBridge(
         restoring = replay;
         const input = String(reference.link ?? reference.name ?? '').trim();
         preferred = input.startsWith('ucg:') ? parseLink(input, label) : reference;
+        originalLink = (preferred.hash && input.startsWith('ucg:') ? input : undefined);
         if (preferred.batch) {
           request({ op: 'activity', label });
           return;
@@ -139,6 +143,22 @@ export function nativeBridge(
       try {
         const data = record(message.data);
         evidence.response(command, data);
+        if (data.error === 'changedFile' && (command.op === 'preview' || command.op === 'reference')) {
+          const row = view.rows[Number(command.id)];
+          shouldShare = false;
+          restoring = false;
+          view = {
+            ...view,
+            selected: undefined,
+            source: undefined,
+            reference: undefined,
+            status: 'stale',
+            retryLink: (typeof row?.link === 'string' ? row.link : originalLink),
+          };
+          update(view);
+          notify('ready');
+          return;
+        }
         if (data.error) {
           fail();
           return;
@@ -164,11 +184,16 @@ export function nativeBridge(
             status: String(record(data.status).kind),
           };
           const resolution = record(data.status).reference;
+          // A stale overload elsewhere must not hide a valid definition or imply this pin is stale.
+          const hasStalePin = preferred?.hash && view.rows.slice(0, view.count).some((row) =>
+            row.stale === true && row.hash === preferred?.hash &&
+            row.line === Number(preferred?.line) && row.column === Number(preferred?.column));
           if (command.link && (resolution || preferred?.identity)) {
             // Only the engine can validate a role or follow a move. Keep ambiguous rows selectable.
             const result = record(resolution ?? {});
             const index = result.linked_match;
-            view.status = String(result.resolution ?? 'not_found');
+            view.status = (hasStalePin ? 'stale' : String(result.resolution ?? 'not_found'));
+            view.retryLink = originalLink;
             if (
               (result.resolution === 'exact' || result.resolution === 'moved') &&
               typeof index === 'number' &&
@@ -178,9 +203,13 @@ export function nativeBridge(
               view.rows[index] &&
               !view.rows[index].stale
             ) {
+              view.status = String(result.resolution);
               request({ op: 'preview', generation: view.generation, id: index });
               return;
             }
+          } else if (hasStalePin && originalLink) {
+            view.status = 'stale';
+            view.retryLink = originalLink;
           } else if (preferred?.hash) {
             const matches = view.rows.filter((row) => row.hash === preferred?.hash && !row.stale &&
               row.line === Number(preferred?.line) && row.column === Number(preferred?.column) &&
@@ -209,7 +238,15 @@ export function nativeBridge(
             evidence.accept({ type: 'selected', reference });
             history?.select(reference);
           }
-          view = { ...view, selected: id, focus: id < view.count ? id : view.focus, source: String(data.source), reference };
+          view = {
+            ...view,
+            selected: id,
+            focus: (id < view.count ? id : view.focus),
+            source: String(data.source),
+            reference,
+            retryLink: (typeof link === 'string' ? link : undefined),
+            status: (['stale', 'candidates', 'not_found'].includes(String(view.status)) ? undefined : view.status),
+          };
           if (shouldShare) {
             shouldShare = false;
             if (!reference) {

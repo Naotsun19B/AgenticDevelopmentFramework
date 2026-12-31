@@ -137,6 +137,8 @@ export default function contribute(server: PluginServerContext): () => void {
           await refresh(entry, lifetime.signal);
           await emit({ type: 'updated' });
         } catch (reason) {
+          // The pipe is closed, but a confirmed retry must still reach the permission check.
+          isUpdating = false;
           await emit({ type: failure(reason) });
         }
       }
