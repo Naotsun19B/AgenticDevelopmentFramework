@@ -57,8 +57,15 @@ _PACKAGE_RUNNER: Final = "npx"
 _PACKAGER_ARGUMENTS: Final = ("--yes", "@vscode/vsce")
 
 # Packager arguments that build a package from the current folder. The generated extensions
-# carry no dependencies, no repository address and no license file of their own.
-_PACKAGE_ARGUMENTS: Final = ("package", "--no-dependencies", "--allow-missing-repository", "--skip-license")
+# carry no dependencies, no repository address and no license file of their own. Without that
+# address the packager cannot rewrite the relative links of a README and would stop at the first.
+_PACKAGE_ARGUMENTS: Final = (
+    "package",
+    "--no-dependencies",
+    "--allow-missing-repository",
+    "--skip-license",
+    "--no-rewrite-relative-links",
+)
 
 # Folder of a scratch folder that holds the laid-out sources of an extension.
 _STAGED_SOURCES_DIRECTORY: Final = "source"
