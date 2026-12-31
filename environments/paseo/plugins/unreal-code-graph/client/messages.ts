@@ -69,6 +69,9 @@ const EN = {
   done: 'Added to draft',
   unavailable: 'Chat unavailable. Copy the reference or choose again.',
   invalid: 'This symbol cannot be safely formatted.',
+  openFile: 'Open source in Paseo',
+  openedEditor: 'Opened on the PC running the daemon.',
+  editorFailed: 'Could not open the source. Search again, or check that the file still exists.',
   ready: 'Ready',
 } as const;
 
@@ -141,6 +144,9 @@ const JA: Record<keyof typeof EN, string> = {
   done: '下書きに追記しました',
   unavailable: '追記できません。コピーするか共有先を選び直してください。',
   invalid: '安全に整形できないシンボルです。',
+  openFile: 'ソースを Paseo で開く',
+  openedEditor: 'デーモンを実行している PC で開きました。',
+  editorFailed: 'ソースを開けませんでした。検索し直すか、ファイルの有無を確認してください。',
   ready: '接続済み',
 };
 

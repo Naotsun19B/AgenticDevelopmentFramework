@@ -48,6 +48,26 @@ export const WATCH = defineSubscription({
   event: z.string().max(65536),
 });
 
+/** Editors the daemon can start, by the name shown in the menu. */
+export const EDITORS = { code: 'VS Code', rider: 'Rider', visual: 'Visual Studio' } as const;
+
+/** An editor from the fixed list. Clients never send a program or an argument. */
+export type EditorId = keyof typeof EDITORS;
+
+const ROW_NUMBER = z.number().int().nonnegative();
+/** Requests the daemon answers itself instead of passing them to the UCG process. */
+export const HOST_ACTION = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('editor'),
+    editor: z.enum(['code', 'rider', 'visual']),
+    generation: ROW_NUMBER,
+    id: ROW_NUMBER,
+  }).strict(),
+]);
+
+/** A validated request for the daemon. */
+export type HostAction = z.infer<typeof HOST_ACTION>;
+
 /** Return only acceptance through RPC. Large results go to the owning subscription. */
 export const SEND = defineRpc({
   name: 'graph.send',

@@ -17,6 +17,10 @@
       "from": "shared:chat-starter"
     },
     {
+      "to": "client/vendored-modules/file-tab",
+      "from": "shared:file-tab"
+    },
+    {
       "to": "server/vendored-modules/new-chat-defaults",
       "from": "shared:new-chat-defaults"
     }

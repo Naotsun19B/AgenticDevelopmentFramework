@@ -2,13 +2,14 @@ import type { PluginServerContext } from '@getpaseo/plugin/server';
 import { createHash, randomBytes } from 'node:crypto';
 
 import { inlineSetup } from './server/approval';
+import { installedEditors, openInEditor, searchedRows, sourceLocation } from './server/editors';
 import { sharedHistory } from './server/history';
 import { connect } from './server/process';
 import { configure } from './server/setup';
 import { hasSetup } from './server/skill';
 import { bindings, canonical, choices, health, refresh, verify } from './server/targets';
 import { newChatDefaultForStart } from './server/vendored-modules/new-chat-defaults/store';
-import { DEFAULTS, SEND, SETUP, WATCH } from './shared/contracts';
+import { DEFAULTS, HOST_ACTION, SEND, SETUP, WATCH, type HostAction } from './shared/contracts';
 import type { Fields } from './shared/protocol';
 
 const STATES = new Set(['old', 'missingTool', 'mismatch', 'missingDatabase', 'denied']);
@@ -71,6 +72,8 @@ export default function contribute(server: PluginServerContext): () => void {
     let history: ReturnType<typeof subscribe> | undefined;
     let output = Promise.resolve();
     let isUpdating = false;
+    let isOpening = false;
+    const searched = searchedRows();
     function invalidate(changed: string): void {
       if (changed === workspace) {
         close();
@@ -143,6 +146,21 @@ export default function contribute(server: PluginServerContext): () => void {
         }
       }
 
+      // The row is looked up here, so a client cannot make the daemon open an arbitrary path.
+      async function openSource({ editor, generation, id }: HostAction): Promise<void> {
+        isOpening = true;
+        let isOpened = false;
+        try {
+          await openInEditor(editor, sourceLocation(searched.find(generation, id), selected));
+          isOpened = true;
+        } catch {
+          // The client only learns that it failed. Paths stay on the daemon.
+        } finally {
+          isOpening = false;
+        }
+        await emit({ type: 'editor', isOpened });
+      }
+
       sessions.set(key, {
         close,
         send(owner, line) {
@@ -159,19 +177,30 @@ export default function contribute(server: PluginServerContext): () => void {
             void update().catch(close);
             return true;
           }
+
+          const action = HOST_ACTION.safeParse(JSON.parse(line));
+          if (action.success) {
+            if (isOpening || !pipe) {
+              return false;
+            }
+            void openSource(action.data).catch(close);
+            return true;
+          }
           return pipe?.send(line) ?? false;
         },
       });
       const historyId = createHash('sha256').update(JSON.stringify([
         selected.daemon, workspace, selected.root, selected.database, selected.label, selected.engine,
       ])).digest('hex');
-      await emit({ type: 'binding', label: selected.label, key, historyId, files, allowIndex: selected.allowIndex, engine: selected.engine?.label });
+      await emit({ type: 'binding', label: selected.label, key, historyId, files, allowIndex: selected.allowIndex, engine: selected.engine?.label,
+        editors: [...installedEditors().keys()] });
       if (files !== null && !lifetime.signal.aborted) {
         history = subscribe(historyId, selected.label, key, (state) => {
           void emit(state).catch(close);
         });
         pipe = connect(selected, (message, command, replay) => {
           if (command && !isUpdating && !lifetime.signal.aborted) {
+            searched.observe(command, message.data as Fields);
             history?.observe(command, message.data as Fields, !!replay);
           }
           return emit(message);

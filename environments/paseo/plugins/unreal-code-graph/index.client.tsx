@@ -15,7 +15,7 @@ import {
 } from '@getpaseo/plugin/client';
 import { copyText, Markdown } from '@getpaseo/plugin/client/ui';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { z } from 'zod';
 
 import { CitationCards } from './client/vendored-modules/graph-citations/cards';
@@ -29,7 +29,8 @@ import { draft, once, sameWorkspacePath } from './client/reference';
 import { Registration } from './client/registration';
 import { isTemplateCandidate, openEmptyChat } from './client/vendored-modules/chat-starter/chat-starter';
 import { useLatestChatTemplate } from './client/vendored-modules/chat-starter/latest-template';
-import { DEFAULTS, SEND, SETUP, WATCH } from './shared/contracts';
+import { openFileTab } from './client/vendored-modules/file-tab/open-file-tab';
+import { DEFAULTS, EDITORS, SEND, SETUP, WATCH, type EditorId } from './shared/contracts';
 import { snapshot, symbolName } from './shared/history';
 import { lines, type Fields } from './shared/protocol';
 
@@ -40,6 +41,11 @@ const SKILLS = {
   Claude: '/unreal-toolbox:setup-code-graph',
   Antigravity: '/unreal-toolbox-setup-code-graph',
 } as const;
+
+/** A phone cannot show the PC's editor, whether it runs the app or a browser. */
+function isPhone(): boolean {
+  return Platform.OS !== 'web' || /Android|iPhone|iPad|Mobile/i.test(globalThis.navigator?.userAgent ?? '');
+}
 
 type Props = PluginWorkspacePanelProps & {
   // The plugin instance that owns the composers.
@@ -112,6 +118,7 @@ function Panel(props: Props): ReactElement {
   const destinationRoot = useWorkspace(destinationId, (item) => item.directory);
   const destinations = useWorkspaces({ hosts: [host.id], where: (item) => !item.archivingAt });
   const workspaceLayout = useWorkspaceLayout(destinationId);
+  const ownLayout = useWorkspaceLayout(workspace);
   const paseo = usePaseo();
   const template = useLatestChatTemplate(destinationId, host.id);
   const query = useMemo(() => ({
@@ -270,6 +277,9 @@ function Panel(props: Props): ReactElement {
           throw new Error('invalid');
         }
         setConnected(true);
+        return;
+      case 'editor':
+        setState(message.isOpened === true ? 'openedEditor' : 'editorFailed');
         return;
       case 'result':
         bridge.current?.receive(message);
@@ -514,6 +524,29 @@ function Panel(props: Props): ReactElement {
     channel?.open({ name, mode });
   }
 
+  const editors = (isPhone() ? [] : (binding.editors ?? []) as EditorId[]);
+
+  /** Name the row only. The daemon looks up its path. */
+  function openEditor(editor: EditorId, id: number): void {
+    close();
+    const line = JSON.stringify({ type: 'editor', editor, generation: mobile.generation, id });
+    void send({ ...scope, key: key.current, line }).then((isAccepted) => {
+      if (!isAccepted) {
+        setState('editorFailed');
+      }
+    }).catch(() => setState('editorFailed'));
+  }
+
+  function openFile(id: number): void {
+    close();
+    const row = mobile.rows[id];
+    try {
+      openFileTab(ownLayout, directory, String(row.path), Number(row.line));
+    } catch {
+      setState('editorFailed');
+    }
+  }
+
   const title = review ? t('review') : menu ? menu.name :
     drawer === 'settings' ? (japanese ? '索引と接続' : 'Index and connection') :
     drawer === 'activity' ? (japanese ? 'AI の探索履歴' : 'AI activity') :
@@ -648,6 +681,13 @@ function Panel(props: Props): ReactElement {
                     </>
                   ) : menu ? (
                     <>
+                      {editors.map((editor) => (
+                        <View key={editor}>{action(
+                          (japanese ? EDITORS[editor] + ' で開く' : 'Open in ' + EDITORS[editor]),
+                          () => openEditor(editor, menu.id),
+                        )}</View>
+                      ))}
+                      {!editors.length && action(t('openFile'), () => openFile(menu.id))}
                       {action(japanese ? 'チャットに共有…' : 'Share to chat…', () => {
                         setMenu(undefined);
                         channel?.review(menu.id);

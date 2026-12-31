@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,6 +82,60 @@ test('check trusted workspace, missing DB, old installation and multiple choices
     writeFileSync(join(root, application), 'standalone-only', 'utf8');
   }
   assert.throws(() => desktop({ ...first, bin: root }), /old/);
+});
+
+test('open only rows of the latest search inside an exposed root, with a fixed editor', OPTIONS, async (context) => {
+  const { editorArguments, installedEditors, searchedRows, sourceLocation } =
+    await import(pathToFileURL(join(GENERATED!, 'server/editors.ts')).href);
+  const { HOST_ACTION } = await import(pathToFileURL(join(GENERATED!, 'shared/contracts.ts')).href);
+  const folder = mkdtempSync(join(tmpdir(), 'graph editors '));
+  context.after(() => rmSync(folder, { recursive: true, force: true }));
+  const [root, engine, outside] = ['project', 'engine', 'project-other'].map((name) => {
+    const directory = join(folder, name);
+    mkdirSync(directory);
+    writeFileSync(join(directory, 'A #1.cpp'), 'void Run(){}', 'utf8');
+    return directory;
+  });
+  const row = (directory: string, line: unknown = 3) => ({ path: join(directory, 'A #1.cpp').replaceAll('\\', '/'), line });
+  const location = sourceLocation(row(root), { root });
+  assert.deepEqual(location, { path: join(root, 'A #1.cpp'), line: 3 });
+  assert.throws(() => sourceLocation(row(engine), { root }), /mismatch/);
+  assert.equal(sourceLocation(row(engine), { root, engine: { label: 'Engine', root: engine } }).line, 3);
+  assert.throws(() => sourceLocation(row(outside), { root }), /mismatch/);
+  assert.throws(() => sourceLocation({ path: join(root, '../project-other/A #1.cpp'), line: 3 }, { root }), /mismatch/);
+  symlinkSync(outside, join(root, 'link'), 'junction');
+  assert.throws(() => sourceLocation(row(join(root, 'link')), { root }), /mismatch/);
+  assert.throws(() => sourceLocation({ path: root, line: 3 }, { root }), /mismatch/);
+  assert.throws(() => sourceLocation(row(join(root, 'missing')), { root }));
+  for (const line of [0, 1.5, '3', undefined]) {
+    assert.throws(() => sourceLocation({ ...row(root), line }, { root }), /invalid/);
+  }
+
+  const { path } = location;
+  assert.deepEqual(editorArguments('code', location), ['--goto', path + ':3']);
+  assert.deepEqual(editorArguments('rider', location), ['--line', '3', path]);
+  assert.deepEqual(editorArguments('visual', location), ['/Edit', path, '/Command', 'Edit.Goto 3']);
+
+  const rider = join(folder, 'JetBrains/JetBrains Rider 2026.2/bin');
+  mkdirSync(rider, { recursive: true });
+  mkdirSync(join(folder, 'JetBrains/Rider/bin'), { recursive: true });
+  writeFileSync(join(rider, 'rider64.exe'), '', 'utf8');
+  const editors = installedEditors({ ProgramFiles: folder, LOCALAPPDATA: folder });
+  assert.deepEqual([...editors], [['rider', join(rider, 'rider64.exe')]]);
+
+  const searched = searchedRows();
+  assert.throws(() => searched.find(1, 0), /changedResults/);
+  searched.observe({ op: 'search' }, { generation: 2, rows: ['first'] });
+  searched.observe({ op: 'preview' }, { source: '' });
+  assert.equal(searched.find(2, 0), 'first');
+  assert.throws(() => searched.find(1, 0), /changedResults/);
+  searched.observe({ op: 'search' }, { error: 'failed' });
+  assert.throws(() => searched.find(2, 0), /changedResults/);
+
+  const action = { type: 'editor', editor: 'code', generation: 2, id: 0 };
+  assert.equal(HOST_ACTION.safeParse(action).success, true);
+  assert.equal(HOST_ACTION.safeParse({ ...action, editor: 'cmd.exe' }).success, false);
+  assert.equal(HOST_ACTION.safeParse({ ...action, path: 'C:/Windows/notepad.exe' }).success, false);
 });
 
 test('two subscribers have independent pipes and revoked keys cannot address a new panel', OPTIONS, async (context) => {
