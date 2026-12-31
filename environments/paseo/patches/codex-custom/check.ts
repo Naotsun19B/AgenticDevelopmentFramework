@@ -18,7 +18,7 @@ async function check() {
     process.exit(1);
   }, 30000);
   const logger = pino({ level: "silent" });
-  const { serverBundle } = await compileDirectoryPlugin(resolve(__dirname, 'plugin'), '0.22.1');
+  const { serverBundle } = await compileDirectoryPlugin(resolve(__dirname, 'plugin'), '0.23.2');
   assert(serverBundle);
   const registry = new PluginAgentClientRegistry(logger);
   const plugin = evaluateBundle(serverBundle);

@@ -34,13 +34,13 @@ async function waitFor(description: string, isMet: () => boolean): Promise<void>
 /** Run the actual Paseo plugin loader and ACP adapter. Live mode only lists session directories. */
 async function check(): Promise<void> {
   const root = __dirname;
-  const { serverBundle } = await compileDirectoryPlugin(resolve(root, 'plugin'), '0.22.1');
+  const { serverBundle } = await compileDirectoryPlugin(resolve(root, 'plugin'), '0.23.2');
   assert(serverBundle);
   const logger = pino({ level: 'silent' });
   const registry = new PluginAgentClientRegistry(logger);
   const registrations: ProviderRegistration[] = [];
   const sources: UsageSourceRegistration[] = [];
-  const cleanup = evaluateBundle(serverBundle)({
+  const cleanup = await evaluateBundle(serverBundle)({
     registerUsageSource(source: UsageSourceRegistration) {
       sources.push(source);
     },
