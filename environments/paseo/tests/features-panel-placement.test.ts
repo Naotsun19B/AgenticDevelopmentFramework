@@ -1,4 +1,4 @@
-// Where the Features panel opens and where the documents chosen in it go. Run from the repository root:
+// Where the Features panel sits and where the documents chosen in it go. Run from the repository root:
 //
 //   node --import ./tests/support/resolve-ts.mjs --test environments/paseo/tests/features-panel-placement.test.ts
 
@@ -7,11 +7,7 @@ import { describe, test } from 'node:test';
 
 import type { PluginLayoutTab, PluginPane, PluginWorkspaceLayoutState } from '@getpaseo/plugin/client';
 
-import {
-  featuresLocationFor,
-  isInExplorer,
-  mainPaneIdOf,
-} from '../plugins/features-panel/client/panel-placement';
+import { isInExplorer, mainPaneIdOf } from '../plugins/features-panel/client/panel-placement';
 
 /** The Features panel's qualified ID in the layouts below. */
 const PANEL_ID = 'features-panel/features';
@@ -43,15 +39,6 @@ function layoutState(tabs: readonly PluginLayoutTab[], isExplorerVisible: boolea
     explorer: { visible: isExplorerVisible },
   };
 }
-
-describe('featuresLocationFor', () => {
-  test('a phone gets the Explorer and a wide window a workspace tab', () => {
-    assert.equal(featuresLocationFor(390), 'explorer');
-    assert.equal(featuresLocationFor(599), 'explorer');
-    assert.equal(featuresLocationFor(600), 'workspace');
-    assert.equal(featuresLocationFor(1920), 'workspace');
-  });
-});
 
 describe('isInExplorer', () => {
   test('tells an Explorer tab from a tab in a main pane', () => {

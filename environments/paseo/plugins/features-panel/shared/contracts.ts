@@ -45,20 +45,6 @@ export const qaWatch = defineSubscription({
 });
 
 /**
- * Tells which of the given workspace directories hold an .ai-work folder and which
- * hold a Q&A log, so the header's Features and Q&A buttons are offered only where
- * their panel has something to show.
- */
-export const aiWorkPresence = defineRpc({
-  name: 'features.presence',
-  input: z.object({ directories: z.array(z.string().min(1)) }),
-  output: z.object({
-    withAiWork: z.array(z.string()),
-    withQaLog: z.array(z.string()),
-  }),
-});
-
-/**
  * Reads one document under the workspace's .ai-work folder so the document tab can
  * show it rendered, with a link that opens the file itself in Paseo's file tab.
  */

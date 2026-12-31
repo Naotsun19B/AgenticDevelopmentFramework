@@ -1,9 +1,6 @@
 import type { PluginServerContext } from '@getpaseo/plugin/server';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 
 import {
-  aiWorkPresence,
   documentRead,
   featuresWatch,
   itemRange,
@@ -18,7 +15,6 @@ import { readItemRange } from './server/item-range';
 import { watchFeatures, watchQa } from './server/features-watcher';
 import { searchQa } from './server/qa-searcher';
 import { startSettingsService } from './server/settings-watch';
-import { QA_LOG_FOLDERS } from './server/snapshot-reader';
 import { newChatDefaultForStart } from './server/vendored-modules/new-chat-defaults/store';
 import { registerQuestionBackground } from './server/vendored-modules/question-background/background-service';
 
@@ -40,10 +36,6 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(itemRange, readItemRange);
   server.handle(qaSearch, searchQa);
   server.handle(newChatDefaultRead, ({ provider }) => newChatDefaultForStart(provider));
-  server.handle(aiWorkPresence, ({ directories }) => ({
-    withAiWork: directories.filter((directory) => AI_WORK_PARSER.WORKFLOW_ROOTS.some((root) => existsSync(join(directory, root)))),
-    withQaLog: directories.filter((directory) => QA_LOG_FOLDERS.some((folder) => existsSync(join(directory, folder)))),
-  }));
   registerQuestionBackground(server);
   return startSettingsService(server);
 }
