@@ -1,0 +1,6 @@
+{
+  "id": "android-performance",
+  "name": "Android Performance",
+  "description": "Record foreground JavaScript delays and RPC timings alongside daemon metrics.",
+  "requirements": { "paseo": ">=0.22.1" }
+}
