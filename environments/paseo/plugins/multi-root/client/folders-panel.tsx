@@ -15,9 +15,11 @@ import {
 } from '@getpaseo/plugin/client';
 import { Icon, ScrollView, TextInput } from '@getpaseo/plugin/client/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactElement, useMemo, useState } from 'react';
+import { type ReactElement, useMemo, useState, useSyncExternalStore } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { z } from 'zod';
+
+import { useForeground } from './vendored-modules/use-foreground';
 
 import {
   folderBrowse,
@@ -74,6 +76,9 @@ function folderQueryKey(workspaceId: string, folder: string): readonly string[] 
 
 /** The services the rows share, handed down instead of threaded through every row. */
 interface TreeServices {
+  // Retained tabs should not poll their expanded directories.
+  isVisible: boolean;
+
   // The shared reader for this panel's open folders.
   readFolder: ReturnType<typeof createFolderReader>;
 
@@ -267,6 +272,7 @@ function FolderChildren({ services, folder, depth }: {
   const { t } = useTranslation(messages);
   const listing = useQuery({
     queryKey: folderQueryKey(workspaceId, folder),
+    enabled: services.isVisible,
     queryFn: () => services.readFolder(folder),
     retry: false,
     refetchInterval: (query) => folderRefreshInterval(query.state.status === 'error'),
@@ -687,6 +693,18 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
   const [isEditing, setIsEditing] = useState(false);
   const queryClient = useQueryClient();
   const workspaceLayout = useWorkspaceLayout(workspaceId);
+  const isForeground = useForeground(750);
+  const subscribeLayout = useMemo(
+    () => (listener: () => void) => workspaceLayout.subscribe(listener),
+    [workspaceLayout],
+  );
+  const isShown = useSyncExternalStore(
+    subscribeLayout,
+    () => {
+      const layout = workspaceLayout.get();
+      return layout.focusedTabId === tab.id || layout.panes.some((pane) => pane.activeTabId === tab.id);
+    },
+  );
   const workspaceDirectory = useWorkspace(workspaceId, (workspace) => workspace.directory);
   const hostId = useWorkspace(workspaceId, (workspace) => workspace.hostId);
   const projectId = useWorkspace(workspaceId, (workspace) => workspace.project?.id ?? null);
@@ -749,6 +767,7 @@ export function FoldersPanel({ theme, workspaceId, tab }: PluginWorkspacePanelPr
     refresh,
   });
   const services: TreeServices = {
+    isVisible: isForeground && isShown,
     readFolder,
     theme,
     workspaceId,

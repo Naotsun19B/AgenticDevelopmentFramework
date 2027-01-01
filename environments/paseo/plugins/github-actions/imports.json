@@ -1,6 +1,10 @@
 {
   "imports": [
     {
+      "to": "client/vendored-modules/use-foreground.ts",
+      "from": "shared:foreground/use-foreground.ts"
+    },
+    {
       "to": "client/vendored-modules/workspace-action-badge.tsx",
       "from": "shared:workspace-badge/workspace-action-badge.tsx"
     },

@@ -1,12 +1,15 @@
 import type { PluginServerContext } from '@getpaseo/plugin/server';
 
+import { discovery, limitConcurrency, repositoryCache } from './server/overview-cache';
 import { detectRepository, githubActions, overview } from './server/vendored-modules/github-actions/actions';
 import { DISPATCH, HISTORY, JOBS, LOG, OVERVIEW, type Summary, type Target } from './shared/contracts';
 
 /** Bind GitHub operations to workspaces discovered by the daemon. */
 export default function contribute(server: PluginServerContext): () => void {
   const watched = new Map<string, Summary>();
-  const cache = new Map<string, { expires: number; value: Promise<Omit<Summary, 'workspaceId'>> }>();
+  let isDisposed = false;
+  const discover = discovery<Map<string, string>>();
+  const probe = limitConcurrency(4);
 
   const read = async (repository: string): Promise<Omit<Summary, 'workspaceId'>> => {
     try {
@@ -16,50 +19,49 @@ export default function contribute(server: PluginServerContext): () => void {
     }
   };
 
+  const cache = repositoryCache(read, (snapshot) => (
+    snapshot.error || (snapshot.current && snapshot.current.status !== 'completed') ? 10000 : 90000
+  ));
+
   server.handle(OVERVIEW, async (_input, { paseo }) => {
-    const results: Summary[] = [];
-    let cursor: string | undefined;
-    do {
-      const listing = await paseo.workspaces.list({ page: { limit: 200, cursor } });
-      await Promise.all(listing.entries.map(async (workspace) => {
-        const directory = workspace.workspaceDirectory ?? workspace.projectRootPath;
-        if (workspace.archivingAt || !directory) {
-          return;
-        }
+    const workspaces = await discover(async () => {
+      const directories = new Map<string, Promise<string | undefined>>();
+      const mapping = new Map<string, string>();
+      let cursor: string | undefined;
+      do {
+        const listing = await paseo.workspaces.list({ page: { limit: 200, cursor } });
+        await Promise.all(listing.entries.map(async (workspace) => {
+          const directory = workspace.workspaceDirectory ?? workspace.projectRootPath;
+          if (workspace.archivingAt || !directory) {
+            return;
+          }
 
-        const repository = await detectRepository(directory);
-        if (!repository) {
-          return;
-        }
+          const detected = directories.get(directory) ?? probe(() => detectRepository(directory));
+          directories.set(directory, detected);
+          const repository = await detected;
+          if (repository) {
+            mapping.set(workspace.id, repository);
+          }
+        }));
+        cursor = (listing.pageInfo.hasMore ? listing.pageInfo.nextCursor ?? undefined : undefined);
+      } while (cursor);
+      return mapping;
+    });
 
-        let entry = cache.get(repository);
-        if (!entry || entry.expires <= Date.now()) {
-          entry = { expires: Date.now() + 90000, value: read(repository) };
-          cache.set(repository, entry);
-        }
-
-        const snapshot = await entry.value;
-        if (snapshot.current && snapshot.current.status !== 'completed') {
-          entry.expires = Math.min(entry.expires, Date.now() + 10000);
-        }
-
-        results.push({ workspaceId: workspace.id, ...snapshot });
-      }));
-      cursor = (listing.pageInfo.hasMore ? listing.pageInfo.nextCursor ?? undefined : undefined);
-    } while (cursor);
-
-    watched.clear();
-    for (const result of results) {
-      watched.set(result.workspaceId, result);
+    if (isDisposed) {
+      return [];
     }
 
-    for (const repository of cache.keys()) {
-      if (!results.some((result) => result.repository === repository)) {
-        cache.delete(repository);
+    cache.retain(new Set(workspaces.values()));
+    watched.clear();
+    for (const [workspaceId, repository] of workspaces) {
+      const snapshot = cache.lookup(repository);
+      if (snapshot) {
+        watched.set(workspaceId, { workspaceId, ...snapshot });
       }
     }
 
-    return results;
+    return [...watched.values()];
   });
 
   const actionsFor = (target: Readonly<Target>) => {
@@ -77,13 +79,17 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(LOG, (target) => actionsFor(target).log(target.runId));
   server.handle(DISPATCH, async (target) => {
     await actionsFor(target).dispatch(target.workflowId, target.reference, target.inputs);
-    cache.delete(target.repository);
+    if (!isDisposed) {
+      cache.invalidate(target.repository);
+      cache.lookup(target.repository);
+    }
 
     return true;
   });
 
   return () => {
+    isDisposed = true;
     watched.clear();
-    cache.clear();
+    cache.retain(new Set());
   };
 }

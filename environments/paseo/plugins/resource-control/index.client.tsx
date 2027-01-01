@@ -11,6 +11,7 @@ import { type ReactElement, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { ProcessPicker } from './client/process-picker';
+import { useForeground } from './client/vendored-modules/use-foreground';
 import { messages, type Translate } from './client/translations';
 import { readStatus, type Settings, updateSettings } from './shared/contracts';
 import { registerMeter } from './client/vendored-modules/sidebar-meters/register';
@@ -21,11 +22,14 @@ const PRESETS = ['quiet', 'gaming', 'work', 'normal', 'maximum'] as const;
 type WarningKey = 'invalidPreset' | 'invalidTime' | 'invalidTemporary';
 const ROW = { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' } as const;
 
-function useResourceStatus(hostId: string) {
+function useResourceStatus(hostId: string, isPopover = false) {
+  const isReady = useForeground((isPopover ? 0 : 1500));
   const read = useRpc(readStatus);
   return useQuery({
     queryKey: [ITEM_ID, hostId, 'status'],
     queryFn: () => read({}),
+    enabled: isReady,
+    staleTime: 1500,
     refetchInterval: 2000,
     retry: false,
   });
@@ -103,7 +107,7 @@ function ResourcePopover(props: PluginPopoverProps): ReactElement {
 function ResourceControls({ theme, host, layout }: PluginPopoverProps): ReactElement {
   const colors = theme.colors;
   const { t, locale } = useTranslation(messages);
-  const status = useResourceStatus(host.id);
+  const status = useResourceStatus(host.id, true);
   const write = useRpc(updateSettings);
   const save = useMutation({
     mutationFn: (values: Settings) => write(values),

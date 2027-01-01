@@ -10,11 +10,13 @@ import {
 import { Icon, ScrollView } from '@getpaseo/plugin/client/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactElement, useState, useSyncExternalStore } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { AppState, Platform, Pressable, Text, TextInput, View } from 'react-native';
 
 import { DISPATCH, HISTORY, JOBS, LOG, OVERVIEW, type Summary, type Target } from './shared/contracts';
 import { describeRun, runDuration, runState, type Workflow } from './shared/vendored-modules/github-actions/runs';
 import { WorkspaceActionBadge } from './client/vendored-modules/workspace-action-badge';
+import { useForeground } from './client/vendored-modules/use-foreground';
+import { scheduleOverview } from './client/schedule-overview';
 
 const TITLE = 'GitHub Actions';
 const ICON = 'Workflow';
@@ -66,12 +68,13 @@ function panel(target: Readonly<Target>, workflow: Readonly<Workflow>, isForm: b
     const [selected, setSelected] = useState<number>();
     const dispatch = useRpc(DISPATCH);
     const history = useRpc(HISTORY);
+    const isForeground = useForeground();
     const jobs = useRpc(JOBS);
     const log = useRpc(LOG);
     const runs = useQuery({
       queryKey: ['github-actions-history', target],
       queryFn: () => history(target),
-      enabled: !isForm,
+      enabled: isForeground && !isForm,
       refetchInterval: REFRESH_MS,
     });
     const current = runs.data?.find((entry) => entry.id === selected);
@@ -79,13 +82,13 @@ function panel(target: Readonly<Target>, workflow: Readonly<Workflow>, isForm: b
     const details = useQuery({
       queryKey: ['github-actions-jobs', target, selected, isComplete],
       queryFn: () => jobs({ ...target, runId: selected! }),
-      enabled: !!current,
+      enabled: isForeground && !!current,
       refetchInterval: (isComplete ? false : REFRESH_MS),
     });
     const tail = useQuery({
       queryKey: ['github-actions-log', target, selected],
       queryFn: () => log({ ...target, runId: selected! }),
-      enabled: isComplete,
+      enabled: isForeground && isComplete,
       retry: false,
     });
 
@@ -260,7 +263,7 @@ export default function contribute(client: PluginClientContext): () => void {
   const listeners = new Set<() => void>();
   let summaries: Summary[] = [];
   let isDisposed = false;
-  let timer: ReturnType<typeof setTimeout>;
+  let previous = '';
   const listen = (refresh: () => void) => {
     listeners.add(refresh);
 
@@ -303,7 +306,13 @@ export default function contribute(client: PluginClientContext): () => void {
         return;
       }
 
-      summaries = snapshot.filter((entry) => entry.workflows.length || entry.error);
+      const next = snapshot.filter((entry) => entry.workflows.length || entry.error);
+      const serialized = JSON.stringify(next);
+      if (serialized === previous) {
+        return;
+      }
+
+      summaries = next;
       for (const summary of summaries) {
         const { workspaceId, repository, workflows, error } = summary;
         const key = JSON.stringify([repository, workflows, error]);
@@ -333,21 +342,26 @@ export default function contribute(client: PluginClientContext): () => void {
         }
       }
 
+      previous = serialized;
       listeners.forEach((refreshBadge) => refreshBadge());
     } catch (error) {
       console.warn('GitHub Actions refresh failed', error);
-    } finally {
-      if (!isDisposed) {
-        timer = setTimeout(() => void refresh(), REFRESH_MS);
-      }
     }
   };
 
-  void refresh();
+  const activate = scheduleOverview(refresh, REFRESH_MS);
+  const isAndroid = Platform.OS === 'android';
+  const subscription = (
+    isAndroid ?
+    AppState.addEventListener('change', (state) => activate(state === 'active', 3500)) :
+    undefined
+  );
+  activate(!isAndroid || AppState.currentState === 'active', (isAndroid ? 3500 : 0));
 
   return () => {
     isDisposed = true;
-    clearTimeout(timer);
+    subscription?.remove();
+    activate(false);
     removeBadge();
     buttons.forEach((button) => button.remove());
   };
