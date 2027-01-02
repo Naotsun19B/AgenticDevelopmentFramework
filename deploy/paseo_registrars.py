@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Final
 
@@ -59,6 +60,10 @@ _CHECK_SCRIPT: Final = "typecheck"
 
 # Status the daemon reports for a plugin that loaded.
 _STATUS_RUNNING: Final = "running"
+
+# Number of plugins checked at the same time. A check waits for the package manager and then keeps one
+# compiler busy, so a few at once shorten the deploy without taking over the computer.
+_CHECK_WORKERS: Final = 6
 
 # Longest excerpt of a failed command's output shown to the user, in characters.
 _OUTPUT_EXCERPT_LENGTH: Final = 4000
@@ -115,15 +120,10 @@ class PaseoRegistrar:
         except RegistrationError as error:
             return [str(error)]
 
-        failures: list[str] = []
-        for plugin_id in plugin_ids:
-            try:
-                self._check_plugin(plugin_id, desired_state)
-            except RegistrationError as error:
-                _discard(_check_directory(self._locations, plugin_id))
-                failures.append(f"Paseo plugin '{plugin_id}': {error}")
-
-        return failures
+        # Every plugin has a scratch folder of its own, so the checks do not touch each other's files.
+        with ThreadPoolExecutor(max_workers=_CHECK_WORKERS) as executor:
+            outcomes = executor.map(lambda plugin_id: self._check_failure(plugin_id, desired_state), plugin_ids)
+            return [failure for failure in outcomes if failure is not None]
 
     def add(self, registration: Registration) -> None:
         """Make the daemon load the generated plugin, and check that it runs."""
@@ -160,6 +160,16 @@ class PaseoRegistrar:
         loaded_plugins = self._loaded_plugins()
         if loaded_plugins.pop(plugin_id, None) is not None:
             self._save_loaded_plugins(loaded_plugins)
+
+    def _check_failure(self, plugin_id: str, desired_state: DesiredState) -> str | None:
+        """Check one plugin and return why it cannot be loaded, or None when it can."""
+        try:
+            self._check_plugin(plugin_id, desired_state)
+        except RegistrationError as error:
+            _discard(_check_directory(self._locations, plugin_id))
+            return f"Paseo plugin '{plugin_id}': {error}"
+
+        return None
 
     def _check_plugin(self, plugin_id: str, desired_state: DesiredState) -> None:
         """Lay a plugin out in its scratch folder and type-check it there."""
