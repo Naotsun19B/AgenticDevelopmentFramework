@@ -11,6 +11,8 @@ import {
   type UsageReportView,
   providerStatusRefresh,
   providerStatusWatch,
+  providerUpdateDismiss,
+  providerUpdateStart,
 } from '../shared/contracts';
 import { readSettings, settingsPath } from './vendored-modules/provider-status-settings/settings-store';
 import { createStatusMonitors } from './status-monitors';
@@ -59,6 +61,7 @@ export function startProviderWatch(server: PluginServerContext): () => void {
   let lastSnapshot: ProviderStatusSnapshot = {
     reports: [],
     statuses: [],
+    updates: [],
     settings: readSettings(),
     fetchedAt: null,
     error: null,
@@ -176,14 +179,24 @@ export function startProviderWatch(server: PluginServerContext): () => void {
 
   // Plugin Settings writes the file from another plugin, so the row follows the file itself.
   const watchedSettingsPath = settingsPath();
-  const updates = watchProviderUpdates(server.notifications, createDaemonClient, readSettings);
+  const updates = watchProviderUpdates(
+    (views) => publish({ ...lastSnapshot, updates: views }),
+    createDaemonClient,
+    readSettings,
+  );
+  server.handle(providerUpdateStart, async ({ provider }) => ({ reason: updates.start(provider) }));
+  server.handle(providerUpdateDismiss, async ({ provider, release }) => {
+    updates.dismiss(provider, release);
+    return {};
+  });
+
   const onSettingsFileChange = (): void => {
     const settings = readSettings();
     if (JSON.stringify(settings.updates) !== JSON.stringify(lastSnapshot.settings.updates)) {
       updates.refresh();
     }
 
-    publish({ ...lastSnapshot, settings });
+    publish({ ...lastSnapshot, settings, updates: updates.views() });
   };
   watchFile(watchedSettingsPath, { interval: SETTINGS_CHECK_INTERVAL_MS, persistent: false }, onSettingsFileChange);
 

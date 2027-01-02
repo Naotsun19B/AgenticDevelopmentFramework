@@ -9,6 +9,20 @@ export const JA_MESSAGES = {
   sidebar: {
     itemTitle: '{{source}} の状態',
   },
+  updates: {
+    itemTitle: 'プロバイダーの更新',
+    available: '{{provider}} の更新があります',
+    updating: '{{provider}} を更新中…',
+    succeeded: '{{provider}} を更新しました',
+    failed: '{{provider}} の更新に失敗しました',
+    newVersion: '新しいバージョンが利用できます。',
+    manual: 'Paseo からは更新できません。インストール時と同じ方法で更新してください。',
+    update: '更新',
+    updatingAction: '更新中…',
+    retry: '再試行',
+    instructions: '更新手順',
+    dismiss: '閉じる',
+  },
   details: {
     weekly: '週次予測（ローカル履歴）',
     raw: '重み付け前',

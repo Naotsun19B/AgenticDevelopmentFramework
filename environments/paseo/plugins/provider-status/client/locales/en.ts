@@ -5,6 +5,20 @@ export const EN_MESSAGES = {
   sidebar: {
     itemTitle: '{{source}} status',
   },
+  updates: {
+    itemTitle: 'Provider updates',
+    available: '{{provider}} update available',
+    updating: 'Updating {{provider}}',
+    succeeded: '{{provider}} updated',
+    failed: '{{provider}} update failed',
+    newVersion: 'A new version is available.',
+    manual: 'Paseo cannot install this update. Update it the way you installed it.',
+    update: 'Update',
+    updatingAction: 'Updating...',
+    retry: 'Retry',
+    instructions: 'Update instructions',
+    dismiss: 'Dismiss',
+  },
   details: {
     weekly: 'Weekly forecast (local history)',
     raw: 'Unweighted',

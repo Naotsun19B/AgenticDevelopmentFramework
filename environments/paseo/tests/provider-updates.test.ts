@@ -60,18 +60,38 @@ test('provider choices require explicit booleans and survive a settings round tr
   }
 });
 
-test('only opted-in enabled providers act, and a release is announced once', async (context) => {
+test('only opted-in enabled providers act, and a closed release stays closed', async (context) => {
+  const previousHome = process.env.ADF_HOME;
+  const home = mkdtempSync(join(tmpdir(), 'provider-update-home-'));
+  process.env.ADF_HOME = home;
+  context.after(() => {
+    if (previousHome === undefined) {
+      delete process.env.ADF_HOME;
+    } else {
+      process.env.ADF_HOME = previousHome;
+    }
+
+    rmSync(home, { recursive: true, force: true });
+  });
+
   // Load the same vendored provider aliases as the deployed server.
   const directory = mkdtempSync(join(tmpdir(), 'provider-update-layout-'));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
   const layout = fileURLToPath(new URL('../tools/lay_out_plugins.py', import.meta.url));
   execFileSync(process.env.ADF_TEST_PYTHON ?? 'python', [layout, directory]);
   const entry = pathToFileURL(join(directory, 'provider-status', 'server', 'provider-updates.ts'));
-  const { checkUpdates }: typeof import('../plugins/provider-status/server/provider-updates') = await import(entry.href);
+  const { checkUpdates, installUpdate }: typeof import('../plugins/provider-status/server/provider-updates') =
+    await import(entry.href);
+  const offersEntry = pathToFileURL(join(directory, 'provider-status', 'server', 'update-offers.ts'));
+  const { createUpdateOffers }: typeof import('../plugins/provider-status/server/update-offers') =
+    await import(offersEntry.href);
   const checked: string[] = [];
   const updated: string[] = [];
-  const notices: string[] = [];
-  const announced = new Map<string, string>();
+  const offers = createUpdateOffers(() => {});
+  context.after(() => offers.dispose());
+  const cards = () => offers.views().map((view) => `${view.provider}|${view.release}|${view.phase}`);
+  const operation = { id: 'operation', startedAt: '', finishedAt: '' };
+  const succeeded = { operation: { ...operation, status: 'succeeded' as const }, output: [] };
   const names = ['notify', 'auto', 'both', 'disabled', 'missing', 'off', 'manual', 'current', 'revoked'];
   let version = '2.0';
   let isRevoked = false;
@@ -106,15 +126,13 @@ test('only opted-in enabled providers act, and a release is announced once', asy
       },
       async updateProvider(provider) {
         updated.push(provider);
-        return { provider, requestId: provider, error: null, update: null };
+        return { provider, requestId: provider, error: null, update: succeeded };
+      },
+      observeProviderUpdates() {
+        throw new Error('A finished update must not be followed');
       },
     },
-    {
-      async send(input) {
-        notices.push(input.key ?? '');
-        return { status: 'sent', notificationId: 'notice' };
-      },
-    },
+    offers,
     (provider) => {
       if (provider === 'off' || provider.endsWith('-custom') || (provider === 'revoked' && isRevoked)) {
         return undefined;
@@ -122,18 +140,77 @@ test('only opted-in enabled providers act, and a release is announced once', asy
 
       return { shouldNotify: provider !== 'auto', shouldAutoUpdate: provider !== 'notify' };
     },
-    announced,
   );
 
   await run();
   const custom = ['codex-custom', 'antigravity-custom'];
   assert.deepEqual(checked, ['notify', 'auto', 'both', 'manual', 'current', 'revoked', ...custom]);
   assert.deepEqual(updated, ['auto', 'both', ...custom]);
+  const installed = ['auto', 'both', 'codex', 'antigravity'];
+  assert.deepEqual(cards().sort(), [
+    'notify|2.0|available',
+    'manual|2.0|available',
+    ...installed.map((provider) => `${provider}|2.0|succeeded`),
+  ].sort());
+  assert.equal(offers.find('manual')?.canUpdate, false);
+
+  // Closing one release survives a restart, and hides neither another provider nor the next release.
+  offers.dismiss('notify', '1.0');
+  assert.ok(cards().includes('notify|2.0|available'));
+  offers.dismiss('notify', '2.0');
   await run();
-  assert.deepEqual(notices, ['notify|2.0', 'both|2.0', 'manual|2.0', 'codex|2.0', 'antigravity|2.0']);
+  assert.ok(!cards().some((card) => card.startsWith('notify|')));
+  const restarted = createUpdateOffers(() => {});
+  const release = { label: 'Notify', canUpdate: true, updateUrl: null };
+  restarted.offer({ ...release, provider: 'notify', release: '2.0' });
+  assert.deepEqual(restarted.views(), []);
   version = '3.0';
   await run();
-  assert.deepEqual(notices.slice(5), ['notify|3.0', 'both|3.0', 'manual|3.0', 'codex|3.0', 'antigravity|3.0']);
+  assert.ok(cards().includes('notify|3.0|available'));
+
+  await context.test('an installation is followed until it ends', async (installContext) => {
+    installContext.mock.method(console, 'error', () => {});
+    const phases: string[] = [];
+    const followed = createUpdateOffers(() => phases.push(followed.find('codex')?.phase ?? 'removed'));
+    installContext.after(() => followed.dispose());
+    followed.offer({ ...release, provider: 'codex', release: '2.0' });
+    const running = { operation: { ...operation, status: 'running' as const }, output: [] };
+    const failed = { operation: { ...operation, status: 'failed' as const, message: 'No disk space' }, output: [] };
+    let releasedCount = 0;
+    const install = (states: (typeof running | typeof failed | typeof succeeded)[]) => installUpdate(
+      {
+        async updateProvider(provider) {
+          return { provider, requestId: provider, error: null, update: running };
+        },
+        observeProviderUpdates(provider) {
+          const payload = { provider, requestId: provider, error: null, update: states.shift()!, subscriptionId: 'one' };
+          return {
+            subscriptionId: 'one',
+            ready: Promise.resolve(payload),
+            subscribe: () => () => {},
+            async release() {
+              releasedCount += 1;
+            },
+          };
+        },
+      },
+      'codex',
+      'codex-custom',
+      followed,
+      1,
+    );
+
+    await install([running, failed]);
+    assert.equal(followed.find('codex')?.error, 'No disk space');
+
+    // A later check of the same release keeps the failure and its Retry.
+    followed.offer({ ...release, provider: 'codex', release: '2.0' });
+    assert.equal(followed.find('codex')?.phase, 'failed');
+    await install([succeeded]);
+    assert.equal(followed.find('codex')?.phase, 'succeeded');
+    assert.equal(releasedCount, 3);
+    assert.deepEqual(phases, ['available', 'updating', 'failed', 'failed', 'updating', 'succeeded']);
+  });
 
   await context.test('startup failures retry once and disposal cancels a pending retry', async (retryContext) => {
     const { watchProviderUpdates }: typeof import('../plugins/provider-status/server/provider-updates') =
@@ -141,7 +218,9 @@ test('only opted-in enabled providers act, and a release is announced once', asy
     retryContext.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     const errors = retryContext.mock.method(console, 'error', () => {});
     const watcher = watchProviderUpdates(
-      { async send() { throw new Error('Unexpected notification'); } },
+      () => {
+        throw new Error('Unexpected card');
+      },
       () => {
         throw new Error('Unexpected server response: 503');
       },
@@ -151,16 +230,19 @@ test('only opted-in enabled providers act, and a release is announced once', asy
       }),
     );
     // Let the asynchronous client cleanup finish before advancing the clock.
-    await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(errors.mock.callCount(), 1);
     retryContext.mock.timers.tick(30_000);
-    await Promise.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(errors.mock.callCount(), 2);
     retryContext.mock.timers.tick(30_000);
     assert.equal(errors.mock.callCount(), 2);
     watcher.refresh();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(errors.mock.callCount(), 3);
     watcher.dispose();
     retryContext.mock.timers.tick(30_000);
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(errors.mock.callCount(), 3);
   });
 });

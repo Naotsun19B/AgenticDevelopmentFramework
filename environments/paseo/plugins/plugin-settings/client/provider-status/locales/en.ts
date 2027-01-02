@@ -7,7 +7,7 @@ export const EN_MESSAGES = {
     sidebarRowSection: 'Sidebar row',
     providersFailed: 'Could not list providers ({{reason}})',
     notify: 'Notify me of updates',
-    notifyHint: 'Check hourly and send a Paseo notification when the provider reports an update.',
+    notifyHint: 'Check hourly and show a card with an Update button in the sidebar when the provider reports an update.',
     autoUpdate: 'Update automatically',
     autoUpdateHint: 'Check hourly and install available updates through Paseo where supported.',
     showCopilotInline: 'Show the GitHub Copilot Inline gauge',

@@ -11,7 +11,7 @@ export const JA_MESSAGES = {
     sidebarRowSection: 'サイドバーの行',
     providersFailed: 'プロバイダー一覧を取得できませんでした（{{reason}}）',
     notify: '更新を通知する',
-    notifyHint: '1 時間ごとに確認し、プロバイダーが新しいバージョンを検出したら Paseo で通知します。',
+    notifyHint: '1 時間ごとに確認し、プロバイダーから更新の通知があったら、サイドバーに「更新」ボタン付きのカードを表示します。',
     autoUpdate: '自動で更新する',
     autoUpdateHint: '1 時間ごとに確認し、Paseo から更新できる場合に自動でインストールします。',
     showCopilotInline: 'GitHub Copilot の Inline ゲージを表示',

@@ -12,6 +12,7 @@ import { Pressable } from 'react-native';
 import { arrangeReports, mobileRowsOf, resolvePinnedUsage } from './client/pinned';
 import { providerDetailsOf } from './client/provider-details';
 import { messages } from './client/translations';
+import { updateCardsOf } from './client/update-card';
 import { UsageLine, UsageLineContext } from './client/usage-line';
 import {
   DEFAULT_SETTINGS,
@@ -23,6 +24,9 @@ import { registerMeter } from './client/vendored-modules/sidebar-meters/register
 
 /** The start of each provider row's ID; the usage source's ID follows. */
 const ITEM_ID_PREFIX = 'provider-status-';
+
+/** The ID of the update cards' item; no provider row can have it. */
+const UPDATES_ITEM_ID = 'provider-updates';
 
 /** The latest snapshot and the components drawing it, shared by the row and its popover. */
 interface SnapshotStore {
@@ -150,9 +154,16 @@ function providerItem(
  */
 export default function contribute(client: PluginClientContext): () => void {
   const store: SnapshotStore = {
-    current: { reports: [], statuses: [], settings: DEFAULT_SETTINGS, fetchedAt: null, error: null },
+    current: { reports: [], statuses: [], updates: [], settings: DEFAULT_SETTINGS, fetchedAt: null, error: null },
     listeners: new Set(),
   };
+
+  // Registered before the provider rows, so the cards sit above them, near the app's own update card.
+  const removeUpdates = registerMeter(client, {
+    id: UPDATES_ITEM_ID,
+    title: messages.message('updates.itemTitle'),
+    Component: updateCardsOf(client, () => useSnapshot(store).updates),
+  });
 
   // The remover of each registered provider row, keyed by its usage source's ID.
   const removeItems = new Map<string, PluginCleanup>();
@@ -179,6 +190,7 @@ export default function contribute(client: PluginClientContext): () => void {
 
   return () => {
     subscription();
+    void removeUpdates();
     for (const removeItem of removeItems.values()) {
       void removeItem();
     }

@@ -151,6 +151,29 @@ export interface ProviderStatusView {
   statusPageUrl: string;
 }
 
+/** An update offered on a card in the sidebar. */
+export interface ProviderUpdateView {
+  /** The provider's settings key, such as `claude`; a custom provider shares its native one. */
+  provider: string;
+
+  /** The provider's display name. */
+  label: string;
+
+  /** The new versions, or the provider's own words; null when it names neither. */
+  release: string | null;
+
+  /** Whether Paseo can install the update. */
+  canUpdate: boolean;
+
+  /** The provider's update instructions, when it has any. */
+  updateUrl: string | null;
+
+  /** How the installation is going. */
+  phase: 'available' | 'updating' | 'succeeded' | 'failed';
+
+  /** Why the installation failed; null otherwise. */
+  error: string | null;
+}
 
 /** What the row, its popover and the settings screen show. */
 export interface ProviderStatusSnapshot {
@@ -159,6 +182,9 @@ export interface ProviderStatusSnapshot {
 
   /** The service status of each connected provider whose status page is defined. */
   statuses: ProviderStatusView[];
+
+  /** The updates to show on cards. */
+  updates: ProviderUpdateView[];
 
   /** The user's choices. */
   settings: ProviderStatusSettings;
@@ -190,4 +216,21 @@ export const providerStatusRefresh = defineRpc({
     isRefreshed: z.boolean(),
     reason: z.string().nullable(),
   }),
+});
+
+/** Starts an offered update. The card then follows it through the snapshot. */
+export const providerUpdateStart = defineRpc({
+  name: 'provider-status.update-start',
+  input: z.object({ provider: z.string() }),
+  output: z.object({
+    // Why the update could not start; null when it did.
+    reason: z.string().nullable(),
+  }),
+});
+
+/** Closes the card of one release, which is then not offered again. */
+export const providerUpdateDismiss = defineRpc({
+  name: 'provider-status.update-dismiss',
+  input: z.object({ provider: z.string(), release: z.string().nullable() }),
+  output: z.object({}),
 });
