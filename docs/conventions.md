@@ -454,6 +454,7 @@ node --import ./tests/support/resolve-ts.mjs --test harnesses/<harness>/tests/<p
 python tests/run_all.py                    # すべて実行します
 python tests/run_all.py --list             # 実行対象と除外対象を表示するだけです
 python tests/run_all.py plugins/<pack>     # 指定したパス配下のみ実行します
+python tests/run_all.py --jobs 6          # 6 件ずつ並列で実行します（既定は 1 件ずつ）
 ```
 
 - ハーネスへのログイン、UE、ハーネス自身のテスト機構など、リポジトリ外の環境が必要なテストは `tests/run_all.py` の `EXCLUDED_TESTS` に理由付きで登録して除外します。除外ファイルは実行のたびに理由付きで表示されます。どのファイルにも一致しなくなった項目が残っていると、テストを走らせずに失敗します。

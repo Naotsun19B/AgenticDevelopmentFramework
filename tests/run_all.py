@@ -5,6 +5,7 @@ Usage, from the repository root:
     python tests/run_all.py                            # run everything
     python tests/run_all.py --list                     # print the plan and run nothing
     python tests/run_all.py plugins/peer tests/deploy  # run only the targets below these paths
+    python tests/run_all.py --jobs 6                   # run six targets at the same time
 
 The targets are found by walking the repository, not listed by hand, so a new test is picked up without
 editing this file. Only files below a folder named "tests" are considered:
@@ -41,6 +42,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -400,6 +402,7 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     """Read the command line."""
     parser = argparse.ArgumentParser(description="Run the repository's self-contained tests.")
     parser.add_argument("--list", action="store_true", help="print the plan and run nothing")
+    parser.add_argument("--jobs", type=int, default=1, metavar="N", help="run N targets at the same time")
     parser.add_argument("paths", nargs="*", help="run only the targets at or below these paths")
     return parser.parse_args(arguments)
 
@@ -440,12 +443,13 @@ def main(arguments: list[str]) -> int:
     shell_path = shell_command()
     started_at = time.monotonic()
     target_results: list[TargetResult] = []
-    for target in targets:
-        target_result = run_target(target, shell_path)
-        target_results.append(target_result)
-        print(describe_result(target_result), flush=True)
-        if not target_result.has_passed:
-            print_failure_output(target_result)
+    with ThreadPoolExecutor(max_workers=max(1, parsed_arguments.jobs)) as executor:
+        # The results come in the order of the plan, whichever target ends first.
+        for target_result in executor.map(lambda target: run_target(target, shell_path), targets):
+            target_results.append(target_result)
+            print(describe_result(target_result), flush=True)
+            if not target_result.has_passed:
+                print_failure_output(target_result)
 
     failed_results = [target_result for target_result in target_results if not target_result.has_passed]
     case_total = sum(target_result.case_count or 0 for target_result in target_results)
