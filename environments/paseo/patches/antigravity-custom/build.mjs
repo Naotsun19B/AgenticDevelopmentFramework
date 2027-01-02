@@ -13,7 +13,7 @@ const result = await build({
   external: ['@getpaseo/plugin/*', 'zod'],
   outfile: 'plugin/server/provider.js',
   metafile: true,
-  banner: { js: '// Modified Paseo v0.23.2 Antigravity provider (Apache-2.0). See LICENSE.' },
+  banner: { js: '// Modified Paseo v0.23.3 Antigravity provider (Apache-2.0). See LICENSE.' },
 });
 if (Object.keys(result.metafile.inputs).some((path) => path.includes('node_modules/'))) {
   throw new Error('Check licenses before bundling additional dependencies');

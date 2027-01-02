@@ -1,8 +1,8 @@
 {
   "id": "antigravity-custom",
   "upstream": "getpaseo/paseo",
-  "version": "0.23.2",
-  "commit": "c5fe6c9d1b3555a069217630cb24a47bd1f29877",
+  "version": "0.23.3",
+  "commit": "1fa35614e14b05f0b959873708618f52c7325dbe",
   "provider": "antigravity",
   "customProviderId": "antigravity-custom",
   "issue": 11136

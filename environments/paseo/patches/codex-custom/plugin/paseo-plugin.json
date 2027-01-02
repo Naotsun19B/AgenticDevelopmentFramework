@@ -1,4 +1,4 @@
 {
   "id": "codex-tab-close",
-  "requirements": { "paseo": ">=0.23.2" }
+  "requirements": { "paseo": ">=0.23.3" }
 }
