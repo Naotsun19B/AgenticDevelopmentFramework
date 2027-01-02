@@ -1,0 +1,8 @@
+{
+  "id": "paseo-updater",
+  "name": "Paseo updater",
+  "description": "Turns the install button of Paseo's update notice into a checked update: a chat prepares and tests the new version next to the running one, and a scheduled task outside Paseo installs it once every chat is idle, restoring the old version when something fails. Windows only.",
+  "requirements": {
+    "paseo": ">=0.23.2"
+  }
+}

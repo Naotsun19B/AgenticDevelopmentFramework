@@ -1,0 +1,27 @@
+export const EN_MESSAGES = {
+  title: 'Paseo update',
+  sidebar: 'Paseo v{{version}} update, {{phase}}',
+  starting: 'Starting…',
+  preparing: 'Preparing',
+  waiting: 'Waiting for chats',
+  switching: 'Installing',
+  done: 'Updated',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+  stalled: 'Stopped',
+  startFailed: 'Could not start',
+  preparingDetail: 'A chat is testing this version next to the one you are using. You can keep working.',
+  waitingDetail:
+    'The checks passed. Paseo closes and updates by itself as soon as no chat is working. Open terminals are closed.',
+  switchingDetail: 'Paseo is being replaced. It opens again when the update is done.',
+  doneDetail: 'The update is installed and every plugin is running.',
+  failedDetail: 'The update did not go through. The chat has the details.',
+  cancelledDetail: 'The update was cancelled. Nothing was installed.',
+  stalledDetail:
+    'The update script is no longer running, for example because the PC was restarted. Ask the chat to continue.',
+  notSetUp: 'The updater is not set up on this PC.',
+  cannotCancel: 'The update is already being installed and can no longer be cancelled.',
+  openChat: 'Open chat',
+  cancel: 'Cancel update',
+  dismiss: 'Close',
+} as const;

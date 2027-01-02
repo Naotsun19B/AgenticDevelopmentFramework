@@ -1,0 +1,20 @@
+{
+  "imports": [
+    {
+      "to": "client/vendored-modules/sidebar-meters",
+      "from": "shared:sidebar-meters"
+    },
+    {
+      "to": "server/vendored-modules/new-chat-defaults",
+      "from": "shared:new-chat-defaults"
+    },
+    {
+      "to": "server/vendored-modules/provider-aliases",
+      "from": "shared:provider-aliases"
+    },
+    {
+      "to": "server/vendored-modules/python-command/python-command.ts",
+      "from": "shared:python-command/python-command.ts"
+    }
+  ]
+}

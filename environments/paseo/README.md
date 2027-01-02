@@ -17,6 +17,7 @@ ADF が [Paseo](https://paseo.sh/) 向けに提供するプラグイン、暫定
 | [media-player](plugins/media-player/README.md) | Explorer から動画・音声をプレビューし、再生速度・ループ・フレームのチャット添付に対応します |
 | [multi-root](plugins/multi-root/README.md) | ワークスペースと追加フォルダを 1 つのツリーに表示し、Git 状態の色分け・ファイル操作を行います |
 | [new-chat-defaults](plugins/new-chat-defaults/README.md) | 新規チャットの下書きに、提供元ごとの既定モードと思考の強さ（Effort）を初回適用します |
+| [paseo-updater](plugins/paseo-updater/README.md) | Paseo の更新通知のボタンから、隔離環境での検査を経て本番を自動で切り替える更新を始めます |
 | [peer-message-view](plugins/peer-message-view/README.md) | セッション間メッセージ送信のタイムライン行を、宛先・本文・配達結果として見やすく描き直します |
 | [plugin-settings](plugins/plugin-settings/README.md) | ADF が Paseo に追加した各機能の設定を 1 画面に集約して表示・編集します |
 | [resource-control](plugins/resource-control/README.md) | Windows で ADF のビルドと AutomationTest の CPU 上限・優先度を調整します |
@@ -35,4 +36,5 @@ ADF が [Paseo](https://paseo.sh/) 向けに提供するプラグイン、暫定
 - `patches/`: 本家 Paseo 向けの暫定パッチとプロバイダー別統合版（[パッチ一覧](patches/README.md)）
 - `shared/`: 複数プラグインで取り込む共有モジュール
 - `tests/`: Paseo プラグインの自動テスト
+- `updater/`: Paseo の新しい版を隔離環境で検査し、本番を切り替える道具（[手順](updater/README.md)）
 - `tools/`: デプロイ時にプラグインを配置するための補助スクリプト
