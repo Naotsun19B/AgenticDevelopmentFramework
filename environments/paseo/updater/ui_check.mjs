@@ -13,7 +13,6 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 
 /** The version the made-up notice offers. */
@@ -66,20 +65,11 @@ async function until(label, probe, limitMs) {
   throw new Error(`${label} did not happen within ${limitMs / 1000} s ${lastError ?? ''}`);
 }
 
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
-
 /** Connects to a debugger of the app and returns functions to send it commands. */
 async function connect(port, isWanted) {
-  const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+  // Without a limit, a port that accepts and never answers would hold the check for minutes.
+  const signal = AbortSignal.timeout(ANSWER_LIMIT_MS);
+  const targets = await (await fetch(`http://127.0.0.1:${port}/json`, { signal })).json();
   const target = targets.find(isWanted);
   if (target === undefined) {
     return null;
@@ -148,6 +138,17 @@ function replaceUpdateHandlers(version) {
     return original(event, command, options);
   });
   return 'replaced';
+}
+
+/** Runs in the app's main process. Tells what its windows are doing, for the report of a failure. */
+function describeWindows() {
+  const { BrowserWindow } = process.mainModule.require('electron');
+  return JSON.stringify(BrowserWindow.getAllWindows().map((window) => ({
+    url: window.webContents.getURL(),
+    isVisible: window.isVisible(),
+    isLoading: window.webContents.isLoading(),
+    isCrashed: window.webContents.isCrashed(),
+  })));
 }
 
 /** The middle of a button, once nothing covers it; null before that. */
@@ -225,7 +226,10 @@ async function check(mainPort, pagePort) {
   const openPage = async () => {
     const opened = await until('the window', () => connect(
       pagePort, (target) => target.type === 'page' && !['', 'about:blank'].includes(target.url),
-    ), 60000);
+    ), 60000).catch(async (error) => {
+      const windows = await main.evaluate(`(${describeWindows})()`, { includeCommandLineAPI: true });
+      throw new Error(`${error.message}; windows: ${windows}`);
+    });
     await until('the page', () => opened.evaluate(`document.readyState === 'complete'`), 30000);
     return opened;
   };
@@ -239,13 +243,16 @@ async function check(mainPort, pagePort) {
   };
   let page = await openPage();
   // The app keeps its settings in memory, so they are changed through the app.
-  const setUpdateMode = (mode) => page.evaluate(
+  const setUpdateMode = (mode) => until(`updates set to ${mode}`, () => page.evaluate(
     `window.paseoDesktop.invoke('patch_desktop_settings', { updates: { mode: '${mode}' } }).then(() => true)`,
-  );
+  ), 30000);
   const installs = () => main.evaluate('globalThis.recordedInstalls');
 
-  // A new installation asks about every plugin, in dialogs that cover the window.
-  await page.evaluate(`localStorage.setItem('${APPROVAL_BYPASS}', 'true')`);
+  // A new installation asks about every plugin, in dialogs that cover the window. The page may
+  // still reload itself at this point, which takes the command with it.
+  await until('the approval setting', () => page.evaluate(
+    `(localStorage.setItem('${APPROVAL_BYPASS}', 'true'), true)`,
+  ), 30000);
   // A window that asked before the handlers were replaced has the real answer, so it starts over.
   await setUpdateMode('off');
   page = await reload(page);
@@ -330,15 +337,20 @@ async function check(mainPort, pagePort) {
   }
 }
 
-const [mainPort, pagePort] = [await freePort(), await freePort()];
 const environment = { ...process.env, PASEO_DISABLE_SINGLE_INSTANCE_LOCK: '1' };
 delete environment.ELECTRON_RUN_AS_NODE;
 const child = spawn(application, [
-  `--inspect=127.0.0.1:${mainPort}`, `--remote-debugging-port=${pagePort}`,
-], { env: environment, stdio: 'ignore' });
+  '--inspect=127.0.0.1:0', '--remote-debugging-port=0',
+], { env: environment, stdio: ['ignore', 'ignore', 'pipe'] });
+// The app takes free ports by itself and tells them. Ports picked ahead of time could be taken by then.
+let messages = '';
+child.stderr.on('data', (chunk) => { messages += chunk; });
+const toldPort = (name) => until(`the port of the ${name}`, () => (
+  Number(new RegExp(`${name} listening on ws://127\\.0\\.0\\.1:(\\d+)/`).exec(messages)?.[1])
+), 60000);
 child.on('error', (error) => report('the application starts', false, error.message));
 try {
-  await check(mainPort, pagePort);
+  await check(await toldPort('Debugger'), await toldPort('DevTools'));
 } catch (error) {
   report('the check runs to its end', false, error.message);
 } finally {
