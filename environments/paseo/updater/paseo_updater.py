@@ -77,6 +77,9 @@ _ALLOWED_UPDATE_MODES: Final = frozenset({"notify", "off"})
 # Number of test targets that run at the same time, next to the other checks.
 _TEST_JOBS: Final = 10
 
+# How often the running Paseo is asked for its providers.
+_STATUS_ATTEMPTS: Final = 10
+
 # What the providers are asked to answer.
 _CHAT_REPLY: Final = "PASEO-UPDATE-CHECK-OK"
 
@@ -557,15 +560,14 @@ def _check_window(paths: UpdaterPaths) -> tuple[int, int, str]:
 
 def _check_chats(paths: UpdaterPaths) -> tuple[int, int, str]:
     """Let each provider in use answer a short message through the new daemon."""
-    _exit_code, running_status = _running_paseo(paths, "daemon", "status", "--json")
     # A provider that the person uses and the new daemon lacks is a failure, not something to skip.
     providers = sorted(
         provider["provider"]
-        for provider in (parse_json(running_status) or {}).get("providers", [])
+        for provider in _running_providers(paths)
         if provider.get("available")
     )
     if not providers:
-        return 0, 1, f"the running Paseo named no provider that is in use: {running_status[-500:]}"
+        return 0, 1, "the running Paseo named no provider that is in use"
 
     chat_directory = paths.work / "chat"
     chat_directory.mkdir(exist_ok=True)
@@ -574,6 +576,20 @@ def _check_chats(paths: UpdaterPaths) -> tuple[int, int, str]:
 
     problems = [f"{provider}: {answer[-500:]}" for provider, answer in zip(providers, answers) if answer]
     return len(providers), len(problems), "; ".join(problems) or f"answered: {', '.join(providers)}"
+
+
+def _running_providers(paths: UpdaterPaths) -> list[dict[str, Any]]:
+    """Return the providers of the running Paseo. Its answer lacks them while the computer is busy."""
+    for attempt in range(_STATUS_ATTEMPTS):
+        if attempt > 0:
+            time.sleep(2)
+
+        _exit_code, running_status = _running_paseo(paths, "daemon", "status", "--json")
+        providers = (parse_json(running_status) or {}).get("providers")
+        if providers:
+            return providers
+
+    return []
 
 
 def _chat_answer(paths: UpdaterPaths, provider: str, chat_directory: Path) -> str:

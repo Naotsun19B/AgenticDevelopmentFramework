@@ -62,9 +62,12 @@ class ChatCheckTests(unittest.TestCase):
             paths = UpdaterPaths(scratch, scratch, scratch / "running", scratch, scratch / "work")
             paths.work.mkdir()
             with (
+                # A busy Paseo leaves the providers out at first.
                 mock.patch.object(
-                    paseo_updater, "_running_paseo", return_value=(0, json.dumps({"providers": providers}))
+                    paseo_updater, "_running_paseo",
+                    side_effect=[(0, "{}")] + [(0, json.dumps({"providers": providers}))] * 20,
                 ),
+                mock.patch.object(paseo_updater.time, "sleep"),
                 mock.patch.object(
                     paseo_updater, "_chat_answer",
                     side_effect=lambda _paths, provider, _directory: "silent" * (provider == silent_provider),
