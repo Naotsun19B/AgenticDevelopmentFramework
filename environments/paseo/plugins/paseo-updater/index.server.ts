@@ -2,29 +2,55 @@ import { hostname } from 'node:os';
 
 import type { PluginServerContext } from '@getpaseo/plugin/server';
 
-import { startUpdateChat } from './server/update-chat';
+import { type ReleaseWatch, watchReleases } from './server/release-watch';
+import { chosenProvider, providerChoices, startUpdateChat } from './server/update-chat';
 import {
   clearState,
   isStalled,
+  readDismissedOffer,
   readSettings,
   readState,
   requestCancel,
+  writeDismissedOffer,
+  writeProvider,
   writeState,
 } from './server/update-state';
-import { cancelUpdate, readUpdate, startUpdate, type UpdateStatus } from './shared/contracts';
+import {
+  cancelUpdate,
+  chooseProvider,
+  dismissOffer,
+  readUpdate,
+  startUpdate,
+  type UpdateStatus,
+} from './shared/contracts';
 
-function currentStatus(): UpdateStatus {
+/** Whether this daemon can run a checked update at all. */
+function isSetUp(): boolean {
+  return process.platform === 'win32' && readSettings() !== null;
+}
+
+async function statusWith(paseo: PluginServerContext['paseo'], releases: ReleaseWatch): Promise<UpdateStatus> {
   const state = readState();
+  const isAvailable = isSetUp();
+  const settings = readSettings();
+  const newVersion = settings?.rehearsedOffer ?? releases.offeredVersion();
+  const offer = (isAvailable && newVersion !== readDismissedOffer() ? newVersion : null);
+  const choices = (offer === null ? [] : await providerChoices(paseo));
   return {
-    isAvailable: process.platform === 'win32' && readSettings() !== null,
+    isAvailable,
     deviceName: hostname(),
     state,
+    offer,
+    providers: choices.map(({ id, label }) => ({ id, label })),
+    provider: chosenProvider(choices, settings?.provider ?? null)?.id ?? null,
     isStalled: isStalled(state),
   };
 }
 
 /** Serves the app. A start outlives the request that made it, so it uses the plugin's own client. */
 export default function contribute(server: PluginServerContext): () => void {
+  const releases = watchReleases(isSetUp);
+  const currentStatus = (): Promise<UpdateStatus> => statusWith(server.paseo, releases);
   // The start under way, shared by presses that arrive before its state is written.
   let pendingStart: Promise<void> | undefined;
 
@@ -40,7 +66,7 @@ export default function contribute(server: PluginServerContext): () => void {
       return;
     }
 
-    const agentId = (settings.isRehearsal ? null : await startUpdateChat(server.paseo, settings.repository, version));
+    const agentId = await startUpdateChat(server.paseo, settings, version);
     writeState({ phase: 'preparing', version, agentId, message: '' });
   }
 
@@ -49,6 +75,20 @@ export default function contribute(server: PluginServerContext): () => void {
   server.handle(startUpdate, async ({ version }) => {
     pendingStart ??= start(version).finally(() => { pendingStart = undefined; });
     await pendingStart;
+    return currentStatus();
+  });
+
+  server.handle(chooseProvider, ({ provider }) => {
+    if (!isSetUp()) {
+      throw new Error('PASEO_UPDATER_NOT_SET_UP');
+    }
+
+    writeProvider(provider);
+    return currentStatus();
+  });
+
+  server.handle(dismissOffer, ({ version }) => {
+    writeDismissedOffer(version);
     return currentStatus();
   });
 
@@ -73,5 +113,5 @@ export default function contribute(server: PluginServerContext): () => void {
     return currentStatus();
   });
 
-  return () => {};
+  return () => { releases.stop(); };
 }

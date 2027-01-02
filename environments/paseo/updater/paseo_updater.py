@@ -68,8 +68,11 @@ _BUILT_FILE_PATTERNS: Final = (
     "environments/paseo/patches/*/plugin/server/provider.js",
 )
 
-# Providers that answer a real message in the check. Those the running Paseo does not offer are left out.
-_CHAT_PROVIDERS: Final = ("claude", "codex-custom", "antigravity-custom")
+# The version that the check of the notices offers.
+_REHEARSED_VERSION: Final = "99.0.0"
+
+# Update settings of Paseo with which it installs nothing by itself.
+_ALLOWED_UPDATE_MODES: Final = frozenset({"notify", "off"})
 
 # Number of test targets that run at the same time, next to the other checks.
 _TEST_JOBS: Final = 10
@@ -247,6 +250,7 @@ def prepare(paths: UpdaterPaths, version: str) -> None:
     if prepared_version not in (None, version):
         raise UpdateError(f"v{prepared_version} is still prepared in {paths.work}; run 'cleanup' first")
 
+    _require_no_automatic_updates()
     current_version = _application_version(paths.application)
     print(f"running: v{current_version}, preparing: v{version} in {paths.work}")
     paths.work.mkdir(parents=True, exist_ok=True)
@@ -334,6 +338,7 @@ def ready(paths: UpdaterPaths) -> None:
         raise UpdateError(f"not passed on commit {commit[:10]}: {', '.join(missing_checks)}")
 
     _require_no_switch(paths)
+    _require_no_automatic_updates()
     previous_version = json.loads((paths.work / "update.json").read_text(encoding="utf-8"))["previousVersion"]
     if _application_version(paths.application) != previous_version:
         raise UpdateError("the running Paseo has changed since it was prepared; run 'prepare' again")
@@ -475,7 +480,13 @@ def _prepare_homes(paths: UpdaterPaths) -> None:
     )
     write_json(
         paths.prepared_adf_home / "config" / "paseo-updater.json",
-        {"repository": str(paths.worktree), "isRehearsal": True},
+        {"repository": str(paths.worktree), "isRehearsal": True, "rehearsedOffer": _REHEARSED_VERSION},
+    )
+    # By default the application would download an update and run its installer on leaving. The installer
+    # replaces the running Paseo, whichever copy started it.
+    write_json(
+        paths.work / "userdata" / "desktop-settings.json",
+        {"version": 1, "settings": {"updates": {"mode": "notify"}}},
     )
 
 
@@ -515,7 +526,10 @@ def _check_plugins(paths: UpdaterPaths) -> tuple[int, int, str]:
 
 
 def _check_window(paths: UpdaterPaths) -> tuple[int, int, str]:
-    """Open the new desktop application and press the button of its update notice."""
+    """Open the new desktop application and start an update from both notices."""
+    # Windows has a single shortcut for all copies of the application, and a copy may claim it.
+    shortcut_path = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Paseo.lnk"
+    shortcut = (shortcut_path.read_bytes() if shortcut_path.is_file() else None)
     environment = _daemon_environment(paths, paths.prepared_home) | {
         "PASEO_ELECTRON_USER_DATA_DIR": str(paths.work / "userdata"),
     }
@@ -530,32 +544,32 @@ def _check_window(paths: UpdaterPaths) -> tuple[int, int, str]:
         environment,
         paths.worktree,
     )
+    if shortcut is not None and shortcut_path.read_bytes() != shortcut:
+        shortcut_path.write_bytes(shortcut)
+
     results = parse_json(output) or []
     problems = [f"{result['name']}: {result['detail']}" for result in results if not result["isPassed"]]
     if not results:
         return 0, 1, f"the check printed no results:\n{output[-2000:]}"
 
-    return len(results), len(problems), "; ".join(problems) or "the window draws and the notice is taken over"
+    return len(results), len(problems), "; ".join(problems) or "the window draws and both notices start a chat"
 
 
 def _check_chats(paths: UpdaterPaths) -> tuple[int, int, str]:
     """Let each provider in use answer a short message through the new daemon."""
-    _exit_code, listing = _paseo(paths, paths.prepared_home, "provider", "ls", "--json")
-    available_providers = {
-        provider["provider"] for provider in parse_json(listing) or []
-        if provider.get("status") == "available" and provider.get("enabled") == "Enabled"
-    }
     _exit_code, running_status = _running_paseo(paths, "daemon", "status", "--json")
     # A provider that the person uses and the new daemon lacks is a failure, not something to skip.
-    used_providers = {
+    providers = sorted(
         provider["provider"]
         for provider in (parse_json(running_status) or {}).get("providers", [])
         if provider.get("available")
-    }
-    providers = [name for name in _CHAT_PROVIDERS if name in used_providers or name in available_providers]
+    )
+    if not providers:
+        return 0, 1, f"the running Paseo named no provider that is in use: {running_status[-500:]}"
+
     chat_directory = paths.work / "chat"
     chat_directory.mkdir(exist_ok=True)
-    with ThreadPoolExecutor(max_workers=len(_CHAT_PROVIDERS)) as executor:
+    with ThreadPoolExecutor(max_workers=len(providers)) as executor:
         answers = list(executor.map(lambda provider: _chat_answer(paths, provider, chat_directory), providers))
 
     problems = [f"{provider}: {answer[-500:]}" for provider, answer in zip(providers, answers) if answer]
@@ -724,6 +738,18 @@ def _require_no_switch(paths: UpdaterPaths) -> None:
     )
     if output.strip() == "Running":
         raise UpdateError(f"a switch is under way ({_read_state(paths).get('phase')})")
+
+
+def _require_no_automatic_updates() -> None:
+    """Raise when Paseo installs updates by itself, which would skip the checks and disturb the switch."""
+    settings_path = Path(os.environ["APPDATA"]) / "Paseo" / "desktop-settings.json"
+    settings = (json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.is_file() else {})
+    mode = settings.get("settings", {}).get("updates", {}).get("mode", "automatic")
+    if mode not in _ALLOWED_UPDATE_MODES:
+        raise UpdateError(
+            f"Paseo's update setting is '{mode}', so it installs new versions on leaving, without any check; "
+            "choose another one in Paseo's settings first"
+        )
 
 
 def _require_space(paths: UpdaterPaths, run_directory: Path) -> None:

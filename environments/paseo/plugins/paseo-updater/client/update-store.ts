@@ -16,6 +16,9 @@ export interface UpdateSnapshot {
 
   /** Whether a press is being carried out. */
   isBusy: boolean;
+
+  /** Whether that press starts an update. */
+  isStarting: boolean;
 }
 
 /** The requests the store makes of the daemon. */
@@ -23,6 +26,8 @@ export interface UpdateRequests {
   read(): Promise<UpdateStatus>;
   start(version: string): Promise<UpdateStatus>;
   cancel(): Promise<UpdateStatus>;
+  dismiss(version: string): Promise<UpdateStatus>;
+  choose(provider: string): Promise<UpdateStatus>;
 }
 
 export interface UpdateStore {
@@ -30,12 +35,28 @@ export interface UpdateStore {
   subscribe(listener: () => void): () => void;
   start(version: string): Promise<void>;
   cancel(): Promise<void>;
+  dismiss(version: string): Promise<void>;
+  choose(provider: string): Promise<void>;
   stop(): void;
+}
+
+/**
+ * The version to offer in the plugin's own notice, or null. An update that is under way or has
+ * failed is shown instead, and a finished one gives way to the next version only.
+ */
+export function offerToShow({ status, failure, isStarting }: Readonly<UpdateSnapshot>): string | null {
+  if (status === null || status.offer === null || failure !== null || isStarting) {
+    return null;
+  }
+
+  const { state, offer } = status;
+  const hasEnded = state !== null && ['done', 'failed', 'cancelled'].includes(state.phase);
+  return (state === null || (hasEnded && state.version !== offer) ? offer : null);
 }
 
 /** Starts asking the daemon until `stop` is called. */
 export function createUpdateStore(requests: UpdateRequests): UpdateStore {
-  let snapshot: UpdateSnapshot = { status: null, failure: null, isBusy: false };
+  let snapshot: UpdateSnapshot = { status: null, failure: null, isBusy: false, isStarting: false };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isStopped = false;
   const listeners = new Set<() => void>();
@@ -69,16 +90,20 @@ export function createUpdateStore(requests: UpdateRequests): UpdateStore {
     schedule();
   }
 
-  async function press(request: () => Promise<UpdateStatus>): Promise<void> {
+  async function press(request: () => Promise<UpdateStatus>, isStarting = false): Promise<void> {
     if (snapshot.isBusy) {
       return;
     }
 
-    publish({ isBusy: true, failure: null });
+    publish({ isBusy: true, isStarting, failure: null });
     try {
-      publish({ status: await request(), isBusy: false });
+      publish({ status: await request(), isBusy: false, isStarting: false });
     } catch (error: unknown) {
-      publish({ failure: (error instanceof Error ? error.message : String(error)), isBusy: false });
+      publish({
+        failure: (error instanceof Error ? error.message : String(error)),
+        isBusy: false,
+        isStarting: false,
+      });
     }
 
     schedule();
@@ -91,8 +116,10 @@ export function createUpdateStore(requests: UpdateRequests): UpdateStore {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    start: (version) => press(() => requests.start(version)),
+    start: (version) => press(() => requests.start(version), true),
     cancel: () => press(() => requests.cancel()),
+    dismiss: (version) => press(() => requests.dismiss(version)),
+    choose: (provider) => press(() => requests.choose(provider)),
     stop() {
       isStopped = true;
       clearTimeout(timer);

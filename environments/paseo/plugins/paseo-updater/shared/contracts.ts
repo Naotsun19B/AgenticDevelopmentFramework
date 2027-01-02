@@ -26,6 +26,15 @@ export const UPDATE_STATE = z.object({
 
 export type UpdateState = z.output<typeof UPDATE_STATE>;
 
+/** An AI that can prepare an update. */
+const UPDATE_PROVIDER = z.object({
+  // The shared ID of its command line tool, such as `codex`, whichever integration runs it.
+  id: z.string(),
+  label: z.string(),
+});
+
+export type UpdateProvider = z.output<typeof UPDATE_PROVIDER>;
+
 export const UPDATE_STATUS = z.object({
   // Whether this daemon can run a checked update at all: Windows, and a repository is configured.
   isAvailable: z.boolean(),
@@ -33,6 +42,11 @@ export const UPDATE_STATUS = z.object({
   deviceName: z.string(),
   // The running or last update, or null when there is none to show.
   state: UPDATE_STATE.nullable(),
+  // A newer version that can be updated to and that the person has not put off, or null.
+  offer: VERSION.nullable(),
+  // The AIs to choose from and the ID of the chosen one, filled in only while there is an offer.
+  providers: z.array(UPDATE_PROVIDER),
+  provider: z.string().nullable(),
   // Whether the update claims to be waiting or switching but its script has stopped renewing the state.
   isStalled: z.boolean(),
 });
@@ -48,6 +62,20 @@ export const readUpdate = defineRpc({
 /** Starts the preparation in a new chat, or returns the update that is already under way. */
 export const startUpdate = defineRpc({
   name: 'paseo-updater.start',
+  input: z.object({ version: VERSION }),
+  output: UPDATE_STATUS,
+});
+
+/** Remembers which AI prepares updates. */
+export const chooseProvider = defineRpc({
+  name: 'paseo-updater.choose-provider',
+  input: z.object({ provider: z.string().min(1) }),
+  output: UPDATE_STATUS,
+});
+
+/** Hides the offer of one version. A later version is offered again. */
+export const dismissOffer = defineRpc({
+  name: 'paseo-updater.dismiss-offer',
   input: z.object({ version: VERSION }),
   output: UPDATE_STATUS,
 });

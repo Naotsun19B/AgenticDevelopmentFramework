@@ -1,10 +1,11 @@
 // Starts the prepared Paseo desktop app next to the running one and checks what no command can tell:
-// that the window draws, and that the paseo-updater plugin takes over the update notice.
+// that the window draws, that both update notices, the plugin's own and Paseo's, start a chat, that each
+// AI can be chosen for it, and that Paseo's notice stays away when its updates are turned off.
 //
 // Usage: node ui_check.mjs <Paseo.exe> <state file> <settings file>
 //
 // The caller points PASEO_HOME, ADF_HOME and PASEO_ELECTRON_USER_DATA_DIR at the prepared copies. The
-// settings file must set `isRehearsal`, so that a press records a start without creating a chat.
+// settings file must set `isRehearsal`, so that the chat of a start only answers, and offer 99.0.0.
 // Before the window asks for updates, the app's own handlers are replaced by stand-ins: the check
 // offers a made-up version, and an installation is counted instead of carried out.
 //
@@ -13,6 +14,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { dirname, join } from 'node:path';
 
 /** The version the made-up notice offers. */
 const OFFERED_VERSION = '99.0.0';
@@ -20,7 +22,12 @@ const OFFERED_VERSION = '99.0.0';
 /** How long a debugger may take to answer one command. */
 const ANSWER_LIMIT_MS = 10000;
 
+const OFFER_BUTTON = '[data-testid="paseo-updater-offer-start"]';
+const PROVIDER_BUTTON = '[data-testid="paseo-updater-offer-provider"]';
+const PROVIDER_ITEMS = '[data-testid^="paseo-updater-provider-"]';
+const PASEO_NOTICE = '[data-testid="update-callout"]';
 const INSTALL_BUTTON = '[data-testid="update-callout-action-1"]';
+
 /** Where the app remembers that plugins may run without asking for each of them. */
 const APPROVAL_BYPASS = '@paseo:plugin-execution-approval-bypass';
 
@@ -115,7 +122,7 @@ async function connect(port, isWanted) {
     return result.result.value;
   }
 
-  return { send, evaluate };
+  return { send, evaluate, close: () => socket.close() };
 }
 
 /** Runs in the app's main process. Returns an empty text until the app has registered its handlers. */
@@ -143,19 +150,19 @@ function replaceUpdateHandlers(version) {
   return 'replaced';
 }
 
-/** The middle of the install button, once nothing covers it; null before that. */
-const BUTTON_POSITION = `(() => {
-  const button = document.querySelector('${INSTALL_BUTTON}');
+/** The middle of a button, once nothing covers it; null before that. */
+const buttonPosition = (selector) => `(() => {
+  const button = document.querySelector('${selector}');
   if (!button) { return null; }
   const box = button.getBoundingClientRect();
   const position = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   return button.contains(document.elementFromPoint(position.x, position.y)) ? position : null;
 })()`;
 
-/** What lies over the install button, for the report of a failure. */
-const BUTTON_COVER = `(() => {
-  const button = document.querySelector('${INSTALL_BUTTON}');
-  if (!button) { return 'there is no install button; the page says: ' + document.body.innerText.slice(0, 300); }
+/** What lies over a button, for the report of a failure. */
+const buttonCover = (selector) => `(() => {
+  const button = document.querySelector('${selector}');
+  if (!button) { return 'there is no such button; the page says: ' + document.body.innerText.slice(0, 300); }
   const box = button.getBoundingClientRect();
   const cover = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
   return 'the button at ' + JSON.stringify(box) + ' is under ' + (cover?.outerHTML.slice(0, 200) ?? 'nothing') +
@@ -168,19 +175,19 @@ const SKIP_SETUP = `(() => {
   label?.click();
 })()`;
 
-async function pressInstall(page, kind) {
-  const position = await until('an uncovered install button', async () => {
+async function press(page, kind, selector) {
+  const position = await until('an uncovered button', async () => {
     await page.evaluate(SKIP_SETUP);
-    return page.evaluate(BUTTON_POSITION);
+    return page.evaluate(buttonPosition(selector));
   }, 15000).catch(async (error) => {
-    throw new Error(`${error.message}; ${await page.evaluate(BUTTON_COVER)}`);
+    throw new Error(`${error.message}; ${await page.evaluate(buttonCover(selector))}`);
   });
   if (kind === 'mouse') {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await page.send('Input.dispatchMouseEvent', { type, ...position, button: 'left', clickCount: 1 });
     }
   } else {
-    await page.evaluate(`document.querySelector('${INSTALL_BUTTON}').focus()`);
+    await page.evaluate(`document.querySelector('${selector}').focus()`);
     const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...key });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
@@ -189,14 +196,24 @@ async function pressInstall(page, kind) {
   await sleep(1500);
 }
 
-/** The version whose start the plugin recorded, or null. */
+/** The start the plugin recorded, or null. It is recorded once its chat exists. */
 function recordedStart() {
   if (!existsSync(statePath)) {
     return null;
   }
 
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
-  return (state.phase === 'preparing' ? state.version : null);
+  return (state.phase === 'preparing' ? { version: state.version, agentId: state.agentId } : null);
+}
+
+/** The provider that runs a chat, such as `codex-custom`, or an empty text when there is no such chat. */
+function providerOf(agentId) {
+  const command = join(dirname(application), 'resources', 'bin', 'paseo.cmd');
+  const { stdout } = spawnSync(
+    `"${command}" ls -g -a --background --json --home "${process.env.PASEO_HOME}"`, { shell: true, encoding: 'utf8' },
+  );
+  const chats = JSON.parse(stdout.slice(stdout.indexOf('[')));
+  return chats.find((chat) => chat.id === agentId)?.provider.split('/')[0] ?? '';
 }
 
 async function check(mainPort, pagePort) {
@@ -205,32 +222,85 @@ async function check(mainPort, pagePort) {
     `(${replaceUpdateHandlers})(${JSON.stringify(OFFERED_VERSION)})`, { includeCommandLineAPI: true },
   ), 30000);
   // A new window is empty at first and would lose the connection when it goes to the app's own page.
-  const page = await until('the window', () => connect(
-    pagePort, (target) => target.type === 'page' && !['', 'about:blank'].includes(target.url),
-  ), 60000);
-  await until('the page', () => page.evaluate(`document.readyState === 'complete'`), 30000);
+  const openPage = async () => {
+    const opened = await until('the window', () => connect(
+      pagePort, (target) => target.type === 'page' && !['', 'about:blank'].includes(target.url),
+    ), 60000);
+    await until('the page', () => opened.evaluate(`document.readyState === 'complete'`), 30000);
+    return opened;
+  };
+  // A command that meets a reload is never answered and blocks those after it, so each reload gets
+  // a connection of its own once the old page is gone.
+  const reload = async (oldPage) => {
+    await oldPage.send('Page.reload');
+    oldPage.close();
+    await sleep(1000);
+    return openPage();
+  };
+  let page = await openPage();
+  // The app keeps its settings in memory, so they are changed through the app.
+  const setUpdateMode = (mode) => page.evaluate(
+    `window.paseoDesktop.invoke('patch_desktop_settings', { updates: { mode: '${mode}' } }).then(() => true)`,
+  );
   const installs = () => main.evaluate('globalThis.recordedInstalls');
 
   // A new installation asks about every plugin, in dialogs that cover the window.
   await page.evaluate(`localStorage.setItem('${APPROVAL_BYPASS}', 'true')`);
   // A window that asked before the handlers were replaced has the real answer, so it starts over.
-  await page.send('Page.reload');
+  await setUpdateMode('off');
+  page = await reload(page);
+  await until("the plugin's notice", () => page.evaluate(buttonPosition(OFFER_BUTTON)), 60000);
+  await sleep(3000);
+  const hasPaseoNotice = await page.evaluate(`document.querySelector('${PASEO_NOTICE}') !== null`);
+  report("with updates off only the plugin's notice appears", !hasPaseoNotice, `Paseo's notice: ${hasPaseoNotice}`);
+
+  // Every AI in use has to be able to prepare an update, so each is chosen once.
+  await press(page, 'mouse', PROVIDER_BUTTON);
+  const providerIds = await page.evaluate(
+    `[...document.querySelectorAll('${PROVIDER_ITEMS}')].map((item) => item.dataset.testid)`,
+  );
+  for (const [index, testId] of providerIds.entries()) {
+    rmSync(statePath, { force: true });
+    if (index > 0) {
+      await press(page, 'mouse', PROVIDER_BUTTON);
+    }
+
+    await press(page, 'mouse', `[data-testid="${testId}"]`);
+    await press(page, 'mouse', OFFER_BUTTON);
+    const start = await until('a started chat', recordedStart, 30000).catch(() => null);
+    const wanted = testId.replace('paseo-updater-provider-', '');
+    const actual = (start === null ? '' : providerOf(start.agentId));
+    report(
+      `${wanted} can be chosen and starts the checked update`,
+      actual === wanted || actual.startsWith(`${wanted}-custom`),
+      `recorded start: ${JSON.stringify(start)}, provider: ${actual}`,
+    );
+  }
+
+  report('there is an AI to choose', providerIds.length > 0, providerIds.length);
+  rmSync(statePath, { force: true });
+  await setUpdateMode('notify');
+  page = await reload(page);
   const offer = await until('the notice', () => page.evaluate(
-    `document.querySelector('[data-testid="update-callout"]')?.textContent`,
+    `document.querySelector('${PASEO_NOTICE}')?.textContent`,
   ), 60000);
   report('the update notice appears', offer.includes(OFFERED_VERSION), offer);
   // Long enough for the plugins to load and for paseo-updater to learn whether it may take over.
   await sleep(6000);
 
-  for (const kind of ['mouse', 'keyboard']) {
+  for (const [notice, kind, selector] of [
+    ["the plugin's notice", 'mouse', OFFER_BUTTON],
+    ["Paseo's notice", 'mouse', INSTALL_BUTTON],
+    ["Paseo's notice", 'keyboard', INSTALL_BUTTON],
+  ]) {
     rmSync(statePath, { force: true });
     const installsBefore = await installs();
-    await pressInstall(page, kind);
-    const isTakenOver = await until('a recorded start', recordedStart, 8000).catch(() => null);
+    await press(page, kind, selector);
+    const start = await until('a started chat', recordedStart, 30000).catch(() => null);
     report(
-      `a ${kind} press starts the checked update`,
-      isTakenOver === OFFERED_VERSION && (await installs()) === installsBefore,
-      `recorded start: ${isTakenOver}, installations: ${(await installs()) - installsBefore}`,
+      `a ${kind} press on ${notice} starts the checked update`,
+      start?.version === OFFERED_VERSION && !!start.agentId && (await installs()) === installsBefore,
+      `recorded start: ${JSON.stringify(start)}, installations: ${(await installs()) - installsBefore}`,
     );
   }
 
@@ -245,15 +315,15 @@ async function check(mainPort, pagePort) {
   renameSync(settingsPath, hiddenSettingsPath);
   try {
     rmSync(statePath, { force: true });
-    await page.send('Page.reload');
-    await until('the notice', () => page.evaluate(BUTTON_POSITION), 60000);
+    page = await reload(page);
+    await until('the notice', () => page.evaluate(buttonPosition(INSTALL_BUTTON)), 60000);
     await sleep(6000);
     const installsBefore = await installs();
-    await pressInstall(page, 'mouse');
+    await press(page, 'mouse', INSTALL_BUTTON);
     report(
       'without settings the press reaches Paseo',
       (await installs()) === installsBefore + 1 && recordedStart() === null,
-      `recorded start: ${recordedStart()}, installations: ${(await installs()) - installsBefore}`,
+      `recorded start: ${JSON.stringify(recordedStart())}, installations: ${(await installs()) - installsBefore}`,
     );
   } finally {
     renameSync(hiddenSettingsPath, settingsPath);

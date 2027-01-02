@@ -1,6 +1,15 @@
 export const EN_MESSAGES = {
   title: 'Paseo update',
   sidebar: 'Paseo v{{version}} update, {{phase}}',
+  offerTitle: 'Update available',
+  offerReady: 'v{{version}} is available.',
+  offerDetail: 'It is tested next to this one first. Once every chat is at rest, it is installed by itself.',
+  offerProvider: 'AI: {{provider}}',
+  offerStart: 'Test & update',
+  offerNotes: 'What\'s new',
+  offerDismiss: 'Dismiss',
+  providerTitle: 'AI that prepares the update',
+  providerDetail: 'It tests the new version and fixes what broke. The choice is kept for later updates.',
   starting: 'Starting…',
   preparing: 'Preparing',
   waiting: 'Waiting for chats',
@@ -20,6 +29,7 @@ export const EN_MESSAGES = {
   stalledDetail:
     'The update script is no longer running, for example because the PC was restarted. Ask the chat to continue.',
   notSetUp: 'The updater is not set up on this PC.',
+  noProvider: 'No AI is available to prepare the update. Check the providers in Paseo\'s settings.',
   cannotCancel: 'The update is already being installed and can no longer be cancelled.',
   openChat: 'Open chat',
   cancel: 'Cancel update',
