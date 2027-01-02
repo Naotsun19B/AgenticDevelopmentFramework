@@ -95,5 +95,26 @@ class ChatCheckTests(unittest.TestCase):
         self.assertEqual((count, problem_count), (0, 1))
 
 
+@unittest.skipUnless(sys.platform == "win32", "covers what only Windows does")
+class CleanupTests(unittest.TestCase):
+    """Cleaning up must get to its end, whatever the update has left."""
+
+    def test_read_only_files_are_removed(self) -> None:
+        """Remove what Git marks as read-only."""
+        with tempfile.TemporaryDirectory() as scratch_directory:
+            directory = Path(scratch_directory) / "upstream"
+            directory.mkdir()
+            file_path = directory / "pack.idx"
+            file_path.touch()
+            file_path.chmod(0o444)
+            paseo_updater._remove_tree(directory)
+            self.assertFalse(directory.exists())
+
+    def test_missing_task_is_nothing_to_remove(self) -> None:
+        """Accept that there is no task."""
+        with mock.patch.object(paseo_updater, "_TASK_NAME", "ADF Paseo update that does not exist"):
+            paseo_updater._remove_task()
+
+
 if __name__ == "__main__":
     unittest.main()

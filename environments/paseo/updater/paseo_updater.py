@@ -27,6 +27,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -420,12 +421,22 @@ def cleanup(paths: UpdaterPaths) -> None:
     for directory in ("app", "home", "adf", "userdata", "download", "upstream", "database-check"):
         target_directory = paths.work / directory
         if target_directory.is_dir():
-            # Long paths below node_modules are beyond what the usual form of a path can name.
-            shutil.rmtree(f"\\\\?\\{target_directory.resolve()}")
+            _remove_tree(target_directory)
 
     paths.report.unlink(missing_ok=True)
     (paths.work / "update.json").unlink()
     print(f"removed the prepared copy of v{version}; kept: {paths.work / 'runs'}")
+
+
+def _remove_tree(directory: Path) -> None:
+    """Remove a folder with all it holds, such as the read-only files of a Git repository."""
+
+    def remove_read_only(operation: Callable[[str], None], failed_path: str, _error: BaseException) -> None:
+        os.chmod(failed_path, stat.S_IWRITE)
+        operation(failed_path)
+
+    # Long paths below node_modules are beyond what the usual form of a path can name.
+    shutil.rmtree(f"\\\\?\\{directory.resolve()}", onexc=remove_read_only)
 
 
 def _prepare_worktree(paths: UpdaterPaths, version: str) -> None:
@@ -734,8 +745,9 @@ def _remove_task() -> None:
     exit_code, output = _execute(
         [
             "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-            f"Get-ScheduledTask -TaskName '{_TASK_NAME}' -ErrorAction SilentlyContinue | "
-            "Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop",
+            # A query that finds nothing would otherwise end PowerShell with an error code.
+            f"$task = Get-ScheduledTask -TaskName '{_TASK_NAME}' -ErrorAction SilentlyContinue; "
+            "if ($task) { $task | Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop }; exit 0",
         ],
         dict(os.environ),
     )
